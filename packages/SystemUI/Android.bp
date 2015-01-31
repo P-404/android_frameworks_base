@@ -621,6 +621,7 @@ android_library {
         "dagger.useBindingGraphFix=ENABLED",
     ],
     manifest: "AndroidManifest.xml",
+    additional_manifests: ["P404Manifest.xml"],
 }
 
 java_library {
