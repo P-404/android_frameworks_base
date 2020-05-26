@@ -557,5 +557,6 @@ public class SecureSettingsValidators {
         VALIDATORS.put(Secure.PIF_DATA, ANY_STRING_VALIDATOR);
         VALIDATORS.put(Secure.FETCHED_PIF, ANY_STRING_VALIDATOR);
         VALIDATORS.put(Secure.KEYBOX_DATA, ANY_STRING_VALIDATOR);
+        VALIDATORS.put(Secure.BERRY_BLACK_THEME, BOOLEAN_VALIDATOR);
     }
 }
