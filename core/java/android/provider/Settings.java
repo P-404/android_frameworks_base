@@ -6825,7 +6825,7 @@ public final class Settings {
          */
         public static final String PREFERRED_REGION = "preferred_region";
 
-        /**
+	/**
          * Whether charging control should be enabled.
          * The value is boolean (1 or 0).
          * @hide
@@ -7086,6 +7086,22 @@ public final class Settings {
          * @hide
          */
         public static final String POCKET_JUDGE = "pocket_judge";
+
+        /**
+         * Adaptive playback
+         * Automatically pause media when the volume is muted and
+         * will resume automatically when volume is restored.
+         *   0 = disabled
+         *   1 = enabled
+         * @hide
+         */
+        public static final String ADAPTIVE_PLAYBACK_ENABLED = "adaptive_playback_enabled";
+
+        /**
+         * Adaptive playback's timeout in ms
+         * @hide
+         */
+        public static final String ADAPTIVE_PLAYBACK_TIMEOUT = "adaptive_playback_timeout";
 
         /**
          * Keys we no longer back up under the current schema, but want to continue to
