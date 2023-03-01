@@ -328,6 +328,7 @@ import com.android.server.wm.ActivityTaskManagerService;
 import com.android.server.wm.WindowManagerGlobalLock;
 import com.android.server.wm.WindowManagerService;
 import com.android.server.p404.CustomDeviceConfigService;
+import com.android.server.lineage.health.HealthInterfaceService;
 
 import dalvik.system.VMDebug;
 import dalvik.system.VMRuntime;
@@ -2988,6 +2989,11 @@ public final class SystemServer implements Dumpable {
             // AttestationService
             t.traceBegin("AttestationService");
             mSystemServiceManager.startService(AttestationService.class);
+            t.traceEnd();
+
+            // Lineage Health Service
+            t.traceBegin("StartHealthService");
+            mSystemServiceManager.startService(HealthInterfaceService.class);
             t.traceEnd();
         }
 
