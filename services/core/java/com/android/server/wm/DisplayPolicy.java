@@ -12,6 +12,11 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Innovation Center are provided under the following license:
+ * Copyright (c) 2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ *
  */
 
 package com.android.server.wm;
@@ -19,6 +24,7 @@ package com.android.server.wm;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.inputmethodservice.InputMethodService.ENABLE_HIDE_IME_CAPTION_BAR;
 import static android.view.Display.TYPE_INTERNAL;
+import static android.view.Display.INVALID_DISPLAY;
 import static android.view.InsetsFrameProvider.SOURCE_ARBITRARY_RECTANGLE;
 import static android.view.InsetsFrameProvider.SOURCE_CONTAINER_BOUNDS;
 import static android.view.InsetsFrameProvider.SOURCE_DISPLAY;
@@ -85,11 +91,13 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.Px;
 import android.app.ActivityManager;
+import android.app.ActivityTaskManager;
 import android.app.ActivityThread;
 import android.app.LoadedApk;
 import android.app.ResourcesManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.res.Resources;
 import android.graphics.Insets;
 import android.graphics.PixelFormat;
@@ -106,6 +114,7 @@ import android.os.SystemProperties;
 import android.os.Trace;
 import android.os.UserHandle;
 import android.util.ArraySet;
+import android.util.BoostFramework;
 import android.util.Slog;
 import android.util.SparseArray;
 import android.view.DisplayInfo;
@@ -200,6 +209,19 @@ public class DisplayPolicy {
     private final AccessibilityManager mAccessibilityManager;
     private final ImmersiveModeConfirmation mImmersiveModeConfirmation;
     private final ScreenshotHelper mScreenshotHelper;
+
+    private static boolean SCROLL_BOOST_SS_ENABLE = false;
+    private static boolean DRAG_PLH_ENABLE = false;
+    private static boolean isLowRAM = false;
+    /*
+     * @hide
+     */
+    BoostFramework mPerfBoostDrag = null;
+    BoostFramework mPerfBoostFling = null;
+    BoostFramework mPerfBoostPrefling = null;
+    BoostFramework mPerf = new BoostFramework();
+    public static final int PERF_DURATION = 160;
+    private boolean mIsPerfBoostFlingAcquired;
 
     private final Object mServiceAcquireLock = new Object();
     private long mPanicTime;
@@ -399,6 +421,38 @@ public class DisplayPolicy {
         }
     }
 
+    private String getAppPackageName() {
+       String currentPackage;
+       try {
+           ActivityManager.RunningTaskInfo rti = ActivityTaskManager.getService().getTasks(
+               1, false /* filterVisibleRecents */, false /*keepIntentExtra */, INVALID_DISPLAY).get(0);
+           currentPackage = rti.topActivity.getPackageName();
+       } catch (Exception e) {
+           currentPackage = null;
+       }
+       return currentPackage;
+    }
+
+    private boolean isTopAppGame(String currentPackage, BoostFramework BoostType) {
+        boolean isGame = false;
+        if (isLowRAM) {
+            try {
+                ApplicationInfo ai = mContext.getPackageManager().getApplicationInfo(currentPackage, 0);
+                if(ai != null) {
+                    isGame = (ai.category == ApplicationInfo.CATEGORY_GAME) ||
+                            ((ai.flags & ApplicationInfo.FLAG_IS_GAME) ==
+                                ApplicationInfo.FLAG_IS_GAME);
+                }
+            } catch (Exception e) {
+                return false;
+            }
+        } else {
+            isGame = (BoostType.perfGetFeedback(BoostFramework.VENDOR_FEEDBACK_WORKLOAD_TYPE,
+                      currentPackage) == BoostFramework.WorkloadType.GAME);
+        }
+        return isGame;
+    }
+
     DisplayPolicy(WindowManagerService service, DisplayContent displayContent) {
         mService = service;
         mContext = displayContent.isDefaultDisplay ? service.mContext
@@ -427,6 +481,13 @@ public class DisplayPolicy {
             mScreenOnEarly = true;
             mScreenOnFully = true;
         }
+
+        if (mPerf != null) {
+            SCROLL_BOOST_SS_ENABLE = Boolean.parseBoolean(mPerf.perfGetProp
+                                            ("vendor.perf.gestureflingboost.enable", "false"));
+            DRAG_PLH_ENABLE = Boolean.parseBoolean(mPerf.perfGetProp("ro.vendor.perf.dplh", "false"));
+        }
+        isLowRAM = SystemProperties.getBoolean("ro.config.low_ram", false);
 
         final Looper looper = UiThread.getHandler().getLooper();
         mHandler = new PolicyHandler(looper);
@@ -470,6 +531,100 @@ public class DisplayPolicy {
                     }
                 }
 
+                @Override
+                public void onVerticalFling(int duration) {
+                    String currentPackage = getAppPackageName();
+                    if (currentPackage == null) {
+                        Slog.e(TAG, "Error: package name null");
+                        return;
+                    }
+                    if (SCROLL_BOOST_SS_ENABLE) {
+                        if (mPerfBoostFling == null) {
+                            mPerfBoostFling = new BoostFramework();
+                            mIsPerfBoostFlingAcquired = false;
+                        }
+                        if (mPerfBoostFling == null) {
+                            Slog.e(TAG, "Error: boost object null");
+                            return;
+                         }
+                         boolean isGame = isTopAppGame(currentPackage, mPerfBoostFling);
+                         if (!isGame) {
+                             mPerfBoostFling.perfHint(BoostFramework.VENDOR_HINT_SCROLL_BOOST,
+                                 currentPackage, duration + PERF_DURATION, BoostFramework.Scroll.VERTICAL);
+                             mIsPerfBoostFlingAcquired = true;
+                        }
+                     }
+                 }
+
+                 @Override
+                 public void onHorizontalFling(int duration) {
+                     String currentPackage = getAppPackageName();
+                     if (currentPackage == null) {
+                         Slog.e(TAG, "Error: package name null");
+                         return;
+                     }
+                     if (SCROLL_BOOST_SS_ENABLE) {
+                         if (mPerfBoostFling == null) {
+                             mPerfBoostFling = new BoostFramework();
+                             mIsPerfBoostFlingAcquired = false;
+                         }
+                         if (mPerfBoostFling == null) {
+                             Slog.e(TAG, "Error: boost object null");
+                             return;
+                         }
+                         boolean isGame = isTopAppGame(currentPackage, mPerfBoostFling);
+                         if (!isGame) {
+                             mPerfBoostFling.perfHint(BoostFramework.VENDOR_HINT_SCROLL_BOOST,
+                                 currentPackage, duration + PERF_DURATION, BoostFramework.Scroll.HORIZONTAL);
+                             mIsPerfBoostFlingAcquired = true;
+                         }
+                     }
+                 }
+
+                 @Override
+                 public void onScroll(boolean started) {
+                     String currentPackage = getAppPackageName();
+                     if (currentPackage == null) {
+                         Slog.e(TAG, "Error: package name null");
+                         return;
+                     }
+                     boolean isGame;
+                     if (mPerfBoostDrag == null) {
+                         mPerfBoostDrag = new BoostFramework();
+                     }
+                     if (mPerfBoostDrag == null) {
+                         Slog.e(TAG, "Error: boost object null");
+                         return;
+                     }
+                     if (SCROLL_BOOST_SS_ENABLE) {
+                         if (mPerfBoostPrefling == null) {
+                             mPerfBoostPrefling = new BoostFramework();
+                         }
+                         if (mPerfBoostPrefling == null) {
+                             Slog.e(TAG, "Error: boost object null");
+                             return;
+                         }
+                         isGame = isTopAppGame(currentPackage, mPerfBoostPrefling);
+                         if (!isGame) {
+                             mPerfBoostPrefling.perfHint(BoostFramework.VENDOR_HINT_SCROLL_BOOST,
+                                     currentPackage, -1, BoostFramework.Scroll.PREFILING);
+                         }
+                     }
+                     isGame = isTopAppGame(currentPackage, mPerfBoostDrag);
+                     if (!isGame && started) {
+                         if (DRAG_PLH_ENABLE) {
+                             mPerfBoostDrag.perfEvent(BoostFramework.VENDOR_HINT_DRAG_START, currentPackage);
+                         }
+                         mPerfBoostDrag.perfHint(BoostFramework.VENDOR_HINT_DRAG_BOOST,
+                                         currentPackage, -1, 1);
+                     } else {
+                         if (DRAG_PLH_ENABLE) {
+                             mPerfBoostDrag.perfEvent(BoostFramework.VENDOR_HINT_DRAG_END, currentPackage);
+                         }
+                         mPerfBoostDrag.perfLockRelease();
+                     }
+                }
+
                 private boolean allowsSideSwipe(Region excludedRegion) {
                     return mNavigationBarAlwaysShowOnSideGesture
                             && !mSystemGestures.currentGestureStartedInRegion(excludedRegion);
@@ -486,6 +641,11 @@ public class DisplayPolicy {
                         if (hasWindow || allowsSideSwipe(excludedRegion)) {
                             requestTransientBars(mRightGestureHost, hasWindow);
                         }
+                        if (SCROLL_BOOST_SS_ENABLE && mPerfBoostFling!= null && mIsPerfBoostFlingAcquired) {
+                            mPerfBoostFling.perfLockRelease();
+                            mIsPerfBoostFlingAcquired = false;
+                        }
+
                     }
                     excludedRegion.recycle();
                 }
