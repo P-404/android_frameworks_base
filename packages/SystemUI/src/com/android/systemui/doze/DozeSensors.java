@@ -227,6 +227,7 @@ public class DozeSensors {
                         true /* touchscreen */,
                         false /* ignoresSetting */,
                         dozeParameters.singleTapUsesProx(mDevicePosture) /* requiresProx */,
+                        !dozeParameters.singleTapNeedsProximityCheck() /* performsProxCheck */,
                         false /* immediatelyReRegister */,
                         mDevicePosture,
                         false
