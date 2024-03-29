@@ -15,35 +15,52 @@
  *
  */
 
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package com.android.systemui.statusbar.notification.stack.ui.viewmodel
 
-import com.android.systemui.common.shared.model.SharedNotificationContainerPosition
+import com.android.systemui.common.shared.model.NotificationContainerBounds
+import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardState
+import com.android.systemui.keyguard.shared.model.StatusBarState.SHADE_LOCKED
+import com.android.systemui.keyguard.ui.viewmodel.LockscreenToOccludedTransitionViewModel
+import com.android.systemui.keyguard.ui.viewmodel.OccludedToLockscreenTransitionViewModel
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
-import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayoutController
-import com.android.systemui.statusbar.notification.stack.NotificationStackSizeCalculator
 import com.android.systemui.statusbar.notification.stack.domain.interactor.SharedNotificationContainerInteractor
-import com.android.systemui.util.kotlin.sample
+import com.android.systemui.util.kotlin.Utils.Companion.sample as sampleCombine
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.combineTransform
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 
 /** View-model for the shared notification container, used by both the shade and keyguard spaces */
 class SharedNotificationContainerViewModel
 @Inject
 constructor(
-    interactor: SharedNotificationContainerInteractor,
-    keyguardInteractor: KeyguardInteractor,
+    private val interactor: SharedNotificationContainerInteractor,
+    @Application applicationScope: CoroutineScope,
+    private val keyguardInteractor: KeyguardInteractor,
     keyguardTransitionInteractor: KeyguardTransitionInteractor,
-    notificationStackSizeCalculator: NotificationStackSizeCalculator,
-    controller: NotificationStackScrollLayoutController,
-    shadeInteractor: ShadeInteractor,
+    private val shadeInteractor: ShadeInteractor,
+    occludedToLockscreenTransitionViewModel: OccludedToLockscreenTransitionViewModel,
+    lockscreenToOccludedTransitionViewModel: LockscreenToOccludedTransitionViewModel,
 ) {
     private val statesForConstrainedNotifications =
         setOf(
@@ -53,6 +70,8 @@ constructor(
             KeyguardState.ALTERNATE_BOUNCER,
             KeyguardState.PRIMARY_BOUNCER
         )
+
+    val shadeCollapseFadeInComplete = MutableStateFlow(false)
 
     val configurationBasedDimensions: Flow<ConfigurationBasedDimensions> =
         interactor.configurationBasedDimensions
@@ -64,6 +83,14 @@ constructor(
                     marginTop =
                         if (it.useLargeScreenHeader) it.marginTopLargeScreen else it.marginTop,
                     useSplitShade = it.useSplitShade,
+                    paddingTop =
+                        if (it.useSplitShade) {
+                            // When in split shade, the margin is applied twice as the legacy shade
+                            // code uses it to calculate padding.
+                            it.keyguardSplitShadeTopMargin - 2 * it.marginTopLargeScreen
+                        } else {
+                            0
+                        }
                 )
             }
             .distinctUntilChanged()
@@ -97,6 +124,27 @@ constructor(
             }
             .distinctUntilChanged()
 
+    /** Fade in only for use after the shade collapses */
+    val shadeCollpaseFadeIn: Flow<Boolean> =
+        flow {
+                while (currentCoroutineContext().isActive) {
+                    emit(false)
+                    // Wait for shade to be fully expanded
+                    keyguardInteractor.statusBarState.first { it == SHADE_LOCKED }
+                    // ... and then for it to be collapsed
+                    isOnLockscreenWithoutShade.first { it }
+                    emit(true)
+                    // ... and then for the animation to complete
+                    shadeCollapseFadeInComplete.first { it }
+                    shadeCollapseFadeInComplete.value = false
+                }
+            }
+            .stateIn(
+                scope = applicationScope,
+                started = SharingStarted.WhileSubscribed(),
+                initialValue = false,
+            )
+
     /**
      * The container occupies the entire screen, and must be positioned relative to other elements.
      *
@@ -105,41 +153,68 @@ constructor(
      *
      * When the shade is expanding, the position is controlled by... the shade.
      */
-    val position: Flow<SharedNotificationContainerPosition> =
-        isOnLockscreenWithoutShade.flatMapLatest { onLockscreen ->
-            if (onLockscreen) {
-                combine(
-                    keyguardInteractor.sharedNotificationContainerPosition,
-                    configurationBasedDimensions
-                ) { position, config ->
-                    if (config.useSplitShade) {
-                        position.copy(top = 0f)
-                    } else {
-                        position
-                    }
-                }
-            } else {
-                interactor.topPosition.sample(shadeInteractor.qsExpansion, ::Pair).map {
-                    (top, qsExpansion) ->
+    val bounds: StateFlow<NotificationContainerBounds> =
+        combine(
+                isOnLockscreenWithoutShade,
+                keyguardInteractor.notificationContainerBounds,
+                configurationBasedDimensions,
+                interactor.topPosition.sampleCombine(
+                    keyguardTransitionInteractor.isInTransitionToAnyState,
+                    shadeInteractor.qsExpansion,
+                ),
+            ) { onLockscreen, bounds, config, (top, isInTransitionToAnyState, qsExpansion) ->
+                if (onLockscreen) {
+                    bounds.copy(top = bounds.top + config.paddingTop)
+                } else {
                     // When QS expansion > 0, it should directly set the top padding so do not
                     // animate it
-                    val animate = qsExpansion == 0f
-                    keyguardInteractor.sharedNotificationContainerPosition.value.copy(
+                    val animate = qsExpansion == 0f && !isInTransitionToAnyState
+                    keyguardInteractor.notificationContainerBounds.value.copy(
                         top = top,
-                        animate = animate
+                        isAnimated = animate,
                     )
                 }
             }
-        }
+            .stateIn(
+                scope = applicationScope,
+                started = SharingStarted.Lazily,
+                initialValue = NotificationContainerBounds(),
+            )
+
+    val alpha: Flow<Float> =
+        isOnLockscreenWithoutShade
+            .flatMapLatest { isOnLockscreenWithoutShade ->
+                combineTransform(
+                    merge(
+                        occludedToLockscreenTransitionViewModel.lockscreenAlpha,
+                        lockscreenToOccludedTransitionViewModel.lockscreenAlpha,
+                        keyguardInteractor.keyguardAlpha,
+                    ),
+                    shadeCollpaseFadeIn,
+                ) { alpha, shadeCollpaseFadeIn ->
+                    if (isOnLockscreenWithoutShade) {
+                        if (!shadeCollpaseFadeIn) {
+                            emit(alpha)
+                        }
+                    } else {
+                        emit(1f)
+                    }
+                }
+            }
+            .distinctUntilChanged()
 
     /**
      * Under certain scenarios, such as swiping up on the lockscreen, the container will need to be
      * translated as the keyguard fades out.
      */
     val translationY: Flow<Float> =
-        combine(isOnLockscreen, keyguardInteractor.keyguardTranslationY) {
+        combine(
             isOnLockscreen,
-            translationY ->
+            merge(
+                keyguardInteractor.keyguardTranslationY,
+                occludedToLockscreenTransitionViewModel.lockscreenTranslationY,
+            )
+        ) { isOnLockscreen, translationY ->
             if (isOnLockscreen) {
                 translationY
             } else {
@@ -151,24 +226,51 @@ constructor(
      * When on keyguard, there is limited space to display notifications so calculate how many could
      * be shown. Otherwise, there is no limit since the vertical space will be scrollable.
      *
-     * TODO: b/296606746 - Need to rerun logic when notifs change
+     * When expanding or when the user is interacting with the shade, keep the count stable; do not
+     * emit a value.
      */
-    val maxNotifications: Flow<Int> =
-        combine(isOnLockscreen, shadeInteractor.shadeExpansion, position) {
-            onLockscreen,
-            shadeExpansion,
-            positionInfo ->
-            if (onLockscreen && shadeExpansion < 1f) {
-                notificationStackSizeCalculator.computeMaxKeyguardNotifications(
-                    controller.getView(),
-                    positionInfo.bottom - positionInfo.top,
-                    0f, // Vertical space for shelf is already accounted for
-                    controller.getShelfHeight().toFloat(),
-                )
-            } else {
-                -1 // No limit
+    fun getMaxNotifications(calculateSpace: (Float, Boolean) -> Int): Flow<Int> {
+        val showLimitedNotifications = isOnLockscreenWithoutShade
+        val showUnlimitedNotifications =
+            combine(
+                isOnLockscreen,
+                keyguardInteractor.statusBarState,
+            ) { isOnLockscreen, statusBarState ->
+                statusBarState == SHADE_LOCKED || !isOnLockscreen
             }
-        }
+
+        return combineTransform(
+                showLimitedNotifications,
+                showUnlimitedNotifications,
+                shadeInteractor.isUserInteracting,
+                bounds,
+                interactor.notificationStackChanged.onStart { emit(Unit) },
+                interactor.useExtraShelfSpace,
+            ) { flows ->
+                val showLimitedNotifications = flows[0] as Boolean
+                val showUnlimitedNotifications = flows[1] as Boolean
+                val isUserInteracting = flows[2] as Boolean
+                val bounds = flows[3] as NotificationContainerBounds
+                val useExtraShelfSpace = flows[5] as Boolean
+
+                if (!isUserInteracting) {
+                    if (showLimitedNotifications) {
+                        emit(calculateSpace(bounds.bottom - bounds.top, useExtraShelfSpace))
+                    } else if (showUnlimitedNotifications) {
+                        emit(-1)
+                    }
+                }
+            }
+            .distinctUntilChanged()
+    }
+
+    fun notificationStackChanged() {
+        interactor.notificationStackChanged()
+    }
+
+    fun setShadeCollapseFadeInComplete(complete: Boolean) {
+        shadeCollapseFadeInComplete.value = complete
+    }
 
     data class ConfigurationBasedDimensions(
         val marginStart: Int,
@@ -176,5 +278,6 @@ constructor(
         val marginEnd: Int,
         val marginBottom: Int,
         val useSplitShade: Boolean,
+        val paddingTop: Int,
     )
 }
