@@ -22,6 +22,9 @@ import android.os.PowerManager;
 import com.android.server.display.DisplayBrightnessState;
 import com.android.server.display.brightness.BrightnessReason;
 import com.android.server.display.brightness.BrightnessUtils;
+import com.android.server.display.brightness.StrategySelectionNotifyRequest;
+
+import java.io.PrintWriter;
 
 /**
  * Manages the brightness of the display when the system is in the ScreenOff state.
@@ -40,5 +43,19 @@ public class ScreenOffBrightnessStrategy implements DisplayBrightnessStrategy {
     @Override
     public String getName() {
         return "ScreenOffBrightnessStrategy";
+    }
+
+    @Override
+    public void dump(PrintWriter writer) {}
+
+    @Override
+    public void strategySelectionPostProcessor(
+            StrategySelectionNotifyRequest strategySelectionNotifyRequest) {
+        // DO NOTHING
+    }
+
+    @Override
+    public int getReason() {
+        return BrightnessReason.REASON_SCREEN_OFF;
     }
 }

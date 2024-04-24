@@ -168,6 +168,7 @@ class CarrierMergedConnectionRepository(
     override val isEmergencyOnly = MutableStateFlow(false).asStateFlow()
     override val operatorAlphaShort = MutableStateFlow(null).asStateFlow()
     override val isInService = MutableStateFlow(true).asStateFlow()
+    override val isNonTerrestrial = MutableStateFlow(false).asStateFlow()
     override val isGsm = MutableStateFlow(false).asStateFlow()
     override val carrierNetworkChangeActive = MutableStateFlow(false).asStateFlow()
 
@@ -184,6 +185,9 @@ class CarrierMergedConnectionRepository(
      * [MobileConnectionRepositoryImpl].
      */
     override val hasPrioritizedNetworkCapabilities = MutableStateFlow(false).asStateFlow()
+
+    /** Non-applicable to carrier merged connections. */
+    override val satelliteConnectionHysteresisSeconds = MutableStateFlow(0).asStateFlow()
 
     override val dataEnabled: StateFlow<Boolean> = wifiRepository.isWifiEnabled
 

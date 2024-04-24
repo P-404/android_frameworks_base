@@ -167,13 +167,17 @@ public abstract class InputMethodManagerInternal {
 
     /**
      * Indicates that the IME window has re-parented to the new target when the IME control changed.
+     *
+     * @param displayId the display hosting the IME window
      */
-    public abstract void onImeParentChanged();
+    public abstract void onImeParentChanged(int displayId);
 
     /**
-     * Destroys the IME surface.
+     * Destroys the IME surface for the given display.
+     *
+     * @param displayId the display hosting the IME window
      */
-    public abstract void removeImeSurface();
+    public abstract void removeImeSurface(int displayId);
 
     /**
      * Updates the IME visibility, back disposition and show IME picker status for SystemUI.
@@ -229,12 +233,6 @@ public abstract class InputMethodManagerInternal {
      */
     public abstract void onSwitchKeyboardLayoutShortcut(int direction, int displayId,
             IBinder targetWindowToken);
-
-    /**
-     * Returns true if any InputConnection is currently active.
-     * {@hide}
-     */
-    public abstract boolean isAnyInputConnectionActive();
 
     /**
      * Fake implementation of {@link InputMethodManagerInternal}. All the methods do nothing.
@@ -298,11 +296,11 @@ public abstract class InputMethodManagerInternal {
                 }
 
                 @Override
-                public void onImeParentChanged() {
+                public void onImeParentChanged(int displayId) {
                 }
 
                 @Override
-                public void removeImeSurface() {
+                public void removeImeSurface(int displayId) {
                 }
 
                 @Override
@@ -326,11 +324,6 @@ public abstract class InputMethodManagerInternal {
                 @Override
                 public void onSwitchKeyboardLayoutShortcut(int direction, int displayId,
                         IBinder targetWindowToken) {
-                }
-
-                @Override
-                public boolean isAnyInputConnectionActive() {
-                    return false;
                 }
             };
 

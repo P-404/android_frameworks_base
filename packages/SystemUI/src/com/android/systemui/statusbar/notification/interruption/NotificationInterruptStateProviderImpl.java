@@ -191,21 +191,16 @@ public class NotificationInterruptStateProviderImpl implements NotificationInter
     public boolean shouldBubbleUp(NotificationEntry entry) {
         final StatusBarNotification sbn = entry.getSbn();
 
-        if (!canAlertCommon(entry, true)) {
+        if (!canAlertCommon(entry, false)) {
             return false;
         }
 
-        if (!canAlertAwakeCommon(entry, true)) {
+        if (!canAlertAwakeCommon(entry, false)) {
             return false;
         }
 
         if (!entry.canBubble()) {
             mLogger.logNoBubbleNotAllowed(entry);
-            return false;
-        }
-
-        if (entry.getRanking().isSuspended()) {
-            mLogger.logSuspendedAppBubble(entry);
             return false;
         }
 
@@ -359,6 +354,12 @@ public class NotificationInterruptStateProviderImpl implements NotificationInter
         // The device is not provisioned, launch FSI.
         if (!mDeviceProvisionedController.isDeviceProvisioned()) {
             return getDecisionGivenSuppression(FullScreenIntentDecision.FSI_NOT_PROVISIONED,
+                    suppressedByDND);
+        }
+
+        // The current user hasn't completed setup, launch FSI.
+        if (!mDeviceProvisionedController.isCurrentUserSetup()) {
+            return getDecisionGivenSuppression(FullScreenIntentDecision.FSI_USER_SETUP_INCOMPLETE,
                     suppressedByDND);
         }
 
@@ -551,6 +552,13 @@ public class NotificationInterruptStateProviderImpl implements NotificationInter
                 }
                 return false;
             }
+        }
+
+        if (entry.getRanking().isSuspended()) {
+            if (log) {
+                mLogger.logNoAlertingAppSuspended(entry);
+            }
+            return false;
         }
 
         if (mKeyguardNotificationVisibilityProvider.shouldHideNotification(entry)) {
