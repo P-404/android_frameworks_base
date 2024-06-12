@@ -25,7 +25,6 @@ import androidx.wear.compose.material.MaterialTheme
 import com.android.credentialmanager.ui.WearApp
 import com.google.android.horologist.annotations.ExperimentalHorologistApi
 import dagger.hilt.android.AndroidEntryPoint
-import kotlin.system.exitProcess
 
 @AndroidEntryPoint(ComponentActivity::class)
 class CredentialSelectorActivity : Hilt_CredentialSelectorActivity() {
@@ -39,8 +38,8 @@ class CredentialSelectorActivity : Hilt_CredentialSelectorActivity() {
         setContent {
             MaterialTheme {
                 WearApp(
-                    viewModel = viewModel,
-                    onCloseApp = { exitProcess(0) },
+                    flowEngine = viewModel,
+                    onCloseApp = { finish() },
                 )
             }
         }

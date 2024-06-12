@@ -47,6 +47,9 @@ android_test {
         "flag-junit",
         "notification_flags_lib",
         "platform-test-rules",
+        "SettingsLib",
+        "libprotobuf-java-lite",
+        "platformprotoslite",
     ],
 
     libs: [
