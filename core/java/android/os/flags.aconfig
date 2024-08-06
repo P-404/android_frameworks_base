@@ -1,5 +1,6 @@
 package: "android.os"
 container: "system"
+container: "system"
 
 flag {
     name: "android_os_build_vanilla_ice_cream"
@@ -135,6 +136,13 @@ flag {
     description: "Guards use of the ADPF power efficiency API within the platform"
     is_fixed_read_only: true
     bug: "277285195"
+}
+
+flag {
+    name: "adpf_measure_during_input_event_boost"
+    namespace: "game"
+    description: "Guards use of a boost when view measures during input events"
+    bug: "256549451"
 }
 
 flag {
