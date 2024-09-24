@@ -246,10 +246,18 @@ class UserRepositoryImplTest : SysuiTestCase() {
             var selectedUser: SelectedUserModel? = null
             val job = underTest.selectedUser.onEach { selectedUser = it }.launchIn(this)
 
-            setUpUsers(count = 2, selectedIndex = 1)
+        // WHEN the user switch is starting
+        tracker.onBeforeUserSwitching(userId = 1)
 
-            // WHEN the user switch is starting
-            tracker.onBeforeUserSwitching(userId = 1)
+        // THEN the selection status is IN_PROGRESS
+        assertThat(selectedUser!!.selectionStatus)
+            .isEqualTo(SelectionStatus.SELECTION_IN_PROGRESS)
+
+        // WHEN the user is changing
+        tracker.onUserChanging(userId = 1)
+
+        // THEN the selection status is still IN_PROGRESS
+        assertThat(selectedUser!!.selectionStatus).isEqualTo(SelectionStatus.SELECTION_IN_PROGRESS)
 
             // THEN the selection status is IN_PROGRESS
             assertThat(selectedUser!!.selectionStatus)
@@ -265,8 +273,9 @@ class UserRepositoryImplTest : SysuiTestCase() {
             // WHEN the user has finished changing
             tracker.onUserChanged(userId = 1)
 
-            // THEN the selection status is COMPLETE
-            assertThat(selectedUser!!.selectionStatus).isEqualTo(SelectionStatus.SELECTION_COMPLETE)
+        tracker.onBeforeUserSwitching(userId = 0)
+        tracker.onUserChanging(userId = 0)
+        assertThat(selectedUser!!.selectionStatus).isEqualTo(SelectionStatus.SELECTION_IN_PROGRESS)
 
             tracker.onProfileChanged()
             assertThat(selectedUser!!.selectionStatus).isEqualTo(SelectionStatus.SELECTION_COMPLETE)
