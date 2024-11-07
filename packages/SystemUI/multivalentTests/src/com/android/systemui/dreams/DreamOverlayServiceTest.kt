@@ -15,6 +15,7 @@
  */
 package com.android.systemui.dreams
 
+import android.app.WindowConfiguration
 import android.content.ComponentName
 import android.content.Intent
 import android.os.RemoteException
@@ -65,6 +66,8 @@ import com.android.systemui.keyguard.domain.interactor.keyguardInteractor
 import com.android.systemui.keyguard.gesture.domain.gestureInteractor
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.navigationbar.gestural.domain.GestureInteractor
+import com.android.systemui.navigationbar.gestural.domain.TaskInfo
+import com.android.systemui.navigationbar.gestural.domain.TaskMatcher
 import com.android.systemui.testKosmos
 import com.android.systemui.touch.TouchInsetManager
 import com.android.systemui.util.concurrency.FakeExecutor
@@ -83,13 +86,17 @@ import org.mockito.Mock
 import org.mockito.Mockito
 import org.mockito.Mockito.clearInvocations
 import org.mockito.Mockito.isNull
+import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.MockitoAnnotations
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.firstValue
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.spy
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -178,7 +185,7 @@ class DreamOverlayServiceTest : SysuiTestCase() {
                 dreamsComplicationComponent,
                 dreamOverlayComponent,
                 complicationComponent,
-                ambientTouchComponent
+                ambientTouchComponent,
             )
         }
 
@@ -187,7 +194,7 @@ class DreamOverlayServiceTest : SysuiTestCase() {
                 dreamsComplicationComponent,
                 dreamOverlayComponent,
                 complicationComponent,
-                ambientTouchComponent
+                ambientTouchComponent,
             )
         }
     }
@@ -197,7 +204,7 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             com.android.systemui.dreams.complication.dagger.ComplicationComponent.Factory,
         dreamOverlayComponentFactory: DreamOverlayComponent.Factory,
         complicationComponentFactory: ComplicationComponent.Factory,
-        ambientTouchComponentFactory: AmbientTouchComponent.Factory
+        ambientTouchComponentFactory: AmbientTouchComponent.Factory,
     ): EnvironmentComponents {
         val dreamOverlayComponent = mock<DreamOverlayComponent>()
         whenever(dreamOverlayComponent.getDreamOverlayContainerViewController())
@@ -226,7 +233,7 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             .thenReturn(dreamOverlayComponent)
 
         val ambientTouchComponent = mock<AmbientTouchComponent>()
-        whenever(ambientTouchComponentFactory.create(any(), any()))
+        whenever(ambientTouchComponentFactory.create(any(), any(), any()))
             .thenReturn(ambientTouchComponent)
         whenever(ambientTouchComponent.getTouchMonitor()).thenReturn(mTouchMonitor)
 
@@ -234,7 +241,7 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             dreamComplicationComponent,
             dreamOverlayComponent,
             complicationComponent,
-            ambientTouchComponent
+            ambientTouchComponent,
         )
     }
 
@@ -252,7 +259,7 @@ class DreamOverlayServiceTest : SysuiTestCase() {
                 mDreamComplicationComponentFactory,
                 mDreamOverlayComponentFactory,
                 mComplicationComponentFactory,
-                mAmbientTouchComponentFactory
+                mAmbientTouchComponentFactory,
             )
 
         whenever(mDreamOverlayContainerViewController.containerView)
@@ -264,7 +271,7 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             ViewCaptureAwareWindowManager(
                 mWindowManager,
                 mLazyViewCapture,
-                isViewCaptureEnabled = false
+                isViewCaptureEnabled = false,
             )
         mService =
             DreamOverlayService(
@@ -288,7 +295,7 @@ class DreamOverlayServiceTest : SysuiTestCase() {
                 mDreamOverlayCallbackController,
                 kosmos.keyguardInteractor,
                 gestureInteractor,
-                WINDOW_NAME
+                WINDOW_NAME,
             )
     }
 
@@ -315,7 +322,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         verify(mUiEventLogger).log(DreamOverlayService.DreamOverlayEvent.DREAM_OVERLAY_ENTER_START)
@@ -332,7 +340,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         verify(mWindowManager).addView(any(), any())
@@ -351,7 +360,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         verify(mWindowManager).addView(any(), any())
@@ -373,7 +383,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         verify(mDreamOverlayContainerViewController).init()
@@ -391,7 +402,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         verify(mDreamOverlayContainerViewParent).removeView(mDreamOverlayContainerView)
@@ -406,10 +418,52 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            true /*shouldShowComplication*/
+            false /*isPreview*/,
+            true, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         assertThat(mService.shouldShowComplications()).isTrue()
+    }
+
+    @Test
+    fun testDeferredResetRespondsToAnimationEnd() {
+        val client = client
+
+        // Inform the overlay service of dream starting.
+        client.startDream(
+            mWindowParams,
+            mDreamOverlayCallback,
+            DREAM_COMPONENT,
+            false /*isPreview*/,
+            true, /*shouldShowComplication*/
+        )
+        mMainExecutor.runAllReady()
+
+        whenever(mStateController.areExitAnimationsRunning()).thenReturn(true)
+        clearInvocations(mStateController, mTouchMonitor)
+
+        // Starting a dream will cause it to end first.
+        client.startDream(
+            mWindowParams,
+            mDreamOverlayCallback,
+            DREAM_COMPONENT,
+            false /*isPreview*/,
+            true, /*shouldShowComplication*/
+        )
+
+        mMainExecutor.runAllReady()
+
+        verifyNoMoreInteractions(mTouchMonitor)
+
+        val captor = ArgumentCaptor.forClass(DreamOverlayStateController.Callback::class.java)
+        verify(mStateController).addCallback(captor.capture())
+
+        whenever(mStateController.areExitAnimationsRunning()).thenReturn(false)
+
+        captor.firstValue.onStateChanged()
+
+        // Should only be called once since it should be null during the second reset.
+        verify(mTouchMonitor).destroy()
     }
 
     @Test
@@ -421,7 +475,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             LOW_LIGHT_COMPONENT.flattenToString(),
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         assertThat(mService.dreamComponent).isEqualTo(LOW_LIGHT_COMPONENT)
@@ -437,7 +492,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             HOME_CONTROL_PANEL_DREAM_COMPONENT.flattenToString(),
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         assertThat(mService.dreamComponent).isEqualTo(HOME_CONTROL_PANEL_DREAM_COMPONENT)
@@ -453,7 +509,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             LOW_LIGHT_COMPONENT.flattenToString(),
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
 
@@ -487,7 +544,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         // Immediately end the dream.
         client.endDream()
@@ -518,7 +576,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
 
@@ -537,7 +596,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             LOW_LIGHT_COMPONENT.flattenToString(),
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
 
@@ -588,7 +648,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         verify(mWindowManager, Mockito.never()).addView(any(), any())
@@ -611,7 +672,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
 
@@ -631,7 +693,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            true /*shouldShowComplication*/
+            false /*isPreview*/,
+            true, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
 
@@ -649,6 +712,9 @@ class DreamOverlayServiceTest : SysuiTestCase() {
 
         // Verify DreamOverlayContainerViewController is destroyed.
         verify(mDreamOverlayContainerViewController).destroy()
+
+        // DreamOverlay callback receives onWakeUp.
+        verify(mDreamOverlayCallbackController).onWakeUp()
     }
 
     @Test
@@ -660,7 +726,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            true /*shouldShowComplication*/
+            false /*isPreview*/,
+            true, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         mService.onWakeUp()
@@ -683,7 +750,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         val paramsCaptor = ArgumentCaptor.forClass(WindowManager.LayoutParams::class.java)
@@ -708,7 +776,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
                 mWindowParams,
                 mDreamOverlayCallback,
                 DREAM_COMPONENT,
-                false /*shouldShowComplication*/
+                false /*isPreview*/,
+                false, /*shouldShowComplication*/
             )
             mMainExecutor.runAllReady()
 
@@ -733,7 +802,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
                 mWindowParams,
                 mDreamOverlayCallback,
                 DREAM_COMPONENT,
-                false /*shouldShowComplication*/
+                false /*isPreview*/,
+                false, /*shouldShowComplication*/
             )
             // Set communal available, verify that overlay callback is informed.
             kosmos.setCommunalAvailable(true)
@@ -761,7 +831,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            true /*shouldShowComplication*/
+            false /*isPreview*/,
+            true, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
 
@@ -781,7 +852,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            true /*shouldShowComplication*/
+            false /*isPreview*/,
+            true, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
 
@@ -800,7 +872,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            true /*shouldShowComplication*/
+            false /*isPreview*/,
+            true, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
 
@@ -823,14 +896,15 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         assertThat(lifecycleRegistry.mLifecycles)
             .containsExactly(
                 Lifecycle.State.CREATED,
                 Lifecycle.State.STARTED,
-                Lifecycle.State.RESUMED
+                Lifecycle.State.RESUMED,
             )
     }
 
@@ -853,7 +927,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         testScope.runCurrent()
         mMainExecutor.runAllReady()
@@ -869,7 +944,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         mService.onDestroy()
@@ -879,7 +955,7 @@ class DreamOverlayServiceTest : SysuiTestCase() {
                 Lifecycle.State.CREATED,
                 Lifecycle.State.STARTED,
                 Lifecycle.State.RESUMED,
-                Lifecycle.State.DESTROYED
+                Lifecycle.State.DESTROYED,
             )
     }
 
@@ -892,7 +968,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         assertThat(lifecycleRegistry.currentState).isEqualTo(Lifecycle.State.RESUMED)
@@ -923,7 +1000,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         assertThat(lifecycleRegistry.currentState).isEqualTo(Lifecycle.State.RESUMED)
@@ -954,7 +1032,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         assertThat(lifecycleRegistry.currentState).isEqualTo(Lifecycle.State.RESUMED)
@@ -989,7 +1068,8 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         assertThat(lifecycleRegistry.currentState).isEqualTo(Lifecycle.State.RESUMED)
@@ -1015,7 +1095,7 @@ class DreamOverlayServiceTest : SysuiTestCase() {
     }
 
     @Test
-    fun testDreamActivityGesturesBlockedOnStart() {
+    fun testDreamActivityGesturesBlockedWhenDreaming() {
         val client = client
 
         // Inform the overlay service of dream starting.
@@ -1023,36 +1103,112 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
-        val captor = argumentCaptor<ComponentName>()
+
+        val matcherCaptor = argumentCaptor<TaskMatcher>()
         verify(gestureInteractor)
-            .addGestureBlockedActivity(captor.capture(), eq(GestureInteractor.Scope.Global))
-        assertThat(captor.firstValue.packageName)
-            .isEqualTo(ComponentName.unflattenFromString(DREAM_COMPONENT)?.packageName)
-    }
+            .addGestureBlockedMatcher(matcherCaptor.capture(), eq(GestureInteractor.Scope.Global))
+        val matcher = matcherCaptor.firstValue
 
-    @Test
-    fun testDreamActivityGesturesUnblockedOnEnd() {
-        val client = client
-
-        // Inform the overlay service of dream starting.
-        client.startDream(
-            mWindowParams,
-            mDreamOverlayCallback,
-            DREAM_COMPONENT,
-            false /*shouldShowComplication*/
-        )
-        mMainExecutor.runAllReady()
+        val dreamTaskInfo = TaskInfo(mock<ComponentName>(), WindowConfiguration.ACTIVITY_TYPE_DREAM)
+        assertThat(matcher.matches(dreamTaskInfo)).isTrue()
 
         client.endDream()
         mMainExecutor.runAllReady()
-        val captor = argumentCaptor<ComponentName>()
+
         verify(gestureInteractor)
-            .removeGestureBlockedActivity(captor.capture(), eq(GestureInteractor.Scope.Global))
-        assertThat(captor.firstValue.packageName)
-            .isEqualTo(ComponentName.unflattenFromString(DREAM_COMPONENT)?.packageName)
+            .removeGestureBlockedMatcher(eq(matcher), eq(GestureInteractor.Scope.Global))
+    }
+
+    @Test
+    fun testDreamActivityGesturesNotBlockedWhenPreview() {
+        val client = client
+
+        // Inform the overlay service of dream starting.
+        client.startDream(
+            mWindowParams,
+            mDreamOverlayCallback,
+            DREAM_COMPONENT,
+            true /*isPreview*/,
+            false, /*shouldShowComplication*/
+        )
+        mMainExecutor.runAllReady()
+
+        verify(gestureInteractor, never())
+            .addGestureBlockedMatcher(any(), eq(GestureInteractor.Scope.Global))
+    }
+
+    @Test
+    fun testDreamActivityGesturesNotBlockedWhenNotificationShadeShowing() {
+        val client = client
+
+        // Inform the overlay service of dream starting.
+        client.startDream(
+            mWindowParams,
+            mDreamOverlayCallback,
+            DREAM_COMPONENT,
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
+        )
+        mMainExecutor.runAllReady()
+
+        val matcherCaptor = argumentCaptor<TaskMatcher>()
+        verify(gestureInteractor)
+            .addGestureBlockedMatcher(matcherCaptor.capture(), eq(GestureInteractor.Scope.Global))
+        val matcher = matcherCaptor.firstValue
+
+        val dreamTaskInfo = TaskInfo(mock<ComponentName>(), WindowConfiguration.ACTIVITY_TYPE_DREAM)
+        assertThat(matcher.matches(dreamTaskInfo)).isTrue()
+
+        val callbackCaptor = ArgumentCaptor.forClass(KeyguardUpdateMonitorCallback::class.java)
+        verify(mKeyguardUpdateMonitor).registerCallback(callbackCaptor.capture())
+
+        // Notification shade opens.
+        callbackCaptor.value.onShadeExpandedChanged(true)
+        mMainExecutor.runAllReady()
+
+        verify(gestureInteractor)
+            .removeGestureBlockedMatcher(eq(matcher), eq(GestureInteractor.Scope.Global))
+    }
+
+    @Test
+    fun testDreamActivityGesturesNotBlockedDreamEndedBeforeKeyguardStateChanged() {
+        val client = client
+
+        // Inform the overlay service of dream starting.
+        client.startDream(
+            mWindowParams,
+            mDreamOverlayCallback,
+            DREAM_COMPONENT,
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
+        )
+        mMainExecutor.runAllReady()
+
+        val matcherCaptor = argumentCaptor<TaskMatcher>()
+        verify(gestureInteractor)
+            .addGestureBlockedMatcher(matcherCaptor.capture(), eq(GestureInteractor.Scope.Global))
+        val matcher = matcherCaptor.firstValue
+
+        val dreamTaskInfo = TaskInfo(mock<ComponentName>(), WindowConfiguration.ACTIVITY_TYPE_DREAM)
+        assertThat(matcher.matches(dreamTaskInfo)).isTrue()
+
+        client.endDream()
+        mMainExecutor.runAllReady()
+        clearInvocations(gestureInteractor)
+
+        val callbackCaptor = ArgumentCaptor.forClass(KeyguardUpdateMonitorCallback::class.java)
+        verify(mKeyguardUpdateMonitor).registerCallback(callbackCaptor.capture())
+
+        // Notification shade opens.
+        callbackCaptor.value.onShadeExpandedChanged(true)
+        mMainExecutor.runAllReady()
+
+        verify(gestureInteractor)
+            .removeGestureBlockedMatcher(eq(matcher), eq(GestureInteractor.Scope.Global))
     }
 
     @Test
@@ -1061,7 +1217,7 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mDreamComplicationComponentFactory,
             mDreamOverlayComponentFactory,
             mComplicationComponentFactory,
-            mAmbientTouchComponentFactory
+            mAmbientTouchComponentFactory,
         )
 
         mService.onEndDream()
@@ -1070,14 +1226,15 @@ class DreamOverlayServiceTest : SysuiTestCase() {
             mDreamComplicationComponentFactory,
             mDreamOverlayComponentFactory,
             mComplicationComponentFactory,
-            mAmbientTouchComponentFactory
+            mAmbientTouchComponentFactory,
         )
 
         client.startDream(
             mWindowParams,
             mDreamOverlayCallback,
             DREAM_COMPONENT,
-            false /*shouldShowComplication*/
+            false /*isPreview*/,
+            false, /*shouldShowComplication*/
         )
         mMainExecutor.runAllReady()
         environmentComponents.verifyNoMoreInteractions()
