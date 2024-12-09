@@ -441,7 +441,8 @@ public class FocusRequester {
         }
 
         if (focusLoss == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-            if (!MediaFocusControl.ENFORCE_DUCKING) {
+            // Avoid ducking if USB headset is active
+            if (!MediaFocusControl.ENFORCE_DUCKING && mFocusController.isUsbHeadsetActive()) {
                 return false;
             }
 
@@ -464,7 +465,7 @@ public class FocusRequester {
         }
 
         if (focusLoss == AudioManager.AUDIOFOCUS_LOSS) {
-            if (!MediaFocusControl.ENFORCE_FADEOUT_FOR_FOCUS_LOSS) {
+            if (!MediaFocusControl.ENFORCE_FADEOUT_FOR_FOCUS_LOSS && mFocusController.isUsbHeadsetActive()) {
                 return false;
             }
 
