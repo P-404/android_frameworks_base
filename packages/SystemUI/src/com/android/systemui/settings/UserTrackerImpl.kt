@@ -199,7 +199,6 @@ internal constructor(
                     handleBeforeUserSwitching(newUserId)
                     reply?.sendResult(null)
                 }
-
                 override fun onUserSwitching(newUserId: Int, reply: IRemoteCallback?) {
                     isUserSwitching = true
                     if (isBackgroundUserSwitchEnabled) {
@@ -233,9 +232,8 @@ internal constructor(
         setUserIdInternal(newUserId)
 
         notifySubscribers { callback, resultCallback ->
-                callback.onBeforeUserSwitching(newUserId, resultCallback)
-            }
-            .await()
+            callback.onBeforeUserSwitching(newUserId, resultCallback)
+        }.await()
     }
 
     @WorkerThread

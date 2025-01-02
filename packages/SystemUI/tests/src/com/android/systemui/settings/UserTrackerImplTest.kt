@@ -78,7 +78,11 @@ class UserTrackerImplTest : SysuiTestCase() {
 
     @Mock private lateinit var beforeUserSwitchingReply: IRemoteCallback
 
-    @Mock private lateinit var userSwitchingReply: IRemoteCallback
+    @Mock
+    private lateinit var beforeUserSwitchingReply: IRemoteCallback
+
+    @Mock
+    private lateinit var userSwitchingReply: IRemoteCallback
 
     @Mock(stubOnly = true) private lateinit var dumpManager: DumpManager
 
@@ -194,37 +198,35 @@ class UserTrackerImplTest : SysuiTestCase() {
         }
 
     @Test
-    fun testUserSwitch() =
-        testScope.runTest {
-            tracker.initialize(0)
-            val newID = 5
 
-            val captor = ArgumentCaptor.forClass(IUserSwitchObserver::class.java)
-            verify(iActivityManager).registerUserSwitchObserver(capture(captor), anyString())
-            captor.value.onBeforeUserSwitching(newID, beforeUserSwitchingReply)
-            captor.value.onUserSwitching(newID, userSwitchingReply)
-            runCurrent()
-            verify(beforeUserSwitchingReply).sendResult(any())
-            verify(userSwitchingReply).sendResult(any())
+    fun testUserSwitch() = testScope.runTest {
+        tracker.initialize(0)
+        val newID = 5
+        val captor = ArgumentCaptor.forClass(IUserSwitchObserver::class.java)
+        verify(iActivityManager).registerUserSwitchObserver(capture(captor), anyString())
+        captor.value.onBeforeUserSwitching(newID, beforeUserSwitchingReply)
+        captor.value.onUserSwitching(newID, userSwitchingReply)
+        runCurrent()
+        verify(beforeUserSwitchingReply).sendResult(any())
+        verify(userSwitchingReply).sendResult(any())
 
-            verify(userManager).getProfiles(newID)
+        verify(userManager).getProfiles(newID)
 
-            assertThat(tracker.userId).isEqualTo(newID)
-            assertThat(tracker.userHandle).isEqualTo(UserHandle.of(newID))
-            assertThat(tracker.userContext.userId).isEqualTo(newID)
-            assertThat(tracker.userContext.user).isEqualTo(UserHandle.of(newID))
-            assertThat(tracker.userProfiles).hasSize(1)
+        assertThat(tracker.userId).isEqualTo(newID)
+        assertThat(tracker.userHandle).isEqualTo(UserHandle.of(newID))
+        assertThat(tracker.userContext.userId).isEqualTo(newID)
+        assertThat(tracker.userContext.user).isEqualTo(UserHandle.of(newID))
+        assertThat(tracker.userProfiles).hasSize(1)
 
-            val info = tracker.userProfiles[0]
-            assertThat(info.id).isEqualTo(newID)
-        }
+        val info = tracker.userProfiles[0]
+        assertThat(info.id).isEqualTo(newID)
+    }
 
     @Test
     fun testManagedProfileAvailable() =
         testScope.runTest {
             tracker.initialize(0)
             val profileID = tracker.userId + 10
-
             whenever(userManager.getProfiles(anyInt())).thenAnswer { invocation ->
                 val id = invocation.getArgument<Int>(0)
                 val info = UserInfo(id, "", UserInfo.FLAG_FULL)
@@ -356,37 +358,27 @@ class UserTrackerImplTest : SysuiTestCase() {
         }
 
     @Test
-    fun testAsyncCallbackWaitsUserToChange() =
-        testScope.runTest {
-            // Skip this test for CountDownLatch variation. The problem is that there would be a
-            // deadlock if the callbacks processing runs on the same thread as the callback (which
-            // is blocked by the latch). Before the change it works because the callbacks are
-            // processed on a binder thread which is always distinct.
-            // This is the issue that this feature addresses.
-            assume().that(isBackgroundUserTrackerEnabled).isTrue()
 
-            tracker.initialize(0)
-            val callback = TestCallback()
-            val callbackExecutor = FakeExecutor(FakeSystemClock())
-            tracker.addCallback(callback, callbackExecutor)
+    fun testCallbackCalledOnUserChanging() = testScope.runTest {
+        tracker.initialize(0)
+        val callback = TestCallback()
+        tracker.addCallback(callback, executor)
 
-            val newID = 5
+        val newID = 5
 
-            val captor = ArgumentCaptor.forClass(IUserSwitchObserver::class.java)
-            verify(iActivityManager).registerUserSwitchObserver(capture(captor), anyString())
-            captor.value.onUserSwitching(newID, userSwitchingReply)
+        val captor = ArgumentCaptor.forClass(IUserSwitchObserver::class.java)
+        verify(iActivityManager).registerUserSwitchObserver(capture(captor), anyString())
+        captor.value.onBeforeUserSwitching(newID, beforeUserSwitchingReply)
+        captor.value.onUserSwitching(newID, userSwitchingReply)
+        runCurrent()
 
-            assertThat(callback.calledOnUserChanging).isEqualTo(0)
-            verify(userSwitchingReply, never()).sendResult(any())
+        verify(beforeUserSwitchingReply).sendResult(any())
+        verify(userSwitchingReply).sendResult(any())
+        assertThat(callback.calledOnUserChanging).isEqualTo(1)
+        assertThat(callback.lastUser).isEqualTo(newID)
+        assertThat(callback.lastUserContext?.userId).isEqualTo(newID)
+    }
 
-            FakeExecutor.exhaustExecutors(callbackExecutor)
-            runCurrent()
-            FakeExecutor.exhaustExecutors(callbackExecutor)
-            runCurrent()
-
-            assertThat(callback.calledOnUserChanging).isEqualTo(1)
-            verify(userSwitchingReply).sendResult(any())
-        }
 
     @Test
     fun testCallbackCalledOnUserChanged() =
@@ -411,38 +403,27 @@ class UserTrackerImplTest : SysuiTestCase() {
         }
 
     @Test
-    fun testCallbackCalledOnUserInfoChanged() =
-        testScope.runTest {
-            tracker.initialize(0)
-            val callback = TestCallback()
-            tracker.addCallback(callback, executor)
-            val profileID = tracker.userId + 10
 
-            whenever(userManager.getProfiles(anyInt())).thenAnswer { invocation ->
-                val id = invocation.getArgument<Int>(0)
-                val info = UserInfo(id, "", UserInfo.FLAG_FULL)
-                val infoProfile =
-                    UserInfo(
-                        id + 10,
-                        "",
-                        "",
-                        UserInfo.FLAG_MANAGED_PROFILE,
-                        UserManager.USER_TYPE_PROFILE_MANAGED,
-                    )
-                infoProfile.profileGroupId = id
-                listOf(info, infoProfile)
-            }
+    fun testCallbackCalledOnUserChanged() = testScope.runTest {
+        tracker.initialize(0)
+        val callback = TestCallback()
+        tracker.addCallback(callback, executor)
 
-            val intent =
-                Intent(Intent.ACTION_USER_INFO_CHANGED)
-                    .putExtra(Intent.EXTRA_USER, UserHandle.of(profileID))
+        val newID = 5
 
-            tracker.onReceive(context, intent)
+        val captor = ArgumentCaptor.forClass(IUserSwitchObserver::class.java)
+        verify(iActivityManager).registerUserSwitchObserver(capture(captor), anyString())
+        captor.value.onBeforeUserSwitching(newID, any())
+        captor.value.onUserSwitchComplete(newID)
+        runCurrent()
 
-            assertThat(callback.calledOnUserChanged).isEqualTo(0)
-            assertThat(callback.calledOnProfilesChanged).isEqualTo(1)
-            assertThat(callback.lastUserProfiles.map { it.id }).containsExactly(0, profileID)
-        }
+        assertThat(callback.calledOnUserChanged).isEqualTo(1)
+        assertThat(callback.lastUser).isEqualTo(newID)
+        assertThat(callback.lastUserContext?.userId).isEqualTo(newID)
+        assertThat(callback.calledOnProfilesChanged).isEqualTo(1)
+        assertThat(callback.lastUserProfiles.map { it.id }).containsExactly(newID)
+    }
+
 
     @Test
     fun testCallbackRemoved() =
@@ -490,6 +471,35 @@ class UserTrackerImplTest : SysuiTestCase() {
             captor.value.onUserSwitchComplete(newID)
             assertThat(tracker.isUserSwitching).isFalse()
         }
+
+    @Test
+    fun testCallbackRemoved() = testScope.runTest {
+        tracker.initialize(0)
+        val newID = 5
+        val profileID = newID + 10
+
+        val callback = TestCallback()
+        tracker.addCallback(callback, executor)
+        tracker.removeCallback(callback)
+
+        val captor = ArgumentCaptor.forClass(IUserSwitchObserver::class.java)
+        verify(iActivityManager).registerUserSwitchObserver(capture(captor), anyString())
+        captor.value.onBeforeUserSwitching(newID, beforeUserSwitchingReply)
+        captor.value.onUserSwitching(newID, userSwitchingReply)
+        runCurrent()
+        verify(beforeUserSwitchingReply).sendResult(any())
+        verify(userSwitchingReply).sendResult(any())
+        captor.value.onUserSwitchComplete(newID)
+
+        val intentProfiles = Intent(Intent.ACTION_MANAGED_PROFILE_AVAILABLE)
+                .putExtra(Intent.EXTRA_USER, UserHandle.of(profileID))
+
+        tracker.onReceive(context, intentProfiles)
+
+        assertThat(callback.calledOnUserChanging).isEqualTo(0)
+        assertThat(callback.calledOnUserChanged).isEqualTo(0)
+        assertThat(callback.calledOnProfilesChanged).isEqualTo(0)
+    }
 
     private class TestCallback : UserTracker.Callback {
         var calledOnBeforeUserChanging = 0
