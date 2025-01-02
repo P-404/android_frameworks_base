@@ -193,11 +193,11 @@ internal constructor(
     }
 
     private fun registerUserSwitchObserver() {
-        iActivityManager.registerUserSwitchObserver(
-            object : UserSwitchObserver() {
-                override fun onBeforeUserSwitching(newUserId: Int) {
-                    handleBeforeUserSwitching(newUserId)
-                }
+        iActivityManager.registerUserSwitchObserver(object : UserSwitchObserver() {
+            override fun onBeforeUserSwitching(newUserId: Int, reply: IRemoteCallback?) {
+                handleBeforeUserSwitching(newUserId)
+                reply?.sendResult(null)
+            }
 
                 override fun onUserSwitching(newUserId: Int, reply: IRemoteCallback?) {
                     isUserSwitching = true
@@ -235,10 +235,8 @@ internal constructor(
         setUserIdInternal(newUserId)
 
         notifySubscribers { callback, resultCallback ->
-                callback.onBeforeUserSwitching(newUserId)
-                resultCallback.run()
-            }
-            .await()
+            callback.onBeforeUserSwitching(newUserId, resultCallback)
+        }.await()
     }
 
     @WorkerThread
