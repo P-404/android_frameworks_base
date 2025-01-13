@@ -69,6 +69,12 @@
     <!-- Whether key handler sends intent when changing slider position -->
     <java-symbol type="string" name="config_alertSliderIntent" />
 
-    <!-- Power share thresholds -->
+    <!-- PowerShare -->
     <java-symbol type="integer" name="config_defPowerShareThreshold" />
+    <java-symbol type="string" name="battery_share_label" />
+    <java-symbol type="string" name="battery_share_notification_summary" />
+    <java-symbol type="string" name="battery_share_disabled" />
+    <java-symbol type="string" name="battery_share_disabled_power_saver" />
+    <java-symbol type="string" name="battery_share_disabled_low_battery" />
+    <java-symbol type="drawable" name="ic_qs_powershare" />
 </resources>
