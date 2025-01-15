@@ -4215,6 +4215,17 @@ public class Intent implements Parcelable, Cloneable {
     public static final String ACTION_USER_INFO_CHANGED =
             "android.intent.action.USER_INFO_CHANGED";
 
+
+    /**
+     * Broadcast sent to the system when a user's information changes. Carries an extra
+     * {@link #EXTRA_USER_HANDLE} to indicate which user's information changed.
+     * This is only sent to permission protected manifest receivers. It is sent to all users.
+     * @hide
+     */
+    @BroadcastBehavior(includeBackground = true)
+    public static final String ACTION_USER_INFO_CHANGED_BACKGROUND =
+            "android.intent.action.USER_INFO_CHANGED_BACKGROUND";
+
     /**
      * Broadcast sent to the primary user when an associated managed profile is added (the profile
      * was created and is ready to be used). Carries an extra {@link #EXTRA_USER} that specifies
@@ -5460,7 +5471,7 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * Activities that can be safely invoked from a browser must support this
      * category.  For example, if the user is viewing a web page or an e-mail
-     * and clicks on a link in the text, the Intent generated execute that
+     * and clicks on a link in the text, the Intent generated to execute that
      * link will require the BROWSABLE category, so that only activities
      * supporting this category will be considered as possible actions.  By
      * supporting this category, you are promising that there is nothing
@@ -12506,6 +12517,9 @@ public class Intent implements Parcelable, Cloneable {
         if (intent.mExtras != null) {
             intent.mExtras.enableTokenVerification();
         }
+        if (intent.mClipData != null) {
+            intent.mClipData.setTokenVerificationEnabled();
+        }
     };
 
     /** @hide */
@@ -12516,6 +12530,9 @@ public class Intent implements Parcelable, Cloneable {
             // otherwise, the logic to mark missing token would run before
             // mark trusted creator token present.
             mExtras.enableTokenVerification();
+        }
+        if (mClipData != null) {
+            mClipData.setTokenVerificationEnabled();
         }
     }
 
