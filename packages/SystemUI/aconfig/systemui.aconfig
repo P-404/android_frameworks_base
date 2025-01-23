@@ -1769,7 +1769,14 @@ flag {
 flag {
     name: "bouncer_ui_revamp"
     namespace: "systemui"
-    description: "Updates to background (blur), button animations and font changes."
+    description: "Updates to background (blur) for bouncer"
+    bug: "370555003"
+}
+
+flag {
+    name: "bouncer_ui_revamp_2"
+    namespace: "systemui"
+    description: "Updates to button animations and font changes for bouncer, bouncer_ui_revamp will cover only the blur changes."
     bug: "376491880"
 }
 
@@ -1946,4 +1953,14 @@ flag {
     namespace: "systemui"
     description: "Show a rich ongoing notification on the always-on display (depends on ui_rich_ongoing)"
     bug: "369151941"
+}
+
+flag {
+    name: "stabilize_heads_up_group_v2"
+    namespace: "systemui"
+    description: "Stabilize heads up groups in VisualStabilityCoordinator"
+    bug: "357753857"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
 }
