@@ -83,7 +83,7 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
      * set to true so the framework enforces muting media/game itself when the device is ringing
      * or in a call.
      */
-    static final boolean ENFORCE_MUTING_FOR_RING_OR_CALL = true;
+    static final boolean ENFORCE_MUTING_FOR_RING_OR_CALL = false;
 
     /**
      * set to true so the framework enforces fading out apps that lose audio focus in a
