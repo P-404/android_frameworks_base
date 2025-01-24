@@ -212,10 +212,11 @@ class DragDropController {
                     surface = null;
                     mDragState.mPid = callerPid;
                     mDragState.mUid = callerUid;
-                    mDragState.mOriginalAlpha = alpha;
+                    mDragState.mStartDragAlpha = alpha;
                     mDragState.mAnimatedScale = callingWin.mGlobalScale;
                     mDragState.mToken = dragToken;
-                    mDragState.mDisplayContent = displayContent;
+                    mDragState.mStartDragDisplayContent = displayContent;
+                    mDragState.mCurrentDisplayContent = displayContent;
                     mDragState.mData = data;
                     mDragState.mCallingTaskIdToHide = shouldMoveCallingTaskToBack(callingWin,
                             flags);
@@ -273,7 +274,7 @@ class DragDropController {
                     InputManagerGlobal.getInstance().setPointerIcon(
                             PointerIcon.getSystemIcon(
                                     mService.mContext, PointerIcon.TYPE_GRABBING),
-                            mDragState.mDisplayContent.getDisplayId(), touchDeviceId,
+                            mDragState.mCurrentDisplayContent.getDisplayId(), touchDeviceId,
                             touchPointerId, mDragState.getInputToken());
                 }
                 // remember the thumb offsets for later
@@ -286,10 +287,11 @@ class DragDropController {
                 }
 
                 final SurfaceControl.Transaction transaction = mDragState.mTransaction;
-                transaction.setAlpha(surfaceControl, mDragState.mOriginalAlpha);
+                transaction.setAlpha(surfaceControl, mDragState.mStartDragAlpha);
                 transaction.show(surfaceControl);
                 displayContent.reparentToOverlay(transaction, surfaceControl);
-                mDragState.updateDragSurfaceLocked(true, touchX, touchY);
+                mDragState.updateDragSurfaceLocked(true /* keepHandling */,
+                        displayContent.getDisplayId(), touchX, touchY);
                 if (SHOW_LIGHT_TRANSACTIONS) {
                     Slog.i(TAG_WM, "<<< CLOSE TRANSACTION performDrag");
                 }
@@ -483,10 +485,11 @@ class DragDropController {
      * Handles motion events.
      * @param keepHandling Whether if the drag operation is continuing or this is the last motion
      *          event.
+     * @param displayId id of the display the X,Y coordinate is n.
      * @param newX X coordinate value in dp in the screen coordinate
      * @param newY Y coordinate value in dp in the screen coordinate
      */
-    void handleMotionEvent(boolean keepHandling, float newX, float newY) {
+    void handleMotionEvent(boolean keepHandling, int displayId, float newX, float newY) {
         synchronized (mService.mGlobalLock) {
             if (!dragDropActiveLocked()) {
                 // The drag has ended but the clean-up message has not been processed by
@@ -495,7 +498,7 @@ class DragDropController {
                 return;
             }
 
-            mDragState.updateDragSurfaceLocked(keepHandling, newX, newY);
+            mDragState.updateDragSurfaceLocked(keepHandling, displayId, newX, newY);
         }
     }
 

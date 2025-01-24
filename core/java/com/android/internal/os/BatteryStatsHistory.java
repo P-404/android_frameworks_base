@@ -19,6 +19,7 @@ package com.android.internal.os;
 import static android.os.BatteryStats.HistoryItem.EVENT_FLAG_FINISH;
 import static android.os.BatteryStats.HistoryItem.EVENT_FLAG_START;
 import static android.os.BatteryStats.HistoryItem.EVENT_STATE_CHANGE;
+import static android.os.Trace.TRACE_TAG_SYSTEM_SERVER;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -215,6 +216,7 @@ public class BatteryStatsHistory {
     private final ArraySet<PowerStats.Descriptor> mWrittenPowerStatsDescriptors = new ArraySet<>();
     private byte mLastHistoryStepLevel = 0;
     private boolean mMutable = true;
+    private int mIteratorCookie;
     private final BatteryStatsHistory mWritableHistory;
 
     private static class BatteryHistoryFile implements Comparable<BatteryHistoryFile> {
@@ -250,23 +252,22 @@ public class BatteryStatsHistory {
     private static class BatteryHistoryDirectory {
         private final File mDirectory;
         private final MonotonicClock mMonotonicClock;
-        private int mMaxHistoryFiles;
+        private int mMaxHistorySize;
         private final List<BatteryHistoryFile> mHistoryFiles = new ArrayList<>();
         private final ReentrantLock mLock = new ReentrantLock();
         private boolean mCleanupNeeded;
 
-        BatteryHistoryDirectory(File directory, MonotonicClock monotonicClock,
-                int maxHistoryFiles) {
+        BatteryHistoryDirectory(File directory, MonotonicClock monotonicClock, int maxHistorySize) {
             mDirectory = directory;
             mMonotonicClock = monotonicClock;
-            mMaxHistoryFiles = maxHistoryFiles;
-            if (mMaxHistoryFiles == 0) {
-                Slog.wtf(TAG, "mMaxHistoryFiles should not be zero when writing history");
+            mMaxHistorySize = maxHistorySize;
+            if (mMaxHistorySize == 0) {
+                Slog.w(TAG, "mMaxHistorySize should not be zero when writing history");
             }
         }
 
-        void setMaxHistoryFiles(int maxHistoryFiles) {
-            mMaxHistoryFiles = maxHistoryFiles;
+        void setMaxHistorySize(int maxHistorySize) {
+            mMaxHistorySize = maxHistorySize;
             cleanup();
         }
 
@@ -290,6 +291,7 @@ public class BatteryStatsHistory {
         }
 
         void load() {
+            Trace.asyncTraceBegin(TRACE_TAG_SYSTEM_SERVER, "BatteryStatsHistory.load", 0);
             mDirectory.mkdirs();
             if (!mDirectory.exists()) {
                 Slog.wtf(TAG, "HistoryDir does not exist:" + mDirectory.getPath());
@@ -326,8 +328,11 @@ public class BatteryStatsHistory {
                         }
                     } finally {
                         unlock();
+                        Trace.asyncTraceEnd(TRACE_TAG_SYSTEM_SERVER, "BatteryStatsHistory.load", 0);
                     }
                 });
+            } else {
+                Trace.asyncTraceEnd(TRACE_TAG_SYSTEM_SERVER, "BatteryStatsHistory.load", 0);
             }
         }
 
@@ -419,6 +424,7 @@ public class BatteryStatsHistory {
         }
 
         void writeToParcel(Parcel out, boolean useBlobs) {
+            Trace.traceBegin(TRACE_TAG_SYSTEM_SERVER, "BatteryStatsHistory.writeToParcel");
             lock();
             try {
                 final long start = SystemClock.uptimeMillis();
@@ -444,6 +450,7 @@ public class BatteryStatsHistory {
                 }
             } finally {
                 unlock();
+                Trace.traceEnd(TRACE_TAG_SYSTEM_SERVER);
             }
         }
 
@@ -483,33 +490,39 @@ public class BatteryStatsHistory {
         }
 
         private void cleanup() {
-            if (mDirectory == null) {
-                return;
-            }
-
-            if (!tryLock()) {
-                mCleanupNeeded = true;
-                return;
-            }
-
-            mCleanupNeeded = false;
+            Trace.traceBegin(TRACE_TAG_SYSTEM_SERVER, "BatteryStatsHistory.cleanup");
             try {
-                // if free disk space is less than 100MB, delete oldest history file.
-                if (!hasFreeDiskSpace(mDirectory)) {
-                    BatteryHistoryFile oldest = mHistoryFiles.remove(0);
-                    oldest.atomicFile.delete();
+                if (mDirectory == null) {
+                    return;
                 }
 
-                // if there are more history files than allowed, delete oldest history files.
-                // mMaxHistoryFiles comes from Constants.MAX_HISTORY_FILES and
-                // can be updated by DeviceConfig at run time.
-                while (mHistoryFiles.size() > mMaxHistoryFiles) {
-                    BatteryHistoryFile oldest = mHistoryFiles.get(0);
-                    oldest.atomicFile.delete();
-                    mHistoryFiles.remove(0);
+                if (!tryLock()) {
+                    mCleanupNeeded = true;
+                    return;
+                }
+
+                mCleanupNeeded = false;
+                try {
+                    // if free disk space is less than 100MB, delete oldest history file.
+                    if (!hasFreeDiskSpace(mDirectory)) {
+                        BatteryHistoryFile oldest = mHistoryFiles.remove(0);
+                        oldest.atomicFile.delete();
+                    }
+
+                    // if there is more history stored than allowed, delete oldest history files.
+                    int size = getSize();
+                    while (size > mMaxHistorySize) {
+                        BatteryHistoryFile oldest = mHistoryFiles.get(0);
+                        int length = (int) oldest.atomicFile.getBaseFile().length();
+                        oldest.atomicFile.delete();
+                        mHistoryFiles.remove(0);
+                        size -= length;
+                    }
+                } finally {
+                    unlock();
                 }
             } finally {
-                unlock();
+                Trace.traceEnd(TRACE_TAG_SYSTEM_SERVER);
             }
         }
     }
@@ -595,19 +608,19 @@ public class BatteryStatsHistory {
      * Constructor
      *
      * @param systemDir            typically /data/system
-     * @param maxHistoryFiles      the largest number of history buffer files to keep
+     * @param maxHistorySize       the largest amount of battery history to keep on disk
      * @param maxHistoryBufferSize the most amount of RAM to used for buffering of history steps
      */
     public BatteryStatsHistory(Parcel historyBuffer, File systemDir,
-            int maxHistoryFiles, int maxHistoryBufferSize,
+            int maxHistorySize, int maxHistoryBufferSize,
             HistoryStepDetailsCalculator stepDetailsCalculator, Clock clock,
             MonotonicClock monotonicClock, TraceDelegate tracer, EventLogger eventLogger) {
-        this(historyBuffer, systemDir, maxHistoryFiles, maxHistoryBufferSize, stepDetailsCalculator,
+        this(historyBuffer, systemDir, maxHistorySize, maxHistoryBufferSize, stepDetailsCalculator,
                 clock, monotonicClock, tracer, eventLogger, null);
     }
 
     private BatteryStatsHistory(@Nullable Parcel historyBuffer, @Nullable File systemDir,
-            int maxHistoryFiles, int maxHistoryBufferSize,
+            int maxHistorySize, int maxHistoryBufferSize,
             @NonNull HistoryStepDetailsCalculator stepDetailsCalculator, @NonNull Clock clock,
             @NonNull MonotonicClock monotonicClock, @NonNull TraceDelegate tracer,
             @NonNull EventLogger eventLogger, @Nullable BatteryStatsHistory writableHistory) {
@@ -634,7 +647,7 @@ public class BatteryStatsHistory {
             mHistoryDir = writableHistory.mHistoryDir;
         } else if (systemDir != null) {
             mHistoryDir = new BatteryHistoryDirectory(new File(systemDir, HISTORY_DIR),
-                    monotonicClock, maxHistoryFiles);
+                    monotonicClock, maxHistorySize);
             mHistoryDir.load();
             BatteryHistoryFile activeFile = mHistoryDir.getLastFile();
             if (activeFile == null) {
@@ -690,11 +703,11 @@ public class BatteryStatsHistory {
     }
 
     /**
-     * Changes the maximum number of history files to be kept.
+     * Changes the maximum amount of history to be kept on disk.
      */
-    public void setMaxHistoryFiles(int maxHistoryFiles) {
+    public void setMaxHistorySize(int maxHistorySize) {
         if (mHistoryDir != null) {
-            mHistoryDir.setMaxHistoryFiles(maxHistoryFiles);
+            mHistoryDir.setMaxHistorySize(maxHistorySize);
         }
     }
 
@@ -710,13 +723,18 @@ public class BatteryStatsHistory {
      * in the system directory, so it is not safe while actively writing history.
      */
     public BatteryStatsHistory copy() {
-        synchronized (this) {
-            // Make a copy of battery history to avoid concurrent modification.
-            Parcel historyBufferCopy = Parcel.obtain();
-            historyBufferCopy.appendFrom(mHistoryBuffer, 0, mHistoryBuffer.dataSize());
+        Trace.traceBegin(TRACE_TAG_SYSTEM_SERVER, "BatteryStatsHistory.copy");
+        try {
+            synchronized (this) {
+                // Make a copy of battery history to avoid concurrent modification.
+                Parcel historyBufferCopy = Parcel.obtain();
+                historyBufferCopy.appendFrom(mHistoryBuffer, 0, mHistoryBuffer.dataSize());
 
-            return new BatteryStatsHistory(historyBufferCopy, mSystemDir, 0, 0, null, null, null,
-                    null, mEventLogger, this);
+                return new BatteryStatsHistory(historyBufferCopy, mSystemDir, 0, 0, null, null,
+                        null, null, mEventLogger, this);
+            }
+        } finally {
+            Trace.traceEnd(TRACE_TAG_SYSTEM_SERVER);
         }
     }
 
@@ -826,7 +844,7 @@ public class BatteryStatsHistory {
      */
     @NonNull
     public BatteryStatsHistoryIterator iterate(long startTimeMs, long endTimeMs) {
-        if (mMutable) {
+        if (mMutable || mIteratorCookie != 0) {
             return copy().iterate(startTimeMs, endTimeMs);
         }
 
@@ -837,7 +855,12 @@ public class BatteryStatsHistory {
         mCurrentParcel = null;
         mCurrentParcelEnd = 0;
         mParcelIndex = 0;
-        return new BatteryStatsHistoryIterator(this, startTimeMs, endTimeMs);
+        BatteryStatsHistoryIterator iterator = new BatteryStatsHistoryIterator(
+                this, startTimeMs, endTimeMs);
+        mIteratorCookie = System.identityHashCode(iterator);
+        Trace.asyncTraceBegin(TRACE_TAG_SYSTEM_SERVER, "BatteryStatsHistory.iterate",
+                mIteratorCookie);
+        return iterator;
     }
 
     /**
@@ -848,6 +871,9 @@ public class BatteryStatsHistory {
         if (mHistoryDir != null) {
             mHistoryDir.unlock();
         }
+        Trace.asyncTraceEnd(TRACE_TAG_SYSTEM_SERVER, "BatteryStatsHistory.iterate",
+                mIteratorCookie);
+        mIteratorCookie = 0;
     }
 
     /**
@@ -949,28 +975,33 @@ public class BatteryStatsHistory {
      * @return true if success, false otherwise.
      */
     public boolean readFileToParcel(Parcel out, AtomicFile file) {
-        byte[] raw = null;
+        Trace.traceBegin(TRACE_TAG_SYSTEM_SERVER, "BatteryStatsHistory.read");
         try {
-            final long start = SystemClock.uptimeMillis();
-            raw = file.readFully();
-            if (DEBUG) {
-                Slog.d(TAG, "readFileToParcel:" + file.getBaseFile().getPath()
-                        + " duration ms:" + (SystemClock.uptimeMillis() - start));
+            byte[] raw = null;
+            try {
+                final long start = SystemClock.uptimeMillis();
+                raw = file.readFully();
+                if (DEBUG) {
+                    Slog.d(TAG, "readFileToParcel:" + file.getBaseFile().getPath()
+                            + " duration ms:" + (SystemClock.uptimeMillis() - start));
+                }
+            } catch (Exception e) {
+                Slog.e(TAG, "Error reading file " + file.getBaseFile().getPath(), e);
+                return false;
             }
-        } catch (Exception e) {
-            Slog.e(TAG, "Error reading file " + file.getBaseFile().getPath(), e);
-            return false;
+            out.unmarshall(raw, 0, raw.length);
+            out.setDataPosition(0);
+            if (!verifyVersion(out)) {
+                return false;
+            }
+            // skip monotonic time field.
+            out.readLong();
+            // skip monotonic size field
+            out.readLong();
+            return true;
+        } finally {
+            Trace.traceEnd(TRACE_TAG_SYSTEM_SERVER);
         }
-        out.unmarshall(raw, 0, raw.length);
-        out.setDataPosition(0);
-        if (!verifyVersion(out)) {
-            return false;
-        }
-        // skip monotonic time field.
-        out.readLong();
-        // skip monotonic size field
-        out.readLong();
-        return true;
     }
 
     /**
@@ -1172,6 +1203,13 @@ public class BatteryStatsHistory {
     @VisibleForTesting
     public AtomicFile getActiveFile() {
         return mActiveFile;
+    }
+
+    /**
+     * Returns the maximum storage size allocated to battery history.
+     */
+    public int getMaxHistorySize() {
+        return mHistoryDir.mMaxHistorySize;
     }
 
     /**

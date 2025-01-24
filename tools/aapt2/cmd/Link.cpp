@@ -1574,7 +1574,10 @@ class Linker {
   // If the file path ends with .flata, .jar, .jack, or .zip the file is treated
   // as ZIP archive and the files within are merged individually.
   // Otherwise the file is processed on its own.
-  bool MergePath(const std::string& path, bool override) {
+  bool MergePath(std::string path, bool override) {
+    if (path.size() > 2 && util::StartsWith(path, "'") && util::EndsWith(path, "'")) {
+      path = path.substr(1, path.size() - 2);
+    }
     if (util::EndsWith(path, ".flata") || util::EndsWith(path, ".jar") ||
         util::EndsWith(path, ".jack") || util::EndsWith(path, ".zip")) {
       return MergeArchive(path, override);
@@ -2500,9 +2503,6 @@ int LinkCommand::Action(const std::vector<std::string>& args) {
         ->Error(android::DiagMessage()
                 << "the --merge-only flag can be only used when building a static library");
     return 1;
-  }
-  if (options_.use_sparse_encoding) {
-    options_.table_flattener_options.sparse_entries = SparseEntriesMode::Enabled;
   }
 
   // The default build type.

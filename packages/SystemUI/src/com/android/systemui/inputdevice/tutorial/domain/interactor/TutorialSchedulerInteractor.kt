@@ -18,25 +18,34 @@ package com.android.systemui.inputdevice.tutorial.domain.interactor
 
 import android.os.SystemProperties
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.inputdevice.tutorial.InputDeviceTutorialLogger
 import com.android.systemui.inputdevice.tutorial.data.repository.DeviceType
 import com.android.systemui.inputdevice.tutorial.data.repository.DeviceType.KEYBOARD
 import com.android.systemui.inputdevice.tutorial.data.repository.DeviceType.TOUCHPAD
 import com.android.systemui.inputdevice.tutorial.data.repository.TutorialSchedulerRepository
+import com.android.systemui.inputdevice.tutorial.domain.interactor.TutorialSchedulerInteractor.Companion.LAUNCH_DELAY
 import com.android.systemui.keyboard.data.repository.KeyboardRepository
+import com.android.systemui.statusbar.commandline.Command
+import com.android.systemui.statusbar.commandline.CommandRegistry
 import com.android.systemui.touchpad.data.repository.TouchpadRepository
+import java.io.PrintWriter
 import java.time.Duration
 import java.time.Instant
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.toKotlinDuration
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /**
  * When the first time a keyboard or touchpad is connected, wait for [LAUNCH_DELAY], and as soon as
@@ -50,7 +59,13 @@ constructor(
     touchpadRepository: TouchpadRepository,
     private val repo: TutorialSchedulerRepository,
     private val logger: InputDeviceTutorialLogger,
+    commandRegistry: CommandRegistry,
+    @Background private val backgroundScope: CoroutineScope,
 ) {
+    init {
+        commandRegistry.registerCommand(COMMAND) { TutorialCommand() }
+    }
+
     private val isAnyDeviceConnected =
         mapOf(
             KEYBOARD to keyboardRepository.isAnyKeyboardConnected,
@@ -58,14 +73,14 @@ constructor(
         )
 
     private val touchpadScheduleFlow = flow {
-        if (!repo.isLaunched(TOUCHPAD)) {
+        if (!repo.isNotified(TOUCHPAD)) {
             schedule(TOUCHPAD)
             emit(TOUCHPAD)
         }
     }
 
     private val keyboardScheduleFlow = flow {
-        if (!repo.isLaunched(KEYBOARD)) {
+        if (!repo.isNotified(KEYBOARD)) {
             schedule(KEYBOARD)
             emit(KEYBOARD)
         }
@@ -76,9 +91,9 @@ constructor(
             logger.d("Waiting for $deviceType to connect")
             waitForDeviceConnection(deviceType)
             logger.logDeviceFirstConnection(deviceType)
-            repo.updateFirstConnectionTime(deviceType, Instant.now())
+            repo.setFirstConnectionTime(deviceType, Instant.now())
         }
-        val remainingTime = remainingTime(start = repo.firstConnectionTime(deviceType)!!)
+        val remainingTime = remainingTime(start = repo.getFirstConnectionTime(deviceType)!!)
         logger.d("Tutorial is scheduled in ${remainingTime.inWholeSeconds} seconds")
         delay(remainingTime)
         waitForDeviceConnection(deviceType)
@@ -87,16 +102,18 @@ constructor(
     private suspend fun waitForDeviceConnection(deviceType: DeviceType) =
         isAnyDeviceConnected[deviceType]!!.filter { it }.first()
 
+    // Only for testing notifications. This should behave independently from scheduling
+    val commandTutorials = MutableStateFlow(TutorialType.NONE)
+
     // Merging two flows ensures that tutorial is launched consecutively to avoid race condition
     val tutorials: Flow<TutorialType> =
         merge(touchpadScheduleFlow, keyboardScheduleFlow).map {
             val tutorialType = resolveTutorialType(it)
 
-            // TODO: notifying time is not oobe launching time - move these updates into oobe
             if (tutorialType == TutorialType.KEYBOARD || tutorialType == TutorialType.BOTH)
-                repo.updateLaunchTime(KEYBOARD, Instant.now())
+                repo.setNotifiedTime(KEYBOARD, Instant.now())
             if (tutorialType == TutorialType.TOUCHPAD || tutorialType == TutorialType.BOTH)
-                repo.updateLaunchTime(TOUCHPAD, Instant.now())
+                repo.setNotifiedTime(TOUCHPAD, Instant.now())
 
             logger.logTutorialLaunched(tutorialType)
             tutorialType
@@ -106,10 +123,10 @@ constructor(
         // Resolve the type of tutorial depending on which device are connected when the tutorial is
         // launched. E.g. when the keyboard is connected for [LAUNCH_DELAY], both keyboard and
         // touchpad are connected, we launch the tutorial for both.
-        if (repo.isLaunched(deviceType)) return TutorialType.NONE
+        if (repo.isNotified(deviceType)) return TutorialType.NONE
         val otherDevice = if (deviceType == KEYBOARD) TOUCHPAD else KEYBOARD
         val isOtherDeviceConnected = isAnyDeviceConnected[otherDevice]!!.first()
-        if (!repo.isLaunched(otherDevice) && isOtherDeviceConnected) return TutorialType.BOTH
+        if (!repo.isNotified(otherDevice) && isOtherDeviceConnected) return TutorialType.BOTH
         return if (deviceType == KEYBOARD) TutorialType.KEYBOARD else TutorialType.TOUCHPAD
     }
 
@@ -118,8 +135,69 @@ constructor(
         return LAUNCH_DELAY.minus(elapsed).toKotlinDuration()
     }
 
+    fun updateLaunchInfo(tutorialType: TutorialType) {
+        backgroundScope.launch {
+            if (tutorialType == TutorialType.KEYBOARD || tutorialType == TutorialType.BOTH)
+                repo.setScheduledTutorialLaunchTime(KEYBOARD, Instant.now())
+            if (tutorialType == TutorialType.TOUCHPAD || tutorialType == TutorialType.BOTH)
+                repo.setScheduledTutorialLaunchTime(TOUCHPAD, Instant.now())
+        }
+    }
+
+    inner class TutorialCommand : Command {
+        override fun execute(pw: PrintWriter, args: List<String>) {
+            if (args.isEmpty()) {
+                help(pw)
+                return
+            }
+            when (args[0]) {
+                "clear" ->
+                    runBlocking {
+                        repo.clear()
+                        pw.println("Tutorial scheduler reset")
+                    }
+                "info" ->
+                    runBlocking {
+                        pw.println(
+                            "Keyboard connect time = ${repo.getFirstConnectionTime(KEYBOARD)}"
+                        )
+                        pw.println("         notified = ${repo.isNotified(KEYBOARD)}")
+                        pw.println(
+                            "         launch time = ${repo.getScheduledTutorialLaunchTime(KEYBOARD)}"
+                        )
+                        pw.println(
+                            "Touchpad connect time = ${repo.getFirstConnectionTime(TOUCHPAD)}"
+                        )
+                        pw.println("         notified = ${repo.isNotified(TOUCHPAD)}")
+                        pw.println(
+                            "         launch time = ${repo.getScheduledTutorialLaunchTime(TOUCHPAD)}"
+                        )
+                    }
+                "notify" -> {
+                    if (args.size != 2) help(pw)
+                    when (args[1]) {
+                        "keyboard" -> commandTutorials.value = TutorialType.KEYBOARD
+                        "touchpad" -> commandTutorials.value = TutorialType.TOUCHPAD
+                        "both" -> commandTutorials.value = TutorialType.BOTH
+                        else -> help(pw)
+                    }
+                }
+                else -> help(pw)
+            }
+        }
+
+        override fun help(pw: PrintWriter) {
+            pw.println("Usage: adb shell cmd statusbar $COMMAND <command>")
+            pw.println("Available commands:")
+            pw.println("  clear")
+            pw.println("  info")
+            pw.println("  notify [keyboard|touchpad|both]")
+        }
+    }
+
     companion object {
         const val TAG = "TutorialSchedulerInteractor"
+        const val COMMAND = "peripheral_tutorial"
         private val DEFAULT_LAUNCH_DELAY_SEC = 72.hours.inWholeSeconds
         private val LAUNCH_DELAY: Duration
             get() =
