@@ -42,6 +42,7 @@ import android.util.SparseArray;
 import com.android.internal.annotations.GuardedBy;
 
 import java.util.Collection;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -372,27 +373,12 @@ public class ContextHubEndpointBroker extends IContextHubEndpoint.Stub
 
     /* package */ void onEndpointSessionOpenRequest(
             int sessionId, HubEndpointInfo initiator, String serviceDescriptor) {
-        if (!hasEndpointPermissions(initiator)) {
-            halCloseEndpointSessionNoThrow(sessionId, Reason.PERMISSION_DENIED);
-            return;
-        }
-
-        synchronized (mOpenSessionLock) {
-            if (hasSessionId(sessionId)) {
-                Log.e(TAG, "Existing session in onEndpointSessionOpenRequest: id=" + sessionId);
-                halCloseEndpointSessionNoThrow(sessionId, Reason.UNSPECIFIED);
-                return;
-            }
-            mSessionInfoMap.put(sessionId, new SessionInfo(initiator, true));
-        }
-
-        boolean success =
-                invokeCallback(
-                        (consumer) ->
-                                consumer.onSessionOpenRequest(
-                                        sessionId, initiator, serviceDescriptor));
-        if (!success) {
-            cleanupSessionResources(sessionId);
+        Optional<Byte> error =
+                onEndpointSessionOpenRequestInternal(sessionId, initiator, serviceDescriptor);
+        if (error.isPresent()) {
+            halCloseEndpointSessionNoThrow(sessionId, error.get());
+            onCloseEndpointSession(sessionId, error.get());
+            // Resource cleanup is done in onCloseEndpointSession
         }
     }
 
@@ -437,6 +423,32 @@ public class ContextHubEndpointBroker extends IContextHubEndpoint.Stub
         synchronized (mOpenSessionLock) {
             return mSessionInfoMap.contains(sessionId);
         }
+    }
+
+    private Optional<Byte> onEndpointSessionOpenRequestInternal(
+            int sessionId, HubEndpointInfo initiator, String serviceDescriptor) {
+        if (!hasEndpointPermissions(initiator)) {
+            Log.e(
+                    TAG,
+                    "onEndpointSessionOpenRequest: "
+                            + initiator
+                            + " doesn't have permission for "
+                            + mEndpointInfo);
+            return Optional.of(Reason.PERMISSION_DENIED);
+        }
+
+        synchronized (mOpenSessionLock) {
+            if (hasSessionId(sessionId)) {
+                Log.e(TAG, "Existing session in onEndpointSessionOpenRequest: id=" + sessionId);
+                return Optional.of(Reason.UNSPECIFIED);
+            }
+            mSessionInfoMap.put(sessionId, new SessionInfo(initiator, true));
+        }
+
+        boolean success = invokeCallback(
+                (consumer) ->
+                        consumer.onSessionOpenRequest(sessionId, initiator, serviceDescriptor));
+        return success ? Optional.empty() : Optional.of(Reason.UNSPECIFIED);
     }
 
     private byte onMessageReceivedInternal(int sessionId, HubMessage message) {

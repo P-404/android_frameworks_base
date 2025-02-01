@@ -28,6 +28,7 @@ import android.annotation.Nullable;
 import android.app.Notification;
 import android.app.PendingIntent;
 import android.app.Person;
+import android.app.TaskInfo;
 import android.content.Context;
 import android.content.Intent;
 import android.content.LocusId;
@@ -55,8 +56,10 @@ import com.android.wm.shell.bubbles.bar.BubbleBarExpandedView;
 import com.android.wm.shell.bubbles.bar.BubbleBarLayerView;
 import com.android.wm.shell.shared.annotations.ShellBackgroundThread;
 import com.android.wm.shell.shared.annotations.ShellMainThread;
+import com.android.wm.shell.shared.bubbles.BubbleAnythingFlagHelper;
 import com.android.wm.shell.shared.bubbles.BubbleInfo;
 import com.android.wm.shell.shared.bubbles.ParcelableFlyoutMessage;
+import com.android.wm.shell.taskview.TaskView;
 
 import java.io.PrintWriter;
 import java.util.List;
@@ -69,11 +72,17 @@ import java.util.concurrent.Executor;
 public class Bubble implements BubbleViewProvider {
     private static final String TAG = "Bubble";
 
-    /** A string suffix used in app bubbles' {@link #mKey}. */
+    /** A string prefix used in app bubbles' {@link #mKey}. */
     public static final String KEY_APP_BUBBLE = "key_app_bubble";
+
+    /** A string prefix used in note bubbles' {@link #mKey}. */
+    public static final String KEY_NOTE_BUBBLE = "key_note_bubble";
 
     /** Whether the bubble is an app bubble. */
     private final boolean mIsAppBubble;
+
+    /** Whether the bubble is a notetaking bubble. */
+    private final boolean mIsNoteBubble;
 
     private final String mKey;
     @Nullable
@@ -204,6 +213,13 @@ public class Bubble implements BubbleViewProvider {
     private Intent mAppIntent;
 
     /**
+     * Set while preparing a transition for animation. Several steps are needed before animation
+     * starts, so this is used to detect and route associated events to the coordinating transition.
+     */
+    @Nullable
+    private BubbleTransitions.BubbleTransition mPreparingTransition;
+
+    /**
      * Create a bubble with limited information based on given {@link ShortcutInfo}.
      * Note: Currently this is only being used when the bubble is persisted to disk.
      */
@@ -235,6 +251,7 @@ public class Bubble implements BubbleViewProvider {
         mTaskId = taskId;
         mBubbleMetadataFlagListener = listener;
         mIsAppBubble = false;
+        mIsNoteBubble = false;
     }
 
     private Bubble(
@@ -242,6 +259,7 @@ public class Bubble implements BubbleViewProvider {
             UserHandle user,
             @Nullable Icon icon,
             boolean isAppBubble,
+            boolean isNoteBubble,
             String key,
             @ShellMainThread Executor mainExecutor,
             @ShellBackgroundThread Executor bgExecutor) {
@@ -251,6 +269,7 @@ public class Bubble implements BubbleViewProvider {
         mUser = user;
         mIcon = icon;
         mIsAppBubble = isAppBubble;
+        mIsNoteBubble = isNoteBubble;
         mKey = key;
         mShowBubbleUpdateDot = false;
         mMainExecutor = mainExecutor;
@@ -269,6 +288,7 @@ public class Bubble implements BubbleViewProvider {
         mUser = info.getUserHandle();
         mIcon = info.getIcon();
         mIsAppBubble = false;
+        mIsNoteBubble = false;
         mKey = getBubbleKeyForShortcut(info);
         mShowBubbleUpdateDot = false;
         mMainExecutor = mainExecutor;
@@ -280,6 +300,42 @@ public class Bubble implements BubbleViewProvider {
         mShortcutInfo = info;
     }
 
+    private Bubble(
+            TaskInfo task,
+            UserHandle user,
+            @Nullable Icon icon,
+            String key,
+            @ShellMainThread Executor mainExecutor,
+            @ShellBackgroundThread Executor bgExecutor) {
+        mGroupKey = null;
+        mLocusId = null;
+        mFlags = 0;
+        mUser = user;
+        mIcon = icon;
+        mIsAppBubble = true;
+        mIsNoteBubble = false;
+        mKey = key;
+        mShowBubbleUpdateDot = false;
+        mMainExecutor = mainExecutor;
+        mBgExecutor = bgExecutor;
+        mTaskId = task.taskId;
+        mAppIntent = null;
+        mDesiredHeight = Integer.MAX_VALUE;
+        mPackageName = task.baseActivity.getPackageName();
+    }
+
+    /** Creates a notetaking bubble. */
+    public static Bubble createNotesBubble(Intent intent, UserHandle user, @Nullable Icon icon,
+            @ShellMainThread Executor mainExecutor, @ShellBackgroundThread Executor bgExecutor) {
+        return new Bubble(intent,
+                user,
+                icon,
+                /* isAppBubble= */ true,
+                /* isNoteBubble= */ true,
+                /* key= */ getNoteBubbleKeyForApp(intent.getPackage(), user),
+                mainExecutor, bgExecutor);
+    }
+
     /** Creates an app bubble. */
     public static Bubble createAppBubble(Intent intent, UserHandle user, @Nullable Icon icon,
             @ShellMainThread Executor mainExecutor, @ShellBackgroundThread Executor bgExecutor) {
@@ -287,7 +343,18 @@ public class Bubble implements BubbleViewProvider {
                 user,
                 icon,
                 /* isAppBubble= */ true,
+                /* isNoteBubble= */ false,
                 /* key= */ getAppBubbleKeyForApp(intent.getPackage(), user),
+                mainExecutor, bgExecutor);
+    }
+
+    /** Creates a task bubble. */
+    public static Bubble createTaskBubble(TaskInfo info, UserHandle user, @Nullable Icon icon,
+            @ShellMainThread Executor mainExecutor, @ShellBackgroundThread Executor bgExecutor) {
+        return new Bubble(info,
+                user,
+                icon,
+                getAppBubbleKeyForTask(info),
                 mainExecutor, bgExecutor);
     }
 
@@ -309,11 +376,30 @@ public class Bubble implements BubbleViewProvider {
     }
 
     /**
+     * Returns the key for a note bubble from an app with package name, {@code packageName} on an
+     * Android user, {@code user}.
+     */
+    public static String getNoteBubbleKeyForApp(String packageName, UserHandle user) {
+        Objects.requireNonNull(packageName);
+        Objects.requireNonNull(user);
+        return KEY_NOTE_BUBBLE + ":" + user.getIdentifier()  + ":" + packageName;
+    }
+
+    /**
      * Returns the key for a shortcut bubble using {@code packageName}, {@code user}, and the
      * {@code shortcutInfo} id.
      */
     public static String getBubbleKeyForShortcut(ShortcutInfo info) {
         return info.getPackage() + ":" + info.getUserId() + ":" + info.getId();
+    }
+
+    /**
+     * Returns the key for an app bubble from an app with package name, {@code packageName} on an
+     * Android user, {@code user}.
+     */
+    public static String getAppBubbleKeyForTask(TaskInfo taskInfo) {
+        Objects.requireNonNull(taskInfo);
+        return KEY_APP_BUBBLE + ":" + taskInfo.taskId;
     }
 
     @VisibleForTesting(visibility = PRIVATE)
@@ -322,6 +408,7 @@ public class Bubble implements BubbleViewProvider {
             final Bubbles.PendingIntentCanceledListener intentCancelListener,
             @ShellMainThread Executor mainExecutor, @ShellBackgroundThread Executor bgExecutor) {
         mIsAppBubble = false;
+        mIsNoteBubble = false;
         mKey = entry.getKey();
         mGroupKey = entry.getGroupKey();
         mLocusId = entry.getLocusId();
@@ -469,6 +556,10 @@ public class Bubble implements BubbleViewProvider {
         return mBubbleTaskView;
     }
 
+    public TaskView getTaskView() {
+        return mBubbleTaskView.getTaskView();
+    }
+
     /**
      * @return the ShortcutInfo id if it exists, or the metadata shortcut id otherwise.
      */
@@ -484,6 +575,10 @@ public class Bubble implements BubbleViewProvider {
 
     boolean hasMetadataShortcutId() {
         return (mMetadataShortcutId != null && !mMetadataShortcutId.isEmpty());
+    }
+
+    public BubbleTransitions.BubbleTransition getPreparingTransition() {
+        return mPreparingTransition;
     }
 
     /**
@@ -512,7 +607,8 @@ public class Bubble implements BubbleViewProvider {
         mIntentActive = false;
     }
 
-    private void cleanupTaskView() {
+    /** Cleans-up the taskview associated with this bubble (possibly removing the task from wm) */
+    public void cleanupTaskView() {
         if (mBubbleTaskView != null) {
             mBubbleTaskView.cleanup();
             mBubbleTaskView = null;
@@ -533,7 +629,7 @@ public class Bubble implements BubbleViewProvider {
      * <p>If we're switching between bar and floating modes, pass {@code false} on
      * {@code cleanupTaskView} to avoid recreating it in the new mode.
      */
-    void cleanupViews(boolean cleanupTaskView) {
+    public void cleanupViews(boolean cleanupTaskView) {
         cleanupExpandedView(cleanupTaskView);
         mIconView = null;
     }
@@ -553,6 +649,13 @@ public class Bubble implements BubbleViewProvider {
     @VisibleForTesting
     void setInflateSynchronously(boolean inflateSynchronously) {
         mInflateSynchronously = inflateSynchronously;
+    }
+
+    /**
+     * Sets the current bubble-transition that is coordinating a change in this bubble.
+     */
+    void setPreparingTransition(BubbleTransitions.BubbleTransition transit) {
+        mPreparingTransition = transit;
     }
 
     /**
@@ -1025,7 +1128,7 @@ public class Bubble implements BubbleViewProvider {
      * intent for an app. In this case we don't show a badge on the icon.
      */
     public boolean isAppLaunchIntent() {
-        if (Flags.enableBubbleAnything() && mAppIntent != null) {
+        if (BubbleAnythingFlagHelper.enableCreateAnyBubble() && mAppIntent != null) {
             return mAppIntent.hasCategory("android.intent.category.LAUNCHER");
         }
         return false;
@@ -1053,10 +1156,17 @@ public class Bubble implements BubbleViewProvider {
     }
 
     /**
-     * Returns whether this bubble is from an app versus a notification.
+     * Returns whether this bubble is from an app (as well as notetaking) versus a notification.
      */
     public boolean isAppBubble() {
         return mIsAppBubble;
+    }
+
+    /**
+     * Returns whether this bubble is specific from the notetaking API.
+     */
+    public boolean isNoteBubble() {
+        return mIsNoteBubble;
     }
 
     /** Creates open app settings intent */

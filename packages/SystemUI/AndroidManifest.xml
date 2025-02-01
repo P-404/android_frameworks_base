@@ -392,6 +392,9 @@
     <!-- To be able to decipher default applications for certain roles in shortcut helper -->
     <uses-permission android:name="android.permission.MANAGE_DEFAULT_APPLICATIONS" />
 
+    <!-- To be able to set unrestricted system gesture exclusion rects -->
+    <uses-permission android:name="android.permission.SET_UNRESTRICTED_GESTURE_EXCLUSION"/>
+
     <protected-broadcast android:name="com.android.settingslib.action.REGISTER_SLICE_RECEIVER" />
     <protected-broadcast android:name="com.android.settingslib.action.UNREGISTER_SLICE_RECEIVER" />
     <protected-broadcast android:name="com.android.settings.flashlight.action.FLASHLIGHT_CHANGED" />
@@ -548,10 +551,13 @@
                 android:exported="true" />
 
         <service android:name=".wallpapers.GradientColorWallpaper"
-            android:featureFlag="android.app.enable_connected_displays_wallpaper"
             android:singleUser="true"
             android:permission="android.permission.BIND_WALLPAPER"
-            android:exported="true" />
+            android:exported="true">
+            <meta-data android:name="android.service.wallpaper"
+                android:resource="@xml/gradient_color_wallpaper">
+            </meta-data>
+        </service>
 
         <activity android:name=".tuner.TunerActivity"
                   android:enabled="false"
@@ -1165,5 +1171,16 @@
             android:exported="false"
             />
 
+	<service
+            android:name="com.google.android.systemui.lowlightclock.LowLightClockDreamService"
+            android:enabled="false"
+            android:exported="false"
+            android:directBootAware="true"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

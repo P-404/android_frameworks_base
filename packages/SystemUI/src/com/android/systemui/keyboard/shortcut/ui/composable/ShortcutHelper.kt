@@ -116,6 +116,7 @@ import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.util.fastForEachIndexed
 import com.android.compose.modifiers.thenIf
 import com.android.compose.ui.graphics.painter.rememberDrawablePainter
+import com.android.systemui.keyboard.shortcut.shared.model.Shortcut as ShortcutModel
 import com.android.systemui.keyboard.shortcut.shared.model.ShortcutCategoryType
 import com.android.systemui.keyboard.shortcut.shared.model.ShortcutCommand
 import com.android.systemui.keyboard.shortcut.shared.model.ShortcutCustomizationRequestInfo
@@ -127,7 +128,6 @@ import com.android.systemui.keyboard.shortcut.ui.model.ShortcutCategoryUi
 import com.android.systemui.keyboard.shortcut.ui.model.ShortcutsUiState
 import com.android.systemui.res.R
 import kotlinx.coroutines.delay
-import com.android.systemui.keyboard.shortcut.shared.model.Shortcut as ShortcutModel
 
 @Composable
 fun ShortcutHelper(
@@ -451,9 +451,9 @@ private fun CustomizationButtonsContainer(
 @Composable
 private fun ResetButton(onClick: () -> Unit) {
     ShortcutHelperButton(
+        modifier = Modifier.heightIn(40.dp),
         onClick = onClick,
         color = Color.Transparent,
-        width = 99.dp,
         iconSource = IconSource(imageVector = Icons.Default.Refresh),
         text = stringResource(id = R.string.shortcut_helper_reset_button_text),
         contentColor = MaterialTheme.colorScheme.primary,
@@ -464,9 +464,9 @@ private fun ResetButton(onClick: () -> Unit) {
 @Composable
 private fun CustomizeButton(onClick: () -> Unit) {
     ShortcutHelperButton(
+        modifier = Modifier.heightIn(40.dp),
         onClick = onClick,
         color = MaterialTheme.colorScheme.secondaryContainer,
-        width = 133.dp,
         iconSource = IconSource(imageVector = Icons.Default.Tune),
         text = stringResource(id = R.string.shortcut_helper_customize_button_text),
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -476,9 +476,9 @@ private fun CustomizeButton(onClick: () -> Unit) {
 @Composable
 private fun DoneButton(onClick: () -> Unit) {
     ShortcutHelperButton(
+        modifier = Modifier.heightIn(40.dp),
         onClick = onClick,
         color = MaterialTheme.colorScheme.primary,
-        width = 69.dp,
         text = stringResource(R.string.shortcut_helper_done_button_text),
         contentColor = MaterialTheme.colorScheme.onPrimary,
     )
@@ -702,8 +702,10 @@ private fun ShortcutKeyCombinations(
             }
             ShortcutCommandContainer(showBackground = command.isCustom) { ShortcutCommand(command) }
         }
-        if (isCustomizing) {
-            Spacer(modifier = Modifier.width(16.dp))
+
+        if (isCustomizing) Spacer(modifier = Modifier.width(16.dp))
+
+        AnimatedVisibility(visible = isCustomizing) {
             if (shortcut.containsCustomShortcutCommands) {
                 DeleteShortcutButton(onDeleteShortcutRequested)
             } else {
@@ -716,42 +718,32 @@ private fun ShortcutKeyCombinations(
 @Composable
 private fun AddShortcutButton(onClick: () -> Unit) {
     ShortcutHelperButton(
-        modifier =
-            Modifier.border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outline,
-                shape = CircleShape,
-            ),
+        modifier = Modifier.size(32.dp),
         onClick = onClick,
         color = Color.Transparent,
-        width = 32.dp,
-        height = 32.dp,
         iconSource = IconSource(imageVector = Icons.Default.Add),
         contentColor = MaterialTheme.colorScheme.primary,
         contentPaddingVertical = 0.dp,
         contentPaddingHorizontal = 0.dp,
         contentDescription = stringResource(R.string.shortcut_helper_add_shortcut_button_label),
+        shape = CircleShape,
+        border = BorderStroke(width = 1.dp, color = MaterialTheme.colorScheme.outline),
     )
 }
 
 @Composable
 private fun DeleteShortcutButton(onClick: () -> Unit) {
     ShortcutHelperButton(
-        modifier =
-            Modifier.border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outline,
-                shape = CircleShape,
-            ),
+        modifier = Modifier.size(32.dp),
         onClick = onClick,
         color = Color.Transparent,
-        width = 32.dp,
-        height = 32.dp,
         iconSource = IconSource(imageVector = Icons.Default.DeleteOutline),
         contentColor = MaterialTheme.colorScheme.primary,
         contentPaddingVertical = 0.dp,
         contentPaddingHorizontal = 0.dp,
         contentDescription = stringResource(R.string.shortcut_helper_delete_shortcut_button_label),
+        shape = CircleShape,
+        border = BorderStroke(width = 1.dp, color = MaterialTheme.colorScheme.outline),
     )
 }
 

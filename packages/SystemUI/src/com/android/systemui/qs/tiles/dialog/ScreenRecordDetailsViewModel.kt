@@ -16,30 +16,14 @@
 
 package com.android.systemui.qs.tiles.dialog
 
-import android.view.LayoutInflater
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.android.systemui.plugins.qs.TileDetailsViewModel
-import com.android.systemui.res.R
+import com.android.systemui.screenrecord.RecordingController
 
 /** The view model used for the screen record details view in the Quick Settings */
-class ScreenRecordDetailsViewModel() : TileDetailsViewModel() {
-    @Composable
-    override fun GetContentView() {
-        // TODO(b/378514312): Finish implementing this function.
-        AndroidView(
-            modifier = Modifier.fillMaxWidth().heightIn(max = VIEW_MAX_HEIGHT),
-            factory = { context ->
-                // Inflate with the existing dialog xml layout
-                LayoutInflater.from(context).inflate(R.layout.screen_share_dialog, null)
-            },
-        )
-    }
+class ScreenRecordDetailsViewModel(
+    val recordingController: RecordingController,
+    val onStartRecordingClicked: Runnable,
+) : TileDetailsViewModel() {
 
     override fun clickOnSettingsButton() {
         // No settings button in this tile.
@@ -53,9 +37,5 @@ class ScreenRecordDetailsViewModel() : TileDetailsViewModel() {
     override fun getSubTitle(): String {
         // No sub-title in this tile.
         return ""
-    }
-
-    companion object {
-        private val VIEW_MAX_HEIGHT: Dp = 320.dp
     }
 }

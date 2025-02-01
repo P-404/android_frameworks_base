@@ -39,9 +39,9 @@ class AppCompatController {
     @NonNull
     private final AppCompatOverrides mAppCompatOverrides;
     @NonNull
-    private final AppCompatDeviceStateQuery mAppCompatDeviceStateQuery;
+    private final AppCompatDeviceStateQuery mDeviceStateQuery;
     @NonNull
-    private final AppCompatLetterboxPolicy mAppCompatLetterboxPolicy;
+    private final AppCompatLetterboxPolicy mLetterboxPolicy;
     @NonNull
     private final AppCompatSizeCompatModePolicy mSizeCompatModePolicy;
 
@@ -50,17 +50,17 @@ class AppCompatController {
         final PackageManager packageManager = wmService.mContext.getPackageManager();
         final OptPropFactory optPropBuilder = new OptPropFactory(packageManager,
                 activityRecord.packageName);
-        mAppCompatDeviceStateQuery = new AppCompatDeviceStateQuery(activityRecord);
+        mDeviceStateQuery = new AppCompatDeviceStateQuery(activityRecord);
         mTransparentPolicy = new TransparentPolicy(activityRecord,
                 wmService.mAppCompatConfiguration);
         mAppCompatOverrides = new AppCompatOverrides(activityRecord, packageManager,
-                wmService.mAppCompatConfiguration, optPropBuilder, mAppCompatDeviceStateQuery);
+                wmService.mAppCompatConfiguration, optPropBuilder, mDeviceStateQuery);
         mOrientationPolicy = new AppCompatOrientationPolicy(activityRecord, mAppCompatOverrides);
         mAspectRatioPolicy = new AppCompatAspectRatioPolicy(activityRecord,
                 mTransparentPolicy, mAppCompatOverrides);
         mReachabilityPolicy = new AppCompatReachabilityPolicy(activityRecord,
                 wmService.mAppCompatConfiguration);
-        mAppCompatLetterboxPolicy = new AppCompatLetterboxPolicy(activityRecord,
+        mLetterboxPolicy = new AppCompatLetterboxPolicy(activityRecord,
                 wmService.mAppCompatConfiguration);
         mDesktopAspectRatioPolicy = new DesktopAppCompatAspectRatioPolicy(activityRecord,
                 mAppCompatOverrides, mTransparentPolicy, wmService.mAppCompatConfiguration);
@@ -94,8 +94,8 @@ class AppCompatController {
     }
 
     @NonNull
-    AppCompatCameraOverrides getAppCompatCameraOverrides() {
-        return mAppCompatOverrides.getAppCompatCameraOverrides();
+    AppCompatCameraOverrides getCameraOverrides() {
+        return mAppCompatOverrides.getCameraOverrides();
     }
 
     @NonNull
@@ -114,8 +114,8 @@ class AppCompatController {
     }
 
     @NonNull
-    AppCompatLetterboxPolicy getAppCompatLetterboxPolicy() {
-        return mAppCompatLetterboxPolicy;
+    AppCompatLetterboxPolicy getLetterboxPolicy() {
+        return mLetterboxPolicy;
     }
 
     @NonNull
@@ -129,13 +129,13 @@ class AppCompatController {
     }
 
     @NonNull
-    AppCompatDeviceStateQuery getAppCompatDeviceStateQuery() {
-        return mAppCompatDeviceStateQuery;
+    AppCompatDeviceStateQuery getDeviceStateQuery() {
+        return mDeviceStateQuery;
     }
 
     @NonNull
-    AppCompatLetterboxOverrides getAppCompatLetterboxOverrides() {
-        return mAppCompatOverrides.getAppCompatLetterboxOverrides();
+    AppCompatLetterboxOverrides getLetterboxOverrides() {
+        return mAppCompatOverrides.getLetterboxOverrides();
     }
 
     @NonNull
@@ -145,7 +145,7 @@ class AppCompatController {
 
     void dump(@NonNull PrintWriter pw, @NonNull String prefix) {
         getTransparentPolicy().dump(pw, prefix);
-        getAppCompatLetterboxPolicy().dump(pw, prefix);
+        getLetterboxPolicy().dump(pw, prefix);
         getSizeCompatModePolicy().dump(pw, prefix);
     }
 

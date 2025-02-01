@@ -49,6 +49,7 @@ import android.annotation.UserIdInt;
 import android.app.ActivityManager;
 import android.app.ActivityManagerInternal;
 import android.app.KeyguardManager;
+import android.app.PropertyInvalidatedCache;
 import android.content.Context;
 import android.content.pm.PackageManagerInternal;
 import android.content.pm.UserInfo;
@@ -140,6 +141,7 @@ public final class UserManagerServiceTest {
             .spyStatic(ActivityManager.class)
             .mockStatic(Settings.Global.class)
             .mockStatic(Settings.Secure.class)
+            .mockStatic(Resources.class)
             .build();
 
     @Rule public final SetFlagsRule mSetFlagsRule = new SetFlagsRule(
@@ -181,8 +183,8 @@ public final class UserManagerServiceTest {
         MockitoAnnotations.initMocks(this);
         mSpiedContext = spy(mRealContext);
 
-        // Called when WatchedUserStates is constructed
-        doNothing().when(() -> UserManager.invalidateIsUserUnlockedCache());
+        // Disable binder caches in this process.
+        PropertyInvalidatedCache.disableForTestMode();
 
         // Called when creating new users
         when(mDeviceStorageMonitorInternal.isMemoryLow()).thenReturn(false);
@@ -201,6 +203,7 @@ public final class UserManagerServiceTest {
         doReturn(0)
                 .when(mSpyResources)
                 .getInteger(com.android.internal.R.integer.config_hsumBootStrategy);
+        doReturn(mSpyResources).when(() -> Resources.getSystem());
 
         // Must construct UserManagerService in the UiThread
         mTestDir = new File(mRealContext.getDataDir(), "umstest");

@@ -18,6 +18,7 @@ package android.media.quality;
 
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
@@ -35,6 +36,8 @@ import androidx.annotation.RequiresPermission;
 
 import com.android.internal.util.Preconditions;
 
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -48,7 +51,6 @@ import java.util.function.Consumer;
 @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW)
 @SystemService(Context.MEDIA_QUALITY_SERVICE)
 public final class MediaQualityManager {
-    // TODO: unhide the APIs for api review
     private static final String TAG = "MediaQualityManager";
 
     private final IMediaQualityManager mService;
@@ -74,6 +76,39 @@ public final class MediaQualityManager {
      */
     public static final String OPTION_INCLUDE_PARAMETERS = "include_parameters";
 
+    /** @hide */
+    @Retention(RetentionPolicy.SOURCE)
+    @IntDef({AMBIENT_BACKLIGHT_EVENT_ENABLED, AMBIENT_BACKLIGHT_EVENT_DISABLED,
+            AMBIENT_BACKLIGHT_EVENT_METADATA,
+            AMBIENT_BACKLIGHT_EVENT_INTERRUPTED})
+    public @interface AmbientBacklightEventTypes {}
+
+    /**
+     * Event type for ambient backlight events. The ambient backlight is enabled.
+     * @hide
+     */
+    public static final int AMBIENT_BACKLIGHT_EVENT_ENABLED = 1;
+
+    /**
+     * Event type for ambient backlight events. The ambient backlight is disabled.
+     * @hide
+     */
+    public static final int AMBIENT_BACKLIGHT_EVENT_DISABLED = 2;
+
+    /**
+     * Event type for ambient backlight events. The ambient backlight metadata is
+     * available.
+     * @hide
+     */
+    public static final int AMBIENT_BACKLIGHT_EVENT_METADATA = 3;
+
+    /**
+     * Event type for ambient backlight events. The ambient backlight event is
+     * preempted by another application.
+     * @hide
+     */
+    public static final int AMBIENT_BACKLIGHT_EVENT_INTERRUPTED = 4;
+
 
     /**
      * @hide
@@ -87,7 +122,6 @@ public final class MediaQualityManager {
             public void onPictureProfileAdded(String profileId, PictureProfile profile) {
                 synchronized (mPpLock) {
                     for (PictureProfileCallbackRecord record : mPpCallbackRecords) {
-                        // TODO: filter callback record
                         record.postPictureProfileAdded(profileId, profile);
                     }
                 }
@@ -96,7 +130,6 @@ public final class MediaQualityManager {
             public void onPictureProfileUpdated(String profileId, PictureProfile profile) {
                 synchronized (mPpLock) {
                     for (PictureProfileCallbackRecord record : mPpCallbackRecords) {
-                        // TODO: filter callback record
                         record.postPictureProfileUpdated(profileId, profile);
                     }
                 }
@@ -105,7 +138,6 @@ public final class MediaQualityManager {
             public void onPictureProfileRemoved(String profileId, PictureProfile profile) {
                 synchronized (mPpLock) {
                     for (PictureProfileCallbackRecord record : mPpCallbackRecords) {
-                        // TODO: filter callback record
                         record.postPictureProfileRemoved(profileId, profile);
                     }
                 }
@@ -115,7 +147,6 @@ public final class MediaQualityManager {
                     String profileId, List<ParameterCapability> caps) {
                 synchronized (mPpLock) {
                     for (PictureProfileCallbackRecord record : mPpCallbackRecords) {
-                        // TODO: filter callback record
                         record.postParameterCapabilitiesChanged(profileId, caps);
                     }
                 }
@@ -124,7 +155,6 @@ public final class MediaQualityManager {
             public void onError(String profileId, int err) {
                 synchronized (mPpLock) {
                     for (PictureProfileCallbackRecord record : mPpCallbackRecords) {
-                        // TODO: filter callback record
                         record.postError(profileId, err);
                     }
                 }
@@ -135,7 +165,6 @@ public final class MediaQualityManager {
             public void onSoundProfileAdded(String profileId, SoundProfile profile) {
                 synchronized (mSpLock) {
                     for (SoundProfileCallbackRecord record : mSpCallbackRecords) {
-                        // TODO: filter callback record
                         record.postSoundProfileAdded(profileId, profile);
                     }
                 }
@@ -144,7 +173,6 @@ public final class MediaQualityManager {
             public void onSoundProfileUpdated(String profileId, SoundProfile profile) {
                 synchronized (mSpLock) {
                     for (SoundProfileCallbackRecord record : mSpCallbackRecords) {
-                        // TODO: filter callback record
                         record.postSoundProfileUpdated(profileId, profile);
                     }
                 }
@@ -153,7 +181,6 @@ public final class MediaQualityManager {
             public void onSoundProfileRemoved(String profileId, SoundProfile profile) {
                 synchronized (mSpLock) {
                     for (SoundProfileCallbackRecord record : mSpCallbackRecords) {
-                        // TODO: filter callback record
                         record.postSoundProfileRemoved(profileId, profile);
                     }
                 }
@@ -163,7 +190,6 @@ public final class MediaQualityManager {
                     String profileId, List<ParameterCapability> caps) {
                 synchronized (mSpLock) {
                     for (SoundProfileCallbackRecord record : mSpCallbackRecords) {
-                        // TODO: filter callback record
                         record.postParameterCapabilitiesChanged(profileId, caps);
                     }
                 }
@@ -172,7 +198,6 @@ public final class MediaQualityManager {
             public void onError(String profileId, int err) {
                 synchronized (mSpLock) {
                     for (SoundProfileCallbackRecord record : mSpCallbackRecords) {
-                        // TODO: filter callback record
                         record.postError(profileId, err);
                     }
                 }

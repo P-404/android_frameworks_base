@@ -150,6 +150,13 @@ flag {
 }
 
 flag {
+     name: "app_zygote_retry_start"
+     namespace: "arc_next"
+     description: "Guard the new added retry logic in app zygote."
+     bug: "361799815"
+}
+
+flag {
     name: "battery_part_status_api"
     is_exported: true
     namespace: "phoenix"
@@ -188,6 +195,13 @@ flag {
     description: "Feature flag for adding CPU/GPU headroom API"
     bug: "346604998"
     is_exported: true
+}
+
+flag {
+     name: "disable_madvise_artfile_default"
+     namespace: "system_performance"
+     description: "Disables madvise of .art files by default during app start."
+     bug: "382110550"
 }
 
 flag {

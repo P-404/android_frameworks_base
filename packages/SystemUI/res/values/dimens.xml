@@ -254,9 +254,6 @@
     <!-- Reference width used when validating notification layouts -->
     <dimen name="notification_validation_reference_width">320dp</dimen>
 
-    <!-- Increased height of a small notification in the status bar -->
-    <dimen name="notification_min_height_increased">146dp</dimen>
-
     <!-- Height of a small notification in the status bar which was used before android N -->
     <dimen name="notification_min_height_legacy">64dp</dimen>
 
@@ -269,6 +266,9 @@
     <!-- Height of a large notification in the status bar -->
     <dimen name="notification_max_height">358dp</dimen>
 
+    <!-- Height of a large promoted ongoing notification in the status bar -->
+    <dimen name="notification_max_height_for_promoted_ongoing">272dp</dimen>
+
     <!-- Height of a heads up notification in the status bar for legacy custom views -->
     <dimen name="notification_max_heads_up_height_legacy">128dp</dimen>
 
@@ -280,9 +280,6 @@
 
     <!-- Height of a heads up notification in the status bar -->
     <dimen name="notification_max_heads_up_height">136dp</dimen>
-
-    <!-- Height of a heads up notification in the status bar -->
-    <dimen name="notification_max_heads_up_height_increased">188dp</dimen>
 
     <!-- Side padding on the side of notifications -->
     <dimen name="notification_side_paddings">16dp</dimen>
@@ -1128,6 +1125,7 @@
     <dimen name="smart_reply_button_corner_radius">8dp</dimen>
     <dimen name="smart_action_button_icon_size">18dp</dimen>
     <dimen name="smart_action_button_icon_padding">8dp</dimen>
+    <dimen name="smart_action_button_outline_stroke_width">2dp</dimen>
 
     <!-- A reasonable upper bound for the height of the smart reply button. The measuring code
             needs to start with a guess for the maximum size. Currently two-line smart reply buttons
@@ -1616,6 +1614,18 @@
     <!-- GLANCEABLE_HUB -> DREAMING transition: Amount to shift dream overlay on entering -->
     <dimen name="hub_to_dreaming_transition_dream_overlay_translation_x">824dp</dimen>
 
+    <!-- Low light clock -->
+    <!-- The text size of the low light clock is intentionally defined in dp to avoid scaling -->
+    <dimen name="low_light_clock_text_size">260dp</dimen>
+    <dimen name="low_light_clock_charging_text_size">14sp</dimen>
+    <dimen name="low_light_clock_charging_text_min_height">48dp</dimen>
+    <integer name="low_light_clock_charging_text_font_weight">500</integer>
+
+    <dimen name="low_light_clock_translate_animation_offset">40dp</dimen>
+    <integer name="low_light_clock_translate_animation_duration_ms">1167</integer>
+    <integer name="low_light_clock_alpha_animation_in_start_delay_ms">233</integer>
+    <integer name="low_light_clock_alpha_animation_duration_ms">250</integer>
+
     <!-- Distance that the full shade transition takes in order for media to fully transition to
          the shade -->
     <dimen name="lockscreen_shade_media_transition_distance">120dp</dimen>
@@ -2062,6 +2072,8 @@
     <dimen name="dream_overlay_status_bar_ambient_text_shadow_dy">0.5dp</dimen>
     <dimen name="dream_overlay_status_bar_ambient_text_shadow_radius">3dp</dimen>
     <dimen name="dream_overlay_icon_inset_dimen">0dp</dimen>
+    <dimen name="dream_overlay_icon_shadow_radius">1dp</dimen>
+    <dimen name="dream_overlay_icon_ambient_shadow_radius">2dp</dimen>
 
     <!-- Default device corner radius, used for assist UI -->
     <dimen name="config_rounded_mask_size">0px</dimen>
@@ -2138,4 +2150,8 @@
     <dimen name="volume_panel_slice_vertical_padding">8dp</dimen>
     <dimen name="volume_panel_slice_horizontal_padding">24dp</dimen>
     <!-- Volume end -->
+
+    <!-- Gradient color wallpaper start -->
+    <dimen name="gradient_color_wallpaper_center_offset">128dp</dimen>
+    <!-- Gradient color wallpaper end -->
 </resources>

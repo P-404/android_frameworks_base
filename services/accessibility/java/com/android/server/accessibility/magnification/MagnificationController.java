@@ -36,6 +36,8 @@ import android.graphics.PointF;
 import android.graphics.Rect;
 import android.graphics.Region;
 import android.hardware.display.DisplayManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.os.UserHandle;
 import android.provider.Settings;
@@ -48,11 +50,13 @@ import android.util.SparseIntArray;
 import android.util.SparseLongArray;
 import android.util.TypedValue;
 import android.view.Display;
+import android.view.ViewConfiguration;
 import android.view.accessibility.MagnificationAnimationCallback;
 
 import com.android.internal.accessibility.util.AccessibilityStatsLogUtils;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.util.function.pooled.PooledLambda;
 import com.android.server.LocalServices;
 import com.android.server.accessibility.AccessibilityManagerService;
 import com.android.server.wm.WindowManagerInternal;
@@ -84,7 +88,7 @@ import java.util.concurrent.Executor;
  *  is done and before invoking {@link TransitionCallBack#onResult}.
  */
 public class MagnificationController implements MagnificationConnectionManager.Callback,
-        MagnificationGestureHandler.Callback,
+        MagnificationGestureHandler.Callback, MagnificationKeyHandler.Callback,
         FullScreenMagnificationController.MagnificationInfoChangedCallback,
         WindowManagerInternal.AccessibilityControllerInternal.UiChangesForAccessibilityCallbacks {
 
@@ -110,6 +114,19 @@ public class MagnificationController implements MagnificationConnectionManager.C
     private final MagnificationPanStepProvider mPanStepProvider;
 
     private final Executor mBackgroundExecutor;
+
+    private final Handler mHandler;
+    private @PanDirection int mActivePanDirection = PAN_DIRECTION_DOWN;
+    private int mActivePanDisplay = Display.INVALID_DISPLAY;
+    private boolean mRepeatKeysEnabled = true;
+
+    private @ZoomDirection int mActiveZoomDirection = ZOOM_DIRECTION_IN;
+    private int mActiveZoomDisplay = Display.INVALID_DISPLAY;
+
+    private int mInitialKeyboardRepeatIntervalMs =
+            ViewConfiguration.DEFAULT_LONG_PRESS_TIMEOUT;
+    @VisibleForTesting
+    public static final int KEYBOARD_REPEAT_INTERVAL_MS = 60;
 
     @GuardedBy("mLock")
     private final SparseIntArray mCurrentMagnificationModeArray = new SparseIntArray();
@@ -287,12 +304,13 @@ public class MagnificationController implements MagnificationConnectionManager.C
 
     public MagnificationController(AccessibilityManagerService ams, Object lock,
             Context context, MagnificationScaleProvider scaleProvider,
-            Executor backgroundExecutor) {
+            Executor backgroundExecutor, Looper looper) {
         mAms = ams;
         mLock = lock;
         mContext = context;
         mScaleProvider = scaleProvider;
         mBackgroundExecutor = backgroundExecutor;
+        mHandler = new Handler(looper);
         LocalServices.getService(WindowManagerInternal.class)
                 .getAccessibilityController().setUiChangesForAccessibilityCallbacks(this);
         mSupportWindowMagnification = context.getPackageManager().hasSystemFeature(
@@ -309,8 +327,8 @@ public class MagnificationController implements MagnificationConnectionManager.C
     public MagnificationController(AccessibilityManagerService ams, Object lock,
             Context context, FullScreenMagnificationController fullScreenMagnificationController,
             MagnificationConnectionManager magnificationConnectionManager,
-            MagnificationScaleProvider scaleProvider, Executor backgroundExecutor) {
-        this(ams, lock, context, scaleProvider, backgroundExecutor);
+            MagnificationScaleProvider scaleProvider, Executor backgroundExecutor, Looper looper) {
+        this(ams, lock, context, scaleProvider, backgroundExecutor, looper);
         mFullScreenMagnificationController = fullScreenMagnificationController;
         mMagnificationConnectionManager = magnificationConnectionManager;
     }
@@ -345,6 +363,82 @@ public class MagnificationController implements MagnificationConnectionManager.C
     @Override
     public void onTouchInteractionEnd(int displayId, int mode) {
         handleUserInteractionChanged(displayId, mode);
+    }
+
+    @Override
+    public void onPanMagnificationStart(int displayId,
+            @MagnificationController.PanDirection int direction) {
+        // TODO(b/355499907): Handle multiple pan gestures at the same time (e.g. user may try to
+        // pan diagonally) by decreasing diagonal movement by sqrt(2) to make it appear the same
+        // speed as non-diagonal movement.
+        panMagnificationByStep(displayId, direction);
+        mActivePanDirection = direction;
+        mActivePanDisplay = displayId;
+        if (mRepeatKeysEnabled) {
+            mHandler.sendMessageDelayed(
+                    PooledLambda.obtainMessage(MagnificationController::maybeContinuePan, this),
+                    mInitialKeyboardRepeatIntervalMs);
+        }
+    }
+
+    @Override
+    public void onPanMagnificationStop(int displayId,
+            @MagnificationController.PanDirection int direction) {
+        if (direction == mActivePanDirection) {
+            mActivePanDisplay = Display.INVALID_DISPLAY;
+        }
+    }
+
+    @Override
+    public void onScaleMagnificationStart(int displayId,
+            @MagnificationController.ZoomDirection int direction) {
+        scaleMagnificationByStep(displayId, direction);
+        mActiveZoomDirection = direction;
+        mActiveZoomDisplay = displayId;
+        if (mRepeatKeysEnabled) {
+            mHandler.sendMessageDelayed(
+                    PooledLambda.obtainMessage(MagnificationController::maybeContinueZoom, this),
+                    mInitialKeyboardRepeatIntervalMs);
+        }
+    }
+
+    @Override
+    public void onScaleMagnificationStop(int displayId,
+            @MagnificationController.ZoomDirection int direction) {
+        if (direction == mActiveZoomDirection) {
+            mActiveZoomDisplay = Display.INVALID_DISPLAY;
+        }
+    }
+
+    private void maybeContinuePan() {
+        if (mActivePanDisplay != Display.INVALID_DISPLAY) {
+            panMagnificationByStep(mActivePanDisplay, mActivePanDirection);
+            mHandler.sendMessageDelayed(
+                    PooledLambda.obtainMessage(MagnificationController::maybeContinuePan, this),
+                    KEYBOARD_REPEAT_INTERVAL_MS);
+        }
+    }
+
+    private void maybeContinueZoom() {
+        if (mActiveZoomDisplay != Display.INVALID_DISPLAY) {
+            scaleMagnificationByStep(mActiveZoomDisplay, mActiveZoomDirection);
+            mHandler.sendMessageDelayed(
+                    PooledLambda.obtainMessage(MagnificationController::maybeContinueZoom, this),
+                    KEYBOARD_REPEAT_INTERVAL_MS);
+        }
+    }
+
+    public void setRepeatKeysEnabled(boolean isRepeatKeysEnabled) {
+        mRepeatKeysEnabled = isRepeatKeysEnabled;
+    }
+
+    public void setRepeatKeysTimeoutMs(int repeatKeysTimeoutMs) {
+        mInitialKeyboardRepeatIntervalMs = repeatKeysTimeoutMs;
+    }
+
+    @VisibleForTesting
+    public int getInitialKeyboardRepeatIntervalMs() {
+        return mInitialKeyboardRepeatIntervalMs;
     }
 
     private void handleUserInteractionChanged(int displayId, int mode) {

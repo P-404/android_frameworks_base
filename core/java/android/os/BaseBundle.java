@@ -45,8 +45,7 @@ import java.util.function.BiFunction;
  * {@link PersistableBundle} subclass.
  */
 @android.ravenwood.annotation.RavenwoodKeepWholeClass
-@SuppressWarnings("HiddenSuperclass")
-public class BaseBundle implements Parcel.ClassLoaderProvider {
+public class BaseBundle {
     /** @hide */
     protected static final String TAG = "Bundle";
     static final boolean DEBUG = false;
@@ -143,6 +142,7 @@ public class BaseBundle implements Parcel.ClassLoaderProvider {
     /** {@hide} */
     @VisibleForTesting
     public int mFlags;
+    private boolean mHasIntent = false;
 
     /**
      * Constructs a new, empty Bundle that uses a specific ClassLoader for
@@ -259,7 +259,18 @@ public class BaseBundle implements Parcel.ClassLoaderProvider {
 
             // Keep as last statement to ensure visibility of other fields
             mParcelledData = parcelledData;
+            mHasIntent = from.mHasIntent;
         }
+    }
+
+    /** @hide */
+    public boolean hasIntent() {
+        return mHasIntent;
+    }
+
+    /** @hide */
+    public void setHasIntent(boolean hasIntent) {
+        mHasIntent = hasIntent;
     }
 
     /**
@@ -300,9 +311,8 @@ public class BaseBundle implements Parcel.ClassLoaderProvider {
 
     /**
      * Return the ClassLoader currently associated with this Bundle.
-     * @hide
      */
-    public ClassLoader getClassLoader() {
+    ClassLoader getClassLoader() {
         return mClassLoader;
     }
 
@@ -416,9 +426,6 @@ public class BaseBundle implements Parcel.ClassLoaderProvider {
             if ((mFlags & Bundle.FLAG_VERIFY_TOKENS_PRESENT) != 0) {
                 Intent.maybeMarkAsMissingCreatorToken(object);
             }
-        } else if (object instanceof Bundle) {
-            Bundle bundle = (Bundle) object;
-            bundle.setClassLoaderSameAsContainerBundleWhenRetrievedFirstTime(this);
         }
         return (clazz != null) ? clazz.cast(object) : (T) object;
     }
@@ -492,7 +499,7 @@ public class BaseBundle implements Parcel.ClassLoaderProvider {
         int[] numLazyValues = new int[]{0};
         try {
             parcelledData.readArrayMap(map, count, !parcelledByNative,
-                    /* lazy */ ownsParcel, this, numLazyValues);
+                    /* lazy */ ownsParcel, mClassLoader, numLazyValues);
         } catch (BadParcelableException e) {
             if (sShouldDefuse) {
                 Log.w(TAG, "Failed to parse Bundle, but defusing quietly", e);
@@ -1842,6 +1849,7 @@ public class BaseBundle implements Parcel.ClassLoaderProvider {
                     parcel.writeInt(length);
                     parcel.writeInt(mParcelledByNative ? BUNDLE_MAGIC_NATIVE : BUNDLE_MAGIC);
                     parcel.appendFrom(mParcelledData, 0, length);
+                    parcel.writeBoolean(mHasIntent);
                 }
                 return;
             }
@@ -1856,7 +1864,6 @@ public class BaseBundle implements Parcel.ClassLoaderProvider {
         int lengthPos = parcel.dataPosition();
         parcel.writeInt(-1); // placeholder, will hold length
         parcel.writeInt(BUNDLE_MAGIC);
-
         int startPos = parcel.dataPosition();
         parcel.writeArrayMapInternal(map);
         int endPos = parcel.dataPosition();
@@ -1866,6 +1873,7 @@ public class BaseBundle implements Parcel.ClassLoaderProvider {
         int length = endPos - startPos;
         parcel.writeInt(length);
         parcel.setDataPosition(endPos);
+        parcel.writeBoolean(mHasIntent);
     }
 
     /**
@@ -1909,6 +1917,7 @@ public class BaseBundle implements Parcel.ClassLoaderProvider {
                 mOwnsLazyValues = false;
                 initializeFromParcelLocked(parcel, /*ownsParcel*/ false, isNativeBundle);
             }
+            mHasIntent = parcel.readBoolean();
             return;
         }
 
@@ -1927,6 +1936,7 @@ public class BaseBundle implements Parcel.ClassLoaderProvider {
         mOwnsLazyValues = true;
         mParcelledByNative = isNativeBundle;
         mParcelledData = p;
+        mHasIntent = parcel.readBoolean();
     }
 
     /** {@hide} */

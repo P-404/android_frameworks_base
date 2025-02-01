@@ -20,10 +20,13 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.view.View
 import com.android.systemui.plugins.DarkIconDispatcher
+import com.android.systemui.statusbar.chips.mediaprojection.domain.model.MediaProjectionStopDialogModel
 import com.android.systemui.statusbar.chips.ui.model.MultipleOngoingActivityChipsModel
 import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel
 import com.android.systemui.statusbar.events.shared.model.SystemEventAnimationState.Idle
 import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupChipModel
+import com.android.systemui.statusbar.pipeline.shared.ui.model.SystemInfoCombinedVisibilityModel
+import com.android.systemui.statusbar.pipeline.shared.ui.model.VisibilityModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +47,9 @@ class FakeHomeStatusBarViewModel(
 
     override val statusBarPopupChips = MutableStateFlow(emptyList<PopupChipModel.Shown>())
 
+    override val mediaProjectionStopDialogDueToCallEndedState =
+        MutableStateFlow(MediaProjectionStopDialogModel.Hidden)
+
     override val isHomeStatusBarAllowedByScene = MutableStateFlow(false)
 
     override val shouldHomeStatusBarBeVisible = MutableStateFlow(false)
@@ -51,28 +57,15 @@ class FakeHomeStatusBarViewModel(
     override val shouldShowOperatorNameView = MutableStateFlow(false)
 
     override val isClockVisible =
-        MutableStateFlow(
-            HomeStatusBarViewModel.VisibilityModel(
-                visibility = View.GONE,
-                shouldAnimateChange = false,
-            )
-        )
+        MutableStateFlow(VisibilityModel(visibility = View.GONE, shouldAnimateChange = false))
 
     override val isNotificationIconContainerVisible =
-        MutableStateFlow(
-            HomeStatusBarViewModel.VisibilityModel(
-                visibility = View.GONE,
-                shouldAnimateChange = false,
-            )
-        )
+        MutableStateFlow(VisibilityModel(visibility = View.GONE, shouldAnimateChange = false))
 
     override val systemInfoCombinedVis =
         MutableStateFlow(
-            HomeStatusBarViewModel.SystemInfoCombinedVisibilityModel(
-                HomeStatusBarViewModel.VisibilityModel(
-                    visibility = View.GONE,
-                    shouldAnimateChange = false,
-                ),
+            SystemInfoCombinedVisibilityModel(
+                VisibilityModel(visibility = View.GONE, shouldAnimateChange = false),
                 Idle,
             )
         )

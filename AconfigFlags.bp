@@ -102,6 +102,7 @@ aconfig_declarations_group {
         "com.android.media.flags.projection-aconfig-java",
         "com.android.net.http.flags-aconfig-exported-java",
         "com.android.net.thread.platform.flags-aconfig-java",
+        "com.android.permission.flags-aconfig-java-export",
         "com.android.ranging.flags.ranging-aconfig-java-export",
         "com.android.server.contextualsearch.flags-java",
         "com.android.server.flags.services-aconfig-java",
@@ -115,6 +116,7 @@ aconfig_declarations_group {
         "framework-jobscheduler-job.flags-aconfig-java",
         "framework_graphics_flags_java_lib",
         "hwui_flags_java_lib",
+        "icu_exported_aconfig_flags_lib",
         "interaction_jank_monitor_flags_lib",
         "keystore2_flags_java-framework",
         "libcore_exported_aconfig_flags_lib",
@@ -159,6 +161,14 @@ java_defaults {
 java_aconfig_library {
     name: "art_exported_aconfig_flags_lib",
     aconfig_declarations: "art-aconfig-flags",
+    mode: "exported",
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+}
+
+// ICU
+java_aconfig_library {
+    name: "icu_exported_aconfig_flags_lib",
+    aconfig_declarations: "icu_aconfig_flags",
     mode: "exported",
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
 }
@@ -814,6 +824,11 @@ java_aconfig_library {
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
 }
 
+cc_aconfig_library {
+    name: "android.media.tv.flags-aconfig-cc",
+    aconfig_declarations: "android.media.tv.flags-aconfig",
+}
+
 // Permissions
 aconfig_declarations {
     name: "android.permission.flags-aconfig",
@@ -1409,6 +1424,7 @@ java_aconfig_library {
 // Content Capture
 aconfig_declarations {
     name: "android.view.contentcapture.flags-aconfig",
+    exportable: true,
     package: "android.view.contentcapture.flags",
     container: "system",
     srcs: ["core/java/android/view/contentcapture/flags/*.aconfig"],
@@ -1842,6 +1858,41 @@ java_aconfig_library {
 java_aconfig_library {
     name: "aconfig_settingslib_flags_java_lib",
     aconfig_declarations: "aconfig_settingslib_flags",
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+}
+
+// SettingsTheme Lib
+aconfig_declarations {
+    name: "aconfig_settings_theme_flags",
+    package: "com.android.settingslib.widget.theme.flags",
+    container: "system",
+    exportable: true,
+    srcs: [
+        "packages/SettingsLib/SettingsTheme/aconfig/settingstheme.aconfig",
+    ],
+}
+
+java_aconfig_library {
+    name: "aconfig_settingstheme_exported_flags_java_lib",
+    aconfig_declarations: "aconfig_settings_theme_flags",
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+    mode: "exported",
+    min_sdk_version: "21",
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.adservices",
+        "com.android.cellbroadcast",
+        "com.android.devicelock",
+        "com.android.extservices",
+        "com.android.healthfitness",
+        "com.android.mediaprovider",
+        "com.android.permission",
+    ],
+}
+
+java_aconfig_library {
+    name: "aconfig_settingstheme_flags_java_lib",
+    aconfig_declarations: "aconfig_settings_theme_flags",
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
 }
 
