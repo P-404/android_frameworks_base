@@ -41,18 +41,12 @@ constructor(
                 } else {
                     Scenes.Shade
                 }
-            // TODO(b/336581871): add sceneState?
             sceneInteractor.changeScene(key, "animateCollapseQs")
         }
     }
 
     override fun canBeCollapsed(): Boolean {
         return shadeInteractor.isAnyExpanded.value && !shadeInteractor.isUserInteracting.value
-    }
-
-    @Deprecated("Only supported by very old devices that will not adopt scenes.")
-    override fun closeUserSwitcherIfOpen(): Boolean {
-        return false
     }
 
     override fun onBackPressed() {
