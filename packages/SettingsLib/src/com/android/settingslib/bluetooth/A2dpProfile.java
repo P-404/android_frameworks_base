@@ -373,12 +373,6 @@ public class A2dpProfile implements LocalBluetoothProfile {
            case BluetoothCodecConfig.SOURCE_CODEC_TYPE_OPUS:
                index = 7;
                break;
-           case BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX_ADAPTIVE:
-               index = 8;
-               break;
-           case BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX_TWSP:
-               index = 9;
-               break;
            }
 
         if (index < 0) {
