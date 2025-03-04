@@ -25,17 +25,11 @@ import java.util.Map;
 public interface MapSerializer {
 
     /**
-     * Adds a "type" field with this value
-     *
-     * @param type The name of the type
-     */
-    MapSerializer addType(String type);
-
-    /**
      * Add a float expression
      *
-     * @param key The key
-     * @param value The float src
+     * @param key
+     * @param value
+     * @return
      */
     MapSerializer addFloatExpressionSrc(String key, float[] value);
 

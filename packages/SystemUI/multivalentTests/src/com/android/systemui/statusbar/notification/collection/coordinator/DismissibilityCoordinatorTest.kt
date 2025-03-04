@@ -66,7 +66,7 @@ class DismissibilityCoordinatorTest : SysuiTestCase() {
 
         assertTrue(
             "Notifs without any flags should be dismissible",
-            dismissibilityProvider.isDismissable(entry.key)
+            dismissibilityProvider.isDismissable(entry)
         )
     }
 
@@ -96,7 +96,7 @@ class DismissibilityCoordinatorTest : SysuiTestCase() {
 
         assertFalse(
             "Non-dismiss Notifs should NOT be dismissible",
-            dismissibilityProvider.isDismissable(entry.key)
+            dismissibilityProvider.isDismissable(entry)
         )
     }
 
@@ -113,7 +113,7 @@ class DismissibilityCoordinatorTest : SysuiTestCase() {
 
         assertFalse(
             "Ongoing Notifs should NOT be dismissible when the device is locked",
-            dismissibilityProvider.isDismissable(entry.key)
+            dismissibilityProvider.isDismissable(entry)
         )
     }
 
@@ -130,7 +130,7 @@ class DismissibilityCoordinatorTest : SysuiTestCase() {
 
         assertTrue(
             "Ongoing Notifs should be dismissible when the device is unlocked",
-            dismissibilityProvider.isDismissable(entry.key)
+            dismissibilityProvider.isDismissable(entry)
         )
     }
 
@@ -148,7 +148,7 @@ class DismissibilityCoordinatorTest : SysuiTestCase() {
 
         assertFalse(
             "Non-dismiss Notifs should NOT be dismissible",
-            dismissibilityProvider.isDismissable(entry.key)
+            dismissibilityProvider.isDismissable(entry)
         )
     }
 
@@ -174,16 +174,16 @@ class DismissibilityCoordinatorTest : SysuiTestCase() {
 
         assertTrue(
             "Notifs without any flags should be dismissible",
-            dismissibilityProvider.isDismissable(noFlagEntry.key)
+            dismissibilityProvider.isDismissable(noFlagEntry)
         )
         assertTrue(
             "Ongoing Notifs should be dismissible when the device is unlocked",
-            dismissibilityProvider.isDismissable(ongoingEntry.key)
+            dismissibilityProvider.isDismissable(ongoingEntry)
         )
 
         assertFalse(
             "Non-dismiss Notifs should NOT be dismissible",
-            dismissibilityProvider.isDismissable(nonDismissEntry.key)
+            dismissibilityProvider.isDismissable(nonDismissEntry)
         )
     }
 
@@ -199,13 +199,10 @@ class DismissibilityCoordinatorTest : SysuiTestCase() {
 
         onBeforeRenderListListener.onBeforeRenderList(listOf(group))
 
-        assertFalse(
-            "Child should be non-dismissible",
-            dismissibilityProvider.isDismissable(entry.key)
-        )
+        assertFalse("Child should be non-dismissible", dismissibilityProvider.isDismissable(entry))
         assertFalse(
             "Summary should be non-dismissible",
-            dismissibilityProvider.isDismissable(summary.key)
+            dismissibilityProvider.isDismissable(summary)
         )
     }
 
@@ -222,13 +219,10 @@ class DismissibilityCoordinatorTest : SysuiTestCase() {
 
         onBeforeRenderListListener.onBeforeRenderList(listOf(group))
 
-        assertFalse(
-            "Child should be non-dismissible",
-            dismissibilityProvider.isDismissable(entry.key)
-        )
+        assertFalse("Child should be non-dismissible", dismissibilityProvider.isDismissable(entry))
         assertFalse(
             "Summary should be non-dismissible",
-            dismissibilityProvider.isDismissable(summary.key)
+            dismissibilityProvider.isDismissable(summary)
         )
     }
 
@@ -245,11 +239,8 @@ class DismissibilityCoordinatorTest : SysuiTestCase() {
 
         onBeforeRenderListListener.onBeforeRenderList(listOf(group))
 
-        assertTrue("Child should be dismissible", dismissibilityProvider.isDismissable(entry.key))
-        assertTrue(
-            "Summary should be dismissible",
-            dismissibilityProvider.isDismissable(summary.key)
-        )
+        assertTrue("Child should be dismissible", dismissibilityProvider.isDismissable(entry))
+        assertTrue("Summary should be dismissible", dismissibilityProvider.isDismissable(summary))
     }
 
     @Test
@@ -263,10 +254,7 @@ class DismissibilityCoordinatorTest : SysuiTestCase() {
 
         onBeforeRenderListListener.onBeforeRenderList(listOf(group))
 
-        assertFalse(
-            "Child should be non-dismissible",
-            dismissibilityProvider.isDismissable(entry.key)
-        )
+        assertFalse("Child should be non-dismissible", dismissibilityProvider.isDismissable(entry))
     }
 
     @Test
@@ -281,10 +269,7 @@ class DismissibilityCoordinatorTest : SysuiTestCase() {
 
         onBeforeRenderListListener.onBeforeRenderList(listOf(group))
 
-        assertFalse(
-            "Child should be non-dismissible",
-            dismissibilityProvider.isDismissable(entry.key)
-        )
+        assertFalse("Child should be non-dismissible", dismissibilityProvider.isDismissable(entry))
     }
 
     @Test
@@ -299,7 +284,7 @@ class DismissibilityCoordinatorTest : SysuiTestCase() {
 
         onBeforeRenderListListener.onBeforeRenderList(listOf(group))
 
-        assertTrue("Child should be dismissible", dismissibilityProvider.isDismissable(entry.key))
+        assertTrue("Child should be dismissible", dismissibilityProvider.isDismissable(entry))
     }
 
     @Test
@@ -314,10 +299,10 @@ class DismissibilityCoordinatorTest : SysuiTestCase() {
 
         onBeforeRenderListListener.onBeforeRenderList(listOf(group))
 
-        assertTrue("Child should be dismissible", dismissibilityProvider.isDismissable(entry.key))
+        assertTrue("Child should be dismissible", dismissibilityProvider.isDismissable(entry))
         assertFalse(
             "Summary should be non-dismissible",
-            dismissibilityProvider.isDismissable(summary.key)
+            dismissibilityProvider.isDismissable(summary)
         )
     }
 }

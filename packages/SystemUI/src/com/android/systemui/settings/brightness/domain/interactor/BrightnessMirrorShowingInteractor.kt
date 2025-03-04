@@ -19,28 +19,19 @@ package com.android.systemui.settings.brightness.domain.interactor
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.settings.brightness.data.repository.BrightnessMirrorShowingRepository
 import javax.inject.Inject
-import kotlinx.coroutines.flow.StateFlow
 
-interface BrightnessMirrorShowingInteractor {
-    val isShowing: StateFlow<Boolean>
-
-    fun setMirrorShowing(showing: Boolean)
-}
-
-/** This interactor is just a passthrough of the [BrightnessMirrorShowingRepository]. */
 @SysUISingleton
-class BrightnessMirrorShowingInteractorPassThrough
+class BrightnessMirrorShowingInteractor
 @Inject
-constructor(private val brightnessMirrorShowingRepository: BrightnessMirrorShowingRepository) :
-    BrightnessMirrorShowingInteractor {
+constructor(private val brightnessMirrorShowingRepository: BrightnessMirrorShowingRepository) {
     /**
      * Whether a brightness mirror is showing (either as a compose overlay or as a separate mirror).
      *
      * This can be used to determine whether other views/composables have to be hidden.
      */
-    override val isShowing = brightnessMirrorShowingRepository.isShowing
+    val isShowing = brightnessMirrorShowingRepository.isShowing
 
-    override fun setMirrorShowing(showing: Boolean) {
+    fun setMirrorShowing(showing: Boolean) {
         brightnessMirrorShowingRepository.setMirrorShowing(showing)
     }
 }

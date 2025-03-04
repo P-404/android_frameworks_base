@@ -22,6 +22,7 @@ import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.display.data.repository.DisplayRepository
 import com.android.systemui.display.data.repository.DisplayScopeRepository
 import com.android.systemui.display.data.repository.PerDisplayStore
+import com.android.systemui.display.data.repository.PerDisplayStoreImpl
 import com.android.systemui.statusbar.phone.LightBarController
 import com.android.systemui.statusbar.phone.LightBarControllerImpl
 import dagger.Binds
@@ -46,10 +47,7 @@ constructor(
     private val darkIconDispatcherStore: DarkIconDispatcherStore,
 ) :
     LightBarControllerStore,
-    StatusBarPerDisplayStoreImpl<LightBarController>(
-        backgroundApplicationScope,
-        displayRepository,
-    ) {
+    PerDisplayStoreImpl<LightBarController>(backgroundApplicationScope, displayRepository) {
 
     override fun createInstanceForDisplay(displayId: Int): LightBarController? {
         val darkIconDispatcher = darkIconDispatcherStore.forDisplay(displayId) ?: return null

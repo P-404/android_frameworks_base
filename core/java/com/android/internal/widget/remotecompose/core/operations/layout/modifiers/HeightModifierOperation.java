@@ -143,7 +143,7 @@ public class HeightModifierOperation extends DimensionModifierOperation {
     public void serialize(MapSerializer serializer) {
         serializer
                 .addTags(SerializeTags.MODIFIER)
-                .addType("HeightModifierOperation")
+                .add("type", "HeightModifierOperation")
                 .add("height", mValue, mOutValue)
                 .add("dimensionModifierType", mType);
     }

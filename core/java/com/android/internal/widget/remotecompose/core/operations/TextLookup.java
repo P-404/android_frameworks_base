@@ -156,7 +156,7 @@ public class TextLookup extends Operation implements VariableSupport, Serializab
     @Override
     public void serialize(MapSerializer serializer) {
         serializer
-                .addType(CLASS_NAME)
+                .add("type", CLASS_NAME)
                 .add("textId", mTextId)
                 .add("dataSetId", mDataSetId)
                 .add("indexId", mIndex, mOutIndex);

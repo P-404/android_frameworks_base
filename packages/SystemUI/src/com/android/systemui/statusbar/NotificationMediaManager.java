@@ -16,6 +16,7 @@
 package com.android.systemui.statusbar;
 
 import static com.android.systemui.Flags.mediaControlsUserInitiatedDeleteintent;
+import static com.android.systemui.Flags.notificationMediaManagerBackgroundExecution;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -115,7 +116,12 @@ public class NotificationMediaManager implements Dumpable {
             if (DEBUG_MEDIA) {
                 Log.v(TAG, "DEBUG_MEDIA: onMetadataChanged: " + metadata);
             }
-            mBackgroundExecutor.execute(() -> setMediaMetadata(metadata));
+            if (notificationMediaManagerBackgroundExecution()) {
+                mBackgroundExecutor.execute(() -> setMediaMetadata(metadata));
+            } else {
+                setMediaMetadata(metadata);
+            }
+
             dispatchUpdateMediaMetaData();
         }
     };
@@ -277,7 +283,11 @@ public class NotificationMediaManager implements Dumpable {
 
     public void addCallback(MediaListener callback) {
         mMediaListeners.add(callback);
-        mBackgroundExecutor.execute(() -> updateMediaMetaData(callback));
+        if (notificationMediaManagerBackgroundExecution()) {
+            mBackgroundExecutor.execute(() -> updateMediaMetaData(callback));
+        } else {
+            updateMediaMetaData(callback);
+        }
     }
 
     private void updateMediaMetaData(MediaListener callback) {
@@ -293,13 +303,55 @@ public class NotificationMediaManager implements Dumpable {
     public void findAndUpdateMediaNotifications() {
         // TODO(b/169655907): get the semi-filtered notifications for current user
         Collection<NotificationEntry> allNotifications = mNotifPipeline.getAllNotifs();
-        // Create new sbn list to be accessed in background thread.
-        List<StatusBarNotification> statusBarNotifications = new ArrayList<>();
-        for (NotificationEntry entry : allNotifications) {
-            statusBarNotifications.add(entry.getSbn());
+        if (notificationMediaManagerBackgroundExecution()) {
+            // Create new sbn list to be accessed in background thread.
+            List<StatusBarNotification> statusBarNotifications = new ArrayList<>();
+            for (NotificationEntry entry: allNotifications) {
+                statusBarNotifications.add(entry.getSbn());
+            }
+            mBackgroundExecutor.execute(() -> findPlayingMediaNotification(statusBarNotifications));
+        } else {
+            findPlayingMediaNotification(allNotifications);
         }
-        mBackgroundExecutor.execute(() -> findPlayingMediaNotification(statusBarNotifications));
         dispatchUpdateMediaMetaData();
+    }
+
+    /**
+     * Find a notification and media controller associated with the playing media session, and
+     * update this manager's internal state.
+     * TODO(b/273443374) check this method
+     */
+    void findPlayingMediaNotification(@NonNull Collection<NotificationEntry> allNotifications) {
+        // Promote the media notification with a controller in 'playing' state, if any.
+        NotificationEntry mediaNotification = null;
+        MediaController controller = null;
+        for (NotificationEntry entry : allNotifications) {
+            Notification notif = entry.getSbn().getNotification();
+            if (notif.isMediaNotification()) {
+                final MediaSession.Token token =
+                        entry.getSbn().getNotification().extras.getParcelable(
+                                Notification.EXTRA_MEDIA_SESSION, MediaSession.Token.class);
+                if (token != null) {
+                    MediaController aController = new MediaController(mContext, token);
+                    if (PlaybackState.STATE_PLAYING
+                            == getMediaControllerPlaybackState(aController)) {
+                        if (DEBUG_MEDIA) {
+                            Log.v(TAG, "DEBUG_MEDIA: found mediastyle controller matching "
+                                    + entry.getSbn().getKey());
+                        }
+                        mediaNotification = entry;
+                        controller = aController;
+                        break;
+                    }
+                }
+            }
+        }
+
+        StatusBarNotification statusBarNotification = null;
+        if (mediaNotification != null) {
+            statusBarNotification = mediaNotification.getSbn();
+        }
+        setUpControllerAndKey(controller, statusBarNotification);
     }
 
     /**
@@ -363,7 +415,11 @@ public class NotificationMediaManager implements Dumpable {
     }
 
     public void clearCurrentMediaNotification() {
-        mBackgroundExecutor.execute(this::clearMediaNotification);
+        if (notificationMediaManagerBackgroundExecution()) {
+            mBackgroundExecutor.execute(this::clearMediaNotification);
+        } else {
+            clearMediaNotification();
+        }
     }
 
     private void clearMediaNotification() {
@@ -373,7 +429,11 @@ public class NotificationMediaManager implements Dumpable {
 
     private void dispatchUpdateMediaMetaData() {
         ArrayList<MediaListener> callbacks = new ArrayList<>(mMediaListeners);
-        mBackgroundExecutor.execute(() -> updateMediaMetaData(callbacks));
+        if (notificationMediaManagerBackgroundExecution()) {
+            mBackgroundExecutor.execute(() -> updateMediaMetaData(callbacks));
+        } else {
+            updateMediaMetaData(callbacks);
+        }
     }
 
     private void updateMediaMetaData(List<MediaListener> callbacks) {

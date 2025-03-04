@@ -108,8 +108,7 @@ constructor(
             val currentDisplay = shadeContext.display ?: error("Current shade display is null")
             currentId = currentDisplay.displayId
             if (currentId == destinationId) {
-                Log.w(TAG, "Trying to move the shade to a display ($currentId) it was already in ")
-                return
+                error("Trying to move the shade to a display it was already in")
             }
 
             withContext(mainThreadContext) {

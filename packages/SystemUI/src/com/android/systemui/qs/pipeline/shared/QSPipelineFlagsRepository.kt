@@ -14,7 +14,7 @@ class QSPipelineFlagsRepository @Inject constructor() {
 
     companion object Utils {
         fun assertNewTiles() =
-            RefactorFlagUtils.unsafeAssertInNewMode(
+            RefactorFlagUtils.assertInNewMode(
                 AconfigFlags.qsNewTiles(),
                 AconfigFlags.FLAG_QS_NEW_TILES
             )

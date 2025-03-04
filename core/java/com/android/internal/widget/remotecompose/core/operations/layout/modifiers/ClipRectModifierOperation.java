@@ -111,7 +111,7 @@ public class ClipRectModifierOperation extends DecoratorModifierOperation {
     public void serialize(MapSerializer serializer) {
         serializer
                 .addTags(SerializeTags.MODIFIER)
-                .addType("ClipRectModifierOperation")
+                .add("type", "ClipRectModifierOperation")
                 .add("width", mWidth)
                 .add("height", mHeight);
     }

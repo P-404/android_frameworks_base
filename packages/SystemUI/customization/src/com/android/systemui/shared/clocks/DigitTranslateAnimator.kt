@@ -20,42 +20,57 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
-import com.android.systemui.shared.clocks.VPointF.Companion.times
+import android.graphics.Point
 
-class DigitTranslateAnimator(private val updateCallback: (VPointF) -> Unit) {
-    var currentTranslation = VPointF.ZERO
-    var baseTranslation = VPointF.ZERO
-    var targetTranslation = VPointF.ZERO
+class DigitTranslateAnimator(val updateCallback: () -> Unit) {
+    val DEFAULT_ANIMATION_DURATION = 500L
+    val updatedTranslate = Point(0, 0)
 
-    private val bounceAnimator: ValueAnimator =
+    val baseTranslation = Point(0, 0)
+    var targetTranslation: Point? = null
+    val bounceAnimator: ValueAnimator =
         ValueAnimator.ofFloat(1f).apply {
-            addUpdateListener { updateCallback(getInterpolatedTranslation(it.animatedFraction)) }
+            duration = DEFAULT_ANIMATION_DURATION
+            addUpdateListener {
+                updateTranslation(it.animatedFraction, updatedTranslate)
+                updateCallback()
+            }
             addListener(
                 object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
-                        baseTranslation = currentTranslation
+                        rebase()
                     }
 
                     override fun onAnimationCancel(animation: Animator) {
-                        baseTranslation = currentTranslation
+                        rebase()
                     }
                 }
             )
         }
 
+    fun rebase() {
+        baseTranslation.x = updatedTranslate.x
+        baseTranslation.y = updatedTranslate.y
+    }
+
     fun animatePosition(
         animate: Boolean = true,
         delay: Long = 0,
-        duration: Long,
+        duration: Long = -1L,
         interpolator: TimeInterpolator? = null,
-        targetTranslation: VPointF,
+        targetTranslation: Point? = null,
         onAnimationEnd: Runnable? = null,
     ) {
-        this.targetTranslation = targetTranslation
+        this.targetTranslation = targetTranslation ?: Point(0, 0)
         if (animate) {
             bounceAnimator.cancel()
             bounceAnimator.startDelay = delay
-            bounceAnimator.duration = duration
+            bounceAnimator.duration =
+                if (duration == -1L) {
+                    DEFAULT_ANIMATION_DURATION
+                } else {
+                    duration
+                }
             interpolator?.let { bounceAnimator.interpolator = it }
             if (onAnimationEnd != null) {
                 val listener =
@@ -74,13 +89,16 @@ class DigitTranslateAnimator(private val updateCallback: (VPointF) -> Unit) {
             bounceAnimator.start()
         } else {
             // No animation is requested, thus set base and target state to the same state.
-            currentTranslation = targetTranslation
-            baseTranslation = targetTranslation
-            updateCallback(targetTranslation)
+            updateTranslation(1F, updatedTranslate)
+            rebase()
+            updateCallback()
         }
     }
 
-    fun getInterpolatedTranslation(progress: Float): VPointF {
-        return baseTranslation + progress * (targetTranslation - baseTranslation)
+    fun updateTranslation(progress: Float, outPoint: Point) {
+        outPoint.x =
+            (baseTranslation.x + progress * (targetTranslation!!.x - baseTranslation.x)).toInt()
+        outPoint.y =
+            (baseTranslation.y + progress * (targetTranslation!!.y - baseTranslation.y)).toInt()
     }
 }

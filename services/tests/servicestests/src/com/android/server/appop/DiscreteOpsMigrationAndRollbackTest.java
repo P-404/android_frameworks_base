@@ -106,8 +106,7 @@ public class DiscreteOpsMigrationAndRollbackTest {
                     opEvent.getDuration(), opEvent.getAttributionFlags(),
                     (int) opEvent.getChainId(), DiscreteOpsRegistry.ACCESS_TYPE_NOTE_OP);
         }
-        // flush records from cache to the database.
-        sqlRegistry.shutdown();
+        sqlRegistry.writeAndClearOldAccessHistory();
         assertThat(sqlRegistry.getAllDiscreteOps().size()).isEqualTo(RECORD_COUNT);
         assertThat(sqlRegistry.getLargestAttributionChainId()).isEqualTo(RECORD_COUNT);
 

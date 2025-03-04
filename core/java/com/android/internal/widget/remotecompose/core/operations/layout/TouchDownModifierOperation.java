@@ -131,6 +131,6 @@ public class TouchDownModifierOperation extends ListActionsOperation implements 
     @Override
     public void serialize(MapSerializer serializer) {
         super.serialize(serializer);
-        serializer.addType("TouchDownModifierOperation");
+        serializer.add("type", "TouchDownModifierOperation");
     }
 }

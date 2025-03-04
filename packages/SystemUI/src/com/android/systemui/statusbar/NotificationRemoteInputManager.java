@@ -133,14 +133,11 @@ public class NotificationRemoteInputManager implements CoreStartable {
             Integer actionIndex = (Integer)
                     view.getTag(com.android.internal.R.id.notification_action_index_tag);
 
-            final ExpandableNotificationRow row = getNotificationRowForParent(view.getParent());
             final NotificationEntry entry = getNotificationForParent(view.getParent());
-            mLogger.logInitialClick(
-                    row != null ? row.getLoggingKey() : null, actionIndex, pendingIntent);
+            mLogger.logInitialClick(entry, actionIndex, pendingIntent);
 
             if (handleRemoteInput(view, pendingIntent)) {
-                mLogger.logRemoteInputWasHandled(
-                        row != null ? row.getLoggingKey() : null, actionIndex);
+                mLogger.logRemoteInputWasHandled(entry, actionIndex);
                 return true;
             }
 
@@ -160,8 +157,7 @@ public class NotificationRemoteInputManager implements CoreStartable {
             return mCallback.handleRemoteViewClick(view, pendingIntent,
                     action == null ? false : action.isAuthenticationRequired(), actionIndex, () -> {
                     Pair<Intent, ActivityOptions> options = response.getLaunchOptions(view);
-                    mLogger.logStartingIntentWithDefaultHandler(
-                            row != null ? row.getLoggingKey() : null, pendingIntent, actionIndex);
+                    mLogger.logStartingIntentWithDefaultHandler(entry, pendingIntent, actionIndex);
                     boolean started = RemoteViews.startPendingIntent(view, pendingIntent, options);
                     if (started) releaseNotificationIfKeptForRemoteInputHistory(entry);
                     return started;
@@ -222,16 +218,6 @@ public class NotificationRemoteInputManager implements CoreStartable {
             while (parent != null) {
                 if (parent instanceof ExpandableNotificationRow) {
                     return ((ExpandableNotificationRow) parent).getEntry();
-                }
-                parent = parent.getParent();
-            }
-            return null;
-        }
-
-        private @Nullable ExpandableNotificationRow getNotificationRowForParent(ViewParent parent) {
-            while (parent != null) {
-                if (parent instanceof ExpandableNotificationRow) {
-                    return ((ExpandableNotificationRow) parent);
                 }
                 parent = parent.getParent();
             }
@@ -736,7 +722,7 @@ public class NotificationRemoteInputManager implements CoreStartable {
      *
      * @return on-click handler
      */
-    public InteractionHandler getRemoteViewsOnClickHandler() {
+    public RemoteViews.InteractionHandler getRemoteViewsOnClickHandler() {
         return mInteractionHandler;
     }
 

@@ -103,16 +103,12 @@ public class AutoclickController extends BaseEventStreamTransformation {
                 @Override
                 public void toggleAutoclickPause(boolean paused) {
                     if (paused) {
-                        cancelPendingClick();
-                    }
-                }
-
-                @Override
-                public void onHoverChange(boolean hovered) {
-                    // Cancel all pending clicks when the mouse moves outside the panel while
-                    // autoclick is still paused.
-                    if (!hovered && isPaused()) {
-                        cancelPendingClick();
+                        if (mClickScheduler != null) {
+                            mClickScheduler.cancel();
+                        }
+                        if (mAutoclickIndicatorScheduler != null) {
+                            mAutoclickIndicatorScheduler.cancel();
+                        }
                     }
                 }
             };
@@ -230,17 +226,8 @@ public class AutoclickController extends BaseEventStreamTransformation {
     }
 
     private boolean isPaused() {
-        return Flags.enableAutoclickIndicator() && mAutoclickTypePanel.isPaused()
-                && !mAutoclickTypePanel.isHovered();
-    }
-
-    private void cancelPendingClick() {
-        if (mClickScheduler != null) {
-            mClickScheduler.cancel();
-        }
-        if (mAutoclickIndicatorScheduler != null) {
-            mAutoclickIndicatorScheduler.cancel();
-        }
+        // TODO (b/397460424): Unpause when hovering over panel.
+        return Flags.enableAutoclickIndicator() && mAutoclickTypePanel.isPaused();
     }
 
     @VisibleForTesting

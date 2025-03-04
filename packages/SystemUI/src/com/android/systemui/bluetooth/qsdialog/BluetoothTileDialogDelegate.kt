@@ -51,7 +51,7 @@ constructor(
             initialUiProperties: BluetoothDetailsContentViewModel.UiProperties,
             cachedContentHeight: Int,
             dialogCallback: BluetoothTileDialogCallback,
-            dismissListener: Runnable,
+            dimissListener: Runnable,
         ): BluetoothTileDialogDelegate
     }
 

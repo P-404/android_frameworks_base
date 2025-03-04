@@ -662,12 +662,12 @@ constructor(
     }
 
     override fun setShowKeyguardWhenReenabled(isShowKeyguardWhenReenabled: Boolean) {
-        SceneContainerFlag.unsafeAssertInNewMode()
+        SceneContainerFlag.assertInNewMode()
         this.isShowKeyguardWhenReenabled = isShowKeyguardWhenReenabled
     }
 
     override fun isShowKeyguardWhenReenabled(): Boolean {
-        SceneContainerFlag.unsafeAssertInNewMode()
+        SceneContainerFlag.assertInNewMode()
         return isShowKeyguardWhenReenabled
     }
 

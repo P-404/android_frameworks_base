@@ -37,7 +37,7 @@ constructor(
 ) : SystemEventChipAnimationController {
 
     init {
-        StatusBarConnectedDisplays.unsafeAssertInNewMode()
+        StatusBarConnectedDisplays.assertInNewMode()
     }
 
     override fun prepareChipAnimation(viewCreator: ViewCreator) {

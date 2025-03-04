@@ -22,7 +22,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -79,7 +78,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -142,7 +140,6 @@ import com.android.systemui.qs.panels.ui.compose.selection.TileState
 import com.android.systemui.qs.panels.ui.compose.selection.rememberResizingState
 import com.android.systemui.qs.panels.ui.compose.selection.rememberSelectionState
 import com.android.systemui.qs.panels.ui.compose.selection.selectableTile
-import com.android.systemui.qs.panels.ui.model.AvailableTileGridCell
 import com.android.systemui.qs.panels.ui.model.GridCell
 import com.android.systemui.qs.panels.ui.model.SpacerGridCell
 import com.android.systemui.qs.panels.ui.model.TileGridCell
@@ -293,19 +290,8 @@ fun DefaultEditTileGrid(
                                 Text(text = stringResource(id = R.string.drag_to_add_tiles))
                             }
 
-                            val availableTiles = remember {
-                                mutableStateListOf<AvailableTileGridCell>().apply {
-                                    addAll(toAvailableTiles(listState.tiles, otherTiles))
-                                }
-                            }
-                            LaunchedEffect(listState.tiles, otherTiles) {
-                                availableTiles.apply {
-                                    clear()
-                                    addAll(toAvailableTiles(listState.tiles, otherTiles))
-                                }
-                            }
                             AvailableTileGrid(
-                                availableTiles,
+                                otherTiles,
                                 selectionState,
                                 columns,
                                 onAddTile,
@@ -458,7 +444,7 @@ private fun CurrentTilesGrid(
 
 @Composable
 private fun AvailableTileGrid(
-    tiles: List<AvailableTileGridCell>,
+    tiles: List<SizedTile<EditTileViewModel>>,
     selectionState: MutableSelectionState,
     columns: Int,
     onAddTile: (TileSpec) -> Unit,
@@ -467,7 +453,7 @@ private fun AvailableTileGrid(
     // Available tiles aren't visible during drag and drop, so the row/col isn't needed
     val groupedTiles =
         remember(tiles.fastMap { it.tile.category }, tiles.fastMap { it.tile.label }) {
-            groupAndSort(tiles)
+            groupAndSort(tiles.fastMap { TileGridCell(it, 0, 0) })
         }
     val labelColors = EditModeTileDefaults.editTileColors()
 
@@ -492,10 +478,11 @@ private fun AvailableTileGrid(
                         horizontalArrangement = spacedBy(TileArrangementPadding),
                         modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                     ) {
-                        row.forEach { tileGridCell ->
-                            key(tileGridCell.key) {
+                        row.forEachIndexed { index, tileGridCell ->
+                            key(tileGridCell.tile.tileSpec) {
                                 AvailableTileGridCell(
                                     cell = tileGridCell,
+                                    index = index,
                                     dragAndDropState = dragAndDropState,
                                     selectionState = selectionState,
                                     onAddTile = onAddTile,
@@ -518,7 +505,10 @@ fun gridHeight(rows: Int, tileHeight: Dp, tilePadding: Dp, gridPadding: Dp): Dp 
 }
 
 private fun GridCell.key(index: Int): Any {
-    return if (this is TileGridCell) key else index
+    return when (this) {
+        is TileGridCell -> key
+        is SpacerGridCell -> index
+    }
 }
 
 /**
@@ -697,44 +687,41 @@ private fun TileGridCell(
 
 @Composable
 private fun AvailableTileGridCell(
-    cell: AvailableTileGridCell,
+    cell: TileGridCell,
+    index: Int,
     dragAndDropState: DragAndDropState,
     selectionState: MutableSelectionState,
     onAddTile: (TileSpec) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val stateDescription: String? =
-        if (cell.isAvailable) null
-        else stringResource(R.string.accessibility_qs_edit_tile_already_added)
-
-    val alpha by animateFloatAsState(if (cell.isAvailable) 1f else .38f)
+    val onClickActionName = stringResource(id = R.string.accessibility_qs_edit_tile_add_action)
+    val stateDescription = stringResource(id = R.string.accessibility_qs_edit_position, index + 1)
     val colors = EditModeTileDefaults.editTileColors()
+    val onClick = {
+        onAddTile(cell.tile.tileSpec)
+        selectionState.select(cell.tile.tileSpec)
+    }
 
     // Displays the tile as an icon tile with the label underneath
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = spacedBy(CommonTileDefaults.TileStartPadding, Alignment.Top),
-        modifier =
-            modifier
-                .graphicsLayer { this.alpha = alpha }
-                .semantics(mergeDescendants = true) {
-                    stateDescription?.let { this.stateDescription = it }
-                },
+        verticalArrangement = spacedBy(CommonTileDefaults.TilePadding, Alignment.Top),
+        modifier = modifier,
     ) {
         Box(Modifier.fillMaxWidth().height(TileHeight)) {
-            val draggableModifier =
-                if (cell.isAvailable) {
-                    Modifier.dragAndDropTileSource(
+            Box(
+                Modifier.fillMaxSize()
+                    .clickable(onClick = onClick, onClickLabel = onClickActionName)
+                    .semantics(mergeDescendants = true) { this.stateDescription = stateDescription }
+                    .dragAndDropTileSource(
                         SizedTileImpl(cell.tile, cell.width),
                         dragAndDropState,
                         DragType.Add,
                     ) {
                         selectionState.unSelect()
                     }
-                } else {
-                    Modifier
-                }
-            Box(draggableModifier.fillMaxSize().tileBackground(colors.background)) {
+                    .tileBackground(colors.background)
+            ) {
                 // Icon
                 SmallTileContent(
                     iconProvider = { cell.tile.icon },
@@ -746,13 +733,9 @@ private fun AvailableTileGridCell(
 
             StaticTileBadge(
                 icon = Icons.Default.Add,
-                contentDescription =
-                    stringResource(id = R.string.accessibility_qs_edit_tile_add_action),
-                enabled = cell.isAvailable,
-            ) {
-                onAddTile(cell.tile.tileSpec)
-                selectionState.select(cell.tile.tileSpec)
-            }
+                contentDescription = onClickActionName,
+                onClick = onClick,
+            )
         }
         Box(Modifier.fillMaxSize()) {
             Text(
@@ -813,7 +796,7 @@ fun EditTile(
                         placeable.place(startPadding.roundToInt(), 0)
                     }
                 }
-                .largeTilePadding(),
+                .tilePadding(),
     ) {
         // Icon
         Box(Modifier.size(ToggleTargetSize)) {
@@ -836,18 +819,9 @@ fun EditTile(
     }
 }
 
-private fun toAvailableTiles(
-    currentTiles: List<GridCell>,
-    otherTiles: List<SizedTile<EditTileViewModel>>,
-): List<AvailableTileGridCell> {
-    return currentTiles.filterIsInstance<TileGridCell>().fastMap {
-        AvailableTileGridCell(it.tile, isAvailable = false)
-    } + otherTiles.fastMap { AvailableTileGridCell(it.tile) }
-}
-
 private fun MeasureScope.iconHorizontalCenter(containerSize: Int): Float {
     return (containerSize - ToggleTargetSize.roundToPx()) / 2f -
-        CommonTileDefaults.TileStartPadding.toPx()
+        CommonTileDefaults.TilePadding.toPx()
 }
 
 private fun Modifier.tileBackground(color: Color): Modifier {

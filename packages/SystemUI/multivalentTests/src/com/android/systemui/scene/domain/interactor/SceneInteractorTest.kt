@@ -73,8 +73,9 @@ class SceneInteractorTest : SysuiTestCase() {
 
     private val kosmos = testKosmos()
     private val testScope = kosmos.testScope
-    private val fakeSceneDataSource by lazy { kosmos.fakeSceneDataSource }
-    private val underTest by lazy { kosmos.sceneInteractor }
+    private val fakeSceneDataSource = kosmos.fakeSceneDataSource
+
+    private val underTest = kosmos.sceneInteractor
 
     @Before
     fun setUp() {

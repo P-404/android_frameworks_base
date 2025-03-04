@@ -130,7 +130,7 @@ public class HostActionOperation extends Operation
     public void serialize(MapSerializer serializer) {
         serializer
                 .addTags(SerializeTags.MODIFIER)
-                .addType("HostActionOperation")
+                .add("type", "HostActionOperation")
                 .add("id", mActionId);
     }
 }

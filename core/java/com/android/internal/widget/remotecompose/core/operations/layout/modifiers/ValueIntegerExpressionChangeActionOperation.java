@@ -133,7 +133,7 @@ public class ValueIntegerExpressionChangeActionOperation extends Operation
     public void serialize(MapSerializer serializer) {
         serializer
                 .addTags(SerializeTags.MODIFIER, SerializeTags.ACTION)
-                .addType("ValueIntegerExpressionChangeActionOperation")
+                .add("type", "ValueIntegerExpressionChangeActionOperation")
                 .add("targetValueId", mTargetValueId)
                 .add("valueExpressionId", mValueExpressionId);
     }

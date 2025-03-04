@@ -21,7 +21,6 @@ import static java.lang.Boolean.TRUE;
 
 import android.annotation.IntDef;
 import android.annotation.NonNull;
-import android.annotation.UserIdInt;
 import android.content.pm.PackageManager;
 import android.util.Slog;
 
@@ -39,20 +38,15 @@ public class OptPropFactory {
     @NonNull
     private final String mPackageName;
 
-    @UserIdInt
-    private final int mUserId;
-
     /**
      * Object responsible to handle optIn and optOut properties.
      *
      * @param packageManager The PackageManager reference
      * @param packageName    The name of the package.
      */
-    public OptPropFactory(@NonNull PackageManager packageManager, @NonNull String packageName,
-            @UserIdInt int userId) {
+    public OptPropFactory(@NonNull PackageManager packageManager, @NonNull String packageName) {
         mPackageManager = packageManager;
         mPackageName = packageName;
-        mUserId = userId;
     }
 
     /**
@@ -64,8 +58,7 @@ public class OptPropFactory {
     @NonNull
     public OptProp create(@NonNull String propertyName) {
         return OptProp.create(
-                () -> mPackageManager.getPropertyAsUser(propertyName, mPackageName,
-                        null /* className */, mUserId).getBoolean(),
+                () -> mPackageManager.getProperty(propertyName, mPackageName).getBoolean(),
                 propertyName);
     }
 
@@ -80,8 +73,7 @@ public class OptPropFactory {
     @NonNull
     public OptProp create(@NonNull String propertyName, @NonNull BooleanSupplier gateCondition) {
         return OptProp.create(
-                () -> mPackageManager.getPropertyAsUser(propertyName, mPackageName,
-                        null /* className */, mUserId).getBoolean(),
+                () -> mPackageManager.getProperty(propertyName, mPackageName).getBoolean(),
                 propertyName,
                 gateCondition);
     }

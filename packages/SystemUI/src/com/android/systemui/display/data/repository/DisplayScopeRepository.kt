@@ -53,7 +53,7 @@ constructor(
     }
 
     override fun start() {
-        StatusBarConnectedDisplays.unsafeAssertInNewMode()
+        StatusBarConnectedDisplays.assertInNewMode()
         backgroundApplicationScope.launch {
             displayRepository.displayRemovalEvent.collect { displayId ->
                 val scope = perDisplayScopes.remove(displayId)

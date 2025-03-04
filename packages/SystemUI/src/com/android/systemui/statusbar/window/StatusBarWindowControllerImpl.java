@@ -185,7 +185,7 @@ public class StatusBarWindowControllerImpl implements StatusBarWindowController 
 
     @Override
     public void stop() {
-        StatusBarConnectedDisplays.unsafeAssertInNewMode();
+        StatusBarConnectedDisplays.assertInNewMode();
 
         try {
             mWindowManager.removeView(mStatusBarWindowView);

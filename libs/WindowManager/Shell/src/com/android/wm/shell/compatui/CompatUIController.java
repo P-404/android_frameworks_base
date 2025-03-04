@@ -872,7 +872,7 @@ public class CompatUIController implements OnDisplaysChangedListener,
             return false;
         }
         boolean isDesktopModeShowing = mDesktopUserRepositories.get().getCurrent()
-                .isAnyDeskActive(taskInfo.displayId);
+                .getVisibleTaskCount(taskInfo.displayId) > 0;
         return DesktopModeFlags.ENABLE_DESKTOP_SKIP_COMPAT_UI_EDUCATION_IN_DESKTOP_MODE_BUGFIX
                 .isTrue() && isDesktopModeShowing;
     }

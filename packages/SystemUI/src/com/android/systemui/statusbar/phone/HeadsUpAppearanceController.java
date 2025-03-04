@@ -215,13 +215,13 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
     @Override
     public void onHeadsUpPinned(NotificationEntry entry) {
         updatePinnedStatus();
-        updateHeader(entry.getRow());
-        updateHeadsUpAndPulsingRoundness(entry.getRow());
+        updateHeader(entry);
+        updateHeadsUpAndPulsingRoundness(entry);
     }
 
     @Override
     public void onHeadsUpStateChanged(@NonNull NotificationEntry entry, boolean isHeadsUp) {
-        updateHeadsUpAndPulsingRoundness(entry.getRow());
+        updateHeadsUpAndPulsingRoundness(entry);
         mPhoneStatusBarTransitions.onHeadsUpStateChanged(isHeadsUp);
     }
 
@@ -416,8 +416,8 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
     @Override
     public void onHeadsUpUnPinned(NotificationEntry entry) {
         updatePinnedStatus();
-        updateHeader(entry.getRow());
-        updateHeadsUpAndPulsingRoundness(entry.getRow());
+        updateHeader(entry);
+        updateHeadsUpAndPulsingRoundness(entry);
     }
 
     public void setAppearFraction(float expandedHeight, float appearFraction) {
@@ -448,8 +448,9 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
         ExpandableNotificationRow previousTracked = mTrackedChild;
         mTrackedChild = trackedChild;
         if (previousTracked != null) {
-            updateHeader(previousTracked);
-            updateHeadsUpAndPulsingRoundness(previousTracked);
+            NotificationEntry entry = previousTracked.getEntry();
+            updateHeader(entry);
+            updateHeadsUpAndPulsingRoundness(entry);
         }
     }
 
@@ -459,12 +460,13 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
 
     private void updateHeadsUpHeaders() {
         mHeadsUpManager.getAllEntries().forEach(entry -> {
-            updateHeader(entry.getRow());
-            updateHeadsUpAndPulsingRoundness(entry.getRow());
+            updateHeader(entry);
+            updateHeadsUpAndPulsingRoundness(entry);
         });
     }
 
-    public void updateHeader(ExpandableNotificationRow row) {
+    public void updateHeader(NotificationEntry entry) {
+        ExpandableNotificationRow row = entry.getRow();
         float headerVisibleAmount = 1.0f;
         // To fix the invisible HUN group header issue
         if (!AsyncGroupHeaderViewInflation.isEnabled()) {
@@ -478,9 +480,10 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
 
     /**
      * Update the HeadsUp and the Pulsing roundness based on current state
-     * @param row target notification row
+     * @param entry target notification
      */
-    public void updateHeadsUpAndPulsingRoundness(ExpandableNotificationRow row) {
+    public void updateHeadsUpAndPulsingRoundness(NotificationEntry entry) {
+        ExpandableNotificationRow row = entry.getRow();
         boolean isTrackedChild = row == mTrackedChild;
         if (row.isPinned() || row.isHeadsUpAnimatingAway() || isTrackedChild) {
             float roundness = MathUtils.saturate(1f - mAppearFraction);

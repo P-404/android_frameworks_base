@@ -162,7 +162,7 @@ class SystemModalsTransitionHandler(
         }
 
     private fun isDesktopModeShowing(displayId: Int): Boolean =
-        desktopUserRepositories.current.isAnyDeskActive(displayId)
+        desktopUserRepositories.current.getVisibleTaskCount(displayId) > 0
 
     override fun handleRequest(
         transition: IBinder,

@@ -47,8 +47,7 @@ import com.android.systemui.statusbar.phone.ongoingcall.StatusBarChipsModernizat
 import com.android.systemui.statusbar.pipeline.shared.ui.model.VisibilityModel
 import com.android.systemui.statusbar.pipeline.shared.ui.viewmodel.HomeStatusBarViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -154,43 +153,39 @@ constructor(
                         OngoingActivityChipBinder.createBinding(primaryChipView)
 
                     launch {
-                        combine(
-                                viewModel.primaryOngoingActivityChip,
-                                viewModel.canShowOngoingActivityChips,
-                                ::Pair,
+                        viewModel.primaryOngoingActivityChip.collect { primaryChipModel ->
+                            OngoingActivityChipBinder.bind(
+                                primaryChipModel,
+                                primaryChipViewBinding,
+                                iconViewStore,
                             )
-                            .distinctUntilChanged()
-                            .collect { (primaryChipModel, areChipsAllowed) ->
-                                OngoingActivityChipBinder.bind(
-                                    primaryChipModel,
-                                    primaryChipViewBinding,
-                                    iconViewStore,
-                                )
 
-                                if (StatusBarRootModernization.isEnabled) {
+                            if (StatusBarRootModernization.isEnabled) {
+                                launch {
                                     bindLegacyPrimaryOngoingActivityChipWithVisibility(
-                                        areChipsAllowed,
+                                        viewModel,
                                         primaryChipModel,
                                         primaryChipViewBinding,
                                     )
-                                } else {
-                                    when (primaryChipModel) {
-                                        is OngoingActivityChipModel.Active ->
-                                            listener?.onOngoingActivityStatusChanged(
-                                                hasPrimaryOngoingActivity = true,
-                                                hasSecondaryOngoingActivity = false,
-                                                shouldAnimate = true,
-                                            )
+                                }
+                            } else {
+                                when (primaryChipModel) {
+                                    is OngoingActivityChipModel.Active ->
+                                        listener?.onOngoingActivityStatusChanged(
+                                            hasPrimaryOngoingActivity = true,
+                                            hasSecondaryOngoingActivity = false,
+                                            shouldAnimate = true,
+                                        )
 
-                                        is OngoingActivityChipModel.Inactive ->
-                                            listener?.onOngoingActivityStatusChanged(
-                                                hasPrimaryOngoingActivity = false,
-                                                hasSecondaryOngoingActivity = false,
-                                                shouldAnimate = primaryChipModel.shouldAnimate,
-                                            )
-                                    }
+                                    is OngoingActivityChipModel.Inactive ->
+                                        listener?.onOngoingActivityStatusChanged(
+                                            hasPrimaryOngoingActivity = false,
+                                            hasSecondaryOngoingActivity = false,
+                                            shouldAnimate = primaryChipModel.shouldAnimate,
+                                        )
                                 }
                             }
+                        }
                     }
                 }
 
@@ -204,53 +199,49 @@ constructor(
                             view.requireViewById(R.id.ongoing_activity_chip_secondary)
                         )
                     launch {
-                        combine(
-                                viewModel.ongoingActivityChipsLegacy,
-                                viewModel.canShowOngoingActivityChips,
-                                ::Pair,
+                        viewModel.ongoingActivityChipsLegacy.collectLatest { chips ->
+                            OngoingActivityChipBinder.bind(
+                                chips.primary,
+                                primaryChipViewBinding,
+                                iconViewStore,
                             )
-                            .distinctUntilChanged()
-                            .collect { (chips, areChipsAllowed) ->
-                                OngoingActivityChipBinder.bind(
-                                    chips.primary,
-                                    primaryChipViewBinding,
-                                    iconViewStore,
-                                )
-                                OngoingActivityChipBinder.bind(
-                                    chips.secondary,
-                                    secondaryChipViewBinding,
-                                    iconViewStore,
-                                )
-                                if (StatusBarRootModernization.isEnabled) {
+                            OngoingActivityChipBinder.bind(
+                                chips.secondary,
+                                secondaryChipViewBinding,
+                                iconViewStore,
+                            )
+
+                            if (StatusBarRootModernization.isEnabled) {
+                                launch {
                                     bindOngoingActivityChipsWithVisibility(
-                                        areChipsAllowed,
+                                        viewModel,
                                         chips,
                                         primaryChipViewBinding,
                                         secondaryChipViewBinding,
                                     )
-                                } else {
-                                    listener?.onOngoingActivityStatusChanged(
-                                        hasPrimaryOngoingActivity =
-                                            chips.primary is OngoingActivityChipModel.Active,
-                                        hasSecondaryOngoingActivity =
-                                            chips.secondary is OngoingActivityChipModel.Active,
-                                        // TODO(b/364653005): Figure out the animation story here.
-                                        shouldAnimate = true,
-                                    )
                                 }
+                            } else {
+                                listener?.onOngoingActivityStatusChanged(
+                                    hasPrimaryOngoingActivity =
+                                        chips.primary is OngoingActivityChipModel.Active,
+                                    hasSecondaryOngoingActivity =
+                                        chips.secondary is OngoingActivityChipModel.Active,
+                                    // TODO(b/364653005): Figure out the animation story here.
+                                    shouldAnimate = true,
+                                )
                             }
-                    }
-                    launch {
-                        viewModel.contentArea.collect { _ ->
-                            OngoingActivityChipBinder.resetPrimaryChipWidthRestrictions(
-                                primaryChipViewBinding,
-                                viewModel.ongoingActivityChipsLegacy.value.primary,
-                            )
-                            OngoingActivityChipBinder.resetSecondaryChipWidthRestrictions(
-                                secondaryChipViewBinding,
-                                viewModel.ongoingActivityChipsLegacy.value.secondary,
-                            )
-                            view.requestLayout()
+
+                            viewModel.contentArea.collect { _ ->
+                                OngoingActivityChipBinder.resetPrimaryChipWidthRestrictions(
+                                    primaryChipViewBinding,
+                                    viewModel.ongoingActivityChipsLegacy.value.primary,
+                                )
+                                OngoingActivityChipBinder.resetSecondaryChipWidthRestrictions(
+                                    secondaryChipViewBinding,
+                                    viewModel.ongoingActivityChipsLegacy.value.secondary,
+                                )
+                                view.requestLayout()
+                            }
                         }
                     }
                 }
@@ -323,42 +314,48 @@ constructor(
     }
 
     /** Bind the (legacy) single primary ongoing activity chip with the status bar visibility */
-    private fun bindLegacyPrimaryOngoingActivityChipWithVisibility(
-        areChipsAllowed: Boolean,
+    private suspend fun bindLegacyPrimaryOngoingActivityChipWithVisibility(
+        viewModel: HomeStatusBarViewModel,
         primaryChipModel: OngoingActivityChipModel,
         primaryChipViewBinding: OngoingActivityChipViewBinding,
     ) {
-        if (!areChipsAllowed) {
-            primaryChipViewBinding.rootView.hide(shouldAnimateChange = false)
-        } else {
-            when (primaryChipModel) {
-                is OngoingActivityChipModel.Active -> {
-                    primaryChipViewBinding.rootView.show(shouldAnimateChange = true)
-                }
+        viewModel.canShowOngoingActivityChips.collectLatest { visible ->
+            if (!visible) {
+                primaryChipViewBinding.rootView.hide(shouldAnimateChange = false)
+            } else {
+                when (primaryChipModel) {
+                    is OngoingActivityChipModel.Active -> {
+                        primaryChipViewBinding.rootView.show(shouldAnimateChange = true)
+                    }
 
-                is OngoingActivityChipModel.Inactive -> {
-                    primaryChipViewBinding.rootView.hide(
-                        state = View.GONE,
-                        shouldAnimateChange = primaryChipModel.shouldAnimate,
-                    )
+                    is OngoingActivityChipModel.Inactive -> {
+                        primaryChipViewBinding.rootView.hide(
+                            state = View.GONE,
+                            shouldAnimateChange = primaryChipModel.shouldAnimate,
+                        )
+                    }
                 }
             }
         }
     }
 
     /** Bind the primary/secondary chips along with the home status bar's visibility */
-    private fun bindOngoingActivityChipsWithVisibility(
-        areChipsAllowed: Boolean,
+    private suspend fun bindOngoingActivityChipsWithVisibility(
+        viewModel: HomeStatusBarViewModel,
         chips: MultipleOngoingActivityChipsModelLegacy,
         primaryChipViewBinding: OngoingActivityChipViewBinding,
         secondaryChipViewBinding: OngoingActivityChipViewBinding,
     ) {
-        if (!areChipsAllowed) {
-            primaryChipViewBinding.rootView.hide(shouldAnimateChange = false)
-            secondaryChipViewBinding.rootView.hide(shouldAnimateChange = false)
-        } else {
-            primaryChipViewBinding.rootView.adjustVisibility(chips.primary.toVisibilityModel())
-            secondaryChipViewBinding.rootView.adjustVisibility(chips.secondary.toVisibilityModel())
+        viewModel.canShowOngoingActivityChips.collectLatest { canShow ->
+            if (!canShow) {
+                primaryChipViewBinding.rootView.hide(shouldAnimateChange = false)
+                secondaryChipViewBinding.rootView.hide(shouldAnimateChange = false)
+            } else {
+                primaryChipViewBinding.rootView.adjustVisibility(chips.primary.toVisibilityModel())
+                secondaryChipViewBinding.rootView.adjustVisibility(
+                    chips.secondary.toVisibilityModel()
+                )
+            }
         }
     }
 
@@ -431,15 +428,10 @@ constructor(
     // See CollapsedStatusBarFragment#hide.
     private fun View.hide(state: Int = View.INVISIBLE, shouldAnimateChange: Boolean) {
         animate().cancel()
-
-        if (
-            (visibility == View.INVISIBLE && state == View.INVISIBLE) ||
-                (visibility == View.GONE && state == View.GONE)
-        ) {
+        if (visibility == View.INVISIBLE || visibility == View.GONE) {
             return
         }
-        val isAlreadyHidden = visibility == View.INVISIBLE || visibility == View.GONE
-        if (!shouldAnimateChange || isAlreadyHidden) {
+        if (!shouldAnimateChange) {
             alpha = 0f
             visibility = state
             return

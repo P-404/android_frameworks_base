@@ -89,7 +89,7 @@ ASurfaceControl* ASurfaceControl_createFromWindow(ANativeWindow* window, const c
     CHECK_NOT_NULL(window);
     CHECK_NOT_NULL(debug_name);
 
-    sp<SurfaceComposerClient> client = sp<SurfaceComposerClient>::make();
+    sp<SurfaceComposerClient> client = new SurfaceComposerClient();
     if (client->initCheck() != NO_ERROR) {
         return nullptr;
     }

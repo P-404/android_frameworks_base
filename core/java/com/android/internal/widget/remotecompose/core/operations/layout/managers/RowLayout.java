@@ -136,7 +136,7 @@ public class RowLayout extends LayoutManager {
         for (Component c : mChildrenComponents) {
             c.measure(context, 0f, currentMaxWidth, 0f, maxHeight, measure);
             ComponentMeasure m = measure.get(c);
-            if (!m.isGone()) {
+            if (m.getVisibility() != Visibility.GONE) {
                 size.setWidth(size.getWidth() + m.getW());
                 size.setHeight(Math.max(size.getHeight(), m.getH()));
                 visibleChildrens++;
@@ -162,7 +162,7 @@ public class RowLayout extends LayoutManager {
         for (Component child : mChildrenComponents) {
             child.measure(context, minWidth, mw, minHeight, maxHeight, measure);
             ComponentMeasure m = measure.get(child);
-            if (!m.isGone()) {
+            if (m.getVisibility() != Visibility.GONE) {
                 mw -= m.getW();
             }
         }
@@ -170,23 +170,13 @@ public class RowLayout extends LayoutManager {
     }
 
     @Override
-    public float minIntrinsicWidth(@Nullable RemoteContext context) {
+    public float intrinsicWidth(@Nullable RemoteContext context) {
         float width = computeModifierDefinedWidth(context);
         float componentWidths = 0f;
         for (Component c : mChildrenComponents) {
-            componentWidths += c.minIntrinsicWidth(context);
+            componentWidths += c.intrinsicWidth(context);
         }
         return Math.max(width, componentWidths);
-    }
-
-    @Override
-    public float minIntrinsicHeight(@Nullable RemoteContext context) {
-        float height = computeModifierDefinedHeight(context);
-        float componentHeights = 0f;
-        for (Component c : mChildrenComponents) {
-            componentHeights = Math.max(componentHeights, c.minIntrinsicHeight(context));
-        }
-        return Math.max(height, componentHeights);
     }
 
     @Override
@@ -235,7 +225,7 @@ public class RowLayout extends LayoutManager {
             float totalWeights = 0f;
             for (Component child : mChildrenComponents) {
                 ComponentMeasure childMeasure = measure.get(child);
-                if (childMeasure.isGone()) {
+                if (childMeasure.getVisibility() == Visibility.GONE) {
                     continue;
                 }
                 if (child instanceof LayoutComponent
@@ -255,7 +245,7 @@ public class RowLayout extends LayoutManager {
                     if (child instanceof LayoutComponent
                             && ((LayoutComponent) child).getWidthModifier().hasWeight()) {
                         ComponentMeasure childMeasure = measure.get(child);
-                        if (childMeasure.isGone()) {
+                        if (childMeasure.getVisibility() == Visibility.GONE) {
                             continue;
                         }
                         float weight = ((LayoutComponent) child).getWidthModifier().getValue();
@@ -293,7 +283,7 @@ public class RowLayout extends LayoutManager {
         int visibleChildrens = 0;
         for (Component child : mChildrenComponents) {
             ComponentMeasure childMeasure = measure.get(child);
-            if (childMeasure.isGone()) {
+            if (childMeasure.getVisibility() == Visibility.GONE) {
                 continue;
             }
             childrenWidth += childMeasure.getW();
@@ -321,22 +311,17 @@ public class RowLayout extends LayoutManager {
             case SPACE_BETWEEN:
                 for (Component child : mChildrenComponents) {
                     ComponentMeasure childMeasure = measure.get(child);
-                    if (childMeasure.isGone()) {
+                    if (childMeasure.getVisibility() == Visibility.GONE) {
                         continue;
                     }
                     total += childMeasure.getW();
                 }
-                if (visibleChildrens > 1) {
-                    horizontalGap = (selfWidth - total) / (visibleChildrens - 1);
-                } else {
-                    // we center the element
-                    tx = (selfWidth - childrenWidth) / 2f;
-                }
+                horizontalGap = (selfWidth - total) / (visibleChildrens - 1);
                 break;
             case SPACE_EVENLY:
                 for (Component child : mChildrenComponents) {
                     ComponentMeasure childMeasure = measure.get(child);
-                    if (childMeasure.isGone()) {
+                    if (childMeasure.getVisibility() == Visibility.GONE) {
                         continue;
                     }
                     total += childMeasure.getW();
@@ -347,7 +332,7 @@ public class RowLayout extends LayoutManager {
             case SPACE_AROUND:
                 for (Component child : mChildrenComponents) {
                     ComponentMeasure childMeasure = measure.get(child);
-                    if (childMeasure.isGone()) {
+                    if (childMeasure.getVisibility() == Visibility.GONE) {
                         continue;
                     }
                     total += childMeasure.getW();
@@ -372,7 +357,7 @@ public class RowLayout extends LayoutManager {
             }
             childMeasure.setX(tx);
             childMeasure.setY(ty);
-            if (childMeasure.isGone()) {
+            if (childMeasure.getVisibility() == Visibility.GONE) {
                 continue;
             }
             tx += childMeasure.getW();

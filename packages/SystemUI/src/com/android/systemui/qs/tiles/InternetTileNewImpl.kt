@@ -99,7 +99,7 @@ constructor(
     }
 
     override fun getDetailsViewModel(): TileDetailsViewModel {
-        return internetDetailsViewModelFactory.create()
+        return internetDetailsViewModelFactory.create { longClick(null) }
     }
 
     override fun handleUpdateState(state: QSTile.BooleanState, arg: Any?) {

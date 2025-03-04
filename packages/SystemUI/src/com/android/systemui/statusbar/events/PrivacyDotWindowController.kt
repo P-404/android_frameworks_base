@@ -59,7 +59,6 @@ constructor(
     @ScreenDecorationsThread private val uiExecutor: Executor,
     private val dotFactory: PrivacyDotDecorProviderFactory,
 ) {
-    private val dotViews: MutableSet<View> = mutableSetOf()
 
     fun start() {
         uiExecutor.execute { startOnUiThread() }
@@ -73,13 +72,10 @@ constructor(
         val bottomLeft = providers.inflate(BOUNDS_POSITION_BOTTOM, BOUNDS_POSITION_LEFT)
         val bottomRight = providers.inflate(BOUNDS_POSITION_BOTTOM, BOUNDS_POSITION_RIGHT)
 
-        listOfNotNull(
-                topLeft.addToWindow(TopLeft),
-                topRight.addToWindow(TopRight),
-                bottomLeft.addToWindow(BottomLeft),
-                bottomRight.addToWindow(BottomRight),
-            )
-            .forEach { dotViews.add(it) }
+        topLeft.addToWindow(TopLeft)
+        topRight.addToWindow(TopRight)
+        bottomLeft.addToWindow(BottomLeft)
+        bottomRight.addToWindow(BottomRight)
 
         privacyDotViewController.initialize(topLeft, topRight, bottomLeft, bottomRight)
     }
@@ -91,7 +87,7 @@ constructor(
         return inflater.inflate(/* resource= */ provider.layoutId, /* root= */ null)
     }
 
-    private fun View.addToWindow(corner: PrivacyDotCorner): View? {
+    private fun View.addToWindow(corner: PrivacyDotCorner) {
         val excludeFromScreenshots = displayId == Display.DEFAULT_DISPLAY
         val params =
             ScreenDecorations.getWindowLayoutBaseParams(excludeFromScreenshots).apply {
@@ -114,11 +110,6 @@ constructor(
                 e,
             )
         }
-        return rootView
-    }
-
-    fun stop() {
-        dotViews.forEach { viewCaptureAwareWindowManager.removeView(it) }
     }
 
     @AssistedFactory

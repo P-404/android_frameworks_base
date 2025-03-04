@@ -67,7 +67,6 @@ import com.android.systemui.flags.FakeFeatureFlagsClassic;
 import com.android.systemui.flags.Flags;
 import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
-import com.android.systemui.statusbar.chips.notification.shared.StatusBarNotifChips;
 import com.android.systemui.statusbar.notification.AboveShelfChangedListener;
 import com.android.systemui.statusbar.notification.FeedbackIcon;
 import com.android.systemui.statusbar.notification.SourceType;
@@ -612,8 +611,7 @@ public class ExpandableNotificationRowTest extends SysuiTestCase {
     public void testCanDismiss_immediately() throws Exception {
         ExpandableNotificationRow row =
                 mNotificationTestHelper.createRow(mNotificationTestHelper.createNotification());
-        when(mNotificationTestHelper.getDismissibilityProvider().isDismissable(
-                row.getEntry().getKey()))
+        when(mNotificationTestHelper.getDismissibilityProvider().isDismissable(row.getEntry()))
                 .thenReturn(true);
         row.performDismiss(false);
         verify(mNotificationTestHelper.getOnUserInteractionCallback())
@@ -625,8 +623,7 @@ public class ExpandableNotificationRowTest extends SysuiTestCase {
     public void testCanDismiss() throws Exception {
         ExpandableNotificationRow row =
                 mNotificationTestHelper.createRow(mNotificationTestHelper.createNotification());
-        when(mNotificationTestHelper.getDismissibilityProvider().isDismissable(
-                row.getEntry().getKey()))
+        when(mNotificationTestHelper.getDismissibilityProvider().isDismissable(row.getEntry()))
                 .thenReturn(true);
         row.performDismiss(false);
         TestableLooper.get(this).processAllMessages();
@@ -638,8 +635,7 @@ public class ExpandableNotificationRowTest extends SysuiTestCase {
     public void testCannotDismiss() throws Exception {
         ExpandableNotificationRow row =
                 mNotificationTestHelper.createRow(mNotificationTestHelper.createNotification());
-        when(mNotificationTestHelper.getDismissibilityProvider().isDismissable(
-                row.getEntry().getKey()))
+        when(mNotificationTestHelper.getDismissibilityProvider().isDismissable(row.getEntry()))
                 .thenReturn(false);
         row.performDismiss(false);
         verify(mNotificationTestHelper.getOnUserInteractionCallback(), never())
@@ -1127,30 +1123,6 @@ public class ExpandableNotificationRowTest extends SysuiTestCase {
         row.markHeadsUpSeen();
         // Then it should NOT stay on screen anymore
         assertThat(row.mustStayOnScreen()).isFalse();
-    }
-
-    @Test
-    @DisableFlags(StatusBarNotifChips.FLAG_NAME)
-    public void hasStatusBarChipDuringHeadsUpAnimation_flagOff_false() throws Exception {
-        final ExpandableNotificationRow row = mNotificationTestHelper.createRow();
-
-        row.setHasStatusBarChipDuringHeadsUpAnimation(true);
-
-        assertThat(row.hasStatusBarChipDuringHeadsUpAnimation()).isFalse();
-    }
-
-    @Test
-    @EnableFlags(StatusBarNotifChips.FLAG_NAME)
-    public void hasStatusBarChipDuringHeadsUpAnimation_flagOn_returnsValue() throws Exception {
-        final ExpandableNotificationRow row = mNotificationTestHelper.createRow();
-
-        assertThat(row.hasStatusBarChipDuringHeadsUpAnimation()).isFalse();
-
-        row.setHasStatusBarChipDuringHeadsUpAnimation(true);
-        assertThat(row.hasStatusBarChipDuringHeadsUpAnimation()).isTrue();
-
-        row.setHasStatusBarChipDuringHeadsUpAnimation(false);
-        assertThat(row.hasStatusBarChipDuringHeadsUpAnimation()).isFalse();
     }
 
     private void setDrawableIconsInImageView(CachingIconView icon, Drawable iconDrawable,

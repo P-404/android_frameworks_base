@@ -106,23 +106,13 @@ constructor(@NotificationHeadsUpLog private val buffer: LogBuffer) {
         )
     }
 
-    fun logAvalancheDuration(
-        thisKey: String,
-        duration: RemainingDuration,
-        reason: String,
-        nextKey: String,
-    ) {
-        val durationMs =
-            when (duration) {
-                is RemainingDuration.UpdatedDuration -> duration.duration
-                is RemainingDuration.HideImmediately -> 0
-            }
+    fun logAvalancheDuration(thisKey: String, duration: Int, reason: String, nextKey: String) {
         buffer.log(
             TAG,
             INFO,
             {
                 str1 = thisKey
-                int1 = durationMs
+                int1 = duration
                 str2 = reason
                 str3 = nextKey
             },

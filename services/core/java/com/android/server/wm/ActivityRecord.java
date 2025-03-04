@@ -253,7 +253,6 @@ import android.annotation.Size;
 import android.app.Activity;
 import android.app.ActivityManager.TaskDescription;
 import android.app.ActivityOptions;
-import android.app.IApplicationThread;
 import android.app.IScreenCaptureObserver;
 import android.app.PendingIntent;
 import android.app.PictureInPictureParams;
@@ -345,6 +344,7 @@ import android.window.WindowOnBackInvokedDispatcher;
 
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.KeepForWeakReference;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.app.ResolverActivity;
 import com.android.internal.content.ReferrerIntent;
@@ -433,6 +433,9 @@ final class ActivityRecord extends WindowToken {
     // next activity.
     private static final int PAUSE_TIMEOUT = 500;
 
+    // Ticks during which we check progress while waiting for an app to launch.
+    private static final int LAUNCH_TICK = 500;
+
     // How long we wait for the activity to tell us it has stopped before
     // giving up.  This is a good amount of time because we really need this
     // from the application in order to get its saved state. Once the stop
@@ -488,6 +491,7 @@ final class ActivityRecord extends WindowToken {
     long lastVisibleTime;         // last time this activity became visible
     long pauseTime;               // last time we started pausing the activity
     long mStoppedTime;            // last time we completely stopped the activity
+    long launchTickTime;          // base time for launch tick messages
     long topResumedStateLossTime; // last time we reported top resumed state loss to an activity
     // Last configuration reported to the activity in the client process.
     private final MergedConfiguration mLastReportedConfiguration;
@@ -854,6 +858,8 @@ final class ActivityRecord extends WindowToken {
 
     private RemoteCallbackList<IScreenCaptureObserver> mCaptureCallbacks;
 
+    // Ensure the field is kept during optimization to preserve downstream weak refs.
+    @KeepForWeakReference
     private final ColorDisplayService.ColorTransformController mColorTransformController =
             (matrix, translation) -> mWmService.mH.post(() -> {
                 synchronized (mWmService.mGlobalLock) {
@@ -934,7 +940,20 @@ final class ActivityRecord extends WindowToken {
                 if (!hasProcess()) {
                     return;
                 }
+                mAtmService.logAppTooSlow(app, pauseTime, "pausing " + ActivityRecord.this);
                 activityPaused(true);
+            }
+        }
+    };
+
+    private final Runnable mLaunchTickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            synchronized (mAtmService.mGlobalLock) {
+                if (continueLaunchTicking()) {
+                    mAtmService.logAppTooSlow(
+                            app, launchTickTime, "launching " + ActivityRecord.this);
+                }
             }
         }
     };
@@ -1352,16 +1371,15 @@ final class ActivityRecord extends WindowToken {
                     this, displayId);
             return;
         }
-        ProtoLog.v(WM_DEBUG_SWITCH, "Reporting activity moved to "
-                        + "display, activityRecord=%s, displayId=%d, config=%s", this, displayId,
-                config);
-
-        final MoveToDisplayItem item =
-                new MoveToDisplayItem(token, displayId, config, activityWindowInfo);
         try {
+            ProtoLog.v(WM_DEBUG_SWITCH, "Reporting activity moved to "
+                    + "display, activityRecord=%s, displayId=%d, config=%s", this, displayId,
+                    config);
+
+            final MoveToDisplayItem item =
+                    new MoveToDisplayItem(token, displayId, config, activityWindowInfo);
             mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(), item);
         } catch (RemoteException e) {
-            // TODO(b/323801078): remove Exception when cleanup
             // If process died, whatever.
         }
     }
@@ -1373,15 +1391,14 @@ final class ActivityRecord extends WindowToken {
                     + "update - client not running, activityRecord=%s", this);
             return;
         }
-        ProtoLog.v(WM_DEBUG_CONFIGURATION, "Sending new config to %s, "
-                + "config: %s", this, config);
-
-        final ActivityConfigurationChangeItem item =
-                new ActivityConfigurationChangeItem(token, config, activityWindowInfo);
         try {
+            ProtoLog.v(WM_DEBUG_CONFIGURATION, "Sending new config to %s, "
+                    + "config: %s", this, config);
+
+            final ActivityConfigurationChangeItem item =
+                    new ActivityConfigurationChangeItem(token, config, activityWindowInfo);
             mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(), item);
         } catch (RemoteException e) {
-            // TODO(b/323801078): remove Exception when cleanup
             // If process died, whatever.
         }
     }
@@ -1396,18 +1413,19 @@ final class ActivityRecord extends WindowToken {
         if (onTop) {
             app.addToPendingTop();
         }
-        ProtoLog.v(WM_DEBUG_STATES, "Sending position change to %s, onTop: %b",
-                this, onTop);
-
-        final TopResumedActivityChangeItem item = new TopResumedActivityChangeItem(token, onTop);
         try {
-            return mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(), item);
+            ProtoLog.v(WM_DEBUG_STATES, "Sending position change to %s, onTop: %b",
+                    this, onTop);
+
+            final TopResumedActivityChangeItem item =
+                    new TopResumedActivityChangeItem(token, onTop);
+            mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(), item);
         } catch (RemoteException e) {
-            // TODO(b/323801078): remove Exception when cleanup
             // If process died, whatever.
             Slog.w(TAG, "Failed to send top-resumed=" + onTop + " to " + this, e);
             return false;
         }
+        return true;
     }
 
     void updateMultiWindowMode() {
@@ -2091,8 +2109,7 @@ final class ActivityRecord extends WindowToken {
         }
         try {
             return mAtmService.mContext.getPackageManager()
-                    .getPropertyAsUser(PROPERTY_ACTIVITY_EMBEDDING_SPLITS_ENABLED, packageName,
-                            null /* className */, mUserId)
+                    .getProperty(PROPERTY_ACTIVITY_EMBEDDING_SPLITS_ENABLED, packageName)
                     .getBoolean();
         } catch (PackageManager.NameNotFoundException e) {
             // No such property name.
@@ -2328,16 +2345,13 @@ final class ActivityRecord extends WindowToken {
             if (isActivityTypeHome()) {
                 // The snapshot of home is only used once because it won't be updated while screen
                 // is on (see {@link TaskSnapshotController#screenTurningOff}).
+                mWmService.mTaskSnapshotController.removeSnapshotCache(task.mTaskId);
                 final Transition transition = mTransitionController.getCollectingTransition();
                 if (transition != null && (transition.getFlags()
                         & WindowManager.TRANSIT_FLAG_KEYGUARD_GOING_AWAY_NO_ANIMATION) == 0) {
-                    mWmService.mTaskSnapshotController.removeSnapshotCache(task.mTaskId);
                     // Only use snapshot of home as starting window when unlocking directly.
                     return false;
                 }
-                // Add a reference before removing snapshot from cache.
-                snapshot.addReference(TaskSnapshot.REFERENCE_WRITE_TO_PARCEL);
-                mWmService.mTaskSnapshotController.removeSnapshotCache(task.mTaskId);
             }
             return createSnapshot(snapshot, typeParameter);
         }
@@ -2606,21 +2620,14 @@ final class ActivityRecord extends WindowToken {
             removeStartingWindow();
             return;
         }
-        mTransferringSplashScreenState = TRANSFER_SPLASH_SCREEN_ATTACH_TO_CLIENT;
-        final TransferSplashScreenViewStateItem item =
-                new TransferSplashScreenViewStateItem(token, parcelable, windowAnimationLeash);
-        boolean isSuccessful;
         try {
-            isSuccessful = mAtmService.getLifecycleManager().scheduleTransactionItem(
-                    app.getThread(), item);
-        } catch (RemoteException e) {
-            // TODO(b/323801078): remove Exception when cleanup
-            Slog.w(TAG, "onCopySplashScreenComplete fail: " + this);
-            isSuccessful = false;
-        }
-        if (isSuccessful) {
+            mTransferringSplashScreenState = TRANSFER_SPLASH_SCREEN_ATTACH_TO_CLIENT;
+            final TransferSplashScreenViewStateItem item =
+                    new TransferSplashScreenViewStateItem(token, parcelable, windowAnimationLeash);
+            mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(), item);
             scheduleTransferSplashScreenTimeout();
-        } else {
+        } catch (Exception e) {
+            Slog.w(TAG, "onCopySplashScreenComplete fail: " + this);
             mStartingWindow.cancelAnimation();
             parcelable.clearIfNeeded();
             mTransferringSplashScreenState = TRANSFER_SPLASH_SCREEN_FINISH;
@@ -2960,9 +2967,8 @@ final class ActivityRecord extends WindowToken {
         }
         try {
             return mAtmService.mContext.getPackageManager()
-                    .getPropertyAsUser(PROPERTY_ALLOW_UNTRUSTED_ACTIVITY_EMBEDDING_STATE_SHARING,
-                            mActivityComponent.getPackageName(),
-                            mActivityComponent.getClassName(), mUserId)
+                    .getProperty(PROPERTY_ALLOW_UNTRUSTED_ACTIVITY_EMBEDDING_STATE_SHARING,
+                            mActivityComponent)
                     .getBoolean();
         } catch (PackageManager.NameNotFoundException e) {
             // No such property name.
@@ -3070,7 +3076,7 @@ final class ActivityRecord extends WindowToken {
         if (win == null) {
             return;
         }
-        isOpaque = isOpaque & !PixelFormat.formatHasAlpha(win.mAttrs.format);
+        isOpaque = isOpaque & !PixelFormat.formatHasAlpha(win.getAttrs().format);
         win.mWinAnimator.setOpaqueLocked(isOpaque);
     }
 
@@ -3162,8 +3168,7 @@ final class ActivityRecord extends WindowToken {
             return true;
         }
         return !AppCompatResizeOverrides.allowRestrictedResizability(
-                wms.mContext.getPackageManager(), appInfo.packageName,
-                UserHandle.getUserId(appInfo.uid));
+                wms.mContext.getPackageManager(), appInfo.packageName);
     }
 
     boolean isResizeable() {
@@ -3966,23 +3971,11 @@ final class ActivityRecord extends WindowToken {
 
             boolean skipDestroy = false;
 
-            if (DEBUG_SWITCH) Slog.i(TAG_SWITCH, "Destroying: " + this);
-            boolean isSuccessful;
-            final IApplicationThread client = app.getThread();
-            if (client == null) {
-                Slog.w(TAG_WM, "Failed to schedule DestroyActivityItem because client is inactive");
-                isSuccessful = false;
-            } else {
+            try {
+                if (DEBUG_SWITCH) Slog.i(TAG_SWITCH, "Destroying: " + this);
                 final DestroyActivityItem item = new DestroyActivityItem(token, finishing);
-                try {
-                    isSuccessful = mAtmService.getLifecycleManager().scheduleTransactionItem(
-                            client, item);
-                } catch (RemoteException e) {
-                    // TODO(b/323801078): remove Exception when cleanup
-                    isSuccessful = false;
-                }
-            }
-            if (!isSuccessful) {
+                mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(), item);
+            } catch (Exception e) {
                 // We can just ignore exceptions here...  if the process has crashed, our death
                 // notification will clean things up.
                 if (finishing) {
@@ -4905,17 +4898,13 @@ final class ActivityRecord extends WindowToken {
         }
 
         if (isState(RESUMED) && attachedToProcess()) {
-            final ArrayList<ResultInfo> list = new ArrayList<>();
-            list.add(new ResultInfo(resultWho, requestCode, resultCode, data, callerToken));
-            final ActivityResultItem item = new ActivityResultItem(token, list);
             try {
-                final boolean isSuccessful = mAtmService.getLifecycleManager()
-                        .scheduleTransactionItem(app.getThread(), item);
-                if (isSuccessful) {
-                    return;
-                }
-            } catch (RemoteException e) {
-                // TODO(b/323801078): remove Exception when cleanup
+                final ArrayList<ResultInfo> list = new ArrayList<>();
+                list.add(new ResultInfo(resultWho, requestCode, resultCode, data, callerToken));
+                final ActivityResultItem item = new ActivityResultItem(token, list);
+                mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(), item);
+                return;
+            } catch (Exception e) {
                 Slog.w(TAG, "Exception thrown sending result to " + this, e);
             }
         }
@@ -4942,7 +4931,6 @@ final class ActivityRecord extends WindowToken {
                             app.getThread(), activityResultItem);
                 }
             } catch (RemoteException e) {
-                // TODO(b/323801078): remove Exception when cleanup
                 Slog.w(TAG, "Exception thrown sending result to " + this, e);
             }
             // We return here to ensure that result for media projection setup is not stored as a
@@ -5015,6 +5003,7 @@ final class ActivityRecord extends WindowToken {
         }
         final ReferrerIntent rintent = new ReferrerIntent(intent, getFilteredReferrer(referrer),
                 callerToken);
+        boolean unsent = true;
         final boolean isTopActivityWhileSleeping = isSleeping() && isTopRunningActivity();
 
         // We want to immediately deliver the intent to the activity if:
@@ -5023,26 +5012,25 @@ final class ActivityRecord extends WindowToken {
         // - The device is sleeping and it is the top activity behind the lock screen (b/6700897).
         if ((mState == RESUMED || mState == PAUSED || isTopActivityWhileSleeping)
                 && attachedToProcess()) {
-            final ArrayList<ReferrerIntent> ar = new ArrayList<>(1);
-            ar.add(rintent);
-            // Making sure the client state is RESUMED after transaction completed and doing
-            // so only if activity is currently RESUMED. Otherwise, client may have extra
-            // life-cycle calls to RESUMED (and PAUSED later).
-            final NewIntentItem item = new NewIntentItem(token, ar, mState == RESUMED /* resume */);
             try {
-                final boolean isSuccessful = mAtmService.getLifecycleManager()
-                        .scheduleTransactionItem(app.getThread(), item);
-                if (isSuccessful) {
-                    return;
-                }
+                ArrayList<ReferrerIntent> ar = new ArrayList<>(1);
+                ar.add(rintent);
+                // Making sure the client state is RESUMED after transaction completed and doing
+                // so only if activity is currently RESUMED. Otherwise, client may have extra
+                // life-cycle calls to RESUMED (and PAUSED later).
+                final NewIntentItem item =
+                        new NewIntentItem(token, ar, mState == RESUMED /* resume */);
+                mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(), item);
+                unsent = false;
             } catch (RemoteException e) {
-                // TODO(b/323801078): remove Exception when cleanup
+                Slog.w(TAG, "Exception thrown sending new intent to " + this, e);
+            } catch (NullPointerException e) {
                 Slog.w(TAG, "Exception thrown sending new intent to " + this, e);
             }
         }
-
-        // Didn't send.
-        addNewIntentLocked(rintent);
+        if (unsent) {
+            addNewIntentLocked(rintent);
+        }
     }
 
     void updateOptionsLocked(ActivityOptions options) {
@@ -5101,8 +5089,8 @@ final class ActivityRecord extends WindowToken {
         switch (animationType) {
             case ANIM_CUSTOM:
                 options = AnimationOptions.makeCustomAnimOptions(pendingOptions.getPackageName(),
-                        pendingOptions.getCustomEnterResId(), 0 /* changeResId */,
-                        pendingOptions.getCustomExitResId(),
+                        pendingOptions.getCustomEnterResId(), pendingOptions.getCustomExitResId(),
+                        pendingOptions.getCustomBackgroundColor(),
                         pendingOptions.getOverrideTaskTransition());
                 startCallback = pendingOptions.getAnimationStartedListener();
                 finishCallback = pendingOptions.getAnimationFinishedListener();
@@ -5162,10 +5150,6 @@ final class ActivityRecord extends WindowToken {
         if (options != null) {
             mTransitionController.setOverrideAnimation(options, this, startCallback,
                     finishCallback);
-        }
-        final int backgroundColor = pendingOptions.getCustomBackgroundColor();
-        if (backgroundColor != 0) {
-            mTransitionController.setOverrideBackgroundColor(backgroundColor);
         }
     }
 
@@ -6031,6 +6015,12 @@ final class ActivityRecord extends WindowToken {
             setVisibility(false);
 
             switch (mState) {
+                case STOPPING:
+                case STOPPED:
+                    // Reset the flag indicating that an app can enter picture-in-picture once the
+                    // activity is hidden
+                    supportsEnterPipOnTaskSwitch = false;
+                    break;
                 case RESUMED:
                 case INITIALIZING:
                 case PAUSING:
@@ -6070,12 +6060,11 @@ final class ActivityRecord extends WindowToken {
             setState(PAUSING, "makeActiveIfNeeded");
             EventLogTags.writeWmPauseActivity(mUserId, System.identityHashCode(this),
                     shortComponentName, "userLeaving=false", "make-active");
-            final PauseActivityItem item = new PauseActivityItem(token, finishing,
-                    false /* userLeaving */, false /* dontReport */, mAutoEnteringPip);
             try {
+                final PauseActivityItem item = new PauseActivityItem(token, finishing,
+                        false /* userLeaving */, false /* dontReport */, mAutoEnteringPip);
                 mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(), item);
-            } catch (RemoteException e) {
-                // TODO(b/323801078): remove Exception when cleanup
+            } catch (Exception e) {
                 Slog.w(TAG, "Exception thrown sending pause: " + intent.getComponent(), e);
             }
         } else if (shouldStartActivity()) {
@@ -6084,11 +6073,10 @@ final class ActivityRecord extends WindowToken {
             }
             setState(STARTED, "makeActiveIfNeeded");
 
-            final StartActivityItem item = new StartActivityItem(token, takeSceneTransitionInfo());
             try {
-                mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(), item);
-            } catch (RemoteException e) {
-                // TODO(b/323801078): remove Exception when cleanup
+                mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(),
+                        new StartActivityItem(token, takeSceneTransitionInfo()));
+            } catch (Exception e) {
                 Slog.w(TAG, "Exception thrown sending start: " + intent.getComponent(), e);
             }
             // The activity may be waiting for stop, but that is no longer appropriate if we are
@@ -6346,6 +6334,7 @@ final class ActivityRecord extends WindowToken {
         removePauseTimeout();
         removeStopTimeout();
         removeDestroyTimeout();
+        finishLaunchTickingLocked();
     }
 
     void stopIfPossible() {
@@ -6371,29 +6360,23 @@ final class ActivityRecord extends WindowToken {
             return;
         }
         resumeKeyDispatchingLocked();
-        ProtoLog.v(WM_DEBUG_STATES, "Moving to STOPPING: %s (stop requested)", this);
-
-        setState(STOPPING, "stopIfPossible");
-        if (DEBUG_VISIBILITY) {
-            Slog.v(TAG_VISIBILITY, "Stopping:" + this);
-        }
-        EventLogTags.writeWmStopActivity(
-                mUserId, System.identityHashCode(this), shortComponentName);
-        final StopActivityItem item = new StopActivityItem(token);
-        boolean isSuccessful;
         try {
-            isSuccessful = mAtmService.getLifecycleManager().scheduleTransactionItem(
-                    app.getThread(), item);
-        } catch (RemoteException e) {
-            // TODO(b/323801078): remove Exception when cleanup
+            ProtoLog.v(WM_DEBUG_STATES, "Moving to STOPPING: %s (stop requested)", this);
+
+            setState(STOPPING, "stopIfPossible");
+            if (DEBUG_VISIBILITY) {
+                Slog.v(TAG_VISIBILITY, "Stopping:" + this);
+            }
+            EventLogTags.writeWmStopActivity(
+                    mUserId, System.identityHashCode(this), shortComponentName);
+            mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(),
+                    new StopActivityItem(token));
+
+            mAtmService.mH.postDelayed(mStopTimeoutRunnable, STOP_TIMEOUT);
+        } catch (Exception e) {
             // Maybe just ignore exceptions here...  if the process has crashed, our death
             // notification will clean things up.
             Slog.w(TAG, "Exception thrown during pause", e);
-            isSuccessful = false;
-        }
-        if (isSuccessful) {
-            mAtmService.mH.postDelayed(mStopTimeoutRunnable, STOP_TIMEOUT);
-        } else {
             // Just in case, assume it to be stopped.
             mAppStopped = true;
             mStoppedTime = SystemClock.uptimeMillis();
@@ -6492,6 +6475,44 @@ final class ActivityRecord extends WindowToken {
         }
     }
 
+    void startLaunchTickingLocked() {
+        if (Build.IS_USER) {
+            return;
+        }
+        if (launchTickTime == 0) {
+            launchTickTime = SystemClock.uptimeMillis();
+            continueLaunchTicking();
+        }
+    }
+
+    private boolean continueLaunchTicking() {
+        if (launchTickTime == 0) {
+            return false;
+        }
+
+        final Task rootTask = getRootTask();
+        if (rootTask == null) {
+            return false;
+        }
+
+        rootTask.removeLaunchTickMessages();
+        mAtmService.mH.postDelayed(mLaunchTickRunnable, LAUNCH_TICK);
+        return true;
+    }
+
+    void removeLaunchTickRunnable() {
+        mAtmService.mH.removeCallbacks(mLaunchTickRunnable);
+    }
+
+    void finishLaunchTickingLocked() {
+        launchTickTime = 0;
+        final Task rootTask = getRootTask();
+        if (rootTask == null) {
+            return;
+        }
+        rootTask.removeLaunchTickMessages();
+    }
+
     void onFirstWindowDrawn(WindowState win) {
         firstWindowDrawn = true;
         // stop tracking
@@ -6579,6 +6600,7 @@ final class ActivityRecord extends WindowToken {
             mTaskSupervisor.reportActivityLaunched(false /* timeout */, this,
                     windowsDrawnDelayMs, launchState);
         }
+        finishLaunchTickingLocked();
         if (task != null) {
             setTaskHasBeenVisible();
         }
@@ -8745,11 +8767,9 @@ final class ActivityRecord extends WindowToken {
         }
 
         // Figure out how to handle the changes between the configurations.
-        ProtoLog.v(WM_DEBUG_CONFIGURATION, "Checking to restart %s: changed=%s, "
-                + "handles=%s, not-handles=%s, mLastReportedConfiguration=%s", info.name,
-                Configuration.configurationDiffToString(changes),
-                Configuration.configurationDiffToString(info.getRealConfigChanged()),
-                Configuration.configurationDiffToString(changes & ~(info.getRealConfigChanged())),
+        ProtoLog.v(WM_DEBUG_CONFIGURATION, "Checking to restart %s: changed=0x%s, "
+                + "handles=0x%s, mLastReportedConfiguration=%s", info.name,
+                Integer.toHexString(changes), Integer.toHexString(info.getRealConfigChanged()),
                 mLastReportedConfiguration);
 
         if (shouldRelaunchLocked(changes, mTmpConfig)) {
@@ -8962,34 +8982,29 @@ final class ActivityRecord extends WindowToken {
                     task.mTaskId, shortComponentName, Integer.toHexString(configChangeFlags));
         }
 
-        ProtoLog.i(WM_DEBUG_STATES, "Moving to %s Relaunching %s callers=%s" ,
-                (andResume ? "RESUMED" : "PAUSED"), this, Debug.getCallers(6));
-        final ClientTransactionItem callbackItem = new ActivityRelaunchItem(token,
-                pendingResults, pendingNewIntents, configChangeFlags,
-                new MergedConfiguration(getProcessGlobalConfiguration(),
-                        getMergedOverrideConfiguration()),
-                preserveWindow, getActivityWindowInfo());
-        final ActivityLifecycleItem lifecycleItem;
-        if (andResume) {
-            lifecycleItem = new ResumeActivityItem(token, isTransitionForward(),
-                    shouldSendCompatFakeFocus());
-        } else {
-            lifecycleItem = new PauseActivityItem(token);
-        }
-        boolean isSuccessful;
         try {
-            isSuccessful = mAtmService.getLifecycleManager().scheduleTransactionItems(
+            ProtoLog.i(WM_DEBUG_STATES, "Moving to %s Relaunching %s callers=%s" ,
+                    (andResume ? "RESUMED" : "PAUSED"), this, Debug.getCallers(6));
+            final ClientTransactionItem callbackItem = new ActivityRelaunchItem(token,
+                    pendingResults, pendingNewIntents, configChangeFlags,
+                    new MergedConfiguration(getProcessGlobalConfiguration(),
+                            getMergedOverrideConfiguration()),
+                    preserveWindow, getActivityWindowInfo());
+            final ActivityLifecycleItem lifecycleItem;
+            if (andResume) {
+                lifecycleItem = new ResumeActivityItem(token, isTransitionForward(),
+                        shouldSendCompatFakeFocus());
+            } else {
+                lifecycleItem = new PauseActivityItem(token);
+            }
+            mAtmService.getLifecycleManager().scheduleTransactionItems(
                     app.getThread(), callbackItem, lifecycleItem);
-        } catch (RemoteException e) {
-            // TODO(b/323801078): remove Exception when cleanup
-            Slog.w(TAG, "Failed to relaunch " + this + ": " + e);
-            isSuccessful = false;
-        }
-        if (isSuccessful) {
             startRelaunching();
             // Note: don't need to call pauseIfSleepingLocked() here, because the caller will only
             // request resume if this activity is currently resumed, which implies we aren't
             // sleeping.
+        } catch (RemoteException e) {
+            Slog.w(TAG, "Failed to relaunch " + this + ": " + e);
         }
 
         if (andResume) {
@@ -9069,11 +9084,10 @@ final class ActivityRecord extends WindowToken {
     private void scheduleStopForRestartProcess() {
         // The process will be killed until the activity reports stopped with saved state (see
         // {@link ActivityTaskManagerService.activityStopped}).
-        final StopActivityItem item = new StopActivityItem(token);
         try {
-            mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(), item);
+            mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(),
+                    new StopActivityItem(token));
         } catch (RemoteException e) {
-            // TODO(b/323801078): remove Exception when cleanup
             Slog.w(TAG, "Exception thrown during restart " + this, e);
         }
         mTaskSupervisor.scheduleRestartTimeout(this);

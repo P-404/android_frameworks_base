@@ -107,7 +107,7 @@ public class WidthInModifierOperation extends DimensionInModifierOperation {
     public void serialize(MapSerializer serializer) {
         serializer
                 .addTags(SerializeTags.MODIFIER)
-                .addType("WidthInModifierOperation")
+                .add("type", "WidthInModifierOperation")
                 .add("min", mV1, mValue1)
                 .add("max", mV2, mValue2);
     }

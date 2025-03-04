@@ -73,8 +73,6 @@ public class SecureChannel {
     private int mVerificationResult = FLAG_FAILURE_UNKNOWN;
     private boolean mPskVerified;
 
-    private final Object mHandshakeLock = new Object();
-
 
     /**
      * Create a new secure channel object. This secure channel allows secure messages to be
@@ -344,22 +342,20 @@ public class SecureChannel {
     }
 
     private void initiateHandshake() throws IOException, BadHandleException , HandshakeException {
-        synchronized (mHandshakeLock) {
-            if (mConnectionContext != null) {
-                Slog.d(TAG, "Ukey2 handshake is already completed.");
-                return;
-            }
-
-            mRole = Role.INITIATOR;
-            mHandshakeContext = D2DHandshakeContext.forInitiator();
-            mClientInit = mHandshakeContext.getNextHandshakeMessage();
-
-            // Send Client Init
-            if (DEBUG) {
-                Slog.d(TAG, "Sending Ukey2 Client Init message");
-            }
-            sendMessage(MessageType.HANDSHAKE_INIT, constructHandshakeInitMessage(mClientInit));
+        if (mConnectionContext != null) {
+            Slog.d(TAG, "Ukey2 handshake is already completed.");
+            return;
         }
+
+        mRole = Role.INITIATOR;
+        mHandshakeContext = D2DHandshakeContext.forInitiator();
+        mClientInit = mHandshakeContext.getNextHandshakeMessage();
+
+        // Send Client Init
+        if (DEBUG) {
+            Slog.d(TAG, "Sending Ukey2 Client Init message");
+        }
+        sendMessage(MessageType.HANDSHAKE_INIT, constructHandshakeInitMessage(mClientInit));
     }
 
     // In an occasion where both participants try to initiate a handshake, resolve the conflict
@@ -418,17 +414,8 @@ public class SecureChannel {
         // Mark "in-progress" upon receiving the first message
         mInProgress = true;
 
-        // Complete a series of handshake exchange and processing
-        synchronized (mHandshakeLock) {
-            completeHandshake(handshakeInitMessage);
-        }
-    }
-
-    private void completeHandshake(byte[] initMessage) throws IOException, HandshakeException,
-            BadHandleException, CryptoException, AlertException {
-
         // Handle a potential collision where both devices tried to initiate a connection
-        byte[] handshakeMessage = handleHandshakeCollision(initMessage);
+        byte[] handshakeMessage = handleHandshakeCollision(handshakeInitMessage);
 
         // Proceed with the rest of Ukey2 handshake
         if (mHandshakeContext == null) { // Server-side logic

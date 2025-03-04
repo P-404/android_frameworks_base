@@ -53,7 +53,6 @@ import java.util.Arrays;
 public class NotificationBackgroundView extends View implements Dumpable,
         ExpandableNotificationRow.DismissButtonTargetVisibilityListener {
 
-    private static final int MAX_ALPHA = 0xFF;
     private final boolean mDontModifyCorners;
     private Drawable mBackground;
     private int mClipTopAmount;
@@ -73,9 +72,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private int mDrawableAlpha = 255;
     private final ColorStateList mLightColoredStatefulColors;
     private final ColorStateList mDarkColoredStatefulColors;
-    private int mNormalColor;
+    private final int mNormalColor;
     private boolean mBgIsColorized = false;
-    private boolean mForceOpaque = false;
     private final int convexR = 9;
     private final int concaveR = 22;
 
@@ -89,11 +87,13 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 R.color.notification_state_color_light);
         mDarkColoredStatefulColors = getResources().getColorStateList(
                 R.color.notification_state_color_dark);
+        if (notificationRowTransparency()) {
+            mNormalColor = SurfaceEffectColors.surfaceEffect1(getResources());
+        } else  {
+            mNormalColor = mContext.getColor(
+                    com.android.internal.R.color.materialColorSurfaceContainerHigh);
+        }
         mFocusOverlayStroke = getResources().getDimension(R.dimen.notification_focus_stroke_width);
-    }
-
-    public void setNormalColor(int color) {
-        mNormalColor = color;
     }
 
     @Override
@@ -154,14 +154,6 @@ public class NotificationBackgroundView extends View implements Dumpable,
      */
     public void setBgIsColorized(boolean b) {
         mBgIsColorized = b;
-    }
-
-    /** Sets if the background should be opaque. */
-    public void setForceOpaque(boolean forceOpaque) {
-        mForceOpaque = forceOpaque;
-        if (notificationRowTransparency()) {
-            updateBaseLayerColor();
-        }
     }
 
     private Path calculateDismissButtonCutoutPath(Rect backgroundBounds) {
@@ -325,15 +317,11 @@ public class NotificationBackgroundView extends View implements Dumpable,
         // Instead, we set a color filter that essentially replaces every pixel of the drawable.
         // For non-colorized notifications, this function specifies a new color token.
         // For colorized notifications, this uses a color that matches the tint color at 90% alpha.
-        int color = isColorized()
-                ? ColorUtils.setAlphaComponent(mTintColor, (int) (MAX_ALPHA * 0.9f))
-                : SurfaceEffectColors.surfaceEffect1(getContext());
-        if (mForceOpaque) {
-            color = ColorUtils.setAlphaComponent(color, MAX_ALPHA);
-        }
         getBaseBackgroundLayer().setColorFilter(
                 new PorterDuffColorFilter(
-                        color,
+                        isColorized()
+                                ? ColorUtils.setAlphaComponent(mTintColor, (int) (255 * 0.9f))
+                                : SurfaceEffectColors.surfaceEffect1(getResources()),
                         PorterDuff.Mode.SRC)); // SRC operator discards the drawable's color+alpha
     }
 

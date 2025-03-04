@@ -300,7 +300,7 @@ not_valid_surface:
     }
 
     sp<IGraphicBufferProducer> producer(SurfaceTexture_getProducer(_env, native_window));
-    window = sp<Surface>::make(producer, true);
+    window = new Surface(producer, true);
     if (window == NULL)
         goto not_valid_surface;
 

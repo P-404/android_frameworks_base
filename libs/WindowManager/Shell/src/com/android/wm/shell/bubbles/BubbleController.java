@@ -117,7 +117,6 @@ import com.android.wm.shell.shared.annotations.ShellBackgroundThread;
 import com.android.wm.shell.shared.annotations.ShellMainThread;
 import com.android.wm.shell.shared.bubbles.BubbleAnythingFlagHelper;
 import com.android.wm.shell.shared.bubbles.BubbleBarLocation;
-import com.android.wm.shell.shared.bubbles.BubbleBarLocation.UpdateSource;
 import com.android.wm.shell.shared.bubbles.BubbleBarUpdate;
 import com.android.wm.shell.shared.bubbles.BubbleDropTargetBoundsProvider;
 import com.android.wm.shell.shared.bubbles.DeviceConfig;
@@ -796,7 +795,7 @@ public class BubbleController implements ConfigurationChangeListener,
      * Update bubble bar location and trigger and update to listeners
      */
     public void setBubbleBarLocation(BubbleBarLocation bubbleBarLocation,
-            @UpdateSource int source) {
+            @BubbleBarLocation.UpdateSource int source) {
         if (isShowingAsBubbleBar()) {
             updateExpandedViewForBubbleBarLocation(bubbleBarLocation, source);
             BubbleBarUpdate bubbleBarUpdate = new BubbleBarUpdate();
@@ -806,7 +805,7 @@ public class BubbleController implements ConfigurationChangeListener,
     }
 
     private void updateExpandedViewForBubbleBarLocation(BubbleBarLocation bubbleBarLocation,
-            @UpdateSource int source) {
+            @BubbleBarLocation.UpdateSource int source) {
         if (isShowingAsBubbleBar()) {
             BubbleBarLocation previousLocation = mBubblePositioner.getBubbleBarLocation();
             mBubblePositioner.setBubbleBarLocation(bubbleBarLocation);
@@ -819,7 +818,7 @@ public class BubbleController implements ConfigurationChangeListener,
 
     private void logBubbleBarLocationIfChanged(BubbleBarLocation location,
             BubbleBarLocation previous,
-            @UpdateSource int source) {
+            @BubbleBarLocation.UpdateSource int source) {
         if (mLayerView == null) {
             return;
         }
@@ -831,25 +830,25 @@ public class BubbleController implements ConfigurationChangeListener,
             return;
         }
         switch (source) {
-            case UpdateSource.DRAG_BAR:
-            case UpdateSource.A11Y_ACTION_BAR:
+            case BubbleBarLocation.UpdateSource.DRAG_BAR:
+            case BubbleBarLocation.UpdateSource.A11Y_ACTION_BAR:
                 mLogger.log(onLeft ? BubbleLogger.Event.BUBBLE_BAR_MOVED_LEFT_DRAG_BAR
                         : BubbleLogger.Event.BUBBLE_BAR_MOVED_RIGHT_DRAG_BAR);
                 break;
-            case UpdateSource.DRAG_BUBBLE:
-            case UpdateSource.A11Y_ACTION_BUBBLE:
+            case BubbleBarLocation.UpdateSource.DRAG_BUBBLE:
+            case BubbleBarLocation.UpdateSource.A11Y_ACTION_BUBBLE:
                 mLogger.log(onLeft ? BubbleLogger.Event.BUBBLE_BAR_MOVED_LEFT_DRAG_BUBBLE
                         : BubbleLogger.Event.BUBBLE_BAR_MOVED_RIGHT_DRAG_BUBBLE);
                 break;
-            case UpdateSource.DRAG_EXP_VIEW:
-            case UpdateSource.A11Y_ACTION_EXP_VIEW:
+            case BubbleBarLocation.UpdateSource.DRAG_EXP_VIEW:
+            case BubbleBarLocation.UpdateSource.A11Y_ACTION_EXP_VIEW:
                 // TODO(b/349845968): move logging from BubbleBarLayerView to here
                 break;
-            case UpdateSource.APP_ICON_DRAG:
+            case BubbleBarLocation.UpdateSource.APP_ICON_DRAG:
                 mLogger.log(onLeft ? BubbleLogger.Event.BUBBLE_BAR_MOVED_LEFT_APP_ICON_DROP
                         : BubbleLogger.Event.BUBBLE_BAR_MOVED_RIGHT_APP_ICON_DROP);
                 break;
-            case UpdateSource.DRAG_TASK:
+            case BubbleBarLocation.UpdateSource.DRAG_TASK:
                 mLogger.log(onLeft ? BubbleLogger.Event.BUBBLE_BAR_MOVED_LEFT_DRAG_TASK
                         : BubbleLogger.Event.BUBBLE_BAR_MOVED_RIGHT_DRAG_TASK);
                 break;
@@ -873,7 +872,10 @@ public class BubbleController implements ConfigurationChangeListener,
         if (bubbleBarLocation == null) return;
         if (isShowingAsBubbleBar() && BubbleAnythingFlagHelper.enableCreateAnyBubble()) {
             mBubbleStateListener.onDragItemOverBubbleBarDragZone(bubbleBarLocation);
-            showBubbleBarExpandedViewDropTarget(bubbleBarLocation);
+            ensureBubbleViewsAndWindowCreated();
+            if (mLayerView != null) {
+                mLayerView.showBubbleBarExtendedViewDropTarget(bubbleBarLocation);
+            }
         }
     }
 
@@ -917,13 +919,6 @@ public class BubbleController implements ConfigurationChangeListener,
                     new Rect(r - bubbleBarDropZoneSideSize, top, r, b));
         }
         return result;
-    }
-
-    private void showBubbleBarExpandedViewDropTarget(BubbleBarLocation bubbleBarLocation) {
-        ensureBubbleViewsAndWindowCreated();
-        if (mLayerView != null) {
-            mLayerView.showBubbleBarExtendedViewDropTarget(bubbleBarLocation);
-        }
     }
 
     private void hideBubbleBarExpandedViewDropTarget() {
@@ -1546,9 +1541,20 @@ public class BubbleController implements ConfigurationChangeListener,
     public void expandStackAndSelectBubble(ShortcutInfo info,
             @Nullable BubbleBarLocation bubbleBarLocation) {
         if (!BubbleAnythingFlagHelper.enableCreateAnyBubble()) return;
+        BubbleBarLocation updateLocation = isShowingAsBubbleBar() ? bubbleBarLocation : null;
+        if (updateLocation != null) {
+            updateExpandedViewForBubbleBarLocation(updateLocation,
+                    BubbleBarLocation.UpdateSource.APP_ICON_DRAG);
+        }
         Bubble b = mBubbleData.getOrCreateBubble(info); // Removes from overflow
         ProtoLog.v(WM_SHELL_BUBBLES, "expandStackAndSelectBubble - shortcut=%s", info);
-        expandStackAndSelectAppBubble(b, bubbleBarLocation, UpdateSource.APP_ICON_DRAG);
+        if (b.isInflated()) {
+            mBubbleData.setSelectedBubbleAndExpandStack(b, updateLocation);
+        } else {
+            b.enable(Notification.BubbleMetadata.FLAG_AUTO_EXPAND_BUBBLE);
+            inflateAndAdd(b, /* suppressFlyout= */ true, /* showInShade= */ false,
+                    updateLocation);
+        }
     }
 
     /**
@@ -1556,12 +1562,16 @@ public class BubbleController implements ConfigurationChangeListener,
      *
      * @param intent the intent for the bubble.
      */
-    public void expandStackAndSelectBubble(Intent intent, UserHandle user,
-            @Nullable BubbleBarLocation bubbleBarLocation) {
+    public void expandStackAndSelectBubble(Intent intent, UserHandle user) {
         if (!BubbleAnythingFlagHelper.enableCreateAnyBubble()) return;
         Bubble b = mBubbleData.getOrCreateBubble(intent, user); // Removes from overflow
         ProtoLog.v(WM_SHELL_BUBBLES, "expandStackAndSelectBubble - intent=%s", intent);
-        expandStackAndSelectAppBubble(b, bubbleBarLocation, UpdateSource.APP_ICON_DRAG);
+        if (b.isInflated()) {
+            mBubbleData.setSelectedBubbleAndExpandStack(b);
+        } else {
+            b.enable(Notification.BubbleMetadata.FLAG_AUTO_EXPAND_BUBBLE);
+            inflateAndAdd(b, /* suppressFlyout= */ true, /* showInShade= */ false);
+        }
     }
 
     /**
@@ -1573,19 +1583,14 @@ public class BubbleController implements ConfigurationChangeListener,
     public void expandStackAndSelectBubble(PendingIntent pendingIntent, UserHandle user,
             @Nullable BubbleBarLocation bubbleBarLocation) {
         if (!BubbleAnythingFlagHelper.enableCreateAnyBubble()) return;
-        Bubble b = mBubbleData.getOrCreateBubble(pendingIntent, user); // Removes from overflow
-        ProtoLog.v(WM_SHELL_BUBBLES, "expandStackAndSelectBubble - pendingIntent=%s",
-                pendingIntent);
-        expandStackAndSelectAppBubble(b, bubbleBarLocation, UpdateSource.APP_ICON_DRAG);
-    }
-
-    private void expandStackAndSelectAppBubble(Bubble b,
-            @Nullable BubbleBarLocation bubbleBarLocation, @UpdateSource int source) {
-        if (!BubbleAnythingFlagHelper.enableCreateAnyBubble()) return;
         BubbleBarLocation updateLocation = isShowingAsBubbleBar() ? bubbleBarLocation : null;
         if (updateLocation != null) {
-            updateExpandedViewForBubbleBarLocation(updateLocation, source);
+            updateExpandedViewForBubbleBarLocation(updateLocation,
+                    BubbleBarLocation.UpdateSource.APP_ICON_DRAG);
         }
+        Bubble b = mBubbleData.getOrCreateBubble(pendingIntent, user);
+        ProtoLog.v(WM_SHELL_BUBBLES, "expandStackAndSelectBubble - pendingIntent=%s",
+                pendingIntent);
         if (b.isInflated()) {
             mBubbleData.setSelectedBubbleAndExpandStack(b, updateLocation);
         } else {
@@ -1618,7 +1623,7 @@ public class BubbleController implements ConfigurationChangeListener,
             }
         } else {
             if (location != null) {
-                setBubbleBarLocation(location, UpdateSource.DRAG_TASK);
+                setBubbleBarLocation(location, BubbleBarLocation.UpdateSource.DRAG_TASK);
             }
             b.enable(Notification.BubbleMetadata.FLAG_AUTO_EXPAND_BUBBLE);
             // Lazy init stack view when a bubble is created
@@ -2643,15 +2648,6 @@ public class BubbleController implements ConfigurationChangeListener,
         mBubbleData.setSelectedBubbleAndExpandStack(bubbleToSelect);
     }
 
-    private void moveBubbleToFullscreen(String key) {
-        Bubble b = mBubbleData.getBubbleInStackWithKey(key);
-        if (b == null) {
-            Log.w(TAG, "can't find bubble with key " + key + " to move to fullscreen");
-            return;
-        }
-        b.getTaskView().moveToFullscreen();
-    }
-
     private boolean isDeviceLocked() {
         return !mIsStatusBarShade;
     }
@@ -2844,16 +2840,14 @@ public class BubbleController implements ConfigurationChangeListener,
         }
 
         @Override
-        public void showShortcutBubble(ShortcutInfo info, @Nullable BubbleBarLocation location) {
+        public void showShortcutBubble(ShortcutInfo info) {
             mMainExecutor.execute(() -> mController
-                    .expandStackAndSelectBubble(info, location));
+                    .expandStackAndSelectBubble(info, /* bubbleBarLocation = */ null));
         }
 
         @Override
-        public void showAppBubble(Intent intent, UserHandle user,
-                @Nullable BubbleBarLocation location) {
-            mMainExecutor.execute(
-                    () -> mController.expandStackAndSelectBubble(intent, user, location));
+        public void showAppBubble(Intent intent, UserHandle user) {
+            mMainExecutor.execute(() -> mController.expandStackAndSelectBubble(intent, user));
         }
 
         @Override
@@ -2906,7 +2900,7 @@ public class BubbleController implements ConfigurationChangeListener,
 
         @Override
         public void setBubbleBarLocation(BubbleBarLocation location,
-                @UpdateSource int source) {
+                @BubbleBarLocation.UpdateSource int source) {
             mMainExecutor.execute(() ->
                     mController.setBubbleBarLocation(location, source));
         }
@@ -2926,22 +2920,6 @@ public class BubbleController implements ConfigurationChangeListener,
                     showExpandedViewForBubbleBar();
                 }
             });
-        }
-
-        @Override
-        public void showDropTarget(boolean show, BubbleBarLocation location) {
-            mMainExecutor.execute(() -> {
-                if (show) {
-                    showBubbleBarExpandedViewDropTarget(location);
-                } else {
-                    hideBubbleBarExpandedViewDropTarget();
-                }
-            });
-        }
-
-        @Override
-        public void moveBubbleToFullscreen(String key) {
-            mMainExecutor.execute(() -> mController.moveBubbleToFullscreen(key));
         }
     }
 

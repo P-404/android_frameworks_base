@@ -18,7 +18,6 @@ package com.android.systemui.keyguard.ui.viewmodel
 
 import android.content.Context
 import com.android.settingslib.Utils
-import com.android.systemui.accessibility.domain.interactor.AccessibilityInteractor
 import com.android.systemui.biometrics.domain.interactor.FingerprintPropertyInteractor
 import com.android.systemui.biometrics.domain.interactor.UdfpsOverlayInteractor
 import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractor
@@ -27,7 +26,6 @@ import com.android.systemui.keyguard.ui.view.DeviceEntryIconView
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.shared.recents.utilities.Utilities.clamp
-import com.android.systemui.statusbar.phone.StatusBarKeyguardViewManager
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -48,8 +46,6 @@ constructor(
     fingerprintPropertyInteractor: FingerprintPropertyInteractor,
     udfpsOverlayInteractor: UdfpsOverlayInteractor,
     alternateBouncerViewModel: AlternateBouncerViewModel,
-    private val statusBarKeyguardViewManager: StatusBarKeyguardViewManager,
-    private val accessibilityInteractor: AccessibilityInteractor,
 ) {
     private val isSupported: Flow<Boolean> = deviceEntryUdfpsInteractor.isUdfpsSupported
     val alpha: Flow<Float> =
@@ -78,15 +74,7 @@ constructor(
             }
         }
     val accessibilityDelegateHint: Flow<DeviceEntryIconView.AccessibilityHintType> =
-        accessibilityInteractor.isEnabled.flatMapLatest { touchExplorationEnabled ->
-            flowOf(
-                if (touchExplorationEnabled) {
-                    DeviceEntryIconView.AccessibilityHintType.BOUNCER
-                } else {
-                    DeviceEntryIconView.AccessibilityHintType.NONE
-                }
-            )
-        }
+        flowOf(DeviceEntryIconView.AccessibilityHintType.ENTER)
 
     private val fgIconColor: Flow<Int> =
         configurationInteractor.onAnyConfigurationChange
@@ -104,10 +92,6 @@ constructor(
                 padding = padding,
             )
         }
-
-    fun onTapped() {
-        statusBarKeyguardViewManager.showPrimaryBouncer(/* scrimmed */ true)
-    }
 
     val bgColor: Flow<Int> = deviceEntryBackgroundViewModel.color
     val bgAlpha: Flow<Float> = flowOf(1f)

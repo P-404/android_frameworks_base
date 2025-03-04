@@ -202,7 +202,7 @@ object OngoingActivityChipBinder {
                 )
             }
             is OngoingActivityChipModel.ChipIcon.StatusBarNotificationIcon -> {
-                StatusBarConnectedDisplays.unsafeAssertInNewMode()
+                StatusBarConnectedDisplays.assertInNewMode()
                 val iconView = fetchStatusBarIconView(iconViewStore, icon)
                 if (iconView == null) {
                     // This means that the notification key doesn't exist anymore.
@@ -223,7 +223,7 @@ object OngoingActivityChipBinder {
         iconViewStore: IconViewStore?,
         icon: OngoingActivityChipModel.ChipIcon.StatusBarNotificationIcon,
     ): StatusBarIconView? {
-        StatusBarConnectedDisplays.unsafeAssertInNewMode()
+        StatusBarConnectedDisplays.assertInNewMode()
         if (iconViewStore == null) {
             throw IllegalStateException("Store should always be non-null when flag is enabled.")
         }

@@ -25,7 +25,6 @@ import android.os.SystemProperties
 import android.os.UserHandle
 import android.view.SurfaceControl
 import android.view.WindowManager.TRANSIT_CLOSE
-import android.window.DesktopModeFlags
 import android.window.TransitionInfo
 import android.window.TransitionInfo.Change
 import android.window.TransitionRequestInfo
@@ -119,7 +118,6 @@ sealed class DragToDesktopTransitionHandler(
     fun startDragToDesktopTransition(
         taskInfo: RunningTaskInfo,
         dragToDesktopAnimator: MoveToDesktopAnimator,
-        visualIndicator: DesktopModeVisualIndicator?,
     ) {
         if (inProgress) {
             logV("Drag to desktop transition already in progress.")
@@ -165,14 +163,12 @@ sealed class DragToDesktopTransitionHandler(
                     dragAnimator = dragToDesktopAnimator,
                     startTransitionToken = startTransitionToken,
                     otherSplitTask = otherTask,
-                    visualIndicator = visualIndicator,
                 )
             } else {
                 TransitionState.FromFullscreen(
                     draggedTaskId = taskInfo.taskId,
                     dragAnimator = dragToDesktopAnimator,
                     startTransitionToken = startTransitionToken,
-                    visualIndicator = visualIndicator,
                 )
             }
     }
@@ -461,13 +457,6 @@ sealed class DragToDesktopTransitionHandler(
         state.surfaceLayers = layers
         state.startTransitionFinishCb = finishCallback
         state.startTransitionFinishTransaction = finishTransaction
-
-        val taskChange = state.draggedTaskChange ?: error("Expected non-null task change.")
-        val taskInfo = taskChange.taskInfo ?: error("Expected non-null task info.")
-
-        if (DesktopModeFlags.ENABLE_VISUAL_INDICATOR_IN_TRANSITION_BUGFIX.isTrue) {
-            attachIndicatorToTransitionRoot(state, info, taskInfo, startTransaction)
-        }
         startTransaction.apply()
 
         if (state.cancelState == CancelState.NO_CANCEL) {
@@ -496,6 +485,8 @@ sealed class DragToDesktopTransitionHandler(
                 } else {
                     SPLIT_POSITION_BOTTOM_OR_RIGHT
                 }
+            val taskInfo =
+                state.draggedTaskChange?.taskInfo ?: error("Expected non-null task info.")
             val wct = WindowContainerTransaction()
             restoreWindowOrder(wct)
             state.startTransitionFinishTransaction?.apply()
@@ -518,21 +509,6 @@ sealed class DragToDesktopTransitionHandler(
             requestBubble(wct, taskInfo, onLeft)
         }
         return true
-    }
-
-    private fun attachIndicatorToTransitionRoot(
-        state: TransitionState,
-        info: TransitionInfo,
-        taskInfo: RunningTaskInfo,
-        t: SurfaceControl.Transaction,
-    ) {
-        val transitionRoot = info.getRoot(info.findRootIndex(taskInfo.displayId))
-        state.visualIndicator?.let {
-            // Attach the indicator to the transition root so that it's removed at the end of the
-            // transition regardless of whether we managed to release the indicator.
-            it.reparentLeash(t, transitionRoot.leash)
-            it.fadeInIndicator()
-        }
     }
 
     /**
@@ -925,7 +901,6 @@ sealed class DragToDesktopTransitionHandler(
         abstract var surfaceLayers: DragToDesktopLayers?
         abstract var cancelState: CancelState
         abstract var startAborted: Boolean
-        abstract val visualIndicator: DesktopModeVisualIndicator?
 
         data class FromFullscreen(
             override val draggedTaskId: Int,
@@ -940,7 +915,6 @@ sealed class DragToDesktopTransitionHandler(
             override var surfaceLayers: DragToDesktopLayers? = null,
             override var cancelState: CancelState = CancelState.NO_CANCEL,
             override var startAborted: Boolean = false,
-            override val visualIndicator: DesktopModeVisualIndicator?,
             var otherRootChanges: MutableList<Change> = mutableListOf(),
         ) : TransitionState()
 
@@ -957,7 +931,6 @@ sealed class DragToDesktopTransitionHandler(
             override var surfaceLayers: DragToDesktopLayers? = null,
             override var cancelState: CancelState = CancelState.NO_CANCEL,
             override var startAborted: Boolean = false,
-            override val visualIndicator: DesktopModeVisualIndicator?,
             var splitRootChange: Change? = null,
             var otherSplitTask: Int,
         ) : TransitionState()
@@ -1165,11 +1138,8 @@ constructor(
             .spring(FloatProperties.RECT_HEIGHT, endBounds.height().toFloat(), sizeSpringConfig)
             .addUpdateListener { animBounds, _ ->
                 val animFraction =
-                    getAnimationFraction(
-                        startBounds = startBounds,
-                        endBounds = endBounds,
-                        animBounds = animBounds,
-                    )
+                    (animBounds.width() - startBounds.width()).toFloat() /
+                        (endBounds.width() - startBounds.width())
                 val animScale = startScale + animFraction * (1 - startScale)
                 // Freeform animation starts with freeform animation offset relative to the commit
                 // animation and plays until the commit animation ends. For instance:
@@ -1221,38 +1191,16 @@ constructor(
             .start()
     }
 
+    private fun logV(msg: String, vararg arguments: Any?) {
+        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
+    }
+
+    private fun logE(msg: String, vararg arguments: Any?) {
+        ProtoLog.e(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
+    }
+
     companion object {
         private const val TAG = "SpringDragToDesktopTransitionHandler"
-
-        @VisibleForTesting
-        fun getAnimationFraction(startBounds: Rect, endBounds: Rect, animBounds: Rect): Float {
-            if (startBounds.width() != endBounds.width()) {
-                return (animBounds.width() - startBounds.width()).toFloat() /
-                    (endBounds.width() - startBounds.width())
-            }
-            if (startBounds.height() != endBounds.height()) {
-                return (animBounds.height() - startBounds.height()).toFloat() /
-                    (endBounds.height() - startBounds.height())
-            }
-            logW(
-                "same start and end sizes, returning 0: " +
-                    "startBounds=$startBounds, endBounds=$endBounds, animBounds=$animBounds"
-            )
-            return 0f
-        }
-
-        private fun logV(msg: String, vararg arguments: Any?) {
-            ProtoLog.v(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-        }
-
-        private fun logW(msg: String, vararg arguments: Any?) {
-            ProtoLog.v(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-        }
-
-        private fun logE(msg: String, vararg arguments: Any?) {
-            ProtoLog.e(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-        }
-
         /** The freeform tasks initial scale when committing the drag-to-desktop gesture. */
         private val FREEFORM_TASKS_INITIAL_SCALE =
             propertyValue("freeform_tasks_initial_scale", scale = 100f, default = 0.9f)

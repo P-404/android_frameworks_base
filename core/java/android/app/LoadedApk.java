@@ -61,7 +61,6 @@ import android.view.DisplayAdjustments;
 
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
-import com.android.internal.os.DebugStore;
 import com.android.internal.util.ArrayUtils;
 
 import dalvik.system.BaseDexClassLoader;
@@ -107,9 +106,6 @@ final class ServiceConnectionLeaked extends AndroidRuntimeException {
 public final class LoadedApk {
     static final String TAG = "LoadedApk";
     static final boolean DEBUG = false;
-
-    private static final boolean DEBUG_STORE_ENABLED =
-            com.android.internal.os.Flags.debugStoreEnabled();
 
     @UnsupportedAppUsage
     private final ActivityThread mActivityThread;
@@ -1820,12 +1816,6 @@ public final class LoadedApk {
                         Trace.traceBegin(Trace.TRACE_TAG_ACTIVITY_MANAGER,
                                 "broadcastReceiveReg: " + intent.getAction());
                     }
-                    long debugStoreId = -1;
-                    if (DEBUG_STORE_ENABLED) {
-                        debugStoreId =
-                                DebugStore.recordBroadcastReceiveReg(
-                                        intent, System.identityHashCode(this));
-                    }
 
                     try {
                         ClassLoader cl = mReceiver.getClass().getClassLoader();
@@ -1847,10 +1837,6 @@ public final class LoadedApk {
                             throw new RuntimeException(
                                     "Error receiving broadcast " + intent
                                             + " in " + mReceiver, e);
-                        }
-                    } finally {
-                        if (DEBUG_STORE_ENABLED) {
-                            DebugStore.recordEventEnd(debugStoreId);
                         }
                     }
 

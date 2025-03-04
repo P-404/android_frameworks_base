@@ -327,7 +327,7 @@ public class ComponentModifiers extends PaintOperation
     public void serialize(MapSerializer serializer) {
         serializer
                 .addTags(SerializeTags.MODIFIER)
-                .addType("ComponentModifiers")
+                .add("type", "ComponentModifiers")
                 .add("modifiers", mList);
     }
 }

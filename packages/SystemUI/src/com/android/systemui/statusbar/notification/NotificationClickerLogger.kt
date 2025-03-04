@@ -25,41 +25,42 @@ import javax.inject.Inject
 class NotificationClickerLogger @Inject constructor(
     @NotifInteractionLog private val buffer: LogBuffer
 ) {
-    fun logOnClick(entry: String) {
+    fun logOnClick(entry: NotificationEntry) {
         buffer.log(TAG, LogLevel.DEBUG, {
-            str1 = entry
+            str1 = entry.logKey
+            str2 = entry.ranking.channel.id
         }, {
-            "CLICK $str1"
+            "CLICK $str1 (channel=$str2)"
         })
     }
 
-    fun logMenuVisible(entry: String) {
+    fun logMenuVisible(entry: NotificationEntry) {
         buffer.log(TAG, LogLevel.DEBUG, {
-            str1 = entry
+            str1 = entry.logKey
         }, {
             "Ignoring click on $str1; menu is visible"
         })
     }
 
-    fun logParentMenuVisible(entry: String) {
+    fun logParentMenuVisible(entry: NotificationEntry) {
         buffer.log(TAG, LogLevel.DEBUG, {
-            str1 = entry
+            str1 = entry.logKey
         }, {
             "Ignoring click on $str1; parent menu is visible"
         })
     }
 
-    fun logChildrenExpanded(entry: String) {
+    fun logChildrenExpanded(entry: NotificationEntry) {
         buffer.log(TAG, LogLevel.DEBUG, {
-            str1 = entry
+            str1 = entry.logKey
         }, {
             "Ignoring click on $str1; children are expanded"
         })
     }
 
-    fun logGutsExposed(entry: String) {
+    fun logGutsExposed(entry: NotificationEntry) {
         buffer.log(TAG, LogLevel.DEBUG, {
-            str1 = entry
+            str1 = entry.logKey
         }, {
             "Ignoring click on $str1; guts are exposed"
         })

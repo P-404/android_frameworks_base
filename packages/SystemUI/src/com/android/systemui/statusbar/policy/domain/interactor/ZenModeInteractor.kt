@@ -137,7 +137,7 @@ constructor(
                 )
         else MutableStateFlow<ZenMode?>(null)
         get() {
-            ModesUi.unsafeAssertInNewMode()
+            ModesUi.assertInNewMode()
             return field
         }
 

@@ -20,8 +20,8 @@ import static android.app.Flags.notificationsRedesignTemplates;
 import static android.app.Notification.Action.SEMANTIC_ACTION_MARK_CONVERSATION_AS_PRIORITY;
 import static android.service.notification.NotificationListenerService.REASON_CANCEL;
 
-import static com.android.systemui.Flags.notificationRowTransparency;
 import static com.android.systemui.Flags.notificationsPinnedHunInShade;
+import static com.android.systemui.Flags.notificationRowTransparency;
 import static com.android.systemui.flags.Flags.ENABLE_NOTIFICATIONS_SIMULATE_SLOW_MEASURE;
 import static com.android.systemui.statusbar.notification.NotificationUtils.logKey;
 import static com.android.systemui.statusbar.notification.collection.NotificationEntry.DismissState.PARENT_DISMISSED;
@@ -99,7 +99,6 @@ import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.statusbar.RemoteInputController;
 import com.android.systemui.statusbar.SmartReplyController;
 import com.android.systemui.statusbar.StatusBarIconView;
-import com.android.systemui.statusbar.chips.notification.shared.StatusBarNotifChips;
 import com.android.systemui.statusbar.notification.AboveShelfChangedListener;
 import com.android.systemui.statusbar.notification.ColorUpdateLogger;
 import com.android.systemui.statusbar.notification.FeedbackIcon;
@@ -180,7 +179,6 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     private boolean mIsFaded;
 
     private boolean mIsPromotedOngoing = false;
-    private boolean mHasStatusBarChipDuringHeadsUpAnimation = false;
 
     @Nullable
     public ImageModelIndex mImageModelIndex = null;
@@ -272,7 +270,6 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     private NotificationContentView[] mLayouts;
     private ExpandableNotificationRowLogger mLogger;
     private String mLoggingKey;
-    private String mKey;
     private NotificationGuts mGuts;
     private NotificationEntry mEntry;
     private EntryAdapter mEntryAdapter;
@@ -302,7 +299,6 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     private boolean mIsSystemChildExpanded;
     private PinnedStatus mPinnedStatus = PinnedStatus.NotPinned;
     private boolean mExpandAnimationRunning;
-    private boolean mLaunchAnimationRunning;
     private AboveShelfChangedListener mAboveShelfChangedListener;
     private HeadsUpManager mHeadsUpManager;
     private Consumer<Boolean> mHeadsUpAnimatingAwayListener;
@@ -408,25 +404,17 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
                 : mGroupMembershipManager.isGroupSummary(mEntry);
         if (!shouldShowPublic() && (!mIsMinimized || isExpanded()) && isGroupRoot) {
             mGroupExpansionChanging = true;
-            if (NotificationBundleUi.isEnabled()) {
-                final boolean wasExpanded =  mGroupExpansionManager.isGroupExpanded(mEntryAdapter);
-                boolean nowExpanded = mGroupExpansionManager.toggleGroupExpansion(mEntryAdapter);
-                mOnExpandClickListener.onExpandClicked(this, mEntryAdapter, nowExpanded);
-                if (shouldLogExpandClickMetric) {
-                    mMetricsLogger.action(
-                            MetricsEvent.ACTION_NOTIFICATION_GROUP_EXPANDER, nowExpanded);
-                }
-                onExpansionChanged(true /* userAction */, wasExpanded);
-            } else {
-                final boolean wasExpanded = mGroupExpansionManager.isGroupExpanded(mEntry);
-                boolean nowExpanded = mGroupExpansionManager.toggleGroupExpansion(mEntry);
-                mOnExpandClickListener.onExpandClicked(mEntry, v, nowExpanded);
-                if (shouldLogExpandClickMetric) {
-                    mMetricsLogger.action(
-                            MetricsEvent.ACTION_NOTIFICATION_GROUP_EXPANDER, nowExpanded);
-                }
-                onExpansionChanged(true /* userAction */, wasExpanded);
+            final boolean wasExpanded = NotificationBundleUi.isEnabled()
+                    ? mGroupExpansionManager.isGroupExpanded(mEntryAdapter)
+                    : mGroupExpansionManager.isGroupExpanded(mEntry);
+            boolean nowExpanded = NotificationBundleUi.isEnabled()
+                    ? mGroupExpansionManager.toggleGroupExpansion(mEntryAdapter)
+                    : mGroupExpansionManager.toggleGroupExpansion(mEntry);
+            mOnExpandClickListener.onExpandClicked(mEntry, v, nowExpanded);
+            if (shouldLogExpandClickMetric) {
+                mMetricsLogger.action(MetricsEvent.ACTION_NOTIFICATION_GROUP_EXPANDER, nowExpanded);
             }
+            onExpansionChanged(true /* userAction */, wasExpanded);
         } else if (mEnableNonGroupedNotificationExpand) {
             if (v.isAccessibilityFocused()) {
                 mPrivateLayout.setFocusOnVisibilityChange();
@@ -447,11 +435,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             }
 
             notifyHeightChanged(/* needsAnimation= */ true);
-            if (NotificationBundleUi.isEnabled()) {
-                mOnExpandClickListener.onExpandClicked(this, mEntryAdapter, nowExpanded);
-            } else {
-                mOnExpandClickListener.onExpandClicked(mEntry, v, nowExpanded);
-            }
+            mOnExpandClickListener.onExpandClicked(mEntry, v, nowExpanded);
             if (shouldLogExpandClickMetric) {
                 mMetricsLogger.action(MetricsEvent.ACTION_NOTIFICATION_EXPANDER, nowExpanded);
             }
@@ -549,14 +533,6 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
 
     public String getLoggingKey() {
         return mLoggingKey;
-    }
-
-    public String getKey() {
-        if (NotificationBundleUi.isEnabled()) {
-            return mKey;
-        } else {
-            return mEntry.getKey();
-        }
     }
 
     /**
@@ -949,7 +925,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
 
     @Nullable
     public EntryAdapter getEntryAdapter() {
-        NotificationBundleUi.unsafeAssertInNewMode();
+        NotificationBundleUi.assertInNewMode();
         return mEntryAdapter;
     }
 
@@ -976,7 +952,6 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         } else if (isAboveShelf() != wasAboveShelf) {
             mAboveShelfChangedListener.onAboveShelfStateChanged(!wasAboveShelf);
         }
-        updateBackgroundOpacity();
     }
 
     /**
@@ -1249,7 +1224,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
      */
     public void collectVisibleLocations(Map<String, Integer> locationsMap) {
         if (getVisibility() == View.VISIBLE) {
-            locationsMap.put(getKey(), getViewState().location);
+            locationsMap.put(getEntry().getKey(), getViewState().location);
             if (mChildrenContainer != null) {
                 List<ExpandableNotificationRow> children = mChildrenContainer.getAttachedChildren();
                 for (int i = 0; i < children.size(); i++) {
@@ -1680,17 +1655,11 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         if (view != null) {
             view.setBackgroundTintColor(color);
         }
-        if (notificationRowTransparency() && mBackgroundNormal != null) {
-            if (NotificationBundleUi.isEnabled() && mEntryAdapter != null) {
-                mBackgroundNormal.setBgIsColorized(
-                        usesTransparentBackground() && mEntryAdapter.isColorized());
-            } else {
-                if (mEntry != null) {
-                    mBackgroundNormal.setBgIsColorized(
-                            usesTransparentBackground()
-                                    && mEntry.getSbn().getNotification().isColorized());
-                }
-            }
+        if (notificationRowTransparency()
+                && (mBackgroundNormal != null)
+                && (mEntry != null)) {
+            mBackgroundNormal.setBgIsColorized(
+                    mEntry.getSbn().getNotification().isColorized());
         }
     }
 
@@ -2076,7 +2045,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
      */
     public ExpandableNotificationRow(Context context, AttributeSet attrs, UserHandle user) {
         this(context, attrs, userContextForEntry(context, user));
-        NotificationBundleUi.unsafeAssertInNewMode();
+        NotificationBundleUi.assertInNewMode();
     }
 
     /**
@@ -2167,7 +2136,6 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             mMenuRow.setAppName(mAppName);
         }
         mLogger = logger;
-        mKey = notificationKey;
         mLoggingKey = logKey(notificationKey);
         mBypassController = bypassController;
         mGroupMembershipManager = groupMembershipManager;
@@ -2214,7 +2182,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
                     R.dimen.notification_min_height);
         }
         mMaxSmallHeightWithSummarization = NotificationUtils.getFontScaledHeight(mContext,
-                com.android.internal.R.dimen.notification_collapsed_height_with_summarization);
+                com.android.internal.R.dimen.notification_min_height);
         mMaxExpandedHeight = NotificationUtils.getFontScaledHeight(mContext,
                 R.dimen.notification_max_height);
         mMaxExpandedHeightForPromotedOngoing = NotificationUtils.getFontScaledHeight(mContext,
@@ -2382,11 +2350,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             return traceTag;
         }
 
-        if (NotificationBundleUi.isEnabled()) {
-            return traceTag + "(" + getEntryAdapter().getStyle() + ")";
-        } else {
-            return traceTag + "(" + getEntry().getNotificationStyle() + ")";
-        }
+        return traceTag + "(" + getEntry().getNotificationStyle() + ")";
     }
 
     @Override
@@ -2945,30 +2909,6 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         setExpandable(!mIsPromotedOngoing);
     }
 
-    /**
-     * Sets whether the status bar is showing a chip corresponding to this notification.
-     *
-     * Only set when this notification's heads-up status changes since that's the only time it's
-     * relevant.
-     */
-    public void setHasStatusBarChipDuringHeadsUpAnimation(boolean hasStatusBarChip) {
-        if (StatusBarNotifChips.isUnexpectedlyInLegacyMode()) {
-            return;
-        }
-        mHasStatusBarChipDuringHeadsUpAnimation = hasStatusBarChip;
-    }
-
-    /**
-     * Returns true if the status bar is showing a chip corresponding to this notification during a
-     * heads-up appear or disappear animation.
-     *
-     * Note that this value is only set when this notification's heads-up status changes since
-     * that's the only time it's relevant.
-     */
-    public boolean hasStatusBarChipDuringHeadsUpAnimation() {
-        return StatusBarNotifChips.isEnabled() && mHasStatusBarChipDuringHeadsUpAnimation;
-    }
-
     @Override
     public void setClipToActualHeight(boolean clipToActualHeight) {
         super.setClipToActualHeight(clipToActualHeight || isUserLocked());
@@ -3006,9 +2946,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
                 && !mChildrenContainer.showingAsLowPriority()) {
             final boolean wasExpanded = isGroupExpanded();
             if (NotificationBundleUi.isEnabled()) {
-                if (mEntryAdapter.isGroupRoot()) {
-                    mGroupExpansionManager.setGroupExpanded(mEntryAdapter, userExpanded);
-                }
+                mGroupExpansionManager.setGroupExpanded(mEntryAdapter, userExpanded);
             } else {
                 mGroupExpansionManager.setGroupExpanded(mEntry, userExpanded);
             }
@@ -3048,7 +2986,6 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
 
         mUserLocked = userLocked;
         mPrivateLayout.setUserExpanding(userLocked);
-        mPublicLayout.setUserExpanding(userLocked);
         // This is intentionally not guarded with mIsSummaryWithChildren since we might have had
         // children but not anymore.
         if (mChildrenContainer != null) {
@@ -3105,7 +3042,6 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
                     mChildrenContainer.setOnKeyguard(onKeyguard);
                 }
             }
-            updateBackgroundOpacity();
         }
     }
 
@@ -3480,7 +3416,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     }
 
     private boolean canEntryBeDismissed() {
-        return mDismissibilityProvider.isDismissable(getKey());
+        return mDismissibilityProvider.isDismissable(mEntry);
     }
 
     /**
@@ -3504,9 +3440,9 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     public void makeActionsVisibile() {
         setUserExpanded(true, true);
         if (isChildInGroup()) {
-            if (!NotificationBundleUi.isEnabled()) {
-                // this is only called if row.getParent() instanceof NotificationStackScrollLayout,
-                // so there is never a group to expand
+            if (NotificationBundleUi.isEnabled()) {
+                mGroupExpansionManager.setGroupExpanded(mEntryAdapter, true);
+            } else {
                 mGroupExpansionManager.setGroupExpanded(mEntry, true);
             }
         }
@@ -3735,14 +3671,8 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             return true;
         }
         // The colorized background is another layer with which all other elements overlap
-        if (NotificationBundleUi.isEnabled()) {
-            if (mEntryAdapter.isColorized()) {
-                return true;
-            }
-        } else {
-            if (getEntry().getSbn().getNotification().isColorized()) {
-                return true;
-            }
+        if (getEntry().getSbn().getNotification().isColorized()) {
+            return true;
         }
         // Check if the showing layout has a need for overlapping rendering.
         // NOTE: We could check both public and private layouts here, but becuause these states
@@ -3798,7 +3728,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         if (!ignoreTemporaryStates && mGuts != null && mGuts.isExposed()) {
             return mGuts.getIntrinsicHeight();
         } else if (!ignoreTemporaryStates && canShowHeadsUp() && mIsHeadsUp
-                && mHeadsUpManager.isTrackingHeadsUp().getValue()) {
+                && mHeadsUpManager.isTrackingHeadsUp()) {
             return getPinnedHeadsUpHeight(false /* atLeastMinHeight */);
         } else if (mIsSummaryWithChildren && !isGroupExpanded() && !shouldShowPublic()) {
             return mChildrenContainer.getMinHeight();
@@ -4093,9 +4023,6 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
 
     public interface OnExpandClickListener {
         void onExpandClicked(NotificationEntry clickedEntry, View clickedView, boolean nowExpanded);
-
-        void onExpandClicked(ExpandableNotificationRow row, EntryAdapter clickedEntry,
-                boolean nowExpanded);
     }
 
     @Override
@@ -4532,31 +4459,5 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             return;
         }
         mLogger.logRemoveTransientRow(row.getLoggingKey(), mLoggingKey);
-    }
-
-    /** Set whether this notification is currently used to animate a launch. */
-    public void setLaunchAnimationRunning(boolean launchAnimationRunning) {
-        if (NotificationBundleUi.isEnabled()) {
-            mLaunchAnimationRunning = launchAnimationRunning;
-        } else {
-            getEntry().setExpandAnimationRunning(launchAnimationRunning);
-        }
-    }
-
-    /** Whether this notification is currently used to animate a launch. */
-    public boolean isLaunchAnimationRunning() {
-        if (NotificationBundleUi.isEnabled()) {
-            return mLaunchAnimationRunning;
-        } else {
-            return getEntry().isExpandAnimationRunning();
-        }
-    }
-
-    private void updateBackgroundOpacity() {
-        if (mBackgroundNormal != null) {
-            // Row background should be opaque when it's displayed as a heads-up notification or
-            // displayed on keyguard.
-            mBackgroundNormal.setForceOpaque(mIsHeadsUp || mOnKeyguard);
-        }
     }
 }

@@ -76,7 +76,12 @@ public final class HeadsUpUtil {
         }
 
         final ExpandableNotificationRow row = (ExpandableNotificationRow) view;
-        final String key = row.getKey();
+        final NotificationEntry entry = row.getEntry();
+        if (entry == null) {
+            return "(null entry)";
+        }
+
+        final String key = entry.getKey();
         if (key == null) {
             return "(null key)";
         }

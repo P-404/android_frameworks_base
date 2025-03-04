@@ -69,7 +69,7 @@ constructor(
     }
 
     fun addCallback(callback: IKeyguardStateCallback) {
-        SceneContainerFlag.unsafeAssertInNewMode()
+        SceneContainerFlag.assertInNewMode()
 
         callbacks.add(callback)
 

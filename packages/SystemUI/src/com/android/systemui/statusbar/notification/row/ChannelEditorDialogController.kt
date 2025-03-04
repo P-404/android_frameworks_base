@@ -21,6 +21,7 @@ import android.app.INotificationManager
 import android.app.NotificationChannel
 import android.app.NotificationChannel.DEFAULT_CHANNEL_ID
 import android.app.NotificationChannelGroup
+import android.app.NotificationManager.IMPORTANCE_NONE
 import android.app.NotificationManager.Importance
 import android.content.Context
 import android.graphics.Color
@@ -39,7 +40,7 @@ import android.widget.TextView
 import com.android.internal.annotations.VisibleForTesting
 import com.android.systemui.res.R
 import com.android.systemui.dagger.SysUISingleton
-import com.android.systemui.shade.domain.interactor.ShadeDialogContextInteractor
+import com.android.systemui.shade.ShadeDisplayAware
 import javax.inject.Inject
 
 private const val TAG = "ChannelDialogController"
@@ -58,9 +59,9 @@ private const val TAG = "ChannelDialogController"
  */
 @SysUISingleton
 class ChannelEditorDialogController @Inject constructor(
-    private val shadeDialogContextInteractor: ShadeDialogContextInteractor,
+    @ShadeDisplayAware private val context: Context,
     private val noMan: INotificationManager,
-    private val dialogBuilder: ChannelEditorDialog.Builder,
+    private val dialogBuilder: ChannelEditorDialog.Builder
 ) {
 
     private var prepared = false
@@ -271,7 +272,7 @@ class ChannelEditorDialogController @Inject constructor(
     }
 
     private fun initDialog() {
-        dialogBuilder.setContext(shadeDialogContextInteractor.context)
+        dialogBuilder.setContext(context)
         dialog = dialogBuilder.build()
 
         dialog.window?.requestFeature(Window.FEATURE_NO_TITLE)

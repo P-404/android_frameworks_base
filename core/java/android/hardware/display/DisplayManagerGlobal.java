@@ -1499,7 +1499,7 @@ public final class DisplayManagerGlobal {
     }
 
     @VisibleForTesting
-    public static final class DisplayListenerDelegate {
+    static final class DisplayListenerDelegate {
         public final DisplayListener mListener;
         public volatile long mInternalEventFlagsMask;
 
@@ -1536,7 +1536,7 @@ public final class DisplayManagerGlobal {
         }
 
         @VisibleForTesting
-        public boolean isEventFilterExplicit() {
+        boolean isEventFilterExplicit() {
             return mIsEventFilterExplicit;
         }
 
@@ -1892,7 +1892,7 @@ public final class DisplayManagerGlobal {
     }
 
     @VisibleForTesting
-    public CopyOnWriteArrayList<DisplayListenerDelegate> getDisplayListeners() {
+    CopyOnWriteArrayList<DisplayListenerDelegate> getDisplayListeners() {
         return mDisplayListeners;
     }
 }

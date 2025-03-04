@@ -79,7 +79,7 @@ public final class DesktopModeHelper {
     }
 
     @VisibleForTesting
-    public static boolean isDeviceEligibleForDesktopMode(@NonNull Context context) {
+    static boolean isDeviceEligibleForDesktopMode(@NonNull Context context) {
         if (!shouldEnforceDeviceRestrictions()) {
             return true;
         }

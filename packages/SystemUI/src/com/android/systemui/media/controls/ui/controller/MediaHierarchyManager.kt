@@ -51,7 +51,6 @@ import com.android.systemui.media.controls.domain.pipeline.MediaDataManager
 import com.android.systemui.media.controls.ui.view.MediaHost
 import com.android.systemui.media.dream.MediaDreamComplication
 import com.android.systemui.plugins.statusbar.StatusBarStateController
-import com.android.systemui.qs.flags.QSComposeFragment
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.ShadeDisplayAware
@@ -289,9 +288,6 @@ constructor(
             }
             updateUserVisibility()
         }
-
-    /** The expansion fraction of notification shade. */
-    var shadeExpandedFraction: Float = 0.0f
 
     /**
      * distance that the full shade transition takes in order for media to fully transition to the
@@ -872,13 +868,7 @@ constructor(
         if (isCurrentlyInGuidedTransformation()) {
             return false
         }
-        if (
-            skipQqsOnExpansion ||
-                (QSComposeFragment.isEnabled &&
-                    desiredLocation == LOCATION_QQS &&
-                    previousLocation == LOCATION_QS &&
-                    shadeExpandedFraction == 0.0f)
-        ) {
+        if (skipQqsOnExpansion) {
             return false
         }
         if (isHubTransition) {
@@ -1139,11 +1129,10 @@ constructor(
         traceSection("MediaHierarchyManager#updateHostAttachment") {
             if (SceneContainerFlag.isEnabled) {
                 // No need to manage transition states - just update the desired location directly
-                val host = getHost(desiredLocation)
-                logger.logMediaHostAttachment(desiredLocation, host?.visible)
+                logger.logMediaHostAttachment(desiredLocation)
                 mediaCarouselController.onDesiredLocationChanged(
                     desiredLocation = desiredLocation,
-                    desiredHostState = host,
+                    desiredHostState = getHost(desiredLocation),
                     animate = false,
                 )
                 return
@@ -1180,8 +1169,7 @@ constructor(
                     // that and directly set the mediaFrame's bounds within the premeasured host.
                     targetHost.addView(mediaFrame)
                 }
-                val host = getHost(currentAttachmentLocation)
-                logger.logMediaHostAttachment(currentAttachmentLocation, host?.visible)
+                logger.logMediaHostAttachment(currentAttachmentLocation)
                 if (isCrossFadeAnimatorRunning) {
                     // When cross-fading with an animation, we only notify the media carousel of the
                     // location change, once the view is reattached to the new place and not
@@ -1325,7 +1313,6 @@ constructor(
                 isHomeScreenShadeVisibleToUser() ||
                 isGlanceableHubVisibleToUser()
         val mediaVisible = qsExpanded || hasActiveMediaOrRecommendation
-        logger.logUserVisibilityChange(shadeVisible, mediaVisible)
         mediaCarouselController.mediaCarouselScrollHandler.visibleToUser =
             shadeVisible && mediaVisible
     }

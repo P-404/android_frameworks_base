@@ -76,13 +76,8 @@ public final class MessageQueue {
     @SuppressWarnings("unused")
     private long mPtr; // used by native code
 
-    @UnsupportedAppUsage(
-            maxTargetSdk = Build.VERSION_CODES.BAKLAVA,
-            publicAlternatives =
-                    "To manipulate the queue in Instrumentation tests, use {@link"
-                        + " android.os.TestLooperManager}")
+    @UnsupportedAppUsage
     Message mMessages;
-
     private Message mLast;
     @UnsupportedAppUsage
     private final ArrayList<IdleHandler> mIdleHandlers = new ArrayList<IdleHandler>();
@@ -97,8 +92,11 @@ public final class MessageQueue {
     // queue for async messages when inserting a message at the tail.
     private int mAsyncMessageCount;
 
+    /**
+     * @hide
+     */
     private final AtomicLong mMessageCount = new AtomicLong();
-    private final String mThreadName;
+    private final Thread mThread;
     private final long mTid;
 
     /**
@@ -135,7 +133,7 @@ public final class MessageQueue {
         mUseConcurrent = sIsProcessAllowedToUseConcurrent;
         mQuitAllowed = quitAllowed;
         mPtr = nativeInit();
-        mThreadName = Thread.currentThread().getName();
+        mThread = Thread.currentThread();
         mTid = Process.myTid();
     }
 
@@ -144,8 +142,8 @@ public final class MessageQueue {
             return;
         }
 
-        if (Flags.forceConcurrentMessageQueue()) {
-            sIsProcessAllowedToUseConcurrent = true;
+        if (RavenwoodEnvironment.getInstance().isRunningOnRavenwood()) {
+            sIsProcessAllowedToUseConcurrent = false;
             return;
         }
 
@@ -225,10 +223,10 @@ public final class MessageQueue {
 
         traceMessageCount();
         PerfettoTrace.instant(PerfettoTrace.MQ_CATEGORY, "message_queue_send")
-                .setFlow(msg.mEventId.get())
+                .addFlow(msg.mEventId.get())
                 .beginProto()
                 .beginNested(2004 /* message_queue */)
-                .addField(2 /* receiving_thread_name */, mThreadName)
+                .addField(2 /* receiving_thread_name */, mThread.getName())
                 .addField(3 /* message_code */, msg.what)
                 .addField(4 /* message_delay_ms */, when - SystemClock.uptimeMillis())
                 .endNested()
@@ -239,7 +237,7 @@ public final class MessageQueue {
     /** @hide */
     private void traceMessageCount() {
         PerfettoTrace.counter(PerfettoTrace.MQ_CATEGORY, mMessageCount.get())
-                .usingThreadCounterTrack(mTid, mThreadName)
+                .usingThreadCounterTrack(mTid, mThread.getName())
                 .emit();
     }
 
@@ -1000,11 +998,7 @@ public final class MessageQueue {
         }
     }
 
-    @UnsupportedAppUsage(
-            maxTargetSdk = Build.VERSION_CODES.BAKLAVA,
-            publicAlternatives =
-                    "To manipulate the queue in Instrumentation tests, use {@link"
-                        + " android.os.TestLooperManager}")
+    @UnsupportedAppUsage
     Message next() {
         if (mUseConcurrent) {
             return nextConcurrent();

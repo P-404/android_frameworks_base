@@ -20,7 +20,6 @@ import android.animation.AnimatorTestRule
 import android.app.ActivityManager.RunningTaskInfo
 import android.graphics.PointF
 import android.graphics.Rect
-import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.testing.AndroidTestingRunner
 import android.testing.TestableLooper.RunWithLooper
@@ -29,7 +28,6 @@ import android.view.SurfaceControl
 import androidx.test.filters.SmallTest
 import com.android.internal.policy.SystemBarUtils
 import com.android.window.flags.Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE
-import com.android.window.flags.Flags.FLAG_ENABLE_VISUAL_INDICATOR_IN_TRANSITION_BUGFIX
 import com.android.wm.shell.R
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer
 import com.android.wm.shell.ShellTestCase
@@ -38,7 +36,6 @@ import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.DisplayLayout
 import com.android.wm.shell.common.SyncTransactionQueue
 import com.android.wm.shell.shared.bubbles.BubbleDropTargetBoundsProvider
-import com.android.wm.shell.windowdecor.tiling.SnapEventHandler
 import com.google.common.truth.Truth.assertThat
 import org.junit.Before
 import org.junit.Rule
@@ -47,8 +44,6 @@ import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.Mock
 import org.mockito.kotlin.any
-import org.mockito.kotlin.never
-import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
 /**
@@ -72,7 +67,6 @@ class DesktopModeVisualIndicatorTest : ShellTestCase() {
     @Mock private lateinit var taskDisplayAreaOrganizer: RootTaskDisplayAreaOrganizer
     @Mock private lateinit var displayLayout: DisplayLayout
     @Mock private lateinit var bubbleBoundsProvider: BubbleDropTargetBoundsProvider
-    @Mock private lateinit var snapEventHandler: SnapEventHandler
 
     private lateinit var visualIndicator: DesktopModeVisualIndicator
     private val desktopExecutor = TestShellExecutor()
@@ -349,38 +343,6 @@ class DesktopModeVisualIndicatorTest : ShellTestCase() {
         assertThat(visualIndicator.indicatorBounds).isEqualTo(dropTargetBounds)
     }
 
-    @Test
-    @DisableFlags(FLAG_ENABLE_VISUAL_INDICATOR_IN_TRANSITION_BUGFIX)
-    fun createIndicator_inTransitionFlagDisabled_isAttachedToDisplayArea() {
-        createVisualIndicator(DesktopModeVisualIndicator.DragStartState.FROM_FULLSCREEN)
-
-        verify(taskDisplayAreaOrganizer).attachToDisplayArea(anyInt(), any())
-    }
-
-    @Test
-    @EnableFlags(FLAG_ENABLE_VISUAL_INDICATOR_IN_TRANSITION_BUGFIX)
-    fun createIndicator_fromFreeform_inTransitionFlagEnabled_isAttachedToDisplayArea() {
-        createVisualIndicator(DesktopModeVisualIndicator.DragStartState.FROM_FREEFORM)
-
-        verify(taskDisplayAreaOrganizer).attachToDisplayArea(anyInt(), any())
-    }
-
-    @Test
-    @EnableFlags(FLAG_ENABLE_VISUAL_INDICATOR_IN_TRANSITION_BUGFIX)
-    fun createIndicator_fromFullscreen_inTransitionFlagEnabled_notAttachedToDisplayArea() {
-        createVisualIndicator(DesktopModeVisualIndicator.DragStartState.FROM_FULLSCREEN)
-
-        verify(taskDisplayAreaOrganizer, never()).attachToDisplayArea(anyInt(), any())
-    }
-
-    @Test
-    @EnableFlags(FLAG_ENABLE_VISUAL_INDICATOR_IN_TRANSITION_BUGFIX)
-    fun createIndicator_fromSplit_inTransitionFlagEnabled_notAttachedToDisplayArea() {
-        createVisualIndicator(DesktopModeVisualIndicator.DragStartState.FROM_SPLIT)
-
-        verify(taskDisplayAreaOrganizer, never()).attachToDisplayArea(anyInt(), any())
-    }
-
     private fun createVisualIndicator(dragStartState: DesktopModeVisualIndicator.DragStartState) {
         visualIndicator =
             DesktopModeVisualIndicator(
@@ -394,7 +356,6 @@ class DesktopModeVisualIndicatorTest : ShellTestCase() {
                 taskDisplayAreaOrganizer,
                 dragStartState,
                 bubbleBoundsProvider,
-                snapEventHandler,
             )
     }
 

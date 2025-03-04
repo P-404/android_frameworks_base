@@ -81,15 +81,12 @@ public final class RavenwoodRunnerState {
         RavenwoodRuntimeEnvironmentController.exitTestClass();
     }
 
-    /** Called when a test method is about to start */
     public void enterTestMethod(Description description) {
         mMethodDescription = description;
-        RavenwoodRuntimeEnvironmentController.enterTestMethod(description);
+        RavenwoodRuntimeEnvironmentController.initForMethod();
     }
 
-    /** Called when a test method finishes */
-    public void exitTestMethod(Description description) {
-        RavenwoodRuntimeEnvironmentController.exitTestMethod(description);
+    public void exitTestMethod() {
         mMethodDescription = null;
     }
 

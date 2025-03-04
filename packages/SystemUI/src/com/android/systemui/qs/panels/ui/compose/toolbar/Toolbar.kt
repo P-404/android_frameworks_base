@@ -46,10 +46,8 @@ fun Toolbar(viewModel: ToolbarViewModel, modifier: Modifier = Modifier) {
 
         Spacer(modifier = Modifier.weight(1f))
 
-        IconButton(
-            { viewModel.powerButtonViewModel },
-            useModifierBasedExpandable = true,
-            Modifier.sysuiResTag("pm_lite"),
-        )
+        viewModel.powerButtonViewModel?.let {
+            IconButton(it, useModifierBasedExpandable = true, Modifier.sysuiResTag("pm_lite"))
+        }
     }
 }

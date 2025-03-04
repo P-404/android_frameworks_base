@@ -162,7 +162,7 @@ public class OffsetModifierOperation extends DecoratorModifierOperation {
     public void serialize(MapSerializer serializer) {
         serializer
                 .addTags(SerializeTags.MODIFIER)
-                .addType("OffsetModifierOperation")
+                .add("type", "OffsetModifierOperation")
                 .add("x", mX)
                 .add("y", mY);
     }

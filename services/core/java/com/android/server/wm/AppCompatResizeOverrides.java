@@ -24,7 +24,6 @@ import static android.view.WindowManager.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZA
 import static com.android.server.wm.AppCompatUtils.isChangeEnabled;
 
 import android.annotation.NonNull;
-import android.annotation.UserIdInt;
 import android.content.pm.PackageManager;
 
 import com.android.server.wm.utils.OptPropFactory;
@@ -53,8 +52,7 @@ class AppCompatResizeOverrides {
                 PROPERTY_COMPAT_ALLOW_RESIZEABLE_ACTIVITY_OVERRIDES);
         mAllowRestrictedResizability = AppCompatUtils.asLazy(() -> {
             // Application level.
-            if (allowRestrictedResizability(packageManager, mActivityRecord.packageName,
-                    mActivityRecord.mUserId)) {
+            if (allowRestrictedResizability(packageManager, mActivityRecord.packageName)) {
                 return true;
             }
             // Activity level.
@@ -70,11 +68,10 @@ class AppCompatResizeOverrides {
         });
     }
 
-    static boolean allowRestrictedResizability(@NonNull PackageManager pm,
-            @NonNull String packageName, @UserIdInt int userId) {
+    static boolean allowRestrictedResizability(PackageManager pm, String packageName) {
         try {
-            return pm.getPropertyAsUser(PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY, packageName,
-                            null /* className */, userId).getBoolean();
+            return pm.getProperty(PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY, packageName)
+                    .getBoolean();
         } catch (PackageManager.NameNotFoundException e) {
             return false;
         }

@@ -86,12 +86,12 @@ object RefactorFlagUtils {
      * Example usage:
      * ```
      * public void setSomeNewController(SomeController someController) {
-     *     SomeRefactor.unsafeAssertInNewMode();
+     *     SomeRefactor.assertInNewMode();
      *     mSomeController = someController;
      * }
      * ````
      */
-    inline fun unsafeAssertInNewMode(isEnabled: Boolean, flagName: Any) =
+    inline fun assertInNewMode(isEnabled: Boolean, flagName: Any) =
         check(isEnabled) { "New code path not supported when $flagName is disabled." }
 
     /**

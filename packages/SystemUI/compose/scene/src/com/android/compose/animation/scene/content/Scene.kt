@@ -35,7 +35,6 @@ internal class Scene(
     zIndex: Float,
     globalZIndex: Long,
     effectFactory: OverscrollFactory,
-    val alwaysCompose: Boolean,
 ) : Content(key, layoutImpl, content, actions, zIndex, globalZIndex, effectFactory) {
     override fun toString(): String {
         return "Scene(key=$key)"

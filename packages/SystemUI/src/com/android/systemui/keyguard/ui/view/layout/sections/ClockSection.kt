@@ -54,13 +54,13 @@ import kotlinx.coroutines.DisposableHandle
 internal fun ConstraintSet.setVisibility(views: Iterable<View>, visibility: Int) =
     views.forEach { view -> this.setVisibility(view.id, visibility) }
 
-private fun ConstraintSet.setAlpha(views: Iterable<View>, alpha: Float) =
+internal fun ConstraintSet.setAlpha(views: Iterable<View>, alpha: Float) =
     views.forEach { view -> this.setAlpha(view.id, alpha) }
 
-private fun ConstraintSet.setScaleX(views: Iterable<View>, scaleX: Float) =
+internal fun ConstraintSet.setScaleX(views: Iterable<View>, scaleX: Float) =
     views.forEach { view -> this.setScaleX(view.id, scaleX) }
 
-private fun ConstraintSet.setScaleY(views: Iterable<View>, scaleY: Float) =
+internal fun ConstraintSet.setScaleY(views: Iterable<View>, scaleY: Float) =
     views.forEach { view -> this.setScaleY(view.id, scaleY) }
 
 @SysUISingleton
@@ -119,23 +119,8 @@ constructor(
             setVisibility(getNonTargetClockFace(clock).views, GONE)
             setAlpha(getTargetClockFace(clock).views, 1F)
             setAlpha(getNonTargetClockFace(clock).views, 0F)
-
             if (!keyguardClockViewModel.isLargeClockVisible.value) {
-                if (com.android.systemui.shared.Flags.clockReactiveSmartspaceLayout()) {
-                    connect(
-                        sharedR.id.bc_smartspace_view,
-                        TOP,
-                        customR.id.lockscreen_clock_view,
-                        BOTTOM,
-                    )
-                } else {
-                    connect(
-                        sharedR.id.bc_smartspace_view,
-                        TOP,
-                        sharedR.id.date_smartspace_view,
-                        BOTTOM,
-                    )
-                }
+                connect(sharedR.id.bc_smartspace_view, TOP, sharedR.id.date_smartspace_view, BOTTOM)
             } else {
                 setScaleX(getTargetClockFace(clock).views, aodBurnInViewModel.movement.value.scale)
                 setScaleY(getTargetClockFace(clock).views, aodBurnInViewModel.movement.value.scale)
@@ -151,7 +136,7 @@ constructor(
         if (keyguardClockViewModel.isLargeClockVisible.value) clock.smallClock.layout
         else clock.largeClock.layout
 
-    private fun constrainWeatherClockDateIconsBarrier(constraints: ConstraintSet) {
+    fun constrainWeatherClockDateIconsBarrier(constraints: ConstraintSet) {
         constraints.apply {
             createBarrier(
                 R.id.weather_clock_bc_smartspace_bottom,
@@ -197,14 +182,9 @@ constructor(
                 TOP,
             )
             val largeClockTopMargin =
-                if (com.android.systemui.shared.Flags.clockReactiveSmartspaceLayout()) {
-                    keyguardClockViewModel.getLargeClockTopMargin() +
-                        getDimen(ENHANCED_SMARTSPACE_HEIGHT)
-                } else {
-                    keyguardClockViewModel.getLargeClockTopMargin() +
-                        getDimen(DATE_WEATHER_VIEW_HEIGHT) +
-                        getDimen(ENHANCED_SMARTSPACE_HEIGHT)
-                }
+                keyguardClockViewModel.getLargeClockTopMargin() +
+                    getDimen(DATE_WEATHER_VIEW_HEIGHT) +
+                    getDimen(ENHANCED_SMARTSPACE_HEIGHT)
             connect(
                 customR.id.lockscreen_clock_view_large,
                 TOP,
@@ -244,6 +224,7 @@ constructor(
             val smallClockBottom =
                 keyguardClockViewModel.getSmallClockTopMargin() +
                     context.resources.getDimensionPixelSize(customR.dimen.small_clock_height)
+            val dateWeatherSmartspaceHeight = getDimen(context, DATE_WEATHER_VIEW_HEIGHT).toFloat()
             val marginBetweenSmartspaceAndNotification =
                 context.resources.getDimensionPixelSize(
                     R.dimen.keyguard_status_view_bottom_margin
@@ -254,19 +235,11 @@ constructor(
                         0
                     }
 
-            if (com.android.systemui.shared.Flags.clockReactiveSmartspaceLayout()) {
-                clockInteractor.setNotificationStackDefaultTop(
-                    (smallClockBottom + marginBetweenSmartspaceAndNotification).toFloat()
-                )
-            } else {
-                val dateWeatherSmartspaceHeight =
-                    getDimen(context, DATE_WEATHER_VIEW_HEIGHT).toFloat()
-                clockInteractor.setNotificationStackDefaultTop(
-                    smallClockBottom +
-                        dateWeatherSmartspaceHeight +
-                        marginBetweenSmartspaceAndNotification
-                )
-            }
+            clockInteractor.setNotificationStackDefaultTop(
+                smallClockBottom +
+                    dateWeatherSmartspaceHeight +
+                    marginBetweenSmartspaceAndNotification
+            )
         }
 
         constrainWeatherClockDateIconsBarrier(constraints)

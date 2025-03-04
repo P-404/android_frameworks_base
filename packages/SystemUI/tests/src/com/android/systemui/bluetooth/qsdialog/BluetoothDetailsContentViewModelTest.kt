@@ -28,11 +28,9 @@ import com.android.internal.logging.UiEventLogger
 import com.android.settingslib.bluetooth.CachedBluetoothDevice
 import com.android.settingslib.bluetooth.LocalBluetoothManager
 import com.android.settingslib.flags.Flags
-import com.android.systemui.Flags.FLAG_QS_TILE_DETAILED_VIEW
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.animation.DialogTransitionAnimator
 import com.android.systemui.animation.Expandable
-import com.android.systemui.flags.EnableSceneContainer
 import com.android.systemui.kosmos.testDispatcher
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.plugins.ActivityStarter
@@ -196,9 +194,9 @@ class BluetoothDetailsContentViewModelTest : SysuiTestCase() {
     }
 
     @Test
-    fun testShowDialog_noAnimation() {
+    fun testShowDetailsContent_noAnimation() {
         testScope.runTest {
-            bluetoothDetailsContentViewModel.showDialog(null)
+            bluetoothDetailsContentViewModel.showDetailsContent(null, null)
             runCurrent()
 
             verify(mDialogTransitionAnimator, never()).show(any(), any(), any())
@@ -206,9 +204,9 @@ class BluetoothDetailsContentViewModelTest : SysuiTestCase() {
     }
 
     @Test
-    fun testShowDialog_animated() {
+    fun testShowDetailsContent_animated() {
         testScope.runTest {
-            bluetoothDetailsContentViewModel.showDialog(expandable)
+            bluetoothDetailsContentViewModel.showDetailsContent(expandable, null)
             runCurrent()
 
             verify(mDialogTransitionAnimator).show(any(), any(), anyBoolean())
@@ -216,11 +214,9 @@ class BluetoothDetailsContentViewModelTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableSceneContainer
-    @EnableFlags(FLAG_QS_TILE_DETAILED_VIEW)
-    fun testBindDetailsView() {
+    fun testShowDetailsContent_animated_inDetailsView() {
         testScope.runTest {
-            bluetoothDetailsContentViewModel.bindDetailsView(mockView)
+            bluetoothDetailsContentViewModel.showDetailsContent(expandable, mockView)
             runCurrent()
 
             verify(bluetoothDetailsContentManager).bind(mockView)
@@ -229,10 +225,10 @@ class BluetoothDetailsContentViewModelTest : SysuiTestCase() {
     }
 
     @Test
-    fun testShowDialog_animated_callInBackgroundThread() {
+    fun testShowDetailsContent_animated_callInBackgroundThread() {
         testScope.runTest {
             backgroundExecutor.execute {
-                bluetoothDetailsContentViewModel.showDialog(expandable)
+                bluetoothDetailsContentViewModel.showDetailsContent(expandable, null)
                 runCurrent()
 
                 verify(mDialogTransitionAnimator).show(any(), any(), anyBoolean())
@@ -241,12 +237,10 @@ class BluetoothDetailsContentViewModelTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableSceneContainer
-    @EnableFlags(FLAG_QS_TILE_DETAILED_VIEW)
-    fun testBindDetailsView_callInBackgroundThread() {
+    fun testShowDetailsContent_animated_callInBackgroundThread_inDetailsView() {
         testScope.runTest {
             backgroundExecutor.execute {
-                bluetoothDetailsContentViewModel.bindDetailsView(mockView)
+                bluetoothDetailsContentViewModel.showDetailsContent(expandable, mockView)
                 runCurrent()
 
                 verify(bluetoothDetailsContentManager).bind(mockView)
@@ -256,21 +250,9 @@ class BluetoothDetailsContentViewModelTest : SysuiTestCase() {
     }
 
     @Test
-    fun testShowDialog_fetchDeviceItem() {
+    fun testShowDetailsContent_fetchDeviceItem() {
         testScope.runTest {
-            bluetoothDetailsContentViewModel.showDialog(null)
-            runCurrent()
-
-            verify(deviceItemInteractor).deviceItemUpdate
-        }
-    }
-
-    @Test
-    @EnableSceneContainer
-    @EnableFlags(FLAG_QS_TILE_DETAILED_VIEW)
-    fun testBindDetailsView_fetchDeviceItem() {
-        testScope.runTest {
-            bluetoothDetailsContentViewModel.bindDetailsView(mockView)
+            bluetoothDetailsContentViewModel.showDetailsContent(null, null)
             runCurrent()
 
             verify(deviceItemInteractor).deviceItemUpdate
@@ -281,24 +263,7 @@ class BluetoothDetailsContentViewModelTest : SysuiTestCase() {
     fun testStartSettingsActivity_activityLaunched_dialogDismissed() {
         testScope.runTest {
             whenever(deviceItem.cachedBluetoothDevice).thenReturn(cachedBluetoothDevice)
-            bluetoothDetailsContentViewModel.showDialog(null)
-            runCurrent()
-
-            val clickedView = View(context)
-            bluetoothDetailsContentViewModel.onPairNewDeviceClicked(clickedView)
-
-            verify(uiEventLogger).log(BluetoothTileDialogUiEvent.PAIR_NEW_DEVICE_CLICKED)
-            verify(activityStarter).postStartActivityDismissingKeyguard(any(), anyInt(), nullable())
-        }
-    }
-
-    @Test
-    @EnableSceneContainer
-    @EnableFlags(FLAG_QS_TILE_DETAILED_VIEW)
-    fun testStartSettingsActivity_activityLaunched_detailsViewDismissed() {
-        testScope.runTest {
-            whenever(deviceItem.cachedBluetoothDevice).thenReturn(cachedBluetoothDevice)
-            bluetoothDetailsContentViewModel.bindDetailsView(mockView)
+            bluetoothDetailsContentViewModel.showDetailsContent(null, null)
             runCurrent()
 
             val clickedView = View(context)

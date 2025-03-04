@@ -41,7 +41,7 @@ public class ComponentVisibilityOperation extends Operation
     private static final int OP_CODE = Operations.MODIFIER_VISIBILITY;
 
     int mVisibilityId;
-    int mVisibility = Component.Visibility.VISIBLE;
+    @NonNull Component.Visibility mVisibility = Component.Visibility.VISIBLE;
     private LayoutComponent mParent;
 
     public ComponentVisibilityOperation(int id) {
@@ -124,11 +124,11 @@ public class ComponentVisibilityOperation extends Operation
     @Override
     public void updateVariables(@NonNull RemoteContext context) {
         int visibility = context.getInteger(mVisibilityId);
-        if (Component.Visibility.isVisible(visibility)) {
+        if (visibility == Component.Visibility.VISIBLE.ordinal()) {
             mVisibility = Component.Visibility.VISIBLE;
-        } else if (Component.Visibility.isGone(visibility)) {
+        } else if (visibility == Component.Visibility.GONE.ordinal()) {
             mVisibility = Component.Visibility.GONE;
-        } else if (Component.Visibility.isInvisible(visibility)) {
+        } else if (visibility == Component.Visibility.INVISIBLE.ordinal()) {
             mVisibility = Component.Visibility.INVISIBLE;
         } else {
             mVisibility = Component.Visibility.GONE;
@@ -150,8 +150,8 @@ public class ComponentVisibilityOperation extends Operation
     public void serialize(MapSerializer serializer) {
         serializer
                 .addTags(SerializeTags.MODIFIER)
-                .addType("ComponentVisibilityOperation")
+                .add("type", "ComponentVisibilityOperation")
                 .add("visibilityId", mVisibilityId)
-                .add("visibility", Component.Visibility.toString(mVisibility));
+                .add("visibility", mVisibility);
     }
 }

@@ -16,8 +16,6 @@
 #include "Bitmap.h"
 
 #include <android-base/file.h>
-
-#include "FeatureFlags.h"
 #include "HardwareBitmapUploader.h"
 #include "Properties.h"
 #ifdef __ANDROID__  // Layoutlib does not support render thread
@@ -549,16 +547,9 @@ BitmapPalette Bitmap::computePalette(const SkImageInfo& info, const void* addr, 
     }
 
     ALOGV("samples = %d, hue [min = %f, max = %f, avg = %f]; saturation [min = %f, max = %f, avg = "
-          "%f] %d x %d",
+          "%f]",
           sampledCount, hue.min(), hue.max(), hue.average(), saturation.min(), saturation.max(),
-          saturation.average(), info.width(), info.height());
-
-    if (CC_UNLIKELY(view_accessibility_flags::force_invert_color())) {
-        if (saturation.delta() > 0.1f ||
-            (hue.delta() > 20 && saturation.average() > 0.2f && value.average() < 0.9f)) {
-            return BitmapPalette::Colorful;
-        }
-    }
+          saturation.average());
 
     if (hue.delta() <= 20 && saturation.delta() <= .1f) {
         if (value.average() >= .5f) {

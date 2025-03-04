@@ -19,7 +19,6 @@ import android.annotation.UserIdInt
 import android.content.ContentResolver
 import android.database.ContentObserver
 import android.net.Uri
-import android.provider.Settings
 import android.provider.Settings.SettingNotFoundException
 import androidx.annotation.AnyThread
 import androidx.annotation.WorkerThread
@@ -29,7 +28,6 @@ import com.android.app.tracing.coroutines.withContextTraced as withContext
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 
 /**
  * Used to interact with mainly with Settings.Global, but can also be used for Settings.System and
@@ -45,15 +43,15 @@ import kotlinx.coroutines.Job
  * This class also provides [.registerContentObserver] methods, normally found on [ContentResolver]
  * instances, unifying setting related actions in one place.
  */
-public interface SettingsProxy {
+interface SettingsProxy {
     /** Returns the [ContentResolver] this instance was constructed with. */
-    public fun getContentResolver(): ContentResolver
+    fun getContentResolver(): ContentResolver
 
     /** Returns the [CoroutineScope] that the async APIs will use. */
-    public val settingsScope: CoroutineScope
+    val settingsScope: CoroutineScope
 
     @OptIn(ExperimentalStdlibApi::class)
-    public suspend fun executeOnSettingsScopeDispatcher(name: String, block: () -> Unit) {
+    suspend fun executeOnSettingsScopeDispatcher(name: String, block: () -> Unit) {
         val settingsDispatcher = settingsScope.coroutineContext[CoroutineDispatcher]
         if (
             settingsDispatcher != null &&
@@ -72,7 +70,7 @@ public interface SettingsProxy {
      * @param name to look up in the table
      * @return the corresponding content URI, or null if not present
      */
-    @AnyThread public fun getUriFor(name: String): Uri
+    @AnyThread fun getUriFor(name: String): Uri
 
     /**
      * Registers listener for a given content observer <b>while blocking the current thread</b>.
@@ -82,7 +80,7 @@ public interface SettingsProxy {
      * [registerContentObserverAsync] instead.
      */
     @WorkerThread
-    public fun registerContentObserverSync(name: String, settingsObserver: ContentObserver) {
+    fun registerContentObserverSync(name: String, settingsObserver: ContentObserver) {
         registerContentObserverSync(getUriFor(name), settingsObserver)
     }
 
@@ -93,7 +91,7 @@ public interface SettingsProxy {
      * registration happens on a worker thread. Caller may wrap the API in an async block if they
      * wish to synchronize execution.
      */
-    public suspend fun registerContentObserver(name: String, settingsObserver: ContentObserver) {
+    suspend fun registerContentObserver(name: String, settingsObserver: ContentObserver) {
         executeOnSettingsScopeDispatcher("registerContentObserver-A") {
             registerContentObserverSync(getUriFor(name), settingsObserver)
         }
@@ -105,7 +103,7 @@ public interface SettingsProxy {
      * API corresponding to [registerContentObserver] for Java usage.
      */
     @AnyThread
-    public fun registerContentObserverAsync(name: String, settingsObserver: ContentObserver): Job =
+    fun registerContentObserverAsync(name: String, settingsObserver: ContentObserver) =
         settingsScope.launch("registerContentObserverAsync-A") {
             registerContentObserverSync(getUriFor(name), settingsObserver)
         }
@@ -118,11 +116,11 @@ public interface SettingsProxy {
      * value.
      */
     @AnyThread
-    public fun registerContentObserverAsync(
+    fun registerContentObserverAsync(
         name: String,
         settingsObserver: ContentObserver,
         @WorkerThread registered: Runnable,
-    ): Job =
+    ) =
         settingsScope.launch("registerContentObserverAsync-B") {
             registerContentObserverSync(getUriFor(name), settingsObserver)
             registered.run()
@@ -135,9 +133,8 @@ public interface SettingsProxy {
      * [registerContentObserverAsync] instead.
      */
     @WorkerThread
-    public fun registerContentObserverSync(uri: Uri, settingsObserver: ContentObserver) {
+    fun registerContentObserverSync(uri: Uri, settingsObserver: ContentObserver) =
         registerContentObserverSync(uri, false, settingsObserver)
-    }
 
     /**
      * Convenience wrapper around [ContentResolver.registerContentObserver].'
@@ -146,7 +143,7 @@ public interface SettingsProxy {
      * registration happens on a worker thread. Caller may wrap the API in an async block if they
      * wish to synchronize execution.
      */
-    public suspend fun registerContentObserver(uri: Uri, settingsObserver: ContentObserver) {
+    suspend fun registerContentObserver(uri: Uri, settingsObserver: ContentObserver) {
         executeOnSettingsScopeDispatcher("registerContentObserver-B") {
             registerContentObserverSync(uri, settingsObserver)
         }
@@ -158,7 +155,7 @@ public interface SettingsProxy {
      * API corresponding to [registerContentObserver] for Java usage.
      */
     @AnyThread
-    public fun registerContentObserverAsync(uri: Uri, settingsObserver: ContentObserver): Job =
+    fun registerContentObserverAsync(uri: Uri, settingsObserver: ContentObserver) =
         settingsScope.launch("registerContentObserverAsync-C") {
             registerContentObserverSync(uri, settingsObserver)
         }
@@ -171,11 +168,11 @@ public interface SettingsProxy {
      * value.
      */
     @AnyThread
-    public fun registerContentObserverAsync(
+    fun registerContentObserverAsync(
         uri: Uri,
         settingsObserver: ContentObserver,
         @WorkerThread registered: Runnable,
-    ): Job =
+    ) =
         settingsScope.launch("registerContentObserverAsync-D") {
             registerContentObserverSync(uri, settingsObserver)
             registered.run()
@@ -187,13 +184,11 @@ public interface SettingsProxy {
      * Implicitly calls [getUriFor] on the passed in name.
      */
     @WorkerThread
-    public fun registerContentObserverSync(
+    fun registerContentObserverSync(
         name: String,
         notifyForDescendants: Boolean,
         settingsObserver: ContentObserver,
-    ) {
-        registerContentObserverSync(getUriFor(name), notifyForDescendants, settingsObserver)
-    }
+    ) = registerContentObserverSync(getUriFor(name), notifyForDescendants, settingsObserver)
 
     /**
      * Convenience wrapper around [ContentResolver.registerContentObserver].'
@@ -202,7 +197,7 @@ public interface SettingsProxy {
      * registration happens on a worker thread. Caller may wrap the API in an async block if they
      * wish to synchronize execution.
      */
-    public suspend fun registerContentObserver(
+    suspend fun registerContentObserver(
         name: String,
         notifyForDescendants: Boolean,
         settingsObserver: ContentObserver,
@@ -218,11 +213,11 @@ public interface SettingsProxy {
      * API corresponding to [registerContentObserver] for Java usage.
      */
     @AnyThread
-    public fun registerContentObserverAsync(
+    fun registerContentObserverAsync(
         name: String,
         notifyForDescendants: Boolean,
         settingsObserver: ContentObserver,
-    ): Job =
+    ) =
         settingsScope.launch("registerContentObserverAsync-E") {
             registerContentObserverSync(getUriFor(name), notifyForDescendants, settingsObserver)
         }
@@ -235,12 +230,12 @@ public interface SettingsProxy {
      * value.
      */
     @AnyThread
-    public fun registerContentObserverAsync(
+    fun registerContentObserverAsync(
         name: String,
         notifyForDescendants: Boolean,
         settingsObserver: ContentObserver,
         @WorkerThread registered: Runnable,
-    ): Job =
+    ) =
         settingsScope.launch("registerContentObserverAsync-F") {
             registerContentObserverSync(getUriFor(name), notifyForDescendants, settingsObserver)
             registered.run()
@@ -253,7 +248,7 @@ public interface SettingsProxy {
      * [registerContentObserverAsync] instead.
      */
     @WorkerThread
-    public fun registerContentObserverSync(
+    fun registerContentObserverSync(
         uri: Uri,
         notifyForDescendants: Boolean,
         settingsObserver: ContentObserver,
@@ -271,7 +266,7 @@ public interface SettingsProxy {
      * registration happens on a worker thread. Caller may wrap the API in an async block if they
      * wish to synchronize execution.
      */
-    public suspend fun registerContentObserver(
+    suspend fun registerContentObserver(
         uri: Uri,
         notifyForDescendants: Boolean,
         settingsObserver: ContentObserver,
@@ -287,11 +282,11 @@ public interface SettingsProxy {
      * API corresponding to [registerContentObserver] for Java usage.
      */
     @AnyThread
-    public fun registerContentObserverAsync(
+    fun registerContentObserverAsync(
         uri: Uri,
         notifyForDescendants: Boolean,
         settingsObserver: ContentObserver,
-    ): Job =
+    ) =
         settingsScope.launch("registerContentObserverAsync-G") {
             registerContentObserverSync(uri, notifyForDescendants, settingsObserver)
         }
@@ -304,12 +299,12 @@ public interface SettingsProxy {
      * value.
      */
     @AnyThread
-    public fun registerContentObserverAsync(
+    fun registerContentObserverAsync(
         uri: Uri,
         notifyForDescendants: Boolean,
         settingsObserver: ContentObserver,
         @WorkerThread registered: Runnable,
-    ): Job =
+    ) =
         settingsScope.launch("registerContentObserverAsync-H") {
             registerContentObserverSync(uri, notifyForDescendants, settingsObserver)
             registered.run()
@@ -322,7 +317,7 @@ public interface SettingsProxy {
      * [unregisterContentObserverAsync] instead.
      */
     @WorkerThread
-    public fun unregisterContentObserverSync(settingsObserver: ContentObserver) {
+    fun unregisterContentObserverSync(settingsObserver: ContentObserver) {
         trace({ "SP#unregisterObserver" }) {
             getContentResolver().unregisterContentObserver(settingsObserver)
         }
@@ -335,7 +330,7 @@ public interface SettingsProxy {
      * [ContentObserver] un-registration happens on a worker thread. Caller may wrap the API in an
      * async block if they wish to synchronize execution.
      */
-    public suspend fun unregisterContentObserver(settingsObserver: ContentObserver) {
+    suspend fun unregisterContentObserver(settingsObserver: ContentObserver) {
         executeOnSettingsScopeDispatcher("unregisterContentObserver") {
             unregisterContentObserverSync(settingsObserver)
         }
@@ -348,7 +343,7 @@ public interface SettingsProxy {
      * [ContentObserver] registration happens on a worker thread.
      */
     @AnyThread
-    public fun unregisterContentObserverAsync(settingsObserver: ContentObserver): Job =
+    fun unregisterContentObserverAsync(settingsObserver: ContentObserver) =
         settingsScope.launch("unregisterContentObserverAsync") {
             unregisterContentObserver(settingsObserver)
         }
@@ -359,7 +354,7 @@ public interface SettingsProxy {
      * @param name to look up in the table
      * @return the corresponding value, or null if not present
      */
-    public fun getString(name: String): String?
+    fun getString(name: String): String?
 
     /**
      * Store a name/value pair into the database.
@@ -368,7 +363,7 @@ public interface SettingsProxy {
      * @param value to associate with the name
      * @return true if the value was set, false on database errors
      */
-    public fun putString(name: String, value: String?): Boolean
+    fun putString(name: String, value: String?): Boolean
 
     /**
      * Store a name/value pair into the database.
@@ -399,7 +394,7 @@ public interface SettingsProxy {
      * @return true if the value was set, false on database errors.
      * @see .resetToDefaults
      */
-    public fun putString(name: String, value: String?, tag: String?, makeDefault: Boolean): Boolean
+    fun putString(name: String, value: String?, tag: String?, makeDefault: Boolean): Boolean
 
     /**
      * Convenience function for retrieving a single secure settings value as an integer. Note that
@@ -411,7 +406,7 @@ public interface SettingsProxy {
      * @param default Value to return if the setting is not defined.
      * @return The setting's current value, or default if it is not defined or not a valid integer.
      */
-    public fun getInt(name: String, default: Int): Int {
+    fun getInt(name: String, default: Int): Int {
         val v = getString(name)
         return try {
             v?.toInt() ?: default
@@ -434,7 +429,7 @@ public interface SettingsProxy {
      *   found or the setting value is not an integer.
      */
     @Throws(SettingNotFoundException::class)
-    public fun getInt(name: String): Int {
+    fun getInt(name: String): Int {
         val v = getString(name) ?: throw SettingNotFoundException(name)
         return try {
             v.toInt()
@@ -453,7 +448,7 @@ public interface SettingsProxy {
      * @param value The new value for the setting.
      * @return true if the value was set, false on database errors
      */
-    public fun putInt(name: String, value: Int): Boolean {
+    fun putInt(name: String, value: Int): Boolean {
         return putString(name, value.toString())
     }
 
@@ -467,7 +462,7 @@ public interface SettingsProxy {
      * @param default Value to return if the setting is not defined.
      * @return The setting's current value, or default if it is not defined or not a valid boolean.
      */
-    public fun getBool(name: String, default: Boolean): Boolean {
+    fun getBool(name: String, default: Boolean): Boolean {
         return getInt(name, if (default) 1 else 0) != 0
     }
 
@@ -485,7 +480,7 @@ public interface SettingsProxy {
      *   found or the setting value is not a boolean.
      */
     @Throws(SettingNotFoundException::class)
-    public fun getBool(name: String): Boolean {
+    fun getBool(name: String): Boolean {
         return getInt(name) != 0
     }
 
@@ -499,7 +494,7 @@ public interface SettingsProxy {
      * @param value The new value for the setting.
      * @return true if the value was set, false on database errors
      */
-    public fun putBool(name: String, value: Boolean): Boolean {
+    fun putBool(name: String, value: Boolean): Boolean {
         return putInt(name, if (value) 1 else 0)
     }
 
@@ -513,7 +508,7 @@ public interface SettingsProxy {
      * @param def Value to return if the setting is not defined.
      * @return The setting's current value, or 'def' if it is not defined or not a valid `long`.
      */
-    public fun getLong(name: String, def: Long): Long {
+    fun getLong(name: String, def: Long): Long {
         val valString = getString(name)
         return parseLongOrUseDefault(valString, def)
     }
@@ -532,7 +527,7 @@ public interface SettingsProxy {
      *   found or the setting value is not an integer.
      */
     @Throws(SettingNotFoundException::class)
-    public fun getLong(name: String): Long {
+    fun getLong(name: String): Long {
         val valString = getString(name)
         return parseLongOrThrow(name, valString)
     }
@@ -547,7 +542,7 @@ public interface SettingsProxy {
      * @param value The new value for the setting.
      * @return true if the value was set, false on database errors
      */
-    public fun putLong(name: String, value: Long): Boolean {
+    fun putLong(name: String, value: Long): Boolean {
         return putString(name, value.toString())
     }
 
@@ -561,7 +556,7 @@ public interface SettingsProxy {
      * @param def Value to return if the setting is not defined.
      * @return The setting's current value, or 'def' if it is not defined or not a valid float.
      */
-    public fun getFloat(name: String, def: Float): Float {
+    fun getFloat(name: String, def: Float): Float {
         val v = getString(name)
         return parseFloat(v, def)
     }
@@ -580,7 +575,7 @@ public interface SettingsProxy {
      *   found or the setting value is not a float.
      */
     @Throws(SettingNotFoundException::class)
-    public fun getFloat(name: String): Float {
+    fun getFloat(name: String): Float {
         val v = getString(name)
         return parseFloatOrThrow(name, v)
     }
@@ -595,14 +590,14 @@ public interface SettingsProxy {
      * @param value The new value for the setting.
      * @return true if the value was set, false on database errors
      */
-    public fun putFloat(name: String, value: Float): Boolean {
+    fun putFloat(name: String, value: Float): Boolean {
         return putString(name, value.toString())
     }
 
-    public companion object {
+    companion object {
         /** Convert a string to a long, or uses a default if the string is malformed or null */
         @JvmStatic
-        public fun parseLongOrUseDefault(valString: String?, default: Long): Long {
+        fun parseLongOrUseDefault(valString: String?, default: Long): Long {
             val value: Long =
                 try {
                     valString?.toLong() ?: default
@@ -615,7 +610,7 @@ public interface SettingsProxy {
         /** Convert a string to a long, or throws an exception if the string is malformed or null */
         @JvmStatic
         @Throws(SettingNotFoundException::class)
-        public fun parseLongOrThrow(name: String, valString: String?): Long {
+        fun parseLongOrThrow(name: String, valString: String?): Long {
             if (valString == null) {
                 throw SettingNotFoundException(name)
             }
@@ -628,7 +623,7 @@ public interface SettingsProxy {
 
         /** Convert a string to a float, or uses a default if the string is malformed or null */
         @JvmStatic
-        public fun parseFloat(v: String?, def: Float): Float {
+        fun parseFloat(v: String?, def: Float): Float {
             return try {
                 v?.toFloat() ?: def
             } catch (e: NumberFormatException) {
@@ -641,7 +636,7 @@ public interface SettingsProxy {
          */
         @JvmStatic
         @Throws(SettingNotFoundException::class)
-        public fun parseFloatOrThrow(name: String, v: String?): Float {
+        fun parseFloatOrThrow(name: String, v: String?): Float {
             if (v == null) {
                 throw SettingNotFoundException(name)
             }
@@ -653,7 +648,7 @@ public interface SettingsProxy {
         }
     }
 
-    public fun interface CurrentUserIdProvider {
-        @UserIdInt public fun getUserId(): Int
+    fun interface CurrentUserIdProvider {
+        @UserIdInt fun getUserId(): Int
     }
 }

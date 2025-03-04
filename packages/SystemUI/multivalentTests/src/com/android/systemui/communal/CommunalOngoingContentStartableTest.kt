@@ -21,8 +21,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.Flags.FLAG_COMMUNAL_HUB
 import com.android.systemui.SysuiTestCase
-import com.android.systemui.communal.data.repository.communalMediaRepository
-import com.android.systemui.communal.data.repository.communalSmartspaceRepository
 import com.android.systemui.communal.data.repository.fakeCommunalMediaRepository
 import com.android.systemui.communal.data.repository.fakeCommunalSmartspaceRepository
 import com.android.systemui.communal.domain.interactor.communalInteractor
@@ -30,12 +28,12 @@ import com.android.systemui.communal.domain.interactor.communalSettingsInteracto
 import com.android.systemui.communal.domain.interactor.setCommunalEnabled
 import com.android.systemui.flags.Flags
 import com.android.systemui.flags.fakeFeatureFlagsClassic
-import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.applicationCoroutineScope
-import com.android.systemui.kosmos.runTest
-import com.android.systemui.kosmos.useUnconfinedTestDispatcher
+import com.android.systemui.kosmos.testScope
 import com.android.systemui.testKosmos
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,64 +42,46 @@ import org.junit.runner.RunWith
 @EnableFlags(FLAG_COMMUNAL_HUB)
 @RunWith(AndroidJUnit4::class)
 class CommunalOngoingContentStartableTest : SysuiTestCase() {
-    private val kosmos = testKosmos().useUnconfinedTestDispatcher()
+    private val kosmos = testKosmos()
+    private val testScope = kosmos.testScope
 
-    private var showUmoOnHub = true
+    private val mediaRepository = kosmos.fakeCommunalMediaRepository
+    private val smartspaceRepository = kosmos.fakeCommunalSmartspaceRepository
 
-    private val Kosmos.underTest by
-        Kosmos.Fixture {
-            CommunalOngoingContentStartable(
-                bgScope = applicationCoroutineScope,
-                communalInteractor = communalInteractor,
-                communalMediaRepository = communalMediaRepository,
-                communalSettingsInteractor = communalSettingsInteractor,
-                communalSmartspaceRepository = communalSmartspaceRepository,
-                showUmoOnHub = showUmoOnHub,
-            )
-        }
+    private lateinit var underTest: CommunalOngoingContentStartable
 
     @Before
     fun setUp() {
         kosmos.fakeFeatureFlagsClassic.set(Flags.COMMUNAL_SERVICE_ENABLED, true)
+        underTest =
+            CommunalOngoingContentStartable(
+                bgScope = kosmos.applicationCoroutineScope,
+                communalInteractor = kosmos.communalInteractor,
+                communalMediaRepository = mediaRepository,
+                communalSettingsInteractor = kosmos.communalSettingsInteractor,
+                communalSmartspaceRepository = smartspaceRepository,
+            )
     }
 
     @Test
-    fun testListenForOngoingContent() =
-        kosmos.runTest {
+    fun testListenForOngoingContentWhenCommunalIsEnabled() =
+        testScope.runTest {
             underTest.start()
+            runCurrent()
 
-            assertThat(fakeCommunalMediaRepository.isListening()).isFalse()
-            assertThat(fakeCommunalSmartspaceRepository.isListening()).isFalse()
+            assertThat(mediaRepository.isListening()).isFalse()
+            assertThat(smartspaceRepository.isListening()).isFalse()
 
             kosmos.setCommunalEnabled(true)
+            runCurrent()
 
-            assertThat(fakeCommunalMediaRepository.isListening()).isTrue()
-            assertThat(fakeCommunalSmartspaceRepository.isListening()).isTrue()
-
-            kosmos.setCommunalEnabled(false)
-
-            assertThat(fakeCommunalMediaRepository.isListening()).isFalse()
-            assertThat(fakeCommunalSmartspaceRepository.isListening()).isFalse()
-        }
-
-    @Test
-    fun testListenForOngoingContent_showUmoFalse() =
-        kosmos.runTest {
-            showUmoOnHub = false
-            underTest.start()
-
-            assertThat(fakeCommunalMediaRepository.isListening()).isFalse()
-            assertThat(fakeCommunalSmartspaceRepository.isListening()).isFalse()
-
-            kosmos.setCommunalEnabled(true)
-
-            // Media listening does not start when UMO is disabled.
-            assertThat(fakeCommunalMediaRepository.isListening()).isFalse()
-            assertThat(fakeCommunalSmartspaceRepository.isListening()).isTrue()
+            assertThat(mediaRepository.isListening()).isTrue()
+            assertThat(smartspaceRepository.isListening()).isTrue()
 
             kosmos.setCommunalEnabled(false)
+            runCurrent()
 
-            assertThat(fakeCommunalMediaRepository.isListening()).isFalse()
-            assertThat(fakeCommunalSmartspaceRepository.isListening()).isFalse()
+            assertThat(mediaRepository.isListening()).isFalse()
+            assertThat(smartspaceRepository.isListening()).isFalse()
         }
 }

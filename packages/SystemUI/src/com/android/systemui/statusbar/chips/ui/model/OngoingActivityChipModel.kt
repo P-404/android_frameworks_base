@@ -148,7 +148,7 @@ sealed class OngoingActivityChipModel {
                 shouldAnimate,
             ) {
             init {
-                StatusBarNotifChips.unsafeAssertInNewMode()
+                StatusBarNotifChips.assertInNewMode()
             }
 
             override val logName = "Active.ShortTimeDelta"
@@ -227,7 +227,7 @@ sealed class OngoingActivityChipModel {
             val contentDescription: ContentDescription,
         ) : ChipIcon {
             init {
-                StatusBarConnectedDisplays.unsafeAssertInNewMode()
+                StatusBarConnectedDisplays.assertInNewMode()
             }
         }
 

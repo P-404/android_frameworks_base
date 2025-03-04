@@ -36,7 +36,6 @@ import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.plugins.clocks.ClockController
 import com.android.systemui.plugins.clocks.ClockPreviewConfig
 import com.android.systemui.shared.clocks.ClockRegistry
-import kotlinx.coroutines.flow.combine
 
 /** Binder for the small clock view, large clock view. */
 object KeyguardPreviewClockViewBinder {
@@ -77,39 +76,38 @@ object KeyguardPreviewClockViewBinder {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 var lastClock: ClockController? = null
                 launch("$TAG#viewModel.previewClock") {
-                        combine(viewModel.previewClock, viewModel.selectedClockSize, ::Pair)
-                            .collect { (currentClock, clockSize) ->
-                                lastClock?.let { clock ->
-                                    (clock.largeClock.layout.views + clock.smallClock.layout.views)
-                                        .forEach { rootView.removeView(it) }
-                                }
-                                lastClock = currentClock
-                                updateClockAppearance(
-                                    currentClock,
-                                    clockPreviewConfig.context.resources,
-                                )
-
-                                if (viewModel.shouldHighlightSelectedAffordance) {
-                                    (currentClock.largeClock.layout.views +
-                                            currentClock.smallClock.layout.views)
-                                        .forEach { it.alpha = KeyguardPreviewRenderer.DIM_ALPHA }
-                                }
-                                currentClock.largeClock.layout.views.forEach {
-                                    (it.parent as? ViewGroup)?.removeView(it)
-                                    rootView.addView(it)
-                                }
-
-                                currentClock.smallClock.layout.views.forEach {
-                                    (it.parent as? ViewGroup)?.removeView(it)
-                                    rootView.addView(it)
-                                }
-                                applyPreviewConstraints(
-                                    clockPreviewConfig,
-                                    rootView,
-                                    currentClock,
-                                    clockSize,
-                                )
+                        viewModel.previewClock.collect { currentClock ->
+                            lastClock?.let { clock ->
+                                (clock.largeClock.layout.views + clock.smallClock.layout.views)
+                                    .forEach { rootView.removeView(it) }
                             }
+                            lastClock = currentClock
+                            updateClockAppearance(
+                                currentClock,
+                                clockPreviewConfig.context.resources,
+                            )
+
+                            if (viewModel.shouldHighlightSelectedAffordance) {
+                                (currentClock.largeClock.layout.views +
+                                        currentClock.smallClock.layout.views)
+                                    .forEach { it.alpha = KeyguardPreviewRenderer.DIM_ALPHA }
+                            }
+                            currentClock.largeClock.layout.views.forEach {
+                                (it.parent as? ViewGroup)?.removeView(it)
+                                rootView.addView(it)
+                            }
+
+                            currentClock.smallClock.layout.views.forEach {
+                                (it.parent as? ViewGroup)?.removeView(it)
+                                rootView.addView(it)
+                            }
+                            applyPreviewConstraints(
+                                clockPreviewConfig,
+                                rootView,
+                                currentClock,
+                                viewModel,
+                            )
+                        }
                     }
                     .invokeOnCompletion {
                         // recover seed color especially for Transit clock
@@ -135,7 +133,7 @@ object KeyguardPreviewClockViewBinder {
         clockPreviewConfig: ClockPreviewConfig,
         rootView: ConstraintLayout,
         previewClock: ClockController,
-        clockSize: ClockSizeSetting?,
+        viewModel: KeyguardPreviewClockViewModel,
     ) {
         val cs = ConstraintSet().apply { clone(rootView) }
 
@@ -149,15 +147,16 @@ object KeyguardPreviewClockViewBinder {
         previewClock.largeClock.layout.applyPreviewConstraints(configWithUpdatedLockId, cs)
         previewClock.smallClock.layout.applyPreviewConstraints(configWithUpdatedLockId, cs)
 
-        // When selectedClockSize is the initial value, make both clocks invisible to avoid flicker
+        // When selectedClockSize is the initial value, make both clocks invisible to avoid
+        // flickering
         val largeClockVisibility =
-            when (clockSize) {
+            when (viewModel.selectedClockSize.value) {
                 ClockSizeSetting.DYNAMIC -> VISIBLE
                 ClockSizeSetting.SMALL -> INVISIBLE
                 null -> INVISIBLE
             }
         val smallClockVisibility =
-            when (clockSize) {
+            when (viewModel.selectedClockSize.value) {
                 ClockSizeSetting.DYNAMIC -> INVISIBLE
                 ClockSizeSetting.SMALL -> VISIBLE
                 null -> INVISIBLE

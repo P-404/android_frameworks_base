@@ -25,7 +25,6 @@ import android.app.servertransaction.LaunchActivityItem;
 import android.compat.annotation.ChangeId;
 import android.compat.annotation.EnabledSince;
 import android.os.Build;
-import android.os.DeadObjectException;
 import android.os.IBinder;
 import android.os.RemoteException;
 import android.os.Trace;
@@ -67,80 +66,64 @@ class ClientLifecycleManager {
     /**
      * Schedules a transaction, which may consist of multiple callbacks and a lifecycle request.
      * @param transaction A sequence of client transaction items.
-     * @return {@code false} if the transaction failed because of {@link RemoteException}.
+     * @throws RemoteException
+     *
      * @see ClientTransaction
      */
     @VisibleForTesting
-    boolean scheduleTransaction(@NonNull ClientTransaction transaction) {
-        final RemoteException e = transaction.schedule();
-        if (e != null) {
-            final WindowProcessController wpc = mWms.mAtmService.getProcessController(
-                    transaction.getClient());
-            Slog.w(TAG, "Failed to deliver transaction for " + wpc + "\ntransaction=" + this, e);
-            return false;
+    void scheduleTransaction(@NonNull ClientTransaction transaction) throws RemoteException {
+        final IApplicationThread client = transaction.getClient();
+        try {
+            transaction.schedule();
+        } catch (RemoteException e) {
+            Slog.w(TAG, "Failed to deliver transaction for " + client
+                            + "\ntransaction=" + transaction);
+            throw e;
         }
-        return true;
     }
 
     /**
      * Similar to {@link #scheduleTransactionItem}, but it sends the transaction immediately and
      * it can be called without WM lock.
      *
-     * @return {@code false} if the transaction failed because of {@link RemoteException}.
      * @see WindowProcessController#setReportedProcState(int)
      */
-    boolean scheduleTransactionItemNow(@NonNull IApplicationThread client,
+    void scheduleTransactionItemNow(@NonNull IApplicationThread client,
             @NonNull ClientTransactionItem transactionItem) throws RemoteException {
         final ClientTransaction clientTransaction = new ClientTransaction(client);
         clientTransaction.addTransactionItem(transactionItem);
-        final boolean res = scheduleTransaction(clientTransaction);
-        if (!com.android.window.flags.Flags.cleanupDispatchPendingTransactionsRemoteException()
-                && !res) {
-            throw new DeadObjectException();
-        }
-        return res;
+        scheduleTransaction(clientTransaction);
     }
 
     /**
-     * Schedules a transaction with the given item, delivery to client application, which may be
-     * queued to dispatched later.
+     * Schedules a transaction with the given item, delivery to client application.
      *
-     * @return {@code false} if the transaction was dispatched immediately, but failed because of
-     *         {@link RemoteException}. If the transaction is queued, any failure will be ignored.
+     * @throws RemoteException
      * @see ClientTransactionItem
      */
-    boolean scheduleTransactionItem(@NonNull IApplicationThread client,
+    void scheduleTransactionItem(@NonNull IApplicationThread client,
             @NonNull ClientTransactionItem item) throws RemoteException {
         // Wait until RootWindowContainer#performSurfacePlacementNoTrace to dispatch all pending
         // transactions at once.
         final ClientTransaction clientTransaction = getOrCreatePendingTransaction(client);
         clientTransaction.addTransactionItem(item);
 
-        final boolean res = onClientTransactionItemScheduled(clientTransaction,
-                false /* shouldDispatchImmediately */);
-        if (!com.android.window.flags.Flags.cleanupDispatchPendingTransactionsRemoteException()
-                && !res) {
-            throw new DeadObjectException();
-        }
-        return res;
+        onClientTransactionItemScheduled(clientTransaction, false /* shouldDispatchImmediately */);
     }
 
     /**
-     * Schedules a transaction with the given items, delivery to client application, which may be
-     * queued to dispatched later.
+     * Schedules a transaction with the given items, delivery to client application.
      *
-     * @return {@code false} if the transaction was dispatched immediately, but failed because of
-     *         {@link RemoteException}. If the transaction is queued, any failure will be ignored.
+     * @throws RemoteException
      * @see ClientTransactionItem
      */
-    boolean scheduleTransactionItems(@NonNull IApplicationThread client,
+    void scheduleTransactionItems(@NonNull IApplicationThread client,
             @NonNull ClientTransactionItem... items) throws RemoteException {
-        return scheduleTransactionItems(client, false /* shouldDispatchImmediately */, items);
+        scheduleTransactionItems(client, false /* shouldDispatchImmediately */, items);
     }
 
     /**
-     * Schedules a transaction with the given items, delivery to client application, which may be
-     * queued to dispatched later.
+     * Schedules a transaction with the given items, delivery to client application.
      *
      * @param shouldDispatchImmediately whether or not to dispatch the transaction immediately. This
      *                                  should only be {@code true} when it is important to know the
@@ -148,11 +131,11 @@ class ClientLifecycleManager {
      *                                  launches an app, the server needs to know if the transaction
      *                                  is dispatched successfully, and may restart the process if
      *                                  not.
-     * @return {@code false} if the transaction was dispatched immediately, but failed because of
-     *         {@link RemoteException}. If the transaction is queued, any failure will be ignored.
+     *
+     * @throws RemoteException
      * @see ClientTransactionItem
      */
-    boolean scheduleTransactionItems(@NonNull IApplicationThread client,
+    void scheduleTransactionItems(@NonNull IApplicationThread client,
             boolean shouldDispatchImmediately,
             @NonNull ClientTransactionItem... items) throws RemoteException {
         // Wait until RootWindowContainer#performSurfacePlacementNoTrace to dispatch all pending
@@ -164,13 +147,7 @@ class ClientLifecycleManager {
             clientTransaction.addTransactionItem(items[i]);
         }
 
-        final boolean res = onClientTransactionItemScheduled(clientTransaction,
-                shouldDispatchImmediately);
-        if (!com.android.window.flags.Flags.cleanupDispatchPendingTransactionsRemoteException()
-                && !res) {
-            throw new DeadObjectException();
-        }
-        return res;
+        onClientTransactionItemScheduled(clientTransaction, shouldDispatchImmediately);
     }
 
     /** Executes all the pending transactions. */
@@ -182,7 +159,12 @@ class ClientLifecycleManager {
         final int size = mPendingTransactions.size();
         for (int i = 0; i < size; i++) {
             final ClientTransaction transaction = mPendingTransactions.valueAt(i);
-            scheduleTransaction(transaction);
+            try {
+                scheduleTransaction(transaction);
+            } catch (RemoteException e) {
+                Slog.e(TAG, "Failed to deliver pending transaction", e);
+                // TODO(b/323801078): apply cleanup for individual transaction item if needed.
+            }
         }
         mPendingTransactions.clear();
         Trace.traceEnd(Trace.TRACE_TAG_WINDOW_MANAGER);
@@ -192,7 +174,12 @@ class ClientLifecycleManager {
     void dispatchPendingTransaction(@NonNull IApplicationThread client) {
         final ClientTransaction pendingTransaction = mPendingTransactions.remove(client.asBinder());
         if (pendingTransaction != null) {
-            scheduleTransaction(pendingTransaction);
+            try {
+                scheduleTransaction(pendingTransaction);
+            } catch (RemoteException e) {
+                Slog.e(TAG, "Failed to deliver pending transaction", e);
+                // TODO(b/323801078): apply cleanup for individual transaction item if needed.
+            }
         }
     }
 
@@ -224,22 +211,15 @@ class ClientLifecycleManager {
         return transaction;
     }
 
-    /**
-     * Must only be called with WM lock.
-     * If the transaction should not be queued, it will be dispatched immediately.
-     *
-     * @return {@code false} if the transaction was dispatched immediately, but failed because of
-     *         {@link RemoteException}.
-     */
-    private boolean onClientTransactionItemScheduled(
+    /** Must only be called with WM lock. */
+    private void onClientTransactionItemScheduled(
             @NonNull ClientTransaction clientTransaction,
-            boolean shouldDispatchImmediately) {
+            boolean shouldDispatchImmediately) throws RemoteException {
         if (shouldDispatchImmediately || shouldDispatchPendingTransactionsImmediately()) {
             // Dispatch the pending transaction immediately.
             mPendingTransactions.remove(clientTransaction.getClient().asBinder());
-            return scheduleTransaction(clientTransaction);
+            scheduleTransaction(clientTransaction);
         }
-        return true;
     }
 
     /** Must only be called with WM lock. */

@@ -29,7 +29,7 @@
 
     <ImageView
         android:id="@+id/image"
-        android:importantForAccessibility="no"
+        android:contentDescription="@+id/label"
         style="@style/DesktopModeHandleMenuActionButtonImage"/>
 
     <com.android.wm.shell.windowdecor.MarqueedTextView

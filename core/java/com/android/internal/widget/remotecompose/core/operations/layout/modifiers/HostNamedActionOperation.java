@@ -157,7 +157,7 @@ public class HostNamedActionOperation extends Operation implements ActionOperati
     public void serialize(MapSerializer serializer) {
         serializer
                 .addTags(SerializeTags.MODIFIER)
-                .addType("HostNamedActionOperation")
+                .add("type", "HostNamedActionOperation")
                 .add("textId", mTextId)
                 .add("actionType", getActionType(mType))
                 .add("valueId", mValueId);

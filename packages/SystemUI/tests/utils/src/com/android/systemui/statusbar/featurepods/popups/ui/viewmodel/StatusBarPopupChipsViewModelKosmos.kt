@@ -17,12 +17,10 @@
 package com.android.systemui.statusbar.featurepods.popups.ui.viewmodel
 
 import com.android.systemui.kosmos.Kosmos
-import com.android.systemui.statusbar.featurepods.media.ui.viewmodel.mediaControlChipViewModelFactory
+import com.android.systemui.statusbar.featurepods.media.ui.viewmodel.mediaControlChipViewModel
 
 private val Kosmos.statusBarPopupChipsViewModel: StatusBarPopupChipsViewModel by
-    Kosmos.Fixture {
-        StatusBarPopupChipsViewModel(mediaControlChipFactory = mediaControlChipViewModelFactory)
-    }
+    Kosmos.Fixture { StatusBarPopupChipsViewModel(mediaControlChip = mediaControlChipViewModel) }
 
 val Kosmos.statusBarPopupChipsViewModelFactory by
     Kosmos.Fixture {

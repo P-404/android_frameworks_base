@@ -71,7 +71,6 @@ public class BackupManagerMonitorEventSender {
         mMonitor = monitor;
     }
 
-    @Nullable
     public IBackupManagerMonitor getMonitor() {
         return mMonitor;
     }
@@ -88,9 +87,9 @@ public class BackupManagerMonitorEventSender {
      */
     public void monitorEvent(
             int id,
-            @Nullable PackageInfo pkg,
+            PackageInfo pkg,
             int category,
-            @Nullable Bundle extras) {
+            Bundle extras) {
         try {
             Bundle bundle = new Bundle();
             bundle.putInt(BackupManagerMonitor.EXTRA_LOG_EVENT_ID, id);

@@ -103,7 +103,6 @@ open class ClockRegistry(
         fun onAvailableClocksChanged() {}
     }
 
-    private val replacementMap = ConcurrentHashMap<ClockId, ClockId>()
     private val availableClocks = ConcurrentHashMap<ClockId, ClockInfo>()
     private val clockChangeListeners = mutableListOf<ClockChangeListener>()
     private val settingObserver =
@@ -210,7 +209,6 @@ open class ClockRegistry(
                         continue
                     }
 
-                    clock.replacementTarget?.let { replacementMap[id] = it }
                     info.provider = plugin
                     onLoaded(info)
                 }
@@ -395,11 +393,10 @@ open class ClockRegistry(
     // TODO: Merge w/ CurrentClockId when we convert to a flow. We shouldn't need both behaviors.
     val activeClockId: String
         get() {
-            var id = currentClockId
-            if (!availableClocks.containsKey(id)) {
+            if (!availableClocks.containsKey(currentClockId)) {
                 return DEFAULT_CLOCK_ID
             }
-            return replacementMap[id] ?: id
+            return currentClockId
         }
 
     init {
@@ -407,7 +404,6 @@ open class ClockRegistry(
         defaultClockProvider.initialize(clockBuffers)
         for (clock in defaultClockProvider.getClocks()) {
             availableClocks[clock.clockId] = ClockInfo(clock, defaultClockProvider, null)
-            clock.replacementTarget?.let { replacementMap[clock.clockId] = it }
         }
 
         // Something has gone terribly wrong if the default clock isn't present
@@ -566,12 +562,9 @@ open class ClockRegistry(
         }
     }
 
-    fun getClocks(includeDeprecated: Boolean = false): List<ClockMetadata> {
-        return when {
-            !isEnabled -> listOf(availableClocks[DEFAULT_CLOCK_ID]!!.metadata)
-            includeDeprecated -> availableClocks.map { (_, clock) -> clock.metadata }
-            else -> availableClocks.map { (_, clock) -> clock.metadata }.filter { !it.isDeprecated }
-        }
+    fun getClocks(): List<ClockMetadata> {
+        if (!isEnabled) return listOf(availableClocks[DEFAULT_CLOCK_ID]!!.metadata)
+        return availableClocks.map { (_, clock) -> clock.metadata }
     }
 
     fun getClockPickerConfig(clockId: ClockId): ClockPickerConfig? {

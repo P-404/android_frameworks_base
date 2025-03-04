@@ -23,24 +23,16 @@
             />
             <solid android:color="@android:color/transparent" />
             <size
-                android:height="@dimen/media_output_dialog_item_height"/>
-        </shape>
-    </item>
-    <item android:id="@+id/contrast_dot" android:right="8dp" android:gravity="center_vertical|end">
-        <shape android:shape="oval">
-            <solid android:color="@color/media_dialog_seekbar_progress" />
-            <size
-                android:width="4dp"
-                android:height="4dp" />
+                android:height="64dp"/>
         </shape>
     </item>
     <item android:id="@android:id/progress">
         <clip>
             <shape>
                 <corners
-                    android:radius="@dimen/media_output_dialog_background_radius"/>
+                    android:radius="16dp"/>
                 <size
-                    android:height="@dimen/media_output_dialog_item_height"/>
+                    android:height="64dp"/>
                 <solid android:color="@color/material_dynamic_primary80" />
             </shape>
         </clip>

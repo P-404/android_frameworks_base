@@ -64,14 +64,15 @@ constructor(
                         synchronized(sessions) {
                             sessions.putAll(
                                 packageInstaller.allSessions
-                                    .mapNotNull { session -> session.toModel() }
+                                    .filter { !TextUtils.isEmpty(it.appPackageName) }
+                                    .map { session -> session.toModel() }
                                     .associateBy { it.sessionId }
                             )
                             updateInstallerSessionsFlow()
                         }
                         packageInstaller.registerSessionCallback(
                             this@PackageInstallerMonitor,
-                            bgHandler,
+                            bgHandler
                         )
                     } else {
                         synchronized(sessions) {
@@ -129,7 +130,7 @@ constructor(
             if (session == null) {
                 sessions.remove(sessionId)
             } else {
-                session.toModel()?.apply { sessions[sessionId] = this }
+                sessions[sessionId] = session.toModel()
             }
             updateInstallerSessionsFlow()
         }
@@ -143,11 +144,7 @@ constructor(
     companion object {
         const val TAG = "PackageInstallerMonitor"
 
-        private fun PackageInstaller.SessionInfo.toModel(): PackageInstallSession? {
-            if (TextUtils.isEmpty(this.appPackageName)) {
-                return null
-            }
-
+        private fun PackageInstaller.SessionInfo.toModel(): PackageInstallSession {
             return PackageInstallSession(
                 sessionId = this.sessionId,
                 packageName = this.appPackageName,

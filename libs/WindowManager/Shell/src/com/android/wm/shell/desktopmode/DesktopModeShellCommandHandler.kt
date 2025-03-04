@@ -16,19 +16,14 @@
 
 package com.android.wm.shell.desktopmode
 
-import android.app.ActivityTaskManager.INVALID_TASK_ID
 import android.window.DesktopExperienceFlags
-import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.UnminimizeReason
 import com.android.wm.shell.shared.desktopmode.DesktopModeTransitionSource.UNKNOWN
 import com.android.wm.shell.sysui.ShellCommandHandler
-import com.android.wm.shell.transition.FocusTransitionObserver
 import java.io.PrintWriter
 
 /** Handles the shell commands for the DesktopTasksController. */
-class DesktopModeShellCommandHandler(
-    private val controller: DesktopTasksController,
-    private val focusTransitionObserver: FocusTransitionObserver,
-) : ShellCommandHandler.ShellCommandActionHandler {
+class DesktopModeShellCommandHandler(private val controller: DesktopTasksController) :
+    ShellCommandHandler.ShellCommandActionHandler {
 
     override fun onShellCommand(args: Array<String>, pw: PrintWriter): Boolean =
         when (args[0]) {
@@ -81,21 +76,20 @@ class DesktopModeShellCommandHandler(
     }
 
     private fun runMoveToNextDisplay(args: Array<String>, pw: PrintWriter): Boolean {
-        var taskId = INVALID_TASK_ID
         if (args.size < 2) {
-            taskId = focusTransitionObserver.globallyFocusedTaskId
-        } else {
+            // First argument is the action name.
+            pw.println("Error: task id should be provided as arguments")
+            return false
+        }
+
+        val taskId =
             try {
-                taskId = args[1].toInt()
+                args[1].toInt()
             } catch (e: NumberFormatException) {
                 pw.println("Error: task id should be an integer")
                 return false
             }
-        }
-        if (taskId == INVALID_TASK_ID) {
-            pw.println("Error: no appropriate task found")
-            return false
-        }
+
         controller.moveToNextDisplay(taskId)
         return true
     }
@@ -189,12 +183,8 @@ class DesktopModeShellCommandHandler(
                 pw.println("Error: task id should be an integer")
                 return false
             }
-        controller.moveTaskToFront(
-            /* taskId= */ taskId,
-            /* remoteTransition= */ null,
-            /* unminimizeReason= */ UnminimizeReason.UNKNOWN,
-        )
-        return true
+        pw.println("Not implemented.")
+        return false
     }
 
     private fun runMoveTaskOutOfDesk(args: Array<String>, pw: PrintWriter): Boolean {

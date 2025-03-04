@@ -203,16 +203,6 @@ flag {
 }
 
 flag {
-    name: "notifications_hun_shared_animation_values"
-    namespace: "systemui"
-    description: "Adds a shared class for fetching HUN animation values."
-    bug: "393369891"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "notification_undo_guts_on_config_changed"
     namespace: "systemui"
     description: "Fixes a bug where a theme or font change while notification guts were open"
@@ -1434,6 +1424,16 @@ flag {
 }
 
 flag {
+  name: "notification_media_manager_background_execution"
+  namespace: "systemui"
+  description: "Decide whether to execute binder calls in background thread"
+  bug: "336612071"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
   name: "dozeui_scheduling_alarms_background_execution"
   namespace: "systemui"
   description: "Decide whether to execute binder calls to schedule alarms in background thread"
@@ -2092,14 +2092,4 @@ flag {
     metadata {
         purpose: PURPOSE_BUGFIX
    }
-}
-
-flag {
-    name: "always_compose_qs_ui_fragment"
-    namespace: "systemui"
-    description: "Have QQS and QS scenes in the Compose fragment always composed, not just when it should be visible."
-    bug: "389985793"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
 }

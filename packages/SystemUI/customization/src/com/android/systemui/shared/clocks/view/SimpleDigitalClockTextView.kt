@@ -20,18 +20,17 @@ import android.annotation.SuppressLint
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Point
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
-import android.graphics.RectF
 import android.os.VibrationEffect
 import android.text.Layout
 import android.text.TextPaint
 import android.util.AttributeSet
 import android.util.Log
-import android.util.MathUtils.lerp
+import android.util.MathUtils
 import android.util.TypedValue
-import android.view.View
 import android.view.View.MeasureSpec.EXACTLY
 import android.view.animation.Interpolator
 import android.view.animation.PathInterpolator
@@ -45,68 +44,29 @@ import com.android.systemui.plugins.clocks.ClockFontAxisSetting
 import com.android.systemui.plugins.clocks.ClockFontAxisSetting.Companion.replace
 import com.android.systemui.plugins.clocks.ClockFontAxisSetting.Companion.toFVar
 import com.android.systemui.plugins.clocks.ClockLogger
-import com.android.systemui.shared.clocks.CanvasUtil.translate
-import com.android.systemui.shared.clocks.CanvasUtil.use
 import com.android.systemui.shared.clocks.ClockContext
 import com.android.systemui.shared.clocks.DigitTranslateAnimator
 import com.android.systemui.shared.clocks.DimensionParser
 import com.android.systemui.shared.clocks.FLEX_CLOCK_ID
 import com.android.systemui.shared.clocks.FontTextStyle
-import com.android.systemui.shared.clocks.VPoint
-import com.android.systemui.shared.clocks.VPointF
-import com.android.systemui.shared.clocks.VPointF.Companion.size
-import com.android.systemui.shared.clocks.ViewUtils.measuredSize
-import com.android.systemui.shared.clocks.ViewUtils.size
 import com.android.systemui.shared.clocks.toClockAxisSetting
 import java.lang.Thread
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 private val TAG = SimpleDigitalClockTextView::class.simpleName!!
-
-private fun Paint.getTextBounds(text: CharSequence, result: RectF = RectF()): RectF {
-    val rect = Rect()
-    this.getTextBounds(text, 0, text.length, rect)
-    result.set(rect)
-    return result
-}
 
 enum class VerticalAlignment {
     TOP,
     BOTTOM,
-    BASELINE,
+    BASELINE, // default
     CENTER,
 }
 
 enum class HorizontalAlignment {
-    LEFT {
-        override fun resolveXAlignment(view: View) = XAlignment.LEFT
-    },
-    RIGHT {
-        override fun resolveXAlignment(view: View) = XAlignment.RIGHT
-    },
-    START {
-        override fun resolveXAlignment(view: View): XAlignment {
-            return if (view.isLayoutRtl()) XAlignment.RIGHT else XAlignment.LEFT
-        }
-    },
-    END {
-        override fun resolveXAlignment(view: View): XAlignment {
-            return if (view.isLayoutRtl()) XAlignment.LEFT else XAlignment.RIGHT
-        }
-    },
-    CENTER {
-        override fun resolveXAlignment(view: View) = XAlignment.CENTER
-    };
-
-    abstract fun resolveXAlignment(view: View): XAlignment
-}
-
-enum class XAlignment {
     LEFT,
     RIGHT,
-    CENTER,
+    CENTER, // default
 }
 
 @SuppressLint("AppCompatCustomView")
@@ -142,29 +102,28 @@ open class SimpleDigitalClockTextView(
         fidgetFontVariation = buildFidgetVariation(lsFontAxes).toFVar()
     }
 
-    var onViewBoundsChanged: ((RectF) -> Unit)? = null
     private val parser = DimensionParser(clockCtx.context)
-    var maxSingleDigitHeight = -1f
-    var maxSingleDigitWidth = -1f
+    var maxSingleDigitHeight = -1
+    var maxSingleDigitWidth = -1
     var digitTranslateAnimator: DigitTranslateAnimator? = null
-    var aodFontSizePx = -1f
+    var aodFontSizePx: Float = -1F
 
     // Store the font size when there's no height constraint as a reference when adjusting font size
-    private var lastUnconstrainedTextSize = Float.MAX_VALUE
+    private var lastUnconstrainedTextSize: Float = Float.MAX_VALUE
     // Calculated by height of styled text view / text size
     // Used as a factor to calculate a smaller font size when text height is constrained
-    @VisibleForTesting var fontSizeAdjustFactor = 1f
+    @VisibleForTesting var fontSizeAdjustFactor = 1F
 
     private val initThread = Thread.currentThread()
 
     // textBounds is the size of text in LS, which only measures current text in lockscreen style
-    var textBounds = RectF()
+    var textBounds = Rect()
     // prevTextBounds and targetTextBounds are to deal with dozing animation between LS and AOD
     // especially for the textView which has different bounds during the animation
     // prevTextBounds holds the state we are transitioning from
-    private val prevTextBounds = RectF()
+    private val prevTextBounds = Rect()
     // targetTextBounds holds the state we are interpolating to
-    private val targetTextBounds = RectF()
+    private val targetTextBounds = Rect()
     protected val logger = ClockLogger(this, clockCtx.messageBuffer, this::class.simpleName!!)
         get() = field ?: ClockLogger.INIT_LOGGER
 
@@ -180,20 +139,16 @@ open class SimpleDigitalClockTextView(
     }
 
     var verticalAlignment: VerticalAlignment = VerticalAlignment.BASELINE
-    var horizontalAlignment: HorizontalAlignment = HorizontalAlignment.CENTER
-
-    val xAlignment: XAlignment
-        get() = horizontalAlignment.resolveXAlignment(this)
-
+    var horizontalAlignment: HorizontalAlignment = HorizontalAlignment.LEFT
     var isAnimationEnabled = true
-    var dozeFraction: Float = 0f
+    var dozeFraction: Float = 0F
         set(value) {
             field = value
             invalidate()
         }
 
-    var textBorderWidth = 0f
-    var measuredBaseline = 0
+    var textBorderWidth = 0F
+    var baselineFromMeasure = 0
     var lockscreenColor = Color.WHITE
 
     fun updateColor(color: Int) {
@@ -214,7 +169,7 @@ open class SimpleDigitalClockTextView(
         lockScreenPaint.typeface = typefaceCache.getTypefaceForVariant(lsFontVariation)
         typeface = lockScreenPaint.typeface
 
-        lockScreenPaint.getTextBounds(text, textBounds)
+        lockScreenPaint.getTextBounds(text, 0, text.length, textBounds)
         targetTextBounds.set(textBounds)
 
         textAnimator.setTextStyle(TextAnimator.Style(fVar = lsFontVariation))
@@ -240,7 +195,7 @@ open class SimpleDigitalClockTextView(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        logger.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        logger.onMeasure()
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
 
         val layout = this.layout
@@ -251,7 +206,7 @@ open class SimpleDigitalClockTextView(
             } else {
                 textAnimator.updateLayout(layout)
             }
-            measuredBaseline = layout.getLineBaseline(0)
+            baselineFromMeasure = layout.getLineBaseline(0)
         } else {
             val currentThread = Thread.currentThread()
             Log.wtf(
@@ -261,34 +216,24 @@ open class SimpleDigitalClockTextView(
             )
         }
 
-        val bounds = getInterpolatedTextBounds()
-        val size = computeMeasuredSize(bounds, widthMeasureSpec, heightMeasureSpec)
-        setInterpolatedSize(size, widthMeasureSpec, heightMeasureSpec)
+        setInterpolatedViewBounds(getInterpolatedTextBounds(), widthMeasureSpec, heightMeasureSpec)
     }
-
-    private var drawnProgress: Float? = null
 
     override fun onDraw(canvas: Canvas) {
         logger.onDraw(textAnimator.textInterpolator.shapedText)
 
-        val interpProgress = getInterpolatedProgress()
-        val interpBounds = getInterpolatedTextBounds(interpProgress)
-        if (interpProgress != drawnProgress) {
-            drawnProgress = interpProgress
-            val measureSize = computeMeasuredSize(interpBounds)
-            setInterpolatedSize(measureSize)
-            (parent as? FlexClockView)?.run {
-                updateMeasuredSize()
-                updateLocation()
-            } ?: setInterpolatedLocation(measureSize)
+        val translation = getLocalTranslation()
+        canvas.translate(translation.x.toFloat(), translation.y.toFloat())
+        digitTranslateAnimator?.let {
+            canvas.translate(it.updatedTranslate.x.toFloat(), it.updatedTranslate.y.toFloat())
         }
 
-        canvas.use {
-            digitTranslateAnimator?.apply { canvas.translate(currentTranslation) }
-            canvas.translate(getDrawTranslation(interpBounds))
-            if (isLayoutRtl()) canvas.translate(interpBounds.width() - textBounds.width(), 0f)
-            textAnimator.draw(canvas)
+        textAnimator.draw(canvas)
+
+        digitTranslateAnimator?.let {
+            canvas.translate(-it.updatedTranslate.x.toFloat(), -it.updatedTranslate.y.toFloat())
         }
+        canvas.translate(-translation.x.toFloat(), -translation.y.toFloat())
     }
 
     override fun setVisibility(visibility: Int) {
@@ -299,18 +244,6 @@ open class SimpleDigitalClockTextView(
     override fun setAlpha(alpha: Float) {
         logger.setAlpha(alpha)
         super.setAlpha(alpha)
-    }
-
-    private val layoutBounds = RectF()
-
-    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        super.onLayout(changed, left, top, right, bottom)
-        logger.onLayout(changed, left, top, right, bottom)
-
-        layoutBounds.left = left.toFloat()
-        layoutBounds.top = top.toFloat()
-        layoutBounds.right = right.toFloat()
-        layoutBounds.bottom = bottom.toFloat()
     }
 
     override fun invalidate() {
@@ -372,9 +305,7 @@ open class SimpleDigitalClockTextView(
         updateTextBoundsForTextAnimator()
     }
 
-    fun animateFidget(x: Float, y: Float) = animateFidget(0L)
-
-    fun animateFidget(delay: Long) {
+    fun animateFidget(x: Float, y: Float) {
         if (!this::textAnimator.isInitialized || textAnimator.isRunning) {
             // Skip fidget animation if other animation is already playing.
             return
@@ -383,13 +314,13 @@ open class SimpleDigitalClockTextView(
         logger.animateFidget(x, y)
         clockCtx.vibrator?.vibrate(FIDGET_HAPTICS)
 
+        // TODO(b/374306512): Delay each glyph's animation based on x/y position
         textAnimator.setTextStyle(
             TextAnimator.Style(fVar = fidgetFontVariation),
             TextAnimator.Animation(
                 animate = isAnimationEnabled,
                 duration = FIDGET_ANIMATION_DURATION,
                 interpolator = FIDGET_INTERPOLATOR,
-                startDelay = delay,
                 onAnimationEnd = {
                     textAnimator.setTextStyle(
                         TextAnimator.Style(fVar = lsFontVariation),
@@ -407,9 +338,14 @@ open class SimpleDigitalClockTextView(
     }
 
     fun refreshText() {
-        lockScreenPaint.getTextBounds(text, textBounds)
+        lockScreenPaint.getTextBounds(text, 0, text.length, textBounds)
         if (this::textAnimator.isInitialized) {
-            textAnimator.textInterpolator.targetPaint.getTextBounds(text, targetTextBounds)
+            textAnimator.textInterpolator.targetPaint.getTextBounds(
+                text,
+                0,
+                text.length,
+                targetTextBounds,
+            )
         }
 
         if (layout == null) {
@@ -426,138 +362,113 @@ open class SimpleDigitalClockTextView(
             id == R.id.MINUTE_SECOND_DIGIT
     }
 
-    private fun getInterpolatedProgress(): Float {
-        return textAnimator.animator?.let { it.animatedValue as Float } ?: 1f
-    }
-
-    /** Returns the interpolated text bounding rect based on interpolation progress */
-    private fun getInterpolatedTextBounds(progress: Float = getInterpolatedProgress()): RectF {
-        if (progress <= 0f) {
-            return prevTextBounds
-        } else if (!textAnimator.isRunning || progress >= 1f) {
-            return targetTextBounds
+    private fun getInterpolatedTextBounds(): Rect {
+        val progress = textAnimator.animator?.let { it.animatedValue as Float } ?: 1f
+        if (!textAnimator.isRunning || progress >= 1f) {
+            return Rect(targetTextBounds)
         }
 
-        return RectF().apply {
-            left = lerp(prevTextBounds.left, targetTextBounds.left, progress)
-            right = lerp(prevTextBounds.right, targetTextBounds.right, progress)
-            top = lerp(prevTextBounds.top, targetTextBounds.top, progress)
-            bottom = lerp(prevTextBounds.bottom, targetTextBounds.bottom, progress)
-        }
+        val interpolatedTextBounds = Rect()
+        interpolatedTextBounds.left =
+            MathUtils.lerp(prevTextBounds.left, targetTextBounds.left, progress).toInt()
+        interpolatedTextBounds.right =
+            MathUtils.lerp(prevTextBounds.right, targetTextBounds.right, progress).toInt()
+        interpolatedTextBounds.top =
+            MathUtils.lerp(prevTextBounds.top, targetTextBounds.top, progress).toInt()
+        interpolatedTextBounds.bottom =
+            MathUtils.lerp(prevTextBounds.bottom, targetTextBounds.bottom, progress).toInt()
+        return interpolatedTextBounds
     }
 
-    private fun computeMeasuredSize(
-        interpBounds: RectF,
-        widthMeasureSpec: Int = measuredWidthAndState,
-        heightMeasureSpec: Int = measuredHeightAndState,
-    ): VPointF {
-        val mode =
-            VPoint(
-                x = MeasureSpec.getMode(widthMeasureSpec),
-                y = MeasureSpec.getMode(heightMeasureSpec),
-            )
-
-        return VPointF(
-            when {
-                mode.x == EXACTLY -> MeasureSpec.getSize(widthMeasureSpec).toFloat()
-                else -> interpBounds.width() + 2 * lockScreenPaint.strokeWidth
-            },
-            when {
-                mode.y == EXACTLY -> MeasureSpec.getSize(heightMeasureSpec).toFloat()
-                else -> interpBounds.height() + 2 * lockScreenPaint.strokeWidth
-            },
-        )
-    }
-
-    /** Set the measured size of the view to match the interpolated text bounds */
-    private fun setInterpolatedSize(
-        measureBounds: VPointF,
+    private fun setInterpolatedViewBounds(
+        interpBounds: Rect,
         widthMeasureSpec: Int = measuredWidthAndState,
         heightMeasureSpec: Int = measuredHeightAndState,
     ) {
-        val mode =
-            VPoint(
-                x = MeasureSpec.getMode(widthMeasureSpec),
-                y = MeasureSpec.getMode(heightMeasureSpec),
-            )
+        val heightMode = MeasureSpec.getMode(heightMeasureSpec)
+        val widthMode = MeasureSpec.getMode(widthMeasureSpec)
 
-        setMeasuredDimension(
-            MeasureSpec.makeMeasureSpec(measureBounds.x.roundToInt(), mode.x),
-            MeasureSpec.makeMeasureSpec(measureBounds.y.roundToInt(), mode.y),
-        )
-    }
-
-    /** Set the location of the view to match the interpolated text bounds */
-    private fun setInterpolatedLocation(measureSize: VPointF): RectF {
-        val targetRect = RectF()
-        targetRect.apply {
-            when (xAlignment) {
-                XAlignment.LEFT -> {
-                    left = layoutBounds.left
-                    right = layoutBounds.left + measureSize.x
-                }
-                XAlignment.CENTER -> {
-                    left = layoutBounds.centerX() - measureSize.x / 2f
-                    right = layoutBounds.centerX() + measureSize.x / 2f
-                }
-                XAlignment.RIGHT -> {
-                    left = layoutBounds.right - measureSize.x
-                    right = layoutBounds.right
-                }
+        val heightSpec =
+            if (heightMode == EXACTLY) {
+                heightMeasureSpec
+            } else {
+                MeasureSpec.makeMeasureSpec(
+                    if (isSingleDigit()) maxSingleDigitHeight
+                    else interpBounds.height() + 2 * lockScreenPaint.strokeWidth.toInt(),
+                    heightMode,
+                )
             }
 
-            when (verticalAlignment) {
-                VerticalAlignment.TOP -> {
-                    top = layoutBounds.top
-                    bottom = layoutBounds.top + measureSize.y
-                }
-                VerticalAlignment.CENTER -> {
-                    top = layoutBounds.centerY() - measureSize.y / 2f
-                    bottom = layoutBounds.centerY() + measureSize.y / 2f
-                }
-                VerticalAlignment.BOTTOM -> {
-                    top = layoutBounds.bottom - measureSize.y
-                    bottom = layoutBounds.bottom
-                }
-                VerticalAlignment.BASELINE -> {
-                    top = layoutBounds.centerY() - measureSize.y / 2f
-                    bottom = layoutBounds.centerY() + measureSize.y / 2f
-                }
+        val widthSpec =
+            if (widthMode == EXACTLY) {
+                widthMeasureSpec
+            } else {
+                MeasureSpec.makeMeasureSpec(
+                    if (isSingleDigit()) maxSingleDigitWidth
+                    else interpBounds.width() + 2 * lockScreenPaint.strokeWidth.toInt(),
+                    widthMode,
+                )
+            }
+
+        setMeasuredDimension(widthSpec, heightSpec)
+    }
+
+    private fun updateXTranslation(inPoint: Point, interpolatedTextBounds: Rect): Point {
+        when (horizontalAlignment) {
+            HorizontalAlignment.LEFT -> {
+                inPoint.x = lockScreenPaint.strokeWidth.toInt() - interpolatedTextBounds.left
+            }
+            HorizontalAlignment.RIGHT -> {
+                inPoint.x =
+                    measuredWidth -
+                        interpolatedTextBounds.right -
+                        lockScreenPaint.strokeWidth.toInt()
+            }
+            HorizontalAlignment.CENTER -> {
+                inPoint.x =
+                    (measuredWidth - interpolatedTextBounds.width()) / 2 -
+                        interpolatedTextBounds.left
+            }
+        }
+        return inPoint
+    }
+
+    // translation of reference point of text
+    // used for translation when calling textInterpolator
+    private fun getLocalTranslation(): Point {
+        val interpolatedTextBounds = getInterpolatedTextBounds()
+        setInterpolatedViewBounds(interpolatedTextBounds)
+
+        val localTranslation = Point(0, 0)
+        val correctedBaseline = if (baseline != -1) baseline else baselineFromMeasure
+        // get the change from current baseline to expected baseline
+        when (verticalAlignment) {
+            VerticalAlignment.CENTER -> {
+                localTranslation.y =
+                    ((measuredHeight - interpolatedTextBounds.height()) / 2 -
+                        interpolatedTextBounds.top -
+                        correctedBaseline)
+            }
+            VerticalAlignment.TOP -> {
+                localTranslation.y =
+                    (-interpolatedTextBounds.top + lockScreenPaint.strokeWidth - correctedBaseline)
+                        .toInt()
+            }
+            VerticalAlignment.BOTTOM -> {
+                localTranslation.y =
+                    measuredHeight -
+                        interpolatedTextBounds.bottom -
+                        lockScreenPaint.strokeWidth.toInt() -
+                        correctedBaseline
+            }
+            VerticalAlignment.BASELINE -> {
+                // account for max bottom distance of font, so clock doesn't collide with elements
+                localTranslation.y =
+                    -lockScreenPaint.strokeWidth.toInt() - paint.fontMetrics.descent.toInt()
             }
         }
 
-        setFrame(
-            targetRect.left.roundToInt(),
-            targetRect.top.roundToInt(),
-            targetRect.right.roundToInt(),
-            targetRect.bottom.roundToInt(),
-        )
-        onViewBoundsChanged?.let { it(targetRect) }
-        return targetRect
-    }
-
-    private fun getDrawTranslation(interpBounds: RectF): VPointF {
-        val sizeDiff = this.measuredSize - interpBounds.size
-        val alignment =
-            VPointF(
-                when (xAlignment) {
-                    XAlignment.LEFT -> 0f
-                    XAlignment.CENTER -> 0.5f
-                    XAlignment.RIGHT -> 1f
-                },
-                when (verticalAlignment) {
-                    VerticalAlignment.TOP -> 0f
-                    VerticalAlignment.CENTER -> 0.5f
-                    VerticalAlignment.BASELINE -> 0.5f
-                    VerticalAlignment.BOTTOM -> 1f
-                },
-            )
-        val renderCorrection =
-            VPointF(
-                x = -interpBounds.left,
-                y = -interpBounds.top - (if (baseline != -1) baseline else measuredBaseline),
-            )
-        return sizeDiff * alignment + renderCorrection
+        return updateXTranslation(localTranslation, interpolatedTextBounds)
     }
 
     fun applyStyles(textStyle: FontTextStyle, aodStyle: FontTextStyle?) {
@@ -565,7 +476,7 @@ open class SimpleDigitalClockTextView(
         lockScreenPaint.strokeJoin = Paint.Join.ROUND
         lockScreenPaint.typeface = typefaceCache.getTypefaceForVariant(lsFontVariation)
         typeface = lockScreenPaint.typeface
-        textStyle.lineHeight?.let { lineHeight = it.roundToInt() }
+        textStyle.lineHeight?.let { lineHeight = it.toInt() }
 
         this.aodStyle = aodStyle ?: textStyle.copy()
         aodDozingInterpolator = this.aodStyle.transitionInterpolator ?: Interpolators.LINEAR
@@ -576,7 +487,7 @@ open class SimpleDigitalClockTextView(
         invalidate()
     }
 
-    /** When constrainedByHeight is on, targetFontSizePx is the constrained height of textView */
+    // When constrainedByHeight is on, targetFontSizePx is the constrained height of textView
     fun applyTextSize(targetFontSizePx: Float?, constrainedByHeight: Boolean = false) {
         val adjustedFontSizePx = adjustFontSize(targetFontSizePx, constrainedByHeight)
         val fontSizePx = adjustedFontSizePx * (textStyle.fontSizeScale ?: 1f)
@@ -585,7 +496,7 @@ open class SimpleDigitalClockTextView(
         if (fontSizePx > 0) {
             setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSizePx)
             lockScreenPaint.textSize = textSize
-            lockScreenPaint.getTextBounds(text, textBounds)
+            lockScreenPaint.getTextBounds(text, 0, text.length, textBounds)
             targetTextBounds.set(textBounds)
         }
         if (!constrainedByHeight) {
@@ -602,19 +513,20 @@ open class SimpleDigitalClockTextView(
     }
 
     private fun recomputeMaxSingleDigitSizes() {
-        maxSingleDigitHeight = 0f
-        maxSingleDigitWidth = 0f
+        val rectForCalculate = Rect()
+        maxSingleDigitHeight = 0
+        maxSingleDigitWidth = 0
 
         for (i in 0..9) {
-            val rectForCalculate = lockScreenPaint.getTextBounds("$i")
+            lockScreenPaint.getTextBounds("$i", 0, 1, rectForCalculate)
             maxSingleDigitHeight = max(maxSingleDigitHeight, rectForCalculate.height())
             maxSingleDigitWidth = max(maxSingleDigitWidth, rectForCalculate.width())
         }
-        maxSingleDigitWidth += 2 * lockScreenPaint.strokeWidth
-        maxSingleDigitHeight += 2 * lockScreenPaint.strokeWidth
+        maxSingleDigitWidth += 2 * lockScreenPaint.strokeWidth.toInt()
+        maxSingleDigitHeight += 2 * lockScreenPaint.strokeWidth.toInt()
     }
 
-    /** Called without animation, can be used to set the initial state of animator */
+    // called without animation, can be used to set the initial state of animator
     private fun setInterpolatorPaint() {
         if (this::textAnimator.isInitialized) {
             // set initial style
@@ -630,19 +542,25 @@ open class SimpleDigitalClockTextView(
         }
     }
 
-    /**
-     * Called after textAnimator.setTextStyle textAnimator.setTextStyle will update targetPaint, and
-     * rebase if previous animator is canceled so basePaint will store the state we transition from
+    /* Called after textAnimator.setTextStyle
+     * textAnimator.setTextStyle will update targetPaint,
+     * and rebase if previous animator is canceled
+     * so basePaint will store the state we transition from
      * and targetPaint will store the state we transition to
      */
     private fun updateTextBoundsForTextAnimator() {
-        textAnimator.textInterpolator.basePaint.getTextBounds(text, prevTextBounds)
-        textAnimator.textInterpolator.targetPaint.getTextBounds(text, targetTextBounds)
+        textAnimator.textInterpolator.basePaint.getTextBounds(text, 0, text.length, prevTextBounds)
+        textAnimator.textInterpolator.targetPaint.getTextBounds(
+            text,
+            0,
+            text.length,
+            targetTextBounds,
+        )
     }
 
-    /**
-     * Adjust text size to adapt to large display / font size where the text view will be
-     * constrained by height
+    /*
+     * Adjust text size to adapt to large display / font size
+     * where the text view will be constrained by height
      */
     private fun adjustFontSize(targetFontSizePx: Float?, constrainedByHeight: Boolean): Float {
         return if (constrainedByHeight) {

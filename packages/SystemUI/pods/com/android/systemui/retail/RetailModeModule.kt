@@ -24,15 +24,11 @@ import dagger.Binds
 import dagger.Module
 
 @Module
-public abstract class RetailModeModule {
+abstract class RetailModeModule {
 
     @Binds
-    public abstract fun bindsRetailModeRepository(
-        impl: RetailModeSettingsRepository
-    ): RetailModeRepository
+    abstract fun bindsRetailModeRepository(impl: RetailModeSettingsRepository): RetailModeRepository
 
     @Binds
-    public abstract fun bindsRetailModeInteractor(
-        impl: RetailModeInteractorImpl
-    ): RetailModeInteractor
+    abstract fun bindsRetailModeInteractor(impl: RetailModeInteractorImpl): RetailModeInteractor
 }

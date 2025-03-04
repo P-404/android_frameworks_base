@@ -164,12 +164,10 @@ public class PipTaskOrganizerTest extends ShellTestCase {
 
     @Test
     public void startSwipePipToHome_updatesOverrideMinSize() {
-        final Rational aspectRatio = new Rational(2, 1);
-        final Size defaultSize = mSizeSpecSource.getDefaultSize(aspectRatio.floatValue());
-        final Size minSize = new Size(defaultSize.getWidth() / 2, defaultSize.getHeight() / 2);
+        final Size minSize = new Size(400, 320);
 
         mPipTaskOrganizer.startSwipePipToHome(mComponent1, createActivityInfo(minSize),
-                createPipParams(aspectRatio));
+                createPipParams(null));
 
         assertEquals(minSize, mPipBoundsState.getOverrideMinSize());
     }
@@ -194,12 +192,10 @@ public class PipTaskOrganizerTest extends ShellTestCase {
 
     @Test
     public void onTaskAppeared_updatesOverrideMinSize() {
-        final Rational aspectRatio = new Rational(2, 1);
-        final Size defaultSize = mSizeSpecSource.getDefaultSize(aspectRatio.floatValue());
-        final Size minSize = new Size(defaultSize.getWidth() / 2, defaultSize.getHeight() / 2);
+        final Size minSize = new Size(400, 320);
 
         mPipTaskOrganizer.onTaskAppeared(
-                createTaskInfo(mComponent1, createPipParams(aspectRatio), minSize),
+                createTaskInfo(mComponent1, createPipParams(null), minSize),
                 mock(SurfaceControl.class));
 
         assertEquals(minSize, mPipBoundsState.getOverrideMinSize());
@@ -252,15 +248,13 @@ public class PipTaskOrganizerTest extends ShellTestCase {
 
     @Test
     public void onTaskInfoChanged_inPip_updatesOverrideMinSize() {
-        final Rational aspectRatio = new Rational(2, 1);
-        final Size defaultSize = mSizeSpecSource.getDefaultSize(aspectRatio.floatValue());
-        final Size minSize = new Size(defaultSize.getWidth() / 2, defaultSize.getHeight() / 2);
         mPipTaskOrganizer.onTaskAppeared(createTaskInfo(mComponent1,
-                createPipParams(aspectRatio)), mock(SurfaceControl.class));
+                createPipParams(null)), mock(SurfaceControl.class));
         sendOnPipTransitionFinished(TRANSITION_DIRECTION_TO_PIP);
 
+        final Size minSize = new Size(400, 320);
         mPipTaskOrganizer.onTaskInfoChanged(createTaskInfo(mComponent2,
-                createPipParams(aspectRatio), minSize));
+                createPipParams(null), minSize));
 
         assertEquals(minSize, mPipBoundsState.getOverrideMinSize());
     }

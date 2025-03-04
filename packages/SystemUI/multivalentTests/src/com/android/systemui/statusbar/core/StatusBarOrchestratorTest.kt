@@ -22,7 +22,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.bouncer.data.repository.fakeKeyguardBouncerRepository
-import com.android.systemui.dump.dumpManager
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.kosmos.useUnconfinedTestDispatcher
 import com.android.systemui.plugins.DarkIconDispatcher
@@ -71,7 +70,6 @@ class StatusBarOrchestratorTest : SysuiTestCase() {
     private val mockBubbles = kosmos.bubbles
     private val fakeStatusBarWindowController = kosmos.fakeStatusBarWindowController
     private val fakeStatusBarInitializer = kosmos.fakeStatusBarInitializer
-    private val dumpManager = kosmos.dumpManager
 
     private val orchestrator = kosmos.statusBarOrchestrator
 
@@ -292,15 +290,6 @@ class StatusBarOrchestratorTest : SysuiTestCase() {
             verify(fakeStatusBarInitializer.statusBarTransitions, times(1))
                 .transitionTo(TRANSPARENT.toTransitionModeInt(), /* animate= */ true)
         }
-
-    @Test
-    fun stop_unregisterDumpable() {
-        orchestrator.start()
-
-        orchestrator.stop()
-
-        verify(dumpManager).unregisterDumpable("StatusBarOrchestrator")
-    }
 
     private fun putDeviceToSleep() {
         fakePowerRepository.updateWakefulness(

@@ -59,8 +59,8 @@ public class GroupMembershipManagerImpl implements GroupMembershipManager {
 
     @Override
     public boolean isGroupRoot(@NonNull EntryAdapter entry) {
-        NotificationBundleUi.unsafeAssertInNewMode();
-        return entry.isGroupRoot();
+        NotificationBundleUi.assertInNewMode();
+        return entry == entry.getGroupRoot();
     }
 
     @Nullable
@@ -76,6 +76,13 @@ public class GroupMembershipManagerImpl implements GroupMembershipManager {
         return null;
     }
 
+    @Nullable
+    @Override
+    public EntryAdapter getGroupRoot(@NonNull EntryAdapter entry) {
+        NotificationBundleUi.assertInNewMode();
+        return entry.getGroupRoot();
+    }
+
     @Override
     public boolean isChildInGroup(@NonNull NotificationEntry entry) {
         NotificationBundleUi.assertInLegacyMode();
@@ -85,9 +92,9 @@ public class GroupMembershipManagerImpl implements GroupMembershipManager {
 
     @Override
     public boolean isChildInGroup(@NonNull EntryAdapter entry) {
-        NotificationBundleUi.unsafeAssertInNewMode();
+        NotificationBundleUi.assertInNewMode();
         // An entry is a child if it's not a group root or top level entry, but it is attached.
-        return entry.isAttached() && !entry.isGroupRoot() && !entry.isTopLevelEntry();
+        return entry.isAttached() && entry != getGroupRoot(entry) && !entry.isTopLevelEntry();
     }
 
     @Nullable

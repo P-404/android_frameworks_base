@@ -108,9 +108,7 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
     private static final String EXTERNAL_VIBRATOR_SERVICE = "external_vibrator_service";
     private static final String VIBRATOR_CONTROL_SERVICE =
             "android.frameworks.vibrator.IVibratorControlService/default";
-    // To enable these logs, run:
-    // 'adb shell setprop persist.log.tag.VibratorManagerService DEBUG && adb reboot'
-    private static final boolean DEBUG = VibratorDebugUtils.isDebuggable(TAG);
+    private static final boolean DEBUG = false;
     private static final VibrationAttributes DEFAULT_ATTRIBUTES =
             new VibrationAttributes.Builder().build();
     private static final int ATTRIBUTES_ALL_BYPASS_FLAGS =
@@ -1017,12 +1015,9 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
                 updateAlwaysOnLocked(mAlwaysOnEffects.valueAt(i));
             }
 
-            if (mCurrentSession == null) {
-                return;
-            }
-
-            if (!Flags.fixExternalVibrationSystemUpdateAware()
-                    && (mCurrentSession instanceof ExternalVibrationSession)) {
+            // TODO(b/372241975): investigate why external vibrations were not handled here before
+            if (mCurrentSession == null
+                    || (mCurrentSession instanceof ExternalVibrationSession)) {
                 return;
             }
 
@@ -1030,7 +1025,7 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
             if (inputDevicesChanged || (ignoreStatus != null)) {
                 if (DEBUG) {
                     Slog.d(TAG, "Canceling vibration because settings changed: "
-                            + (ignoreStatus == null ? "input devices changed" : ignoreStatus));
+                            + (inputDevicesChanged ? "input devices changed" : ignoreStatus));
                 }
                 mCurrentSession.requestEnd(Status.CANCELLED_BY_SETTINGS_UPDATE);
             }
@@ -2339,22 +2334,14 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
     @GuardedBy("mLock")
     private void maybeClearCurrentAndNextSessionsLocked(
             Predicate<VibrationSession> shouldEndSessionPredicate, Status endStatus) {
-        if (Flags.fixExternalVibrationSystemUpdateAware()) {
-            if (shouldEndSessionPredicate.test(mNextSession)) {
-                clearNextSessionLocked(endStatus);
-            }
-            if (shouldEndSessionPredicate.test(mCurrentSession)) {
-                mCurrentSession.requestEnd(endStatus);
-            }
-        } else {
-            if (!(mNextSession instanceof ExternalVibrationSession)
-                    && shouldEndSessionPredicate.test(mNextSession)) {
-                clearNextSessionLocked(endStatus);
-            }
-            if (!(mCurrentSession instanceof ExternalVibrationSession)
-                    && shouldEndSessionPredicate.test(mCurrentSession)) {
-                mCurrentSession.requestEnd(endStatus);
-            }
+        // TODO(b/372241975): investigate why external vibrations were not handled here before
+        if (!(mNextSession instanceof ExternalVibrationSession)
+                && shouldEndSessionPredicate.test(mNextSession)) {
+            clearNextSessionLocked(endStatus);
+        }
+        if (!(mCurrentSession instanceof ExternalVibrationSession)
+                && shouldEndSessionPredicate.test(mCurrentSession)) {
+            mCurrentSession.requestEnd(endStatus);
         }
     }
 
@@ -2548,9 +2535,6 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
                             Slog.d(TAG, "Stopping external vibration: " + vib);
                         }
                         mCurrentSession.requestEnd(Status.FINISHED);
-                    } else if (Build.IS_DEBUGGABLE) {
-                        Slog.wtf(TAG, "VibrationSession invalid on external vibration stop."
-                                + " currentSession=" + mCurrentSession + ", received=" + vib);
                     }
                 }
             } finally {

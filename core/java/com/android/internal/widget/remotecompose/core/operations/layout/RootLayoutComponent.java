@@ -77,7 +77,7 @@ public class RootLayoutComponent extends Component {
                 + " x "
                 + mHeight
                 + ") "
-                + Visibility.toString(mVisibility);
+                + mVisibility;
     }
 
     @Override
@@ -97,7 +97,7 @@ public class RootLayoutComponent extends Component {
                         + ", "
                         + mHeight
                         + "] "
-                        + Visibility.toString(mVisibility));
+                        + mVisibility);
     }
 
     /**
@@ -282,6 +282,6 @@ public class RootLayoutComponent extends Component {
     public void serialize(MapSerializer serializer) {
         super.serialize(serializer);
         serializer.addTags(SerializeTags.COMPONENT);
-        serializer.addType("RootLayoutComponent");
+        serializer.add("type", "RootLayoutComponent");
     }
 }

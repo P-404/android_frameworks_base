@@ -27,16 +27,16 @@ class NotificationChildrenContainerLogger
 @Inject
 constructor(@NotificationRenderLog private val notificationRenderBuffer: LogBuffer) {
     fun addTransientRow(
-        childEntry: String,
-        containerEntry: String,
+        childEntry: NotificationEntry,
+        containerEntry: NotificationEntry,
         index: Int
     ) {
         notificationRenderBuffer.log(
             TAG,
             LogLevel.INFO,
             {
-                str1 = childEntry
-                str2 = containerEntry
+                str1 = childEntry.logKey
+                str2 = containerEntry.logKey
                 int1 = index
             },
             { "addTransientRow: childKey: $str1 -- containerKey: $str2 -- index: $int1" }
@@ -44,15 +44,15 @@ constructor(@NotificationRenderLog private val notificationRenderBuffer: LogBuff
     }
 
     fun removeTransientRow(
-        childEntry: String,
-        containerEntry: String,
+        childEntry: NotificationEntry,
+        containerEntry: NotificationEntry,
     ) {
         notificationRenderBuffer.log(
             TAG,
             LogLevel.INFO,
             {
-                str1 = childEntry
-                str2 = containerEntry
+                str1 = childEntry.logKey
+                str2 = containerEntry.logKey
             },
             { "removeTransientRow: childKey: $str1 -- containerKey: $str2" }
         )

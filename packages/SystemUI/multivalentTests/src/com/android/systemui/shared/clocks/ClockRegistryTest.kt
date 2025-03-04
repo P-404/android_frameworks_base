@@ -151,17 +151,9 @@ class ClockRegistryTest : SysuiTestCase() {
             create: (ClockId) -> ClockController = ::failFactory,
             getPickerConfig: (ClockSettings) -> ClockPickerConfig = ::failPickerConfig,
         ): FakeClockPlugin {
-            return addClock(ClockMetadata(id), create, getPickerConfig)
-        }
-
-        fun addClock(
-            metadata: ClockMetadata,
-            create: (ClockId) -> ClockController = ::failFactory,
-            getPickerConfig: (ClockSettings) -> ClockPickerConfig = ::failPickerConfig,
-        ): FakeClockPlugin {
-            this.metadata.add(metadata)
-            createCallbacks[metadata.clockId] = create
-            pickerConfigs[metadata.clockId] = getPickerConfig
+            metadata.add(ClockMetadata(id))
+            createCallbacks[id] = create
+            pickerConfigs[id] = getPickerConfig
             return this
         }
     }
@@ -211,40 +203,28 @@ class ClockRegistryTest : SysuiTestCase() {
         val plugin1 = FakeClockPlugin().addClock("clock_1").addClock("clock_2")
         val lifecycle1 = FakeLifecycle("1", plugin1)
 
-        val plugin2 =
-            FakeClockPlugin()
-                .addClock(ClockMetadata("clock_3", isDeprecated = false))
-                .addClock(ClockMetadata("clock_4", isDeprecated = true))
+        val plugin2 = FakeClockPlugin().addClock("clock_3").addClock("clock_4")
         val lifecycle2 = FakeLifecycle("2", plugin2)
 
         pluginListener.onPluginLoaded(plugin1, mockContext, lifecycle1)
         pluginListener.onPluginLoaded(plugin2, mockContext, lifecycle2)
+        val list = registry.getClocks()
         assertEquals(
+            list.toSet(),
             setOf(
                 ClockMetadata(DEFAULT_CLOCK_ID),
                 ClockMetadata("clock_1"),
                 ClockMetadata("clock_2"),
                 ClockMetadata("clock_3"),
+                ClockMetadata("clock_4"),
             ),
-            registry.getClocks().toSet(),
-        )
-
-        assertEquals(
-            setOf(
-                ClockMetadata(DEFAULT_CLOCK_ID),
-                ClockMetadata("clock_1"),
-                ClockMetadata("clock_2"),
-                ClockMetadata("clock_3"),
-                ClockMetadata("clock_4", isDeprecated = true),
-            ),
-            registry.getClocks(includeDeprecated = true).toSet(),
         )
     }
 
     @Test
     fun noPlugins_createDefaultClock() {
         val clock = registry.createCurrentClock()
-        assertEquals(mockDefaultClock, clock)
+        assertEquals(clock, mockDefaultClock)
     }
 
     @Test
@@ -262,18 +242,18 @@ class ClockRegistryTest : SysuiTestCase() {
         pluginListener.onPluginLoaded(plugin2, mockContext, lifecycle2)
         val list = registry.getClocks()
         assertEquals(
+            list.toSet(),
             setOf(
                 ClockMetadata(DEFAULT_CLOCK_ID),
                 ClockMetadata("clock_1"),
                 ClockMetadata("clock_2"),
             ),
-            list.toSet(),
         )
 
-        assertEquals(mockClock, registry.createExampleClock("clock_1"))
-        assertEquals(mockClock, registry.createExampleClock("clock_2"))
-        assertEquals(pickerConfig, registry.getClockPickerConfig("clock_1"))
-        assertEquals(pickerConfig, registry.getClockPickerConfig("clock_2"))
+        assertEquals(registry.createExampleClock("clock_1"), mockClock)
+        assertEquals(registry.createExampleClock("clock_2"), mockClock)
+        assertEquals(registry.getClockPickerConfig("clock_1"), pickerConfig)
+        assertEquals(registry.getClockPickerConfig("clock_2"), pickerConfig)
         verify(lifecycle1, never()).unloadPlugin()
         verify(lifecycle2, times(2)).unloadPlugin()
     }
@@ -325,7 +305,7 @@ class ClockRegistryTest : SysuiTestCase() {
         pluginListener.onPluginUnloaded(plugin2, lifecycle2)
 
         val clock = registry.createCurrentClock()
-        assertEquals(mockDefaultClock, clock)
+        assertEquals(clock, mockDefaultClock)
     }
 
     @Test
@@ -502,13 +482,13 @@ class ClockRegistryTest : SysuiTestCase() {
 
         // Verify all plugins were correctly loaded into the registry
         assertEquals(
+            registry.getClocks().toSet(),
             setOf(
                 ClockMetadata("DEFAULT"),
                 ClockMetadata("clock_2"),
                 ClockMetadata("clock_3"),
                 ClockMetadata("clock_4"),
             ),
-            registry.getClocks().toSet(),
         )
     }
 

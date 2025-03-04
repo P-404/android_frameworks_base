@@ -28,15 +28,13 @@ import androidx.core.util.forEach
 import androidx.core.util.valueIterator
 import com.android.internal.annotations.VisibleForTesting
 import com.android.internal.protolog.ProtoLog
+import com.android.window.flags.Flags
 import com.android.wm.shell.desktopmode.persistence.DesktopPersistentRepository
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.shared.annotations.ShellMainThread
 import java.io.PrintWriter
 import java.util.concurrent.Executor
 import java.util.function.Consumer
-import kotlin.collections.component1
-import kotlin.collections.component2
-import kotlin.collections.forEach
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -69,6 +67,9 @@ class DesktopRepository(
      *   fullscreen task launched on top of the desk. Cleared when the transparent task is closed or
      *   sent to back. (top is at index 0).
      * @property pipTaskId the task id of PiP task entered while in Desktop Mode.
+     * @property pipShouldKeepDesktopActive whether an active PiP window should keep the desk
+     *   active. Only false when we are explicitly exiting Desktop Mode (via user action) while
+     *   there is an active PiP window.
      */
     private data class Desk(
         val deskId: Int,
@@ -82,6 +83,8 @@ class DesktopRepository(
         var fullImmersiveTaskId: Int? = null,
         var topTransparentFullscreenTaskId: Int? = null,
         var pipTaskId: Int? = null,
+        // TODO: b/389960283 - consolidate this with [DesktopDisplay#activeDeskId].
+        var pipShouldKeepDesktopActive: Boolean = true,
     ) {
         fun deepCopy(): Desk =
             Desk(
@@ -95,6 +98,7 @@ class DesktopRepository(
                 fullImmersiveTaskId = fullImmersiveTaskId,
                 topTransparentFullscreenTaskId = topTransparentFullscreenTaskId,
                 pipTaskId = pipTaskId,
+                pipShouldKeepDesktopActive = pipShouldKeepDesktopActive,
             )
 
         // TODO: b/362720497 - remove when multi-desktops is enabled where instances aren't
@@ -108,10 +112,10 @@ class DesktopRepository(
             fullImmersiveTaskId = null
             topTransparentFullscreenTaskId = null
             pipTaskId = null
+            pipShouldKeepDesktopActive = true
         }
     }
 
-    private val deskChangeListeners = ArrayMap<DeskChangeListener, Executor>()
     private val activeTasksListeners = ArraySet<ActiveTasksListener>()
     private val visibleTasksListeners = ArrayMap<VisibleTasksListener, Executor>()
 
@@ -139,11 +143,6 @@ class DesktopRepository(
         } else {
             SingleDesktopData()
         }
-
-    /** Adds a listener to be notified of updates about desk changes. */
-    fun addDeskChangeListener(listener: DeskChangeListener, executor: Executor) {
-        deskChangeListeners[listener] = executor
-    }
 
     /** Adds [activeTasksListener] to be notified of updates to active tasks. */
     fun addActiveTaskListener(activeTasksListener: ActiveTasksListener) {
@@ -197,11 +196,6 @@ class DesktopRepository(
         return desktopExclusionRegion
     }
 
-    /** Removes the previously registered listener. */
-    fun removeDeskChangeListener(listener: DeskChangeListener) {
-        deskChangeListeners.remove(listener)
-    }
-
     /** Remove the previously registered [activeTasksListener] */
     fun removeActiveTasksListener(activeTasksListener: ActiveTasksListener) {
         activeTasksListeners.remove(activeTasksListener)
@@ -216,9 +210,6 @@ class DesktopRepository(
     fun addDesk(displayId: Int, deskId: Int) {
         logD("addDesk for displayId=%d and deskId=%d", displayId, deskId)
         desktopData.createDesk(displayId, deskId)
-        deskChangeListeners.forEach { (listener, executor) ->
-            executor.execute { listener.onDeskAdded(displayId = displayId, deskId = deskId) }
-        }
     }
 
     /** Returns the ids of the existing desks in the given display. */
@@ -238,37 +229,12 @@ class DesktopRepository(
     /** Sets the given desk as the active one in the given display. */
     fun setActiveDesk(displayId: Int, deskId: Int) {
         logD("setActiveDesk for displayId=%d and deskId=%d", displayId, deskId)
-        val oldActiveDeskId = desktopData.getActiveDesk(displayId)?.deskId ?: INVALID_DESK_ID
         desktopData.setActiveDesk(displayId = displayId, deskId = deskId)
-        deskChangeListeners.forEach { (listener, executor) ->
-            executor.execute {
-                listener.onActiveDeskChanged(
-                    displayId = displayId,
-                    newActiveDeskId = deskId,
-                    oldActiveDeskId = oldActiveDeskId,
-                )
-            }
-        }
     }
 
     /** Sets the given desk as inactive if it was active. */
     fun setDeskInactive(deskId: Int) {
-        val displayId = desktopData.getDisplayForDesk(deskId)
-        val activeDeskId = desktopData.getActiveDesk(displayId)?.deskId ?: INVALID_DESK_ID
-        if (activeDeskId == INVALID_DESK_ID || activeDeskId != deskId) {
-            // Desk wasn't active.
-            return
-        }
         desktopData.setDeskInactive(deskId)
-        deskChangeListeners.forEach { (listener, executor) ->
-            executor.execute {
-                listener.onActiveDeskChanged(
-                    displayId = displayId,
-                    newActiveDeskId = INVALID_DESK_ID,
-                    oldActiveDeskId = deskId,
-                )
-            }
-        }
     }
 
     /** Returns the id of the active desk in the given display, if any. */
@@ -452,15 +418,11 @@ class DesktopRepository(
             .singleOrNull() == taskId
     }
 
-    /** Whether the task is the only visible desktop task in the display. */
-    fun isOnlyVisibleTask(taskId: Int, displayId: Int): Boolean {
-        val desk = desktopData.getActiveDesk(displayId) ?: return false
-        return desk.visibleTasks.size == 1 && desk.visibleTasks.single() == taskId
-    }
-
-    /** Whether the display has only one visible desktop task. */
-    fun hasOnlyOneVisibleTask(displayId: Int): Boolean = getVisibleTaskCount(displayId) == 1
-
+    /**
+     * Returns the active tasks in the given display's active desk.
+     *
+     * TODO: b/389960283 - migrate callers to [getActiveTaskIdsInDesk].
+     */
     @VisibleForTesting
     fun getActiveTasks(displayId: Int): ArraySet<Int> =
         ArraySet(desktopData.getActiveDesk(displayId)?.activeTasks)
@@ -589,7 +551,7 @@ class DesktopRepository(
         } else {
             desk.visibleTasks.remove(taskId)
         }
-        val newCount = getVisibleTaskCountInDesk(deskId)
+        val newCount = getVisibleTaskCount(deskId)
         if (prevCount != newCount) {
             logD(
                 "Update task visibility taskId=%d visible=%b deskId=%d displayId=%d",
@@ -617,6 +579,7 @@ class DesktopRepository(
                 ?: error("Expected active desk in display: $displayId")
         if (enterPip) {
             activeDesk.pipTaskId = taskId
+            activeDesk.pipShouldKeepDesktopActive = true
         } else {
             activeDesk.pipTaskId =
                 if (activeDesk.pipTaskId == taskId) null
@@ -629,7 +592,17 @@ class DesktopRepository(
                     activeDesk.pipTaskId
                 }
         }
+        notifyVisibleTaskListeners(displayId, getVisibleTaskCount(displayId))
     }
+
+    /**
+     * Returns whether there is a PiP that was entered/minimized from Desktop in this display's
+     * active desk.
+     *
+     * TODO: b/389960283 - add explicit [deskId] argument.
+     */
+    fun isMinimizedPipPresentInDisplay(displayId: Int): Boolean =
+        desktopData.getActiveDesk(displayId)?.pipTaskId != null
 
     /**
      * Returns whether the given task is the Desktop-entered PiP task in this display's active desk.
@@ -638,6 +611,25 @@ class DesktopRepository(
      */
     fun isTaskMinimizedPipInDisplay(displayId: Int, taskId: Int): Boolean =
         desktopData.getActiveDesk(displayId)?.pipTaskId == taskId
+
+    /**
+     * Returns whether a desk should be active in this display due to active PiP.
+     *
+     * TODO: b/389960283 - add explicit [deskId] argument.
+     */
+    fun shouldDesktopBeActiveForPip(displayId: Int): Boolean =
+        Flags.enableDesktopWindowingPip() &&
+            isMinimizedPipPresentInDisplay(displayId) &&
+            (desktopData.getActiveDesk(displayId)?.pipShouldKeepDesktopActive ?: false)
+
+    /**
+     * Saves whether a PiP window should keep Desktop session active in this display.
+     *
+     * TODO: b/389960283 - add explicit [deskId] argument.
+     */
+    fun setPipShouldKeepDesktopActive(displayId: Int, keepActive: Boolean) {
+        desktopData.getActiveDesk(displayId)?.pipShouldKeepDesktopActive = keepActive
+    }
 
     /**
      * Saves callback to handle a pending PiP transition being aborted.
@@ -734,34 +726,27 @@ class DesktopRepository(
     }
 
     private fun notifyVisibleTaskListeners(displayId: Int, visibleTasksCount: Int) {
+        val visibleAndPipTasksCount =
+            if (shouldDesktopBeActiveForPip(displayId)) visibleTasksCount + 1 else visibleTasksCount
         visibleTasksListeners.forEach { (listener, executor) ->
-            executor.execute { listener.onTasksVisibilityChanged(displayId, visibleTasksCount) }
-        }
-    }
-
-    /** Whether the display is currently showing any desk. */
-    fun isAnyDeskActive(displayId: Int): Boolean {
-        if (!DesktopExperienceFlags.ENABLE_MULTIPLE_DESKTOPS_BACKEND.isTrue) {
-            val desk = desktopData.getDefaultDesk(displayId)
-            if (desk == null) {
-                logE("Could not find default desk for display: $displayId")
-                return false
+            executor.execute {
+                listener.onTasksVisibilityChanged(displayId, visibleAndPipTasksCount)
             }
-            return desk.visibleTasks.isNotEmpty()
         }
-        return desktopData.getActiveDesk(displayId) != null
     }
 
-    /** Gets number of visible freeform tasks on given [displayId]'s active desk. */
-    @Deprecated("Use isAnyDeskActive() instead.", ReplaceWith("isAnyDeskActive()"))
-    @VisibleForTesting
+    /**
+     * Gets number of visible freeform tasks on given [displayId]'s active desk.
+     *
+     * TODO: b/389960283 - migrate callers to [getVisibleTaskCountInDesk].
+     */
     fun getVisibleTaskCount(displayId: Int): Int =
         (desktopData.getActiveDesk(displayId)?.visibleTasks?.size ?: 0).also {
             logD("getVisibleTaskCount=$it")
         }
 
     /** Gets the number of visible tasks on the given desk. */
-    private fun getVisibleTaskCountInDesk(deskId: Int): Int =
+    fun getVisibleTaskCountInDesk(deskId: Int): Int =
         desktopData.getDesk(deskId)?.visibleTasks?.size ?: 0
 
     /**
@@ -912,21 +897,8 @@ class DesktopRepository(
                 ?: return emptySet<Int>().also {
                     logW("Could not find desk to remove: deskId=%d", deskId)
                 }
-        val wasActive = desktopData.getActiveDesk(desk.displayId)?.deskId == desk.deskId
         val activeTasks = ArraySet(desk.activeTasks)
         desktopData.remove(desk.deskId)
-        deskChangeListeners.forEach { (listener, executor) ->
-            executor.execute {
-                if (wasActive) {
-                    listener.onActiveDeskChanged(
-                        displayId = desk.displayId,
-                        newActiveDeskId = INVALID_DESK_ID,
-                        oldActiveDeskId = desk.deskId,
-                    )
-                }
-                listener.onDeskRemoved(displayId = desk.displayId, deskId = desk.deskId)
-            }
-        }
         return activeTasks
     }
 
@@ -979,21 +951,6 @@ class DesktopRepository(
     /** Saves the bounds of the given task before entering immersive. */
     fun saveBoundsBeforeFullImmersive(taskId: Int, bounds: Rect) =
         boundsBeforeFullImmersiveByTaskId.set(taskId, Rect(bounds))
-
-    /** Returns the current state of the desktop, formatted for usage by remote clients. */
-    fun getDeskDisplayStateForRemote(): Array<DisplayDeskState> =
-        desktopData
-            .desksSequence()
-            .groupBy { it.displayId }
-            .map { (displayId, desks) ->
-                val activeDeskId = desktopData.getActiveDesk(displayId)?.deskId
-                DisplayDeskState().apply {
-                    this.displayId = displayId
-                    this.activeDeskId = activeDeskId ?: INVALID_DESK_ID
-                    this.deskIds = desks.map { it.deskId }.toIntArray()
-                }
-            }
-            .toTypedArray()
 
     /** TODO: b/389960283 - consider updating only the changing desks. */
     private fun updatePersistentRepository(displayId: Int) {
@@ -1062,18 +1019,6 @@ class DesktopRepository(
                     pw.println(desk.topTransparentFullscreenTaskId)
                 }
             }
-    }
-
-    /** Listens to changes of desks state. */
-    interface DeskChangeListener {
-        /** Called when a new desk is added to a display. */
-        fun onDeskAdded(displayId: Int, deskId: Int)
-
-        /** Called when a desk is removed from a display. */
-        fun onDeskRemoved(displayId: Int, deskId: Int)
-
-        /** Called when the active desk in a display has changed. */
-        fun onActiveDeskChanged(displayId: Int, newActiveDeskId: Int, oldActiveDeskId: Int)
     }
 
     /** Listens to changes for active tasks in desktop mode. */
@@ -1336,8 +1281,6 @@ class DesktopRepository(
 
     companion object {
         private const val TAG = "DesktopRepository"
-
-        @VisibleForTesting const val INVALID_DESK_ID = -1
     }
 }
 

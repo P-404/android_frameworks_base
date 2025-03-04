@@ -18,6 +18,7 @@ package com.android.wm.shell.shared.bubbles
 
 import android.content.Context
 import android.graphics.Rect
+import android.view.View
 import android.widget.FrameLayout
 import androidx.core.animation.AnimatorTestRule
 import androidx.test.core.app.ApplicationProvider.getApplicationContext
@@ -57,15 +58,15 @@ class DropTargetManagerTest {
     private val bubbleRightDragZone =
         DragZone.Bubble.Right(bounds = Rect(200, 0, 300, 100), dropTarget = Rect(200, 0, 280, 150))
 
-    private val dropTargetView: DropTargetView
-        get() = container.getChildAt(0) as DropTargetView
+    private val dropTargetView: View
+        get() = container.getChildAt(0)
 
     @Before
     fun setUp() {
         container = FrameLayout(context)
         dragZoneChangedListener = FakeDragZoneChangedListener()
         dropTargetManager =
-            DropTargetManager(context, container, dragZoneChangedListener)
+            DropTargetManager(context, container, isLayoutRtl = false, dragZoneChangedListener)
     }
 
     @Test
@@ -228,22 +229,6 @@ class DropTargetManagerTest {
     }
 
     @Test
-    fun onDragEnded_dropTargetNotifies() {
-        dropTargetManager.onDragStarted(
-            DraggedObject.Bubble(BubbleBarLocation.LEFT),
-            listOf(bubbleLeftDragZone, bubbleRightDragZone, dismissDragZone)
-        )
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            dropTargetManager.onDragUpdated(
-                bubbleRightDragZone.bounds.centerX(),
-                bubbleRightDragZone.bounds.centerY()
-            )
-            dropTargetManager.onDragEnded()
-        }
-        assertThat(dragZoneChangedListener.endedDragZone).isEqualTo(bubbleRightDragZone)
-    }
-
-    @Test
     fun startNewDrag_beforeDropTargetRemoved() {
         dropTargetManager.onDragStarted(
             DraggedObject.Bubble(BubbleBarLocation.LEFT),
@@ -253,9 +238,8 @@ class DropTargetManagerTest {
 
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             dropTargetManager.onDragEnded()
-            // advance the timer by 50ms so the animation doesn't complete
-            // needs to be < DropTargetManager.DROP_TARGET_ALPHA_OUT_DURATION
-            animatorTestRule.advanceTimeBy(50)
+            // advance the timer by 100ms so the animation doesn't complete
+            animatorTestRule.advanceTimeBy(100)
         }
         assertThat(container.childCount).isEqualTo(1)
 
@@ -336,17 +320,16 @@ class DropTargetManagerTest {
     }
 
     private fun verifyDropTargetPosition(rect: Rect) {
-        assertThat(dropTargetView.getRect().left).isEqualTo(rect.left)
-        assertThat(dropTargetView.getRect().top).isEqualTo(rect.top)
-        assertThat(dropTargetView.getRect().right).isEqualTo(rect.right)
-        assertThat(dropTargetView.getRect().bottom).isEqualTo(rect.bottom)
+        assertThat(dropTargetView.scaleX).isEqualTo(rect.width())
+        assertThat(dropTargetView.scaleY).isEqualTo(rect.height())
+        assertThat(dropTargetView.translationX).isEqualTo(rect.exactCenterX())
+        assertThat(dropTargetView.translationY).isEqualTo(rect.exactCenterY())
     }
 
     private class FakeDragZoneChangedListener : DropTargetManager.DragZoneChangedListener {
         var initialDragZone: DragZone? = null
         var fromDragZone: DragZone? = null
         var toDragZone: DragZone? = null
-        var endedDragZone: DragZone? = null
 
         override fun onInitialDragZoneSet(dragZone: DragZone) {
             initialDragZone = dragZone
@@ -355,10 +338,6 @@ class DropTargetManagerTest {
         override fun onDragZoneChanged(from: DragZone, to: DragZone) {
             fromDragZone = from
             toDragZone = to
-        }
-
-        override fun onDragEnded(zone: DragZone) {
-            endedDragZone = zone
         }
     }
 }

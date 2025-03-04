@@ -60,7 +60,6 @@ import com.android.systemui.statusbar.notification.row.shared.AsyncGroupHeaderVi
 import com.android.systemui.statusbar.notification.row.shared.AsyncHybridViewInflation;
 import com.android.systemui.statusbar.notification.row.wrapper.NotificationHeaderViewWrapper;
 import com.android.systemui.statusbar.notification.row.wrapper.NotificationViewWrapper;
-import com.android.systemui.statusbar.notification.shared.NotificationBundleUi;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -422,12 +421,7 @@ public class NotificationChildrenContainer extends ViewGroup
         Trace.beginSection("NotifChildCont#recreateHeader");
         mHeaderClickListener = listener;
         mIsConversation = isConversation;
-        StatusBarNotification notification = NotificationBundleUi.isEnabled()
-                ? mContainingNotification.getEntryAdapter().getSbn()
-                : mContainingNotification.getEntry().getSbn();
-        if (notification == null) {
-            return;
-        }
+        StatusBarNotification notification = mContainingNotification.getEntry().getSbn();
         final Notification.Builder builder = Notification.Builder.recoverBuilder(getContext(),
                 notification.getNotification());
         Trace.beginSection("recreateHeader#makeNotificationGroupHeader");
@@ -571,12 +565,7 @@ public class NotificationChildrenContainer extends ViewGroup
     void recreateLowPriorityHeader(Notification.Builder builder) {
         AsyncGroupHeaderViewInflation.assertInLegacyMode();
         RemoteViews header;
-        StatusBarNotification notification = NotificationBundleUi.isEnabled()
-                ? mContainingNotification.getEntryAdapter().getSbn()
-                : mContainingNotification.getEntry().getSbn();
-        if (notification == null) {
-            return;
-        }
+        StatusBarNotification notification = mContainingNotification.getEntry().getSbn();
         if (mIsMinimized) {
             if (builder == null) {
                 builder = Notification.Builder.recoverBuilder(getContext(),
@@ -1469,7 +1458,7 @@ public class NotificationChildrenContainer extends ViewGroup
                 if (AsyncHybridViewInflation.isEnabled()) {
                     minExpandHeight += mMinSingleLineHeight;
                 } else {
-                    Log.e(TAG, "getMinHeight: child " + child.getKey()
+                    Log.e(TAG, "getMinHeight: child " + child.getEntry().getKey()
                             + " single line view is null", new Exception());
                 }
             }
@@ -1699,8 +1688,8 @@ public class NotificationChildrenContainer extends ViewGroup
     public void addTransientView(View view, int index) {
         if (mLogger != null && view instanceof ExpandableNotificationRow) {
             mLogger.addTransientRow(
-                    ((ExpandableNotificationRow) view).getLoggingKey(),
-                    getContainingNotification().getLoggingKey(),
+                    ((ExpandableNotificationRow) view).getEntry(),
+                    getContainingNotification().getEntry(),
                     index
             );
         }
@@ -1711,8 +1700,8 @@ public class NotificationChildrenContainer extends ViewGroup
     public void removeTransientView(View view) {
         if (mLogger != null && view instanceof ExpandableNotificationRow) {
             mLogger.removeTransientRow(
-                    ((ExpandableNotificationRow) view).getLoggingKey(),
-                    getContainingNotification().getLoggingKey()
+                    ((ExpandableNotificationRow) view).getEntry(),
+                    getContainingNotification().getEntry()
             );
         }
         super.removeTransientView(view);

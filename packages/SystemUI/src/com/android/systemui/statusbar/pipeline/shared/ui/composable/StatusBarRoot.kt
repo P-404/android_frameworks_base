@@ -196,15 +196,13 @@ fun StatusBarRoot(
 
                                 setContent {
                                     PlatformTheme {
-                                        val chipsVisibilityModel by
+                                        val chips by
                                             statusBarViewModel.ongoingActivityChips
                                                 .collectAsStateWithLifecycle()
-                                        if (chipsVisibilityModel.areChipsAllowed) {
-                                            OngoingActivityChips(
-                                                chips = chipsVisibilityModel.chips,
-                                                iconViewStore = iconViewStore,
-                                            )
-                                        }
+                                        OngoingActivityChips(
+                                            chips = chips,
+                                            iconViewStore = iconViewStore,
+                                        )
                                     }
                                 }
                             }

@@ -20,6 +20,4 @@ import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.settings.brightness.data.repository.brightnessMirrorShowingRepository
 
 val Kosmos.brightnessMirrorShowingInteractor by
-    Kosmos.Fixture {
-        BrightnessMirrorShowingInteractorPassThrough(brightnessMirrorShowingRepository)
-    }
+    Kosmos.Fixture { BrightnessMirrorShowingInteractor(brightnessMirrorShowingRepository) }

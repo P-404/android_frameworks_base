@@ -17,7 +17,7 @@
 package com.android.systemui.retail.domain.interactor
 
 /** Interactor to determine if the device is currently in retail mode */
-public interface RetailModeInteractor {
+interface RetailModeInteractor {
     /** Whether the device is currently in retail mode */
-    public val isInRetailMode: Boolean
+    val isInRetailMode: Boolean
 }

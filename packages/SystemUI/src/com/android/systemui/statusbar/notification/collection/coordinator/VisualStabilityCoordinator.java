@@ -45,8 +45,8 @@ import com.android.systemui.statusbar.notification.collection.NotificationEntry;
 import com.android.systemui.statusbar.notification.collection.listbuilder.OnBeforeRenderListListener;
 import com.android.systemui.statusbar.notification.collection.listbuilder.pluggable.NotifStabilityManager;
 import com.android.systemui.statusbar.notification.collection.provider.VisualStabilityProvider;
-import com.android.systemui.statusbar.notification.data.repository.HeadsUpRepository;
 import com.android.systemui.statusbar.notification.domain.interactor.SeenNotificationsInteractor;
+import com.android.systemui.statusbar.notification.headsup.HeadsUpManager;
 import com.android.systemui.statusbar.notification.shared.NotificationMinimalism;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.util.concurrency.DelayableExecutor;
@@ -72,7 +72,7 @@ import javax.inject.Inject;
 public class VisualStabilityCoordinator implements Coordinator, Dumpable {
     private final DelayableExecutor mDelayableExecutor;
     private final DelayableExecutor mMainExecutor;
-    private final HeadsUpRepository mHeadsUpRepository;
+    private final HeadsUpManager mHeadsUpManager;
     private final SeenNotificationsInteractor mSeenNotificationsInteractor;
     private final ShadeAnimationInteractor mShadeAnimationInteractor;
     private final StatusBarStateController mStatusBarStateController;
@@ -94,7 +94,6 @@ public class VisualStabilityCoordinator implements Coordinator, Dumpable {
     private boolean mNotifPanelLaunchingActivity;
     private boolean mCommunalShowing = false;
     private boolean mLockscreenShowing = false;
-    private boolean mTrackingHeadsUp = false;
     private boolean mLockscreenInGoneTransition = false;
     private Set<String> mHeadsUpGroupKeys = new HashSet<>();
 
@@ -118,7 +117,7 @@ public class VisualStabilityCoordinator implements Coordinator, Dumpable {
             @Background DelayableExecutor delayableExecutor,
             @Main DelayableExecutor mainExecutor,
             DumpManager dumpManager,
-            HeadsUpRepository headsUpRepository,
+            HeadsUpManager headsUpManager,
             ShadeAnimationInteractor shadeAnimationInteractor,
             JavaAdapter javaAdapter,
             SeenNotificationsInteractor seenNotificationsInteractor,
@@ -131,7 +130,7 @@ public class VisualStabilityCoordinator implements Coordinator, Dumpable {
             KeyguardTransitionInteractor keyguardTransitionInteractor,
             KeyguardStateController keyguardStateController,
             VisualStabilityCoordinatorLogger logger) {
-        mHeadsUpRepository = headsUpRepository;
+        mHeadsUpManager = headsUpManager;
         mShadeAnimationInteractor = shadeAnimationInteractor;
         mJavaAdapter = javaAdapter;
         mSeenNotificationsInteractor = seenNotificationsInteractor;
@@ -178,8 +177,6 @@ public class VisualStabilityCoordinator implements Coordinator, Dumpable {
             mJavaAdapter.alwaysCollectFlow(mKeyguardTransitionInteractor.transitionValue(
                             KeyguardState.LOCKSCREEN),
                     this::onLockscreenKeyguardStateTransitionValueChanged);
-            mJavaAdapter.alwaysCollectFlow(mHeadsUpRepository.isTrackingHeadsUp(),
-                    this::onTrackingHeadsUpModeChanged);
         }
 
         if (Flags.checkLockscreenGoneTransition()) {
@@ -242,7 +239,7 @@ public class VisualStabilityCoordinator implements Coordinator, Dumpable {
                     boolean isTopUnseen = NotificationMinimalism.isEnabled()
                             && (mSeenNotificationsInteractor.isTopUnseenNotification(entry)
                                 || mSeenNotificationsInteractor.isTopOngoingNotification(entry));
-                    if (isTopUnseen || mHeadsUpRepository.isHeadsUpEntry(entry.getKey())) {
+                    if (isTopUnseen || mHeadsUpManager.isHeadsUpEntry(entry.getKey())) {
                         return !mVisibilityLocationProvider.isInVisibleLocation(entry);
                     }
                     return false;
@@ -278,7 +275,7 @@ public class VisualStabilityCoordinator implements Coordinator, Dumpable {
                         return false;
                     }
 
-                    return mHeadsUpRepository.isHeadsUpEntry(summary.getKey());
+                    return mHeadsUpManager.isHeadsUpEntry(summary.getKey());
                 }
                 /**
                  * When reordering is enabled, non-heads-up groups can be pruned.
@@ -418,7 +415,7 @@ public class VisualStabilityCoordinator implements Coordinator, Dumpable {
                             if (summary == null) continue;
 
                             final String summaryKey = summary.getKey();
-                            if (mHeadsUpRepository.isHeadsUpEntry(summaryKey)) {
+                            if (mHeadsUpManager.isHeadsUpEntry(summaryKey)) {
                                 currentHeadsUpKeys.add(summaryKey);
                             }
                         }
@@ -478,17 +475,9 @@ public class VisualStabilityCoordinator implements Coordinator, Dumpable {
 
     private boolean isReorderingAllowed() {
         final boolean sleepyAndDozed = mFullyDozed && mSleepy;
-        final boolean stackShowing = isStackShowing();
+        final boolean stackShowing = mPanelExpanded
+                || (SceneContainerFlag.isEnabled() && mLockscreenShowing);
         return (sleepyAndDozed || !stackShowing || mCommunalShowing) && !mPulsing;
-    }
-
-    /** @return true when the notification stack is visible to the user */
-    private boolean isStackShowing() {
-        if (SceneContainerFlag.isEnabled()) {
-            return mPanelExpanded || mLockscreenShowing || mTrackingHeadsUp;
-        } else {
-            return mPanelExpanded;
-        }
     }
 
     /**
@@ -619,11 +608,6 @@ public class VisualStabilityCoordinator implements Coordinator, Dumpable {
 
         mLockscreenShowing = isShowing;
         updateAllowedStates("lockscreenShowing", isShowing);
-    }
-
-    private void onTrackingHeadsUpModeChanged(boolean isTrackingHeadsUp) {
-        mTrackingHeadsUp = isTrackingHeadsUp;
-        updateAllowedStates("trackingHeadsUp", isTrackingHeadsUp);
     }
 
     private void onLockscreenInGoneTransitionChanged(boolean inGoneTransition) {

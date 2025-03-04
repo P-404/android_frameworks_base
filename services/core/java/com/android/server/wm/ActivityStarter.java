@@ -58,8 +58,9 @@ import static android.os.Process.INVALID_UID;
 import static android.security.Flags.preventIntentRedirectAbortOrThrowException;
 import static android.security.Flags.preventIntentRedirectShowToast;
 import static android.view.Display.DEFAULT_DISPLAY;
-import static android.view.WindowManager.TRANSIT_FLAG_AVOID_MOVE_TO_FRONT;
+import static android.view.WindowManager.TRANSIT_NONE;
 import static android.view.WindowManager.TRANSIT_OPEN;
+import static android.view.WindowManager.TRANSIT_TO_FRONT;
 import static android.window.TaskFragmentOperation.OP_TYPE_START_ACTIVITY_IN_TASK_FRAGMENT;
 
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_CONFIGURATION;
@@ -1840,9 +1841,6 @@ class ActivityStarter {
             // no-user-leaving implies not entering PiP.
             transition.setCanPipOnFinish(false /* canPipOnFinish */);
         }
-        if (avoidMoveToFront() && transition != null) {
-            transition.addFlag(TRANSIT_FLAG_AVOID_MOVE_TO_FRONT);
-        }
         if (isIndependentLaunch && transition != null) {
             transitionController.requestStartTransition(transition,
                     mTargetTask == null ? started.getTask() : mTargetTask,
@@ -1990,11 +1988,6 @@ class ActivityStarter {
             }
         }
 
-        if (com.android.window.flags.Flags.earlyLaunchHint()) {
-            mRootWindowContainer.startPowerModeLaunchIfNeeded(
-                    false /* forceSend */, mStartActivity);
-        }
-
         if (mTargetRootTask == null) {
             mTargetRootTask = getOrCreateRootTask(mStartActivity, mLaunchFlags, targetTask,
                     mOptions);
@@ -2067,10 +2060,8 @@ class ActivityStarter {
 
         mStartActivity.getTaskFragment().clearLastPausedActivity();
 
-        if (!com.android.window.flags.Flags.earlyLaunchHint()) {
-            mRootWindowContainer.startPowerModeLaunchIfNeeded(
-                    false /* forceSend */, mStartActivity);
-        }
+        mRootWindowContainer.startPowerModeLaunchIfNeeded(
+                false /* forceSend */, mStartActivity);
 
         final boolean isTaskSwitch = startedTask != prevTopTask;
         mTargetRootTask.startActivityLocked(mStartActivity, topRootTask, newTask, isTaskSwitch,
@@ -2556,6 +2547,11 @@ class ActivityStarter {
                 if (actuallyMoved) {
                     // Only record if the activity actually moved.
                     mMovedToTopActivity = act;
+                    if (mNoAnimation) {
+                        act.mDisplayContent.prepareAppTransition(TRANSIT_NONE);
+                    } else {
+                        act.mDisplayContent.prepareAppTransition(TRANSIT_TO_FRONT);
+                    }
                 }
                 act.updateOptionsLocked(mOptions);
                 deliverNewIntent(act, intentGrants);

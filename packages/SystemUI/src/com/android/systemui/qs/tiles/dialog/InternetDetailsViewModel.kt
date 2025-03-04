@@ -16,11 +16,9 @@
 
 package com.android.systemui.qs.tiles.dialog
 
-import android.content.Intent
-import android.provider.Settings
 import com.android.systemui.plugins.qs.TileDetailsViewModel
-import com.android.systemui.qs.tiles.base.actions.QSTileIntentUserInputHandler
 import com.android.systemui.statusbar.connectivity.AccessPointController
+import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 
@@ -29,13 +27,10 @@ class InternetDetailsViewModel
 constructor(
     private val accessPointController: AccessPointController,
     val contentManagerFactory: InternetDetailsContentManager.Factory,
-    private val qsTileIntentUserActionHandler: QSTileIntentUserInputHandler,
+    @Assisted private val onLongClick: () -> Unit,
 ) : TileDetailsViewModel() {
     override fun clickOnSettingsButton() {
-        qsTileIntentUserActionHandler.handle(
-            /* expandable= */ null,
-            Intent(Settings.ACTION_WIFI_SETTINGS),
-        )
+        onLongClick()
     }
 
     override fun getTitle(): String {
@@ -63,7 +58,7 @@ constructor(
     }
 
     @AssistedFactory
-    fun interface Factory {
-        fun create(): InternetDetailsViewModel
+    interface Factory {
+        fun create(onLongClick: () -> Unit): InternetDetailsViewModel
     }
 }

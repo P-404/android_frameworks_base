@@ -23,6 +23,10 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.ShapeDrawable
+import android.graphics.drawable.shapes.RoundRectShape
 import android.os.Bundle
 import android.view.View
 import android.view.View.OnLongClickListener
@@ -33,13 +37,10 @@ import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
-import android.window.DesktopModeFlags
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.withStyledAttributes
-import androidx.core.view.ViewCompat
-import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import com.android.internal.R.color.materialColorOnSecondaryContainer
@@ -49,14 +50,17 @@ import com.android.internal.R.color.materialColorSurfaceContainerHigh
 import com.android.internal.R.color.materialColorSurfaceContainerLow
 import com.android.internal.R.color.materialColorSurfaceDim
 import com.android.wm.shell.R
+import android.window.DesktopModeFlags
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import com.android.wm.shell.windowdecor.MaximizeButtonView
 import com.android.wm.shell.windowdecor.common.DecorThemeUtil
-import com.android.wm.shell.windowdecor.common.DrawableInsets
 import com.android.wm.shell.windowdecor.common.OPACITY_100
+import com.android.wm.shell.windowdecor.common.OPACITY_11
+import com.android.wm.shell.windowdecor.common.OPACITY_15
 import com.android.wm.shell.windowdecor.common.OPACITY_55
 import com.android.wm.shell.windowdecor.common.OPACITY_65
 import com.android.wm.shell.windowdecor.common.Theme
-import com.android.wm.shell.windowdecor.common.createBackgroundDrawable
 import com.android.wm.shell.windowdecor.extension.isLightCaptionBarAppearance
 import com.android.wm.shell.windowdecor.extension.isTransparentCaptionBarAppearance
 
@@ -141,15 +145,6 @@ class AppHeaderViewHolder(
     val appNameTextWidth: Int
         get() = appNameTextView.width
 
-    private val a11yAnnounceTextMaximize: String =
-        context.getString(R.string.app_header_talkback_action_maximize_button_text)
-    private val a11yAnnounceTextRestore: String =
-        context.getString(R.string.app_header_talkback_action_restore_button_text)
-
-    private lateinit var sizeToggleDirection: SizeToggleDirection
-    private lateinit var a11yTextMaximize: String
-    private lateinit var a11yTextRestore: String
-
     init {
         captionView.setOnTouchListener(onCaptionTouchListener)
         captionHandle.setOnTouchListener(onCaptionTouchListener)
@@ -168,15 +163,15 @@ class AppHeaderViewHolder(
 
         val a11yActionSnapLeft = AccessibilityAction(
             R.id.action_snap_left,
-            context.getString(R.string.desktop_mode_a11y_action_snap_left)
+            context.resources.getString(R.string.desktop_mode_a11y_action_snap_left)
         )
         val a11yActionSnapRight = AccessibilityAction(
             R.id.action_snap_right,
-            context.getString(R.string.desktop_mode_a11y_action_snap_right)
+            context.resources.getString(R.string.desktop_mode_a11y_action_snap_right)
         )
         val a11yActionMaximizeRestore = AccessibilityAction(
             R.id.action_maximize_restore,
-            context.getString(R.string.desktop_mode_a11y_action_maximize_restore)
+            context.resources.getString(R.string.desktop_mode_a11y_action_maximize_restore)
         )
 
         captionHandle.accessibilityDelegate = object : View.AccessibilityDelegate() {
@@ -241,19 +236,19 @@ class AppHeaderViewHolder(
             null
         )
 
-        // Update a11y announcement to say "double tap to minimize app window"
+        // Update a11y announcement to say "double tap to maximize or restore window size"
         ViewCompat.replaceAccessibilityAction(
-            minimizeWindowButton,
+            maximizeWindowButton,
             AccessibilityActionCompat.ACTION_CLICK,
-            context.getString(R.string.app_header_talkback_action_minimize_button_text),
+            context.getString(R.string.maximize_button_talkback_action_maximize_restore_text),
             null
         )
 
-        // Update a11y announcement to say "double tap to close app window"
+        // Update a11y announcement out to say "double tap to minimize app window"
         ViewCompat.replaceAccessibilityAction(
-            closeWindowButton,
+            minimizeWindowButton,
             AccessibilityActionCompat.ACTION_CLICK,
-            context.getString(R.string.app_header_talkback_action_close_button_text),
+            context.getString(R.string.minimize_button_talkback_action_maximize_restore_text),
             null
         )
     }
@@ -273,26 +268,6 @@ class AppHeaderViewHolder(
         appNameTextView.text = name
         openMenuButton.contentDescription =
             context.getString(R.string.desktop_mode_app_header_chip_text, name)
-
-        closeWindowButton.contentDescription = context.getString(R.string.close_button_text, name)
-        minimizeWindowButton.contentDescription =
-            context.getString(R.string.minimize_button_text, name)
-
-        a11yTextMaximize = context.getString(R.string.maximize_button_text, name)
-        a11yTextRestore = context.getString(R.string.restore_button_text, name)
-
-        updateMaximizeButtonContentDescription()
-    }
-
-    private fun updateMaximizeButtonContentDescription() {
-        if (this::a11yTextRestore.isInitialized &&
-            this::a11yTextMaximize.isInitialized &&
-            this::sizeToggleDirection.isInitialized) {
-            maximizeWindowButton.contentDescription = when (sizeToggleDirection) {
-                SizeToggleDirection.MAXIMIZE -> a11yTextMaximize
-                SizeToggleDirection.RESTORE -> a11yTextRestore
-            }
-        }
     }
 
     /** Sets the app's icon in the header. */
@@ -379,7 +354,7 @@ class AppHeaderViewHolder(
         val colorStateList = ColorStateList.valueOf(foregroundColor).withAlpha(foregroundAlpha)
         // App chip.
         openMenuButton.apply {
-            background = createBackgroundDrawable(
+            background = createRippleDrawable(
                 color = foregroundColor,
                 cornerRadius = headerButtonsRippleRadius,
                 drawableInsets = appChipDrawableInsets,
@@ -390,12 +365,11 @@ class AppHeaderViewHolder(
                 setTextColor(colorStateList)
             }
             appIconImageView.imageAlpha = foregroundAlpha
-            defaultFocusHighlightEnabled = false
         }
         // Minimize button.
         minimizeWindowButton.apply {
             imageTintList = colorStateList
-            background = createBackgroundDrawable(
+            background = createRippleDrawable(
                 color = foregroundColor,
                 cornerRadius = headerButtonsRippleRadius,
                 drawableInsets = minimizeDrawableInsets
@@ -408,45 +382,18 @@ class AppHeaderViewHolder(
                 darkMode = header.appTheme == Theme.DARK,
                 iconForegroundColor = colorStateList,
                 baseForegroundColor = foregroundColor,
-                backgroundDrawable = createBackgroundDrawable(
+                rippleDrawable = createRippleDrawable(
                     color = foregroundColor,
                     cornerRadius = headerButtonsRippleRadius,
                     drawableInsets = maximizeDrawableInsets
                 )
             )
-            val icon = getMaximizeButtonIcon(isTaskMaximized, inFullImmersiveState)
-            setIcon(icon)
-
-            when (icon) {
-                R.drawable.decor_desktop_mode_immersive_or_maximize_exit_button_dark -> {
-                    sizeToggleDirection = SizeToggleDirection.RESTORE
-
-                    // Update a11y announcement to say "double tap to maximize app window size"
-                    ViewCompat.replaceAccessibilityAction(
-                        maximizeWindowButton,
-                        AccessibilityActionCompat.ACTION_CLICK,
-                        a11yAnnounceTextRestore,
-                        null
-                    )
-                }
-                R.drawable.decor_desktop_mode_maximize_button_dark -> {
-                    sizeToggleDirection = SizeToggleDirection.MAXIMIZE
-
-                    // Update a11y announcement to say "double tap to restore app window size"
-                    ViewCompat.replaceAccessibilityAction(
-                        maximizeWindowButton,
-                        AccessibilityActionCompat.ACTION_CLICK,
-                        a11yAnnounceTextMaximize,
-                        null
-                    )
-                }
-            }
-            updateMaximizeButtonContentDescription()
+            setIcon(getMaximizeButtonIcon(isTaskMaximized, inFullImmersiveState))
         }
         // Close button.
         closeWindowButton.apply {
             imageTintList = colorStateList
-            background = createBackgroundDrawable(
+            background = createRippleDrawable(
                 color = foregroundColor,
                 cornerRadius = headerButtonsRippleRadius,
                 drawableInsets = closeDrawableInsets
@@ -632,8 +579,55 @@ class AppHeaderViewHolder(
         )
     }
 
-    private enum class SizeToggleDirection {
-        MAXIMIZE, RESTORE
+    @ColorInt
+    private fun replaceColorAlpha(@ColorInt color: Int, alpha: Int): Int {
+        return Color.argb(
+            alpha,
+            Color.red(color),
+            Color.green(color),
+            Color.blue(color)
+        )
+    }
+
+    private fun createRippleDrawable(
+        @ColorInt color: Int,
+        cornerRadius: Int,
+        drawableInsets: DrawableInsets,
+    ): RippleDrawable {
+        return RippleDrawable(
+            ColorStateList(
+                arrayOf(
+                    intArrayOf(android.R.attr.state_hovered),
+                    intArrayOf(android.R.attr.state_pressed),
+                    intArrayOf(),
+                ),
+                intArrayOf(
+                    replaceColorAlpha(color, OPACITY_11),
+                    replaceColorAlpha(color, OPACITY_15),
+                    Color.TRANSPARENT
+                )
+            ),
+            null /* content */,
+            LayerDrawable(arrayOf(
+                ShapeDrawable().apply {
+                    shape = RoundRectShape(
+                        FloatArray(8) { cornerRadius.toFloat() },
+                        null /* inset */,
+                        null /* innerRadii */
+                    )
+                    paint.color = Color.WHITE
+                }
+            )).apply {
+                require(numberOfLayers == 1) { "Must only contain one layer" }
+                setLayerInset(0 /* index */,
+                    drawableInsets.l, drawableInsets.t, drawableInsets.r, drawableInsets.b)
+            }
+        )
+    }
+
+    private data class DrawableInsets(val l: Int, val t: Int, val r: Int, val b: Int) {
+        constructor(vertical: Int = 0, horizontal: Int = 0) :
+                this(horizontal, vertical, horizontal, vertical)
     }
 
     private data class Header(
@@ -718,11 +712,6 @@ class AppHeaderViewHolder(
         return context.resources.configuration.uiMode and
                 Configuration.UI_MODE_NIGHT_MASK ==
                 Configuration.UI_MODE_NIGHT_YES
-    }
-
-    override fun close() {
-        // Should not fire long press events after closing the window decoration.
-        maximizeWindowButton.cancelLongPress()
     }
 
     companion object {

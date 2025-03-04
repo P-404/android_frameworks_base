@@ -17,13 +17,11 @@ package com.android.internal.widget.remotecompose.core;
 
 import android.annotation.NonNull;
 
-import com.android.internal.widget.remotecompose.core.serialize.Serializable;
-
 /**
  * PaintOperation interface, used for operations aimed at painting (while any operation _can_ paint,
  * this make it a little more explicit)
  */
-public abstract class PaintOperation extends Operation implements Serializable {
+public abstract class PaintOperation extends Operation {
 
     @Override
     public void apply(@NonNull RemoteContext context) {

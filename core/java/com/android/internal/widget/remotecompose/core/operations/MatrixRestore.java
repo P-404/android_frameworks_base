@@ -102,6 +102,6 @@ public class MatrixRestore extends PaintOperation implements Serializable {
 
     @Override
     public void serialize(MapSerializer serializer) {
-        serializer.addType(CLASS_NAME);
+        serializer.add("type", CLASS_NAME);
     }
 }

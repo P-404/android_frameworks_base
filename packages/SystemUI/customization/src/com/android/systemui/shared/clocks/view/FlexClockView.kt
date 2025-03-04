@@ -17,38 +17,28 @@
 package com.android.systemui.shared.clocks.view
 
 import android.graphics.Canvas
-import android.graphics.RectF
+import android.graphics.Point
 import android.icu.text.NumberFormat
 import android.util.MathUtils.constrainedMap
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.RelativeLayout
 import androidx.annotation.VisibleForTesting
-import androidx.core.view.children
 import com.android.app.animation.Interpolators
 import com.android.systemui.customization.R
 import com.android.systemui.plugins.clocks.ClockFontAxisSetting
 import com.android.systemui.plugins.clocks.ClockLogger
-import com.android.systemui.shared.clocks.CanvasUtil.translate
-import com.android.systemui.shared.clocks.CanvasUtil.use
 import com.android.systemui.shared.clocks.ClockContext
 import com.android.systemui.shared.clocks.DigitTranslateAnimator
-import com.android.systemui.shared.clocks.VPoint
-import com.android.systemui.shared.clocks.VPointF
-import com.android.systemui.shared.clocks.VPointF.Companion.max
-import com.android.systemui.shared.clocks.VPointF.Companion.times
-import com.android.systemui.shared.clocks.ViewUtils.measuredSize
 import java.util.Locale
-import kotlin.collections.filterNotNull
-import kotlin.collections.map
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 fun clamp(value: Float, minVal: Float, maxVal: Float): Float = max(min(value, maxVal), minVal)
 
-class FlexClockView(clockCtx: ClockContext) : ViewGroup(clockCtx.context) {
+class FlexClockView(clockCtx: ClockContext) : FrameLayout(clockCtx.context) {
     protected val logger = ClockLogger(this, clockCtx.messageBuffer, this::class.simpleName!!)
         get() = field ?: ClockLogger.INIT_LOGGER
 
@@ -56,13 +46,13 @@ class FlexClockView(clockCtx: ClockContext) : ViewGroup(clockCtx.context) {
     var isAnimationEnabled = true
         set(value) {
             field = value
-            childViews.forEach { view -> view.isAnimationEnabled = value }
+            digitalClockTextViewMap.forEach { _, view -> view.isAnimationEnabled = value }
         }
 
     var dozeFraction: Float = 0F
         set(value) {
             field = value
-            childViews.forEach { view -> view.dozeFraction = field }
+            digitalClockTextViewMap.forEach { _, view -> view.dozeFraction = field }
         }
 
     var isReactiveTouchInteractionEnabled = false
@@ -70,20 +60,12 @@ class FlexClockView(clockCtx: ClockContext) : ViewGroup(clockCtx.context) {
             field = value
         }
 
-    var _childViews: List<SimpleDigitalClockTextView>? = null
-    val childViews: List<SimpleDigitalClockTextView>
-        get() {
-            return _childViews
-                ?: this.children
-                    .map { child -> child as? SimpleDigitalClockTextView }
-                    .filterNotNull()
-                    .toList()
-                    .also { _childViews = it }
-        }
+    var digitalClockTextViewMap = mutableMapOf<Int, SimpleDigitalClockTextView>()
+    private val digitLeftTopMap = mutableMapOf<Int, Point>()
 
-    private var maxChildSize = VPointF(-1, -1)
-    private val lockscreenTranslate = VPointF.ZERO
-    private var aodTranslate = VPointF.ZERO
+    private var maxSingleDigitSize = Point(-1, -1)
+    private val lockscreenTranslate = Point(0, 0)
+    private var aodTranslate = Point(0, 0)
 
     private var onAnimateDoze: (() -> Unit)? = null
     private var isDozeReadyToAnimate = false
@@ -101,54 +83,65 @@ class FlexClockView(clockCtx: ClockContext) : ViewGroup(clockCtx.context) {
         updateLocale(Locale.getDefault())
     }
 
-    var onViewBoundsChanged: ((RectF) -> Unit)? = null
     private val digitOffsets = mutableMapOf<Int, Float>()
 
-    protected fun calculateSize(
-        widthMeasureSpec: Int,
-        heightMeasureSpec: Int,
-        shouldMeasureChildren: Boolean,
-    ): VPointF {
-        maxChildSize = VPointF(-1, -1)
-        childViews.forEach { textView ->
-            if (shouldMeasureChildren) {
-                textView.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
+    protected fun calculateSize(widthMeasureSpec: Int, heightMeasureSpec: Int): Point? {
+        maxSingleDigitSize = Point(-1, -1)
+        val viewHeight: (textView: SimpleDigitalClockTextView) -> Int = { textView ->
+            if (isMonoVerticalNumericLineSpacing) {
+                maxSingleDigitSize.y
+            } else {
+                (textView.paint.fontMetrics.descent - textView.paint.fontMetrics.ascent).toInt()
             }
-            maxChildSize = max(maxChildSize, textView.measuredSize)
         }
-        aodTranslate = VPointF.ZERO
+
+        digitalClockTextViewMap.forEach { (_, textView) ->
+            textView.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
+            maxSingleDigitSize.x = max(maxSingleDigitSize.x, textView.measuredWidth)
+            maxSingleDigitSize.y = max(viewHeight(textView), textView.measuredHeight)
+        }
+        aodTranslate = Point(0, 0)
         // TODO(b/364680879): Cleanup
         /*
-        aodTranslate = VPointF(
-            maxChildSize.x * AOD_HORIZONTAL_TRANSLATE_RATIO,
-            maxChildSize.y * AOD_VERTICAL_TRANSLATE_RATIO
-        )
+        aodTranslate = Point(
+            (maxSingleDigitSize.x * AOD_HORIZONTAL_TRANSLATE_RATIO).toInt(),
+            (maxSingleDigitSize.y * AOD_VERTICAL_TRANSLATE_RATIO).toInt())
         */
-
-        val xScale = if (childViews.size < 4) 1f else 2f
-        val yBuffer = context.resources.getDimensionPixelSize(R.dimen.clock_vertical_digit_buffer)
-        return (maxChildSize + aodTranslate.abs()) * VPointF(xScale, 2f) + VPointF(0f, yBuffer)
+        return Point(
+            ((maxSingleDigitSize.x + abs(aodTranslate.x)) * 2),
+            ((maxSingleDigitSize.y + abs(aodTranslate.y)) * 2),
+        )
     }
 
-    override fun onViewAdded(child: View?) {
+    protected fun calculateLeftTopPosition() {
+        digitLeftTopMap[R.id.HOUR_FIRST_DIGIT] = Point(0, 0)
+        digitLeftTopMap[R.id.HOUR_SECOND_DIGIT] = Point(maxSingleDigitSize.x, 0)
+        digitLeftTopMap[R.id.MINUTE_FIRST_DIGIT] = Point(0, maxSingleDigitSize.y)
+        digitLeftTopMap[R.id.MINUTE_SECOND_DIGIT] = Point(maxSingleDigitSize)
+        digitLeftTopMap[R.id.HOUR_DIGIT_PAIR] = Point(maxSingleDigitSize.x / 2, 0)
+        // Add a small vertical buffer for the second digit pair
+        digitLeftTopMap[R.id.MINUTE_DIGIT_PAIR] =
+            Point(maxSingleDigitSize.x / 2, (maxSingleDigitSize.y * 1.05f).toInt())
+        digitLeftTopMap.forEach { (_, point) ->
+            point.x += abs(aodTranslate.x)
+            point.y += abs(aodTranslate.y)
+        }
+    }
+
+    override fun addView(child: View?) {
         if (child == null) return
-        logger.onViewAdded(child)
-        super.onViewAdded(child)
+        logger.addView(child)
+        super.addView(child)
         (child as? SimpleDigitalClockTextView)?.let {
-            it.digitTranslateAnimator = DigitTranslateAnimator { invalidate() }
+            it.digitTranslateAnimator = DigitTranslateAnimator(::invalidate)
+            digitalClockTextViewMap[child.id] = child
         }
         child.setWillNotDraw(true)
-        _childViews = null
-    }
-
-    override fun onViewRemoved(child: View?) {
-        super.onViewRemoved(child)
-        _childViews = null
     }
 
     fun refreshTime() {
         logger.refreshTime()
-        childViews.forEach { textView -> textView.refreshText() }
+        digitalClockTextViewMap.forEach { (_, textView) -> textView.refreshText() }
     }
 
     override fun setVisibility(visibility: Int) {
@@ -171,105 +164,38 @@ class FlexClockView(clockCtx: ClockContext) : ViewGroup(clockCtx.context) {
         super.requestLayout()
     }
 
-    fun updateMeasuredSize() =
-        updateMeasuredSize(
-            measuredWidthAndState,
-            measuredHeightAndState,
-            shouldMeasureChildren = false,
-        )
-
-    private fun updateMeasuredSize(
-        widthMeasureSpec: Int,
-        heightMeasureSpec: Int,
-        shouldMeasureChildren: Boolean,
-    ) {
-        val size = calculateSize(widthMeasureSpec, heightMeasureSpec, shouldMeasureChildren)
-        setMeasuredDimension(size.x.roundToInt(), size.y.roundToInt())
-    }
-
-    fun updateLocation() {
-        val layoutBounds = this.layoutBounds ?: return
-        val bounds =
-            RectF(
-                layoutBounds.centerX() - measuredWidth / 2f,
-                layoutBounds.centerY() - measuredHeight / 2f,
-                layoutBounds.centerX() + measuredWidth / 2f,
-                layoutBounds.centerY() + measuredHeight / 2f,
-            )
-        setFrame(
-            bounds.left.roundToInt(),
-            bounds.top.roundToInt(),
-            bounds.right.roundToInt(),
-            bounds.bottom.roundToInt(),
-        )
-        updateChildFrames(isLayout = false)
-        onViewBoundsChanged?.let { it(bounds) }
-    }
-
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        logger.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        updateMeasuredSize(widthMeasureSpec, heightMeasureSpec, shouldMeasureChildren = true)
+        logger.onMeasure()
+        calculateSize(widthMeasureSpec, heightMeasureSpec)?.let { size ->
+            setMeasuredDimension(size.x, size.y)
+        } ?: run { super.onMeasure(widthMeasureSpec, heightMeasureSpec) }
+        calculateLeftTopPosition()
 
         isDozeReadyToAnimate = true
         onAnimateDoze?.invoke()
         onAnimateDoze = null
     }
 
-    private val layoutBounds = RectF()
-
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        logger.onLayout(changed, left, top, right, bottom)
-
-        layoutBounds.left = left.toFloat()
-        layoutBounds.top = top.toFloat()
-        layoutBounds.right = right.toFloat()
-        layoutBounds.bottom = bottom.toFloat()
-
-        updateChildFrames(isLayout = true)
-    }
-
-    private fun updateChildFrames(isLayout: Boolean) {
-        val yBuffer = context.resources.getDimensionPixelSize(R.dimen.clock_vertical_digit_buffer)
-        childViews.forEach { child ->
-            var offset =
-                maxChildSize.run {
-                    when (child.id) {
-                        R.id.HOUR_FIRST_DIGIT -> VPointF.ZERO
-                        R.id.HOUR_SECOND_DIGIT -> VPointF(x, 0f)
-                        R.id.HOUR_DIGIT_PAIR -> VPointF.ZERO
-                        // Add a small vertical buffer for second line views
-                        R.id.MINUTE_DIGIT_PAIR -> VPointF(0f, y + yBuffer)
-                        R.id.MINUTE_FIRST_DIGIT -> VPointF(0f, y + yBuffer)
-                        R.id.MINUTE_SECOND_DIGIT -> VPointF(x, y + yBuffer)
-                        else -> VPointF.ZERO
-                    }
-                }
-
-            val childSize = child.measuredSize
-            offset += aodTranslate.abs()
-
-            // Horizontal offset to center each view in the available space
-            val midX = if (childViews.size < 4) measuredWidth / 2f else measuredWidth / 4f
-            offset += VPointF(midX - childSize.x / 2f, 0f)
-
-            val setPos = if (isLayout) child::layout else child::setLeftTopRightBottom
-            setPos(
-                offset.x.roundToInt(),
-                offset.y.roundToInt(),
-                (offset.x + childSize.x).roundToInt(),
-                (offset.y + childSize.y).roundToInt(),
-            )
-        }
+        logger.onLayout()
+        super.onLayout(changed, left, top, right, bottom)
     }
 
     override fun onDraw(canvas: Canvas) {
         logger.onDraw()
-        childViews.forEach { child ->
-            canvas.use { canvas ->
-                canvas.translate(digitOffsets.getOrDefault(child.id, 0f), 0f)
-                canvas.translate(child.left.toFloat(), child.top.toFloat())
-                child.draw(canvas)
-            }
+        super.onDraw(canvas)
+
+        digitalClockTextViewMap.forEach { (id, textView) ->
+            // save canvas location in anticipation of restoration later
+            canvas.save()
+            val xTranslateAmount =
+                digitOffsets.getOrDefault(id, 0f) + (digitLeftTopMap[id]?.x?.toFloat() ?: 0f)
+            // move canvas to location that the textView would like
+            canvas.translate(xTranslateAmount, digitLeftTopMap[id]?.y?.toFloat() ?: 0f)
+            // draw the textView at the location of the canvas above
+            textView.draw(canvas)
+            // reset the canvas location back to 0 without drawing
+            canvas.restore()
         }
     }
 
@@ -279,26 +205,26 @@ class FlexClockView(clockCtx: ClockContext) : ViewGroup(clockCtx.context) {
     }
 
     fun updateColor(color: Int) {
-        childViews.forEach { view -> view.updateColor(color) }
+        digitalClockTextViewMap.forEach { _, view -> view.updateColor(color) }
         invalidate()
     }
 
     fun updateAxes(axes: List<ClockFontAxisSetting>) {
-        childViews.forEach { view -> view.updateAxes(axes) }
+        digitalClockTextViewMap.forEach { _, view -> view.updateAxes(axes) }
         requestLayout()
     }
 
     fun onFontSettingChanged(fontSizePx: Float) {
-        childViews.forEach { view -> view.applyTextSize(fontSizePx) }
+        digitalClockTextViewMap.forEach { _, view -> view.applyTextSize(fontSizePx) }
     }
 
     fun animateDoze(isDozing: Boolean, isAnimated: Boolean) {
         fun executeDozeAnimation() {
-            childViews.forEach { view -> view.animateDoze(isDozing, isAnimated) }
-            if (maxChildSize.x < 0 || maxChildSize.y < 0) {
+            digitalClockTextViewMap.forEach { _, view -> view.animateDoze(isDozing, isAnimated) }
+            if (maxSingleDigitSize.x < 0 || maxSingleDigitSize.y < 0) {
                 measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
             }
-            childViews.forEach { textView ->
+            digitalClockTextViewMap.forEach { (id, textView) ->
                 textView.digitTranslateAnimator?.let {
                     if (!isDozing) {
                         it.animatePosition(
@@ -326,8 +252,8 @@ class FlexClockView(clockCtx: ClockContext) : ViewGroup(clockCtx.context) {
     }
 
     fun animateCharge() {
-        childViews.forEach { view -> view.animateCharge() }
-        childViews.forEach { textView ->
+        digitalClockTextViewMap.forEach { _, view -> view.animateCharge() }
+        digitalClockTextViewMap.forEach { (id, textView) ->
             textView.digitTranslateAnimator?.let {
                 it.animatePosition(
                     animate = isAnimationEnabled,
@@ -340,14 +266,14 @@ class FlexClockView(clockCtx: ClockContext) : ViewGroup(clockCtx.context) {
                             duration = CHARGING_TRANSITION_DURATION,
                             targetTranslation =
                                 updateDirectionalTargetTranslate(
-                                    textView.id,
+                                    id,
                                     if (dozeFraction == 1F) aodTranslate else lockscreenTranslate,
                                 ),
                         )
                     },
                     targetTranslation =
                         updateDirectionalTargetTranslate(
-                            textView.id,
+                            id,
                             if (dozeFraction == 1F) lockscreenTranslate else aodTranslate,
                         ),
                 )
@@ -356,18 +282,7 @@ class FlexClockView(clockCtx: ClockContext) : ViewGroup(clockCtx.context) {
     }
 
     fun animateFidget(x: Float, y: Float) {
-        val touchPt = VPointF(x, y)
-        val ints = intArrayOf(0, 0)
-        childViews
-            .sortedBy { view ->
-                view.getLocationInWindow(ints)
-                val loc = VPoint(ints[0], ints[1])
-                val center = loc + view.measuredSize / 2f
-                (center - touchPt).length()
-            }
-            .forEachIndexed { i, view ->
-                view.animateFidget(FIDGET_DELAYS[min(i, FIDGET_DELAYS.size - 1)])
-            }
+        digitalClockTextViewMap.forEach { _, view -> view.animateFidget(x, y) }
     }
 
     private fun updateLocale(locale: Locale) {
@@ -406,7 +321,7 @@ class FlexClockView(clockCtx: ClockContext) : ViewGroup(clockCtx.context) {
         // so we no longer need to multiply direct sign to moveAmountDeltaForDigit
         val currentMoveAmount = left - clockStartLeft
         var index = 0
-        childViews.forEach { child ->
+        digitalClockTextViewMap.forEach { id, _ ->
             val digitFraction =
                 getDigitFraction(
                     digit = index++,
@@ -417,7 +332,7 @@ class FlexClockView(clockCtx: ClockContext) : ViewGroup(clockCtx.context) {
             val moveAmountForDigit = currentMoveAmount * digitFraction
             var moveAmountDeltaForDigit = moveAmountForDigit - currentMoveAmount
             if (isMovingToCenter && moveAmountForDigit < 0) moveAmountDeltaForDigit *= -1
-            digitOffsets[child.id] = moveAmountDeltaForDigit
+            digitOffsets[id] = moveAmountDeltaForDigit
             invalidate()
         }
     }
@@ -438,7 +353,8 @@ class FlexClockView(clockCtx: ClockContext) : ViewGroup(clockCtx.context) {
                 /* rangeMin= */ 0.0f,
                 /* rangeMax= */ 1.0f,
                 /* valueMin= */ digitInitialDelay,
-                /* valueMax= */ digitInitialDelay + availableAnimationTime(childViews.size),
+                /* valueMax= */ digitInitialDelay +
+                    availableAnimationTime(digitalClockTextViewMap.size),
                 /* value= */ fraction,
             )
         )
@@ -450,8 +366,6 @@ class FlexClockView(clockCtx: ClockContext) : ViewGroup(clockCtx.context) {
 
         val AOD_HORIZONTAL_TRANSLATE_RATIO = -0.15F
         val AOD_VERTICAL_TRANSLATE_RATIO = 0.075F
-
-        val FIDGET_DELAYS = listOf(0L, 75L, 150L, 225L)
 
         // Delays. Each digit's animation should have a slight delay, so we get a nice
         // "stepping" effect. When moving right, the second digit of the hour should move first.
@@ -487,17 +401,35 @@ class FlexClockView(clockCtx: ClockContext) : ViewGroup(clockCtx.context) {
             )
 
         // Use the sign of targetTranslation to control the direction of digit translation
-        fun updateDirectionalTargetTranslate(id: Int, targetTranslation: VPointF): VPointF {
-            return targetTranslation *
-                when (id) {
-                    R.id.HOUR_FIRST_DIGIT -> VPointF(-1, -1)
-                    R.id.HOUR_SECOND_DIGIT -> VPointF(1, -1)
-                    R.id.MINUTE_FIRST_DIGIT -> VPointF(-1, 1)
-                    R.id.MINUTE_SECOND_DIGIT -> VPointF(1, 1)
-                    R.id.HOUR_DIGIT_PAIR -> VPointF(-1, -1)
-                    R.id.MINUTE_DIGIT_PAIR -> VPointF(-1, 1)
-                    else -> VPointF(1, 1)
+        fun updateDirectionalTargetTranslate(id: Int, targetTranslation: Point): Point {
+            val outPoint = Point(targetTranslation)
+            when (id) {
+                R.id.HOUR_FIRST_DIGIT -> {
+                    outPoint.x *= -1
+                    outPoint.y *= -1
                 }
+                R.id.HOUR_SECOND_DIGIT -> {
+                    outPoint.x *= 1
+                    outPoint.y *= -1
+                }
+                R.id.MINUTE_FIRST_DIGIT -> {
+                    outPoint.x *= -1
+                    outPoint.y *= 1
+                }
+                R.id.MINUTE_SECOND_DIGIT -> {
+                    outPoint.x *= 1
+                    outPoint.y *= 1
+                }
+                R.id.HOUR_DIGIT_PAIR -> {
+                    outPoint.x *= -1
+                    outPoint.y *= -1
+                }
+                R.id.MINUTE_DIGIT_PAIR -> {
+                    outPoint.x *= -1
+                    outPoint.y *= 1
+                }
+            }
+            return outPoint
         }
     }
 }

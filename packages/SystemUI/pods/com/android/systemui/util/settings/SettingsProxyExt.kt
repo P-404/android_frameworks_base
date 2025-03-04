@@ -17,7 +17,6 @@
 
 package com.android.systemui.util.settings
 
-import android.annotation.SuppressLint
 import android.annotation.UserIdInt
 import android.database.ContentObserver
 import com.android.systemui.Flags
@@ -26,11 +25,10 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 
 /** Kotlin extension functions for [SettingsProxy]. */
-@SuppressLint("RegisterContentObserverSyncWarning")
-public object SettingsProxyExt {
+object SettingsProxyExt {
 
     /** Returns a flow of [Unit] that is invoked each time that content is updated. */
-    public fun UserSettingsProxy.observerFlow(
+    fun UserSettingsProxy.observerFlow(
         @UserIdInt userId: Int,
         vararg names: String,
     ): Flow<Unit> {
@@ -61,7 +59,9 @@ public object SettingsProxyExt {
     }
 
     /** Returns a flow of [Unit] that is invoked each time that content is updated. */
-    public fun SettingsProxy.observerFlow(vararg names: String): Flow<Unit> {
+    fun SettingsProxy.observerFlow(
+        vararg names: String,
+    ): Flow<Unit> {
         return conflatedCallbackFlow {
             val observer =
                 object : ContentObserver(null) {

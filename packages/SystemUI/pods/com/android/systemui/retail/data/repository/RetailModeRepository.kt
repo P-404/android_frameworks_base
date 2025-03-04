@@ -19,11 +19,11 @@ package com.android.systemui.retail.data.repository
 import kotlinx.coroutines.flow.StateFlow
 
 /** Repository to track if the device is in Retail mode */
-public interface RetailModeRepository {
+interface RetailModeRepository {
     /** Flow of whether the device is currently in retail mode. */
-    public val retailMode: StateFlow<Boolean>
+    val retailMode: StateFlow<Boolean>
 
     /** Last value of whether the device is in retail mode. */
-    public val inRetailMode: Boolean
+    val inRetailMode: Boolean
         get() = retailMode.value
 }

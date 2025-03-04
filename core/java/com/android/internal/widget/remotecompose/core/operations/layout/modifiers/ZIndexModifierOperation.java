@@ -147,7 +147,7 @@ public class ZIndexModifierOperation extends DecoratorModifierOperation {
     public void serialize(MapSerializer serializer) {
         serializer
                 .addTags(SerializeTags.MODIFIER)
-                .addType("ZIndexModifierOperation")
+                .add("type", "ZIndexModifierOperation")
                 .add("value", mValue);
     }
 }

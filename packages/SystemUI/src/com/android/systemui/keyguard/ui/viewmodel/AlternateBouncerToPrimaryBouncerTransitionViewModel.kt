@@ -101,7 +101,7 @@ constructor(
                 if (Flags.notificationShadeBlur()) {
                     transitionAnimation.immediatelyTransitionTo(blurConfig.maxBlurRadiusPx)
                 } else {
-                    transitionAnimation.immediatelyTransitionTo(blurConfig.minBlurRadiusPx)
+                    emptyFlow()
                 },
             flowWhenShadeIsNotExpanded =
                 transitionAnimation.sharedFlow(

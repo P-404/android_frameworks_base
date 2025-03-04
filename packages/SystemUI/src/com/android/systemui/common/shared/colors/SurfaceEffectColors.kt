@@ -16,27 +16,23 @@
 
 package com.android.systemui.common.shared.colors
 
-import android.content.Context
+import android.content.res.Resources
 
 object SurfaceEffectColors {
     @JvmStatic
-    fun surfaceEffect0(context: Context): Int {
-        return context.resources.getColor(
-            com.android.internal.R.color.surface_effect_0, context.theme)
+    fun surfaceEffect0(r: Resources): Int {
+        return r.getColor(com.android.internal.R.color.surface_effect_0)
     }
     @JvmStatic
-    fun surfaceEffect1(context: Context): Int {
-        return context.resources.getColor(
-            com.android.internal.R.color.surface_effect_1, context.theme)
+    fun surfaceEffect1(r: Resources): Int {
+        return r.getColor(com.android.internal.R.color.surface_effect_1)
     }
     @JvmStatic
-    fun surfaceEffect2(context: Context): Int {
-        return context.resources.getColor(
-            com.android.internal.R.color.surface_effect_2, context.theme)
+    fun surfaceEffect2(r: Resources): Int {
+        return r.getColor(com.android.internal.R.color.surface_effect_2)
     }
     @JvmStatic
-    fun surfaceEffect3(context: Context): Int {
-        return context.resources.getColor(
-            com.android.internal.R.color.surface_effect_3, context.theme)
+    fun surfaceEffect3(r: Resources): Int {
+        return r.getColor(com.android.internal.R.color.surface_effect_3)
     }
 }

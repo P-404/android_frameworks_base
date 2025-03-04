@@ -32,9 +32,9 @@ fun BluetoothDetailsContent(detailsContentViewModel: BluetoothDetailsContentView
             val view =
                 LayoutInflater.from(context)
                     .inflate(R.layout.bluetooth_tile_dialog, /* root= */ null)
-            detailsContentViewModel.bindDetailsView(view)
+            detailsContentViewModel.showDetailsContent(/* expandable= */ null, view)
             view
         },
-        onRelease = { detailsContentViewModel.unbindDetailsView() },
+        onRelease = { detailsContentViewModel.contentManager.releaseView() },
     )
 }

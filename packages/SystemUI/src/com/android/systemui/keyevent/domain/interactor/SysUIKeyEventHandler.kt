@@ -42,7 +42,7 @@ constructor(
 
         when (event.keyCode) {
             KeyEvent.KEYCODE_BACK -> {
-                if (!backActionInteractor.isBackCallbackRegistered() && event.handleAction()) {
+                if (event.handleAction()) {
                     backActionInteractor.onBackRequested()
                 }
                 return true
