@@ -78,6 +78,7 @@ public class AutoclickTypePanelTest {
 
     private @AutoclickType int mActiveClickType = AUTOCLICK_TYPE_LEFT_CLICK;
     private boolean mPaused;
+    private boolean mHovered;
 
     private final ClickPanelControllerInterface clickPanelController =
             new ClickPanelControllerInterface() {
@@ -89,6 +90,11 @@ public class AutoclickTypePanelTest {
                 @Override
                 public void toggleAutoclickPause(boolean paused) {
                     mPaused = paused;
+                }
+
+                @Override
+                public void onHoverChange(boolean hovered) {
+                    mHovered = hovered;
                 }
             };
 
@@ -195,11 +201,11 @@ public class AutoclickTypePanelTest {
     public void moveToNextCorner_positionButton_rotatesThroughAllPositions() {
         // Define all positions in sequence
         int[][] expectedPositions = {
-                {0, Gravity.END | Gravity.BOTTOM, /*x=*/ 15, /*y=*/ 90},
-                {1, Gravity.START | Gravity.BOTTOM, /*x=*/ 15, /*y=*/ 90},
-                {2, Gravity.START | Gravity.TOP, /*x=*/ 15, /*y=*/ 30},
-                {3, Gravity.END | Gravity.TOP, /*x=*/ 15, /*y=*/ 30},
-                {0, Gravity.END | Gravity.BOTTOM, /*x=*/ 15, /*y=*/ 90}
+                {CORNER_BOTTOM_RIGHT, Gravity.END | Gravity.BOTTOM, /*x=*/ 15, /*y=*/ 90},
+                {CORNER_BOTTOM_LEFT, Gravity.START | Gravity.BOTTOM, /*x=*/ 15, /*y=*/ 90},
+                {CORNER_TOP_LEFT, Gravity.START | Gravity.TOP, /*x=*/ 15, /*y=*/ 30},
+                {CORNER_TOP_RIGHT, Gravity.END | Gravity.TOP, /*x=*/ 15, /*y=*/ 30},
+                {CORNER_BOTTOM_RIGHT, Gravity.END | Gravity.BOTTOM, /*x=*/ 15, /*y=*/ 90}
         };
 
         // Check initial position
@@ -264,7 +270,7 @@ public class AutoclickTypePanelTest {
         int screenWidth = mTestableContext.getResources().getDisplayMetrics().widthPixels;
 
         // Verify initial corner is bottom-right.
-        assertThat(mAutoclickTypePanel.getCurrentCornerIndexForTesting())
+        assertThat(mAutoclickTypePanel.getCurrentCornerForTesting())
                 .isEqualTo(CORNER_BOTTOM_RIGHT);
 
         dispatchDragSequence(contentView,
@@ -273,7 +279,7 @@ public class AutoclickTypePanelTest {
 
         // Verify snapping to the right.
         assertThat(params.gravity).isEqualTo(Gravity.END | Gravity.TOP);
-        assertThat(mAutoclickTypePanel.getCurrentCornerIndexForTesting())
+        assertThat(mAutoclickTypePanel.getCurrentCornerForTesting())
                 .isEqualTo(CORNER_TOP_RIGHT);
     }
 
@@ -287,7 +293,7 @@ public class AutoclickTypePanelTest {
         int screenWidth = mTestableContext.getResources().getDisplayMetrics().widthPixels;
 
         // Verify initial corner is bottom-right.
-        assertThat(mAutoclickTypePanel.getCurrentCornerIndexForTesting())
+        assertThat(mAutoclickTypePanel.getCurrentCornerForTesting())
                 .isEqualTo(CORNER_BOTTOM_RIGHT);
 
         dispatchDragSequence(contentView,
@@ -296,7 +302,7 @@ public class AutoclickTypePanelTest {
 
         // Verify snapping to the left.
         assertThat(params.gravity).isEqualTo(Gravity.START | Gravity.TOP);
-        assertThat(mAutoclickTypePanel.getCurrentCornerIndexForTesting())
+        assertThat(mAutoclickTypePanel.getCurrentCornerForTesting())
                 .isEqualTo(CORNER_BOTTOM_LEFT);
     }
 
@@ -313,7 +319,7 @@ public class AutoclickTypePanelTest {
 
         // Verify panel is positioned at default bottom-right corner.
         WindowManager.LayoutParams params = panel.getLayoutParamsForTesting();
-        assertThat(panel.getCurrentCornerIndexForTesting()).isEqualTo(CORNER_BOTTOM_RIGHT);
+        assertThat(panel.getCurrentCornerForTesting()).isEqualTo(CORNER_BOTTOM_RIGHT);
         assertThat(params.gravity).isEqualTo(Gravity.END | Gravity.BOTTOM);
         assertThat(params.x).isEqualTo(15);  // Default edge margin.
         assertThat(params.y).isEqualTo(90);  // Default bottom offset.
@@ -347,7 +353,7 @@ public class AutoclickTypePanelTest {
         assertThat(params.gravity).isEqualTo(Gravity.START | Gravity.TOP);
         assertThat(params.x).isEqualTo(15);
         assertThat(params.y).isEqualTo(30);
-        assertThat(mAutoclickTypePanel.getCurrentCornerIndexForTesting()).isEqualTo(
+        assertThat(mAutoclickTypePanel.getCurrentCornerForTesting()).isEqualTo(
                 CORNER_TOP_LEFT);
     }
 
@@ -386,7 +392,7 @@ public class AutoclickTypePanelTest {
         assertThat(params.gravity).isEqualTo(Gravity.START | Gravity.TOP);
         assertThat(params.x).isEqualTo(15); // PANEL_EDGE_MARGIN
         assertThat(params.y).isEqualTo(panelLocation[1] + 10);
-        assertThat(mAutoclickTypePanel.getCurrentCornerIndexForTesting()).isEqualTo(
+        assertThat(mAutoclickTypePanel.getCurrentCornerForTesting()).isEqualTo(
                 CORNER_BOTTOM_LEFT);
     }
 
@@ -412,6 +418,33 @@ public class AutoclickTypePanelTest {
         upEvent.recycle();
     }
 
+    @Test
+    public void hovered_IsHovered() {
+        AutoclickLinearLayout mContext = mAutoclickTypePanel.getContentViewForTesting();
+
+        assertThat(mAutoclickTypePanel.isHovered()).isFalse();
+        mContext.onInterceptHoverEvent(getFakeMotionHoverMoveEvent());
+        assertThat(mAutoclickTypePanel.isHovered()).isTrue();
+    }
+
+    @Test
+    public void hovered_OnHoverChange_isHovered() {
+        AutoclickLinearLayout mContext = mAutoclickTypePanel.getContentViewForTesting();
+
+        mHovered = false;
+        mContext.onHoverChanged(true);
+        assertThat(mHovered).isTrue();
+    }
+
+    @Test
+    public void hovered_OnHoverChange_isNotHovered() {
+        AutoclickLinearLayout mContext = mAutoclickTypePanel.getContentViewForTesting();
+
+        mHovered = true;
+        mContext.onHoverChanged(false);
+        assertThat(mHovered).isFalse();
+    }
+
     private void verifyButtonHasSelectedStyle(@NonNull LinearLayout button) {
         GradientDrawable gradientDrawable = (GradientDrawable) button.getBackground();
         assertThat(gradientDrawable.getColor().getDefaultColor())
@@ -420,10 +453,20 @@ public class AutoclickTypePanelTest {
 
     private void verifyPanelPosition(int[] expectedPosition) {
         WindowManager.LayoutParams params = mAutoclickTypePanel.getLayoutParamsForTesting();
-        assertThat(mAutoclickTypePanel.getCurrentCornerIndexForTesting()).isEqualTo(
+        assertThat(mAutoclickTypePanel.getCurrentCornerForTesting()).isEqualTo(
                 expectedPosition[0]);
         assertThat(params.gravity).isEqualTo(expectedPosition[1]);
         assertThat(params.x).isEqualTo(expectedPosition[2]);
         assertThat(params.y).isEqualTo(expectedPosition[3]);
+    }
+
+    private MotionEvent getFakeMotionHoverMoveEvent() {
+        return MotionEvent.obtain(
+                /* downTime= */ 0,
+                /* eventTime= */ 0,
+                /* action= */ MotionEvent.ACTION_HOVER_MOVE,
+                /* x= */ 0,
+                /* y= */ 0,
+                /* metaState= */ 0);
     }
 }
