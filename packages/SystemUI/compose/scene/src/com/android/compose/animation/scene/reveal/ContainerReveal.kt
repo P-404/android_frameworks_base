@@ -20,7 +20,6 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.DeferredTargetAnimation
 import androidx.compose.animation.core.ExperimentalAnimatableApi
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.unit.Dp
@@ -103,14 +102,6 @@ fun TransitionBuilder.verticalContainerReveal(
     // The spring animating the alpha of the container.
     val alphaSpec = spring<Float>(stiffness = 1200f, dampingRatio = 0.99f)
 
-    // The spring animating the progress when releasing the finger.
-    swipeSpec =
-        spring(
-            stiffness = Spring.StiffnessMediumLow,
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            visibilityThreshold = 0.5f,
-        )
-
     // Size transformation.
     transformation(container) {
         VerticalContainerRevealSizeTransformation(
@@ -156,12 +147,7 @@ private class VerticalContainerRevealSizeTransformation(
         // implement HasOverscrollProperties if the transition is triggered and not gesture based.
         val idleSize = checkNotNull(element.targetSize(content))
         val userActionDistance = idleSize.height
-        val progress =
-            when ((transition as? TransitionState.DirectionProperties)?.bouncingContent) {
-                null -> transition.progressTo(content)
-                content -> 1f
-                else -> 0f
-            }
+        val progress = transition.progressTo(content)
         val distance = (progress * userActionDistance).fastCoerceAtLeast(0f)
         val threshold = distanceThreshold.toPx()
 
@@ -256,19 +242,7 @@ private class ContainerRevealAlphaTransformation(
 
     private fun targetAlpha(transition: TransitionState.Transition, content: ContentKey): Float {
         if (transition.isUserInputOngoing) {
-            if (transition !is TransitionState.DirectionProperties) {
-                error(
-                    "Unsupported transition driven by user input but that does not have " +
-                        "overscroll properties: $transition"
-                )
-            }
-
-            val bouncingContent = transition.bouncingContent
-            return if (bouncingContent != null) {
-                if (bouncingContent == content) 1f else 0f
-            } else {
-                if (transition.progressTo(content) > 0f) 1f else 0f
-            }
+            return if (transition.progressTo(content) > 0f) 1f else 0f
         }
 
         // The transition was committed (the user released their finger), so the alpha depends on

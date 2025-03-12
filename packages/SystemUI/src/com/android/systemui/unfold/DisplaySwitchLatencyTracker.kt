@@ -19,8 +19,11 @@ package com.android.systemui.unfold
 import android.content.Context
 import android.hardware.devicestate.DeviceStateManager
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import com.android.app.tracing.TraceUtils.traceAsync
 import com.android.app.tracing.instantForTrack
+import com.android.internal.util.LatencyTracker
+import com.android.internal.util.LatencyTracker.ACTION_SWITCH_DISPLAY_UNFOLD
 import com.android.systemui.CoreStartable
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
@@ -30,30 +33,40 @@ import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.power.domain.interactor.PowerInteractor
 import com.android.systemui.power.shared.model.ScreenPowerState
 import com.android.systemui.power.shared.model.WakeSleepReason
+import com.android.systemui.power.shared.model.WakefulnessModel
 import com.android.systemui.power.shared.model.WakefulnessState
 import com.android.systemui.shared.system.SysUiStatsLog
 import com.android.systemui.unfold.DisplaySwitchLatencyTracker.DisplaySwitchLatencyEvent
+import com.android.systemui.unfold.DisplaySwitchLatencyTracker.TrackingResult.CORRUPTED
+import com.android.systemui.unfold.DisplaySwitchLatencyTracker.TrackingResult.SUCCESS
+import com.android.systemui.unfold.DisplaySwitchLatencyTracker.TrackingResult.TIMED_OUT
 import com.android.systemui.unfold.dagger.UnfoldSingleThreadBg
+import com.android.systemui.unfold.data.repository.UnfoldTransitionStatus.TransitionStarted
 import com.android.systemui.unfold.domain.interactor.UnfoldTransitionInteractor
 import com.android.systemui.util.Compile
 import com.android.systemui.util.Utils.isDeviceFoldable
 import com.android.systemui.util.animation.data.repository.AnimationStatusRepository
+import com.android.systemui.util.kotlin.WithPrev
 import com.android.systemui.util.kotlin.pairwise
 import com.android.systemui.util.kotlin.race
 import com.android.systemui.util.time.SystemClock
 import com.android.systemui.util.time.measureTimeMillis
-import java.time.Duration
 import java.util.concurrent.Executor
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
-import com.android.app.tracing.coroutines.launchTraced as launch
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.timeout
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -74,62 +87,111 @@ constructor(
     @Application private val applicationScope: CoroutineScope,
     private val displaySwitchLatencyLogger: DisplaySwitchLatencyLogger,
     private val systemClock: SystemClock,
-    private val deviceStateManager: DeviceStateManager
+    private val deviceStateManager: DeviceStateManager,
+    private val latencyTracker: LatencyTracker,
 ) : CoreStartable {
 
     private val backgroundDispatcher = singleThreadBgExecutor.asCoroutineDispatcher()
     private val isAodEnabled: Boolean
         get() = keyguardInteractor.isAodAvailable.value
 
-    @OptIn(ExperimentalCoroutinesApi::class)
+    private val displaySwitchStarted =
+        deviceStateRepository.state.pairwise().filter {
+            // Start tracking only when the foldable device is
+            // folding(UNFOLDED/HALF_FOLDED -> FOLDED) or unfolding(FOLDED -> HALF_FOLD/UNFOLDED)
+            foldableDeviceState ->
+            foldableDeviceState.previousValue == DeviceState.FOLDED ||
+                foldableDeviceState.newValue == DeviceState.FOLDED
+        }
+
+    private var startOrEndEvent: Flow<Any> = merge(displaySwitchStarted, anyEndEventFlow())
+
+    private var isCoolingDown = false
+
     override fun start() {
         if (!isDeviceFoldable(context.resources, deviceStateManager)) {
             return
         }
         applicationScope.launch(context = backgroundDispatcher) {
-            deviceStateRepository.state
-                .pairwise()
-                .filter {
-                    // Start tracking only when the foldable device is
-                    // folding(UNFOLDED/HALF_FOLDED -> FOLDED) or
-                    // unfolding(FOLDED -> HALF_FOLD/UNFOLDED)
-                    foldableDeviceState ->
-                    foldableDeviceState.previousValue == DeviceState.FOLDED ||
-                        foldableDeviceState.newValue == DeviceState.FOLDED
+            displaySwitchStarted.collectLatest { (previousState, newState) ->
+                if (isCoolingDown) return@collectLatest
+                if (previousState == DeviceState.FOLDED) {
+                    latencyTracker.onActionStart(ACTION_SWITCH_DISPLAY_UNFOLD)
+                    instantForTrack(TAG) { "unfold latency tracking started" }
                 }
-                .flatMapLatest { foldableDeviceState ->
-                    flow {
-                        var displaySwitchLatencyEvent = DisplaySwitchLatencyEvent()
-                        val toFoldableDeviceState = foldableDeviceState.newValue.toStatsInt()
-                        displaySwitchLatencyEvent =
-                            displaySwitchLatencyEvent.withBeforeFields(
-                                foldableDeviceState.previousValue.toStatsInt()
-                            )
-
+                val event = DisplaySwitchLatencyEvent().withBeforeFields(previousState.toStatsInt())
+                try {
+                    withTimeout(SCREEN_EVENT_TIMEOUT) {
                         val displaySwitchTimeMs =
                             measureTimeMillis(systemClock) {
-                                try {
-                                    withTimeout(SCREEN_EVENT_TIMEOUT) {
-                                        traceAsync(TAG, "displaySwitch") {
-                                            waitForDisplaySwitch(toFoldableDeviceState)
-                                        }
-                                    }
-                                } catch (e: TimeoutCancellationException) {
-                                    Log.e(TAG, "Wait for display switch timed out")
+                                traceAsync(TAG, "displaySwitch") {
+                                    waitForDisplaySwitch(newState.toStatsInt())
                                 }
                             }
+                        if (previousState == DeviceState.FOLDED) {
+                            latencyTracker.onActionEnd(ACTION_SWITCH_DISPLAY_UNFOLD)
+                        }
+                        logDisplaySwitchEvent(event, newState, displaySwitchTimeMs)
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    instantForTrack(TAG) { "tracking timed out" }
+                    latencyTracker.onActionCancel(ACTION_SWITCH_DISPLAY_UNFOLD)
+                    logDisplaySwitchEvent(
+                        event = event,
+                        toFoldableDeviceState = newState,
+                        displaySwitchTimeMs = SCREEN_EVENT_TIMEOUT.inWholeMilliseconds,
+                        trackingResult = TIMED_OUT,
+                    )
+                } catch (e: CancellationException) {
+                    instantForTrack(TAG) { "new state interrupted, entering cool down" }
+                    latencyTracker.onActionCancel(ACTION_SWITCH_DISPLAY_UNFOLD)
+                    startCoolDown(event)
+                }
+            }
+        }
+    }
 
-                        displaySwitchLatencyEvent =
-                            displaySwitchLatencyEvent.withAfterFields(
-                                toFoldableDeviceState,
-                                displaySwitchTimeMs.toInt(),
-                                getCurrentState()
-                            )
-                        emit(displaySwitchLatencyEvent)
+    @OptIn(FlowPreview::class)
+    private fun startCoolDown(event: DisplaySwitchLatencyEvent) {
+        if (isCoolingDown) return
+        isCoolingDown = true
+        applicationScope.launch(context = backgroundDispatcher) {
+            val startTime = systemClock.elapsedRealtime()
+            var lastState: DeviceState? = null
+            try {
+                startOrEndEvent.timeout(COOL_DOWN_DURATION).collect {
+                    if (it is WithPrev<*, *>) {
+                        lastState = it.newValue as? DeviceState
                     }
                 }
-                .collect { displaySwitchLatencyLogger.log(it) }
+            } catch (e: TimeoutCancellationException) {
+                val totalCooldownTime = systemClock.elapsedRealtime() - startTime
+                logDisplaySwitchEvent(
+                    event = event,
+                    toFoldableDeviceState = lastState ?: DeviceState.UNKNOWN,
+                    displaySwitchTimeMs = totalCooldownTime,
+                    trackingResult = CORRUPTED,
+                )
+                instantForTrack(TAG) { "cool down finished, lasted $totalCooldownTime ms" }
+                isCoolingDown = false
+            }
         }
+    }
+
+    private fun logDisplaySwitchEvent(
+        event: DisplaySwitchLatencyEvent,
+        toFoldableDeviceState: DeviceState,
+        displaySwitchTimeMs: Long,
+        trackingResult: TrackingResult = SUCCESS,
+    ) {
+        displaySwitchLatencyLogger.log(
+            event.withAfterFields(
+                toFoldableDeviceState,
+                displaySwitchTimeMs,
+                getCurrentState(),
+                trackingResult,
+            )
+        )
     }
 
     private fun DeviceState.toStatsInt(): Int =
@@ -139,6 +201,13 @@ constructor(
             DeviceState.UNFOLDED -> FOLDABLE_DEVICE_STATE_OPEN
             DeviceState.CONCURRENT_DISPLAY -> FOLDABLE_DEVICE_STATE_FLIPPED
             else -> FOLDABLE_DEVICE_STATE_UNKNOWN
+        }
+
+    private fun TrackingResult.toStatsInt(): Int =
+        when (this) {
+            SUCCESS -> SysUiStatsLog.DISPLAY_SWITCH_LATENCY_TRACKED__TRACKING_RESULT__SUCCESS
+            CORRUPTED -> SysUiStatsLog.DISPLAY_SWITCH_LATENCY_TRACKED__TRACKING_RESULT__CORRUPTED
+            TIMED_OUT -> SysUiStatsLog.DISPLAY_SWITCH_LATENCY_TRACKED__TRACKING_RESULT__TIMED_OUT
         }
 
     private suspend fun waitForDisplaySwitch(toFoldableDeviceState: Int) {
@@ -154,24 +223,41 @@ constructor(
         }
     }
 
+    private fun anyEndEventFlow(): Flow<Any> {
+        val unfoldStatus =
+            unfoldTransitionInteractor.unfoldTransitionStatus.filter { it is TransitionStarted }
+        // dropping first emission as we're only interested in new emissions, not current state
+        val screenOn =
+            powerInteractor.screenPowerState.drop(1).filter { it == ScreenPowerState.SCREEN_ON }
+        val goToSleep =
+            powerInteractor.detailedWakefulness.drop(1).filter { sleepWithScreenOff(it) }
+        return merge(screenOn, goToSleep, unfoldStatus)
+    }
+
     private fun shouldWaitForTransitionStart(
         toFoldableDeviceState: Int,
-        isTransitionEnabled: Boolean
+        isTransitionEnabled: Boolean,
     ): Boolean = (toFoldableDeviceState != FOLDABLE_DEVICE_STATE_CLOSED && isTransitionEnabled)
 
     private suspend fun waitForScreenTurnedOn() {
         traceAsync(TAG, "waitForScreenTurnedOn()") {
-            powerInteractor.screenPowerState.filter { it == ScreenPowerState.SCREEN_ON }.first()
+            // dropping first as it's stateFlow and will always emit latest value but we're
+            // only interested in new states
+            powerInteractor.screenPowerState
+                .drop(1)
+                .filter { it == ScreenPowerState.SCREEN_ON }
+                .first()
         }
     }
 
     private suspend fun waitForGoToSleepWithScreenOff() {
         traceAsync(TAG, "waitForGoToSleepWithScreenOff()") {
-            powerInteractor.detailedWakefulness
-                .filter { it.internalWakefulnessState == WakefulnessState.ASLEEP && !isAodEnabled }
-                .first()
+            powerInteractor.detailedWakefulness.filter { sleepWithScreenOff(it) }.first()
         }
     }
+
+    private fun sleepWithScreenOff(model: WakefulnessModel) =
+        model.internalWakefulnessState == WakefulnessState.ASLEEP && !isAodEnabled
 
     private fun getCurrentState(): Int =
         when {
@@ -205,21 +291,24 @@ constructor(
     }
 
     private fun DisplaySwitchLatencyEvent.withAfterFields(
-        toFoldableDeviceState: Int,
-        displaySwitchTimeMs: Int,
-        toState: Int
+        toFoldableDeviceState: DeviceState,
+        displaySwitchTimeMs: Long,
+        toState: Int,
+        trackingResult: TrackingResult,
     ): DisplaySwitchLatencyEvent {
         log {
-            "toFoldableDeviceState=$toFoldableDeviceState, " +
+            "trackingResult=$trackingResult, " +
+                "toFoldableDeviceState=$toFoldableDeviceState, " +
                 "toState=$toState, " +
                 "latencyMs=$displaySwitchTimeMs"
         }
         instantForTrack(TAG) { "toFoldableDeviceState=$toFoldableDeviceState, toState=$toState" }
 
         return copy(
-            toFoldableDeviceState = toFoldableDeviceState,
-            latencyMs = displaySwitchTimeMs,
-            toState = toState
+            toFoldableDeviceState = toFoldableDeviceState.toStatsInt(),
+            latencyMs = displaySwitchTimeMs.toInt(),
+            toState = toState,
+            trackingResult = trackingResult.toStatsInt(),
         )
     }
 
@@ -252,14 +341,23 @@ constructor(
         val hallSensorToFirstHingeAngleChangeMs: Int = VALUE_UNKNOWN,
         val hallSensorToDeviceStateChangeMs: Int = VALUE_UNKNOWN,
         val onScreenTurningOnToOnDrawnMs: Int = VALUE_UNKNOWN,
-        val onDrawnToOnScreenTurnedOnMs: Int = VALUE_UNKNOWN
+        val onDrawnToOnScreenTurnedOnMs: Int = VALUE_UNKNOWN,
+        val trackingResult: Int =
+            SysUiStatsLog.DISPLAY_SWITCH_LATENCY_TRACKED__TRACKING_RESULT__UNKNOWN_RESULT,
     )
+
+    enum class TrackingResult {
+        SUCCESS,
+        CORRUPTED,
+        TIMED_OUT,
+    }
 
     companion object {
         private const val VALUE_UNKNOWN = -1
         private const val TAG = "DisplaySwitchLatency"
         private val DEBUG = Compile.IS_DEBUG && Log.isLoggable(TAG, Log.VERBOSE)
-        private val SCREEN_EVENT_TIMEOUT = Duration.ofMillis(15000).toMillis()
+        @VisibleForTesting val SCREEN_EVENT_TIMEOUT = 15.seconds
+        @VisibleForTesting val COOL_DOWN_DURATION = 2.seconds
 
         private const val FOLDABLE_DEVICE_STATE_UNKNOWN =
             SysUiStatsLog.DISPLAY_SWITCH_LATENCY_TRACKED__FROM_FOLDABLE_DEVICE_STATE__STATE_UNKNOWN

@@ -17,6 +17,7 @@
 package com.android.providers.settings;
 
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.app.ActivityManager;
 import android.app.IActivityManager;
 import android.app.backup.BackupRestoreEventLogger;
@@ -80,10 +81,12 @@ public class SettingsHelper {
     // Error messages for logging metrics.
     private static final String ERROR_REMOTE_EXCEPTION_SETTING_LOCALE_DATA =
         "remote_exception_setting_locale_data";
+    private static final String ERROR_FAILED_TO_RESTORE_SETTING = "failed_to_restore_setting";
 
     private Context mContext;
     private AudioManager mAudioManager;
     private TelephonyManager mTelephonyManager;
+    @Nullable private BackupRestoreEventLogger mBackupRestoreEventLogger;
 
     /**
      * A few settings elements are special in that a restore of those values needs to
@@ -204,6 +207,12 @@ public class SettingsHelper {
             table = sGlobalLookup;
         }
 
+        // Get datatype for B&R metrics logging.
+        String datatype = "";
+        if (areAgentMetricsEnabled()) {
+            datatype = SettingsBackupRestoreKeys.getKeyFromUri(destination);
+        }
+
         sendBroadcast = sBroadcastOnRestore.contains(name);
         sendBroadcastSystemUI = sBroadcastOnRestoreSystemUI.contains(name);
         sendBroadcastAccessibility = sBroadcastOnRestoreAccessibility.contains(name);
@@ -290,12 +299,19 @@ public class SettingsHelper {
             contentValues.put(Settings.NameValueTable.NAME, name);
             contentValues.put(Settings.NameValueTable.VALUE, value);
             cr.insert(destination, contentValues);
+            if (areAgentMetricsEnabled()) {
+                mBackupRestoreEventLogger.logItemsRestored(datatype, /* count= */ 1);
+            }
         } catch (Exception e) {
             // If we fail to apply the setting, by definition nothing happened
             sendBroadcast = false;
             sendBroadcastSystemUI = false;
             sendBroadcastAccessibility = false;
             Log.e(TAG, "Failed to restore setting name: " + name + " + value: " + value, e);
+            if (areAgentMetricsEnabled()) {
+                mBackupRestoreEventLogger.logItemsRestoreFailed(
+                    datatype, /* count= */ 1, ERROR_FAILED_TO_RESTORE_SETTING);
+            }
         } finally {
             // If this was an element of interest, send the "we just restored it"
             // broadcast with the historical value now that the new value has
@@ -741,11 +757,8 @@ public class SettingsHelper {
      *
      * @param data the comma separated BCP-47 language tags in bytes.
      * @param size the size of the data in bytes.
-     * @param backupRestoreEventLogger the logger to log the restore event.
-     * @param dataType the data type of the setting for logging purposes.
      */
-    /* package */ void setLocaleData(
-        byte[] data, int size, BackupRestoreEventLogger backupRestoreEventLogger, String dataType) {
+    /* package */ void setLocaleData(byte[] data, int size) {
         final Configuration conf = mContext.getResources().getConfiguration();
 
         // Replace "_" with "-" to deal with older backups.
@@ -772,15 +785,15 @@ public class SettingsHelper {
 
             am.updatePersistentConfigurationWithAttribution(config, mContext.getOpPackageName(),
                     mContext.getAttributionTag());
-            if (Flags.enableMetricsSettingsBackupAgents()) {
-                backupRestoreEventLogger
-                    .logItemsRestored(dataType, localeList.size());
+            if (areAgentMetricsEnabled()) {
+                mBackupRestoreEventLogger
+                    .logItemsRestored(SettingsBackupRestoreKeys.KEY_LOCALE, localeList.size());
             }
         } catch (RemoteException e) {
-            if (Flags.enableMetricsSettingsBackupAgents()) {
-                backupRestoreEventLogger
+            if (areAgentMetricsEnabled()) {
+                mBackupRestoreEventLogger
                     .logItemsRestoreFailed(
-                        dataType,
+                        SettingsBackupRestoreKeys.KEY_LOCALE,
                         localeList.size(),
                         ERROR_REMOTE_EXCEPTION_SETTING_LOCALE_DATA);
             }
@@ -794,5 +807,18 @@ public class SettingsHelper {
     void applyAudioSettings() {
         AudioManager am = new AudioManager(mContext);
         am.reloadAudioSettings();
+    }
+
+    /**
+     * Sets the backup restore event logger.
+     *
+     * @param backupRestoreEventLogger the logger to log B&R metrics.
+     */
+    void setBackupRestoreEventLogger(BackupRestoreEventLogger backupRestoreEventLogger) {
+        mBackupRestoreEventLogger = backupRestoreEventLogger;
+    }
+
+    private boolean areAgentMetricsEnabled() {
+        return Flags.enableMetricsSettingsBackupAgents() && mBackupRestoreEventLogger != null;
     }
 }

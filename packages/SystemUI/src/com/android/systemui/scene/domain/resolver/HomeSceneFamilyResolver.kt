@@ -14,8 +14,6 @@
  * limitations under the License.
  */
 
-@file:OptIn(ExperimentalCoroutinesApi::class)
-
 package com.android.systemui.scene.domain.resolver
 
 import com.android.compose.animation.scene.SceneKey
@@ -32,7 +30,6 @@ import dagger.Module
 import dagger.multibindings.IntoSet
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -85,8 +82,8 @@ constructor(
         isUnlocked: Boolean,
         isDreamingWithOverlay: Boolean,
         isAbleToDream: Boolean,
-    ): SceneKey =
-        when {
+    ): SceneKey {
+        return when {
             // Dream can run even if Keyguard is disabled, thus it has the highest priority here.
             isDreamingWithOverlay && isAbleToDream -> Scenes.Dream
             !isKeyguardEnabled -> Scenes.Gone
@@ -95,6 +92,7 @@ constructor(
             !isUnlocked -> Scenes.Lockscreen
             else -> Scenes.Gone
         }
+    }
 
     companion object {
         val homeScenes =

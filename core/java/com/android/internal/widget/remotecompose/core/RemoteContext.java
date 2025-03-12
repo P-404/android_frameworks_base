@@ -26,6 +26,7 @@ import com.android.internal.widget.remotecompose.core.operations.layout.Componen
 import com.android.internal.widget.remotecompose.core.operations.utilities.ArrayAccess;
 import com.android.internal.widget.remotecompose.core.operations.utilities.CollectionsAccess;
 import com.android.internal.widget.remotecompose.core.operations.utilities.DataMap;
+import com.android.internal.widget.remotecompose.core.operations.utilities.IntMap;
 
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -40,14 +41,14 @@ import java.time.ZoneOffset;
  * <p>We also contain a PaintContext, so that any operation can draw as needed.
  */
 public abstract class RemoteContext {
-    private static final int MAX_OP_COUNT = 100_000; // Maximum cmds per frame
+    private static final int MAX_OP_COUNT = 20_000; // Maximum cmds per frame
     protected @NonNull CoreDocument mDocument =
             new CoreDocument(); // todo: is this a valid way to initialize? bbade@
     public @NonNull RemoteComposeState mRemoteComposeState =
             new RemoteComposeState(); // todo, is this a valid use of RemoteComposeState -- bbade@
-    long mStart = System.nanoTime(); // todo This should be set at a hi level
+
     @Nullable protected PaintContext mPaintContext = null;
-    protected float mDensity = 2.75f;
+    protected float mDensity = Float.NaN;
 
     @NonNull ContextMode mMode = ContextMode.UNSET;
 
@@ -71,8 +72,13 @@ public abstract class RemoteContext {
         return mDensity;
     }
 
+    /**
+     * Set the density of the document
+     *
+     * @param density
+     */
     public void setDensity(float density) {
-        if (density > 0) {
+        if (!Float.isNaN(density) && density > 0) {
             mDensity = density;
         }
     }
@@ -142,7 +148,6 @@ public abstract class RemoteContext {
      * @return a monotonic time in seconds (arbitrary zero point)
      */
     public float getAnimationTime() {
-        mAnimationTime = (System.nanoTime() - mStart) * 1E-9f; // Eliminate
         return mAnimationTime;
     }
 
@@ -230,19 +235,61 @@ public abstract class RemoteContext {
      */
     public abstract void addCollection(int id, @NonNull ArrayAccess collection);
 
+    /**
+     * put DataMap under an id
+     *
+     * @param id the id of the DataMap
+     * @param map the DataMap
+     */
     public abstract void putDataMap(int id, @NonNull DataMap map);
 
+    /**
+     * Get a DataMap given an id
+     *
+     * @param id the id of the DataMap
+     * @return the DataMap
+     */
     public abstract @Nullable DataMap getDataMap(int id);
 
+    /**
+     * Run an action
+     *
+     * @param id the id of the action
+     * @param metadata the metadata of the action
+     */
     public abstract void runAction(int id, @NonNull String metadata);
 
     // TODO: we might add an interface to group all valid parameter types
+
+    /**
+     * Run an action with a named parameter
+     *
+     * @param textId the text id of the action
+     * @param value the value of the parameter
+     */
     public abstract void runNamedAction(int textId, Object value);
 
+    /**
+     * Put an object under an id
+     *
+     * @param mId the id of the object
+     * @param command the object
+     */
     public abstract void putObject(int mId, @NonNull Object command);
 
+    /**
+     * Get an object given an id
+     *
+     * @param mId the id of the object
+     * @return the object
+     */
     public abstract @Nullable Object getObject(int mId);
 
+    /**
+     * Add a touch listener to the context
+     *
+     * @param touchExpression the touch expression
+     */
     public void addTouchListener(TouchListener touchExpression) {}
 
     /**
@@ -337,19 +384,32 @@ public abstract class RemoteContext {
     // Operations
     ///////////////////////////////////////////////////////////////////////////////////////////////
 
+    /**
+     * Set the main information about a document
+     *
+     * @param majorVersion major version of the document protocol used
+     * @param minorVersion minor version of the document protocol used
+     * @param patchVersion patch version of the document protocol used
+     * @param width original width of the document when created
+     * @param height original height of the document when created
+     * @param capabilities bitmask of capabilities used in the document (TBD)
+     * @param properties properties of the document (TBD)
+     */
     public void header(
             int majorVersion,
             int minorVersion,
             int patchVersion,
             int width,
             int height,
-            long capabilities) {
+            long capabilities,
+            IntMap<Object> properties) {
         mRemoteComposeState.setWindowWidth(width);
         mRemoteComposeState.setWindowHeight(height);
         mDocument.setVersion(majorVersion, minorVersion, patchVersion);
         mDocument.setWidth(width);
         mDocument.setHeight(height);
         mDocument.setRequiredCapabilities(capabilities);
+        mDocument.setProperties(properties);
     }
 
     /**
@@ -552,6 +612,15 @@ public abstract class RemoteContext {
     /** Defines when the last build was made */
     public static final int ID_API_LEVEL = 28;
 
+    /** Defines when the TOUCH EVENT HAPPENED */
+    public static final int ID_TOUCH_EVENT_TIME = 29;
+
+    /** Animation time in seconds */
+    public static final int ID_ANIMATION_TIME = 30;
+
+    /** The delta between current and last Frame */
+    public static final int ID_ANIMATION_DELTA_TIME = 31;
+
     public static final float FLOAT_DENSITY = Utils.asNan(ID_DENSITY);
 
     /** CONTINUOUS_SEC is seconds from midnight looping every hour 0-3600 */
@@ -595,6 +664,15 @@ public abstract class RemoteContext {
     /** TOUCH_VEL_Y is the x velocity of the touch */
     public static final float FLOAT_TOUCH_VEL_Y = Utils.asNan(ID_TOUCH_VEL_Y);
 
+    /** TOUCH_EVENT_TIME the time of the touch */
+    public static final float FLOAT_TOUCH_EVENT_TIME = Utils.asNan(ID_TOUCH_EVENT_TIME);
+
+    /** Animation time in seconds */
+    public static final float FLOAT_ANIMATION_TIME = Utils.asNan(ID_ANIMATION_TIME);
+
+    /** Animation time in seconds */
+    public static final float FLOAT_ANIMATION_DELTA_TIME = Utils.asNan(ID_ANIMATION_DELTA_TIME);
+
     /** X acceleration sensor value in M/s^2 */
     public static final float FLOAT_ACCELERATION_X = Utils.asNan(ID_ACCELERATION_X);
 
@@ -631,11 +709,24 @@ public abstract class RemoteContext {
     ///////////////////////////////////////////////////////////////////////////////////////////////
     // Click handling
     ///////////////////////////////////////////////////////////////////////////////////////////////
+
+    /**
+     * Is this a time id float
+     *
+     * @param fl the floatId to test
+     * @return true if it is a time id
+     */
     public static boolean isTime(float fl) {
         int value = Utils.idFromNan(fl);
         return value >= ID_CONTINUOUS_SEC && value <= ID_DAY_OF_MONTH;
     }
 
+    /**
+     * get the time from a float id that indicates a type of time
+     *
+     * @param fl id of the type of time information requested
+     * @return various time information such as seconds or min
+     */
     public static float getTime(float fl) {
         LocalDateTime dateTime =
                 LocalDateTime.now(ZoneId.systemDefault()); // TODO, pass in a timezone explicitly?
@@ -679,6 +770,17 @@ public abstract class RemoteContext {
         return fl;
     }
 
+    /**
+     * Add a click area to the doc
+     *
+     * @param id the id of the click area
+     * @param contentDescription the content description of the click area
+     * @param left the left bounds of the click area
+     * @param top the top bounds of the click area
+     * @param right the right bounds of the click area
+     * @param bottom the
+     * @param metadataId the id of the metadata string
+     */
     public abstract void addClickArea(
             int id,
             int contentDescription,
@@ -705,5 +807,10 @@ public abstract class RemoteContext {
         int count = mOpCount;
         mOpCount = 0;
         return count;
+    }
+
+    /** Explicitly clear the operation counter */
+    public void clearLastOpCount() {
+        mOpCount = 0;
     }
 }

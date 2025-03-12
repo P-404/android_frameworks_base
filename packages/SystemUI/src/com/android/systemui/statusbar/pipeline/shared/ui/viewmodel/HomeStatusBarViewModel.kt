@@ -16,9 +16,12 @@
 
 package com.android.systemui.statusbar.pipeline.shared.ui.viewmodel
 
+import android.annotation.ColorInt
+import android.graphics.Rect
 import android.view.View
-import com.android.systemui.dagger.SysUISingleton
-import com.android.systemui.dagger.qualifiers.Application
+import androidx.compose.runtime.getValue
+import com.android.app.tracing.coroutines.launchTraced as launch
+import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
 import com.android.systemui.keyguard.shared.model.Edge
@@ -27,34 +30,62 @@ import com.android.systemui.keyguard.shared.model.KeyguardState.GONE
 import com.android.systemui.keyguard.shared.model.KeyguardState.LOCKSCREEN
 import com.android.systemui.keyguard.shared.model.KeyguardState.OCCLUDED
 import com.android.systemui.keyguard.shared.model.TransitionState
+import com.android.systemui.lifecycle.Activatable
+import com.android.systemui.lifecycle.ExclusiveActivatable
+import com.android.systemui.lifecycle.Hydrator
+import com.android.systemui.log.table.TableLogBufferFactory
+import com.android.systemui.log.table.logDiffsForTable
+import com.android.systemui.plugins.DarkIconDispatcher
 import com.android.systemui.scene.domain.interactor.SceneContainerOcclusionInteractor
 import com.android.systemui.scene.domain.interactor.SceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
+import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
+import com.android.systemui.statusbar.chips.mediaprojection.domain.model.MediaProjectionStopDialogModel
 import com.android.systemui.statusbar.chips.notification.shared.StatusBarNotifChips
+import com.android.systemui.statusbar.chips.sharetoapp.ui.viewmodel.ShareToAppChipViewModel
 import com.android.systemui.statusbar.chips.ui.model.MultipleOngoingActivityChipsModel
+import com.android.systemui.statusbar.chips.ui.model.MultipleOngoingActivityChipsModelLegacy
 import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel
 import com.android.systemui.statusbar.chips.ui.viewmodel.OngoingActivityChipsViewModel
 import com.android.systemui.statusbar.events.domain.interactor.SystemStatusEventAnimationInteractor
-import com.android.systemui.statusbar.events.shared.model.SystemEventAnimationState
 import com.android.systemui.statusbar.events.shared.model.SystemEventAnimationState.Idle
+import com.android.systemui.statusbar.featurepods.popups.StatusBarPopupChips
+import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupChipModel
+import com.android.systemui.statusbar.featurepods.popups.ui.viewmodel.StatusBarPopupChipsViewModel
+import com.android.systemui.statusbar.headsup.shared.StatusBarNoHunBehavior
+import com.android.systemui.statusbar.layout.ui.viewmodel.StatusBarContentInsetsViewModelStore
 import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
 import com.android.systemui.statusbar.notification.domain.interactor.HeadsUpNotificationInteractor
 import com.android.systemui.statusbar.notification.headsup.PinnedStatus
 import com.android.systemui.statusbar.notification.shared.NotificationsLiveDataStoreRefactor
+import com.android.systemui.statusbar.phone.domain.interactor.DarkIconInteractor
+import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
 import com.android.systemui.statusbar.phone.domain.interactor.LightsOutInteractor
-import com.android.systemui.statusbar.pipeline.shared.domain.interactor.CollapsedStatusBarInteractor
-import com.android.systemui.statusbar.pipeline.shared.ui.viewmodel.HomeStatusBarViewModel.VisibilityModel
-import javax.inject.Inject
+import com.android.systemui.statusbar.phone.ongoingcall.StatusBarChipsModernization
+import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
+import com.android.systemui.statusbar.pipeline.shared.domain.interactor.HomeStatusBarIconBlockListInteractor
+import com.android.systemui.statusbar.pipeline.shared.domain.interactor.HomeStatusBarInteractor
+import com.android.systemui.statusbar.pipeline.shared.ui.model.SystemInfoCombinedVisibilityModel
+import com.android.systemui.statusbar.pipeline.shared.ui.model.VisibilityModel
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
@@ -68,7 +99,10 @@ import kotlinx.coroutines.flow.stateIn
  * [StatusBarHideIconsForBouncerManager]. We should move those pieces of logic to this class instead
  * so that it's all in one place and easily testable outside of the fragment.
  */
-interface HomeStatusBarViewModel {
+interface HomeStatusBarViewModel : Activatable {
+    /** Factory to create the view model for the battery icon */
+    val batteryViewModelFactory: BatteryViewModel.Factory
+
     /**
      * True if the device is currently transitioning from lockscreen to occluded and false
      * otherwise.
@@ -79,16 +113,32 @@ interface HomeStatusBarViewModel {
     val transitionFromLockscreenToDreamStartedEvent: Flow<Unit>
 
     /**
+     * The current media projection stop dialog to be shown, or
+     * `MediaProjectionStopDialogModel.Hidden` if no dialog is visible.
+     */
+    val mediaProjectionStopDialogDueToCallEndedState: StateFlow<MediaProjectionStopDialogModel>
+
+    /**
      * The ongoing activity chip that should be primarily shown on the left-hand side of the status
      * bar. If there are multiple ongoing activity chips, this one should take priority.
      */
     val primaryOngoingActivityChip: StateFlow<OngoingActivityChipModel>
 
+    /** All supported activity chips, whether they are currently active or not. */
+    val ongoingActivityChips: StateFlow<MultipleOngoingActivityChipsModel>
+
     /**
      * The multiple ongoing activity chips that should be shown on the left-hand side of the status
      * bar.
      */
-    val ongoingActivityChips: StateFlow<MultipleOngoingActivityChipsModel>
+    @Deprecated("Since StatusBarChipsModernization, use the new ongoingActivityChips")
+    val ongoingActivityChipsLegacy: StateFlow<MultipleOngoingActivityChipsModelLegacy>
+
+    /** View model for the carrier name that may show in the status bar based on carrier config */
+    val operatorNameViewModel: StatusBarOperatorNameViewModel
+
+    /** The popup chips that should be shown on the right-hand side of the status bar. */
+    val popupChips: List<PopupChipModel.Shown>
 
     /**
      * True if the current scene can show the home status bar (aka this status bar), and false if
@@ -99,14 +149,26 @@ interface HomeStatusBarViewModel {
      */
     val isHomeStatusBarAllowedByScene: StateFlow<Boolean>
 
+    /** True if the home status bar is showing, and there is no HUN happening */
+    val canShowOngoingActivityChips: Flow<Boolean>
+
+    /** True if the operator name view is not hidden due to HUN or other visibility state */
+    val shouldShowOperatorNameView: Flow<Boolean>
     val isClockVisible: Flow<VisibilityModel>
     val isNotificationIconContainerVisible: Flow<VisibilityModel>
+
     /**
      * Pair of (system info visibility, event animation state). The animation state can be used to
      * respond to the system event chip animations. In all cases, system info visibility correctly
      * models the View.visibility for the system info area
      */
     val systemInfoCombinedVis: StateFlow<SystemInfoCombinedVisibilityModel>
+
+    /** Which icons to block from the home status bar */
+    val iconBlockList: Flow<List<String>>
+
+    /** This status bar's current content area for the given rotation in absolute bounds. */
+    val contentArea: Flow<Rect>
 
     /**
      * Apps can request a low profile mode [android.view.View.SYSTEM_UI_FLAG_LOW_PROFILE] where
@@ -117,80 +179,152 @@ interface HomeStatusBarViewModel {
      * whether there are notifications when the device is in
      * [android.view.View.SYSTEM_UI_FLAG_LOW_PROFILE].
      */
-    fun areNotificationsLightsOut(displayId: Int): Flow<Boolean>
+    val areNotificationsLightsOut: Flow<Boolean>
 
-    /** Models the current visibility for a specific child view of status bar. */
-    data class VisibilityModel(
-        @View.Visibility val visibility: Int,
-        /** True if a visibility change should be animated. */
-        val shouldAnimateChange: Boolean,
-    )
+    /**
+     * A flow of [StatusBarTintColor], a functional interface that will allow a view to calculate
+     * its correct tint depending on location
+     */
+    val areaTint: Flow<StatusBarTintColor>
 
-    /** The combined visibility + animation state for the system info status bar area */
-    data class SystemInfoCombinedVisibilityModel(
-        val baseVisibility: VisibilityModel,
-        val animationState: SystemEventAnimationState,
-    )
+    /** [IsAreaDark] applicable for this status bar's display and content area */
+    val areaDark: IsAreaDark
+
+    /** Interface for the assisted factory, to allow for providing a fake in tests */
+    interface HomeStatusBarViewModelFactory {
+        fun create(displayId: Int): HomeStatusBarViewModel
+    }
 }
 
-@SysUISingleton
 class HomeStatusBarViewModelImpl
-@Inject
+@AssistedInject
 constructor(
-    collapsedStatusBarInteractor: CollapsedStatusBarInteractor,
-    private val lightsOutInteractor: LightsOutInteractor,
-    private val notificationsInteractor: ActiveNotificationsInteractor,
+    @Assisted thisDisplayId: Int,
+    override val batteryViewModelFactory: BatteryViewModel.Factory,
+    tableLoggerFactory: TableLogBufferFactory,
+    homeStatusBarInteractor: HomeStatusBarInteractor,
+    homeStatusBarIconBlockListInteractor: HomeStatusBarIconBlockListInteractor,
+    lightsOutInteractor: LightsOutInteractor,
+    notificationsInteractor: ActiveNotificationsInteractor,
+    darkIconInteractor: DarkIconInteractor,
     headsUpNotificationInteractor: HeadsUpNotificationInteractor,
     keyguardTransitionInteractor: KeyguardTransitionInteractor,
     keyguardInteractor: KeyguardInteractor,
+    override val operatorNameViewModel: StatusBarOperatorNameViewModel,
     sceneInteractor: SceneInteractor,
     sceneContainerOcclusionInteractor: SceneContainerOcclusionInteractor,
     shadeInteractor: ShadeInteractor,
+    shareToAppChipViewModel: ShareToAppChipViewModel,
     ongoingActivityChipsViewModel: OngoingActivityChipsViewModel,
+    statusBarPopupChipsViewModelFactory: StatusBarPopupChipsViewModel.Factory,
     animations: SystemStatusEventAnimationInteractor,
-    @Application coroutineScope: CoroutineScope,
-) : HomeStatusBarViewModel {
+    statusBarContentInsetsViewModelStore: StatusBarContentInsetsViewModelStore,
+    @Background bgScope: CoroutineScope,
+    @Background bgDispatcher: CoroutineDispatcher,
+) : HomeStatusBarViewModel, ExclusiveActivatable() {
+
+    private val hydrator = Hydrator(traceName = "HomeStatusBarViewModel.hydrator")
+
+    val tableLogger = tableLoggerFactory.getOrCreate(tableLogBufferName(thisDisplayId), 200)
+
+    private val statusBarPopupChips by lazy { statusBarPopupChipsViewModelFactory.create() }
+
     override val isTransitioningFromLockscreenToOccluded: StateFlow<Boolean> =
         keyguardTransitionInteractor
             .isInTransition(Edge.create(from = LOCKSCREEN, to = OCCLUDED))
-            .stateIn(coroutineScope, SharingStarted.WhileSubscribed(), initialValue = false)
+            .distinctUntilChanged()
+            .logDiffsForTable(
+                tableLogBuffer = tableLogger,
+                columnName = COL_LOCK_TO_OCCLUDED,
+                initialValue = false,
+            )
+            .stateIn(bgScope, SharingStarted.WhileSubscribed(), initialValue = false)
 
     override val transitionFromLockscreenToDreamStartedEvent: Flow<Unit> =
         keyguardTransitionInteractor
             .transition(Edge.create(from = LOCKSCREEN, to = DREAMING))
             .filter { it.transitionState == TransitionState.STARTED }
             .map {}
+            .flowOn(bgDispatcher)
+
+    override val mediaProjectionStopDialogDueToCallEndedState =
+        shareToAppChipViewModel.stopDialogToShow
 
     override val primaryOngoingActivityChip = ongoingActivityChipsViewModel.primaryChip
 
     override val ongoingActivityChips = ongoingActivityChipsViewModel.chips
 
+    override val ongoingActivityChipsLegacy = ongoingActivityChipsViewModel.chipsLegacy
+
+    override val popupChips
+        get() = statusBarPopupChips.shownPopupChips
+
     override val isHomeStatusBarAllowedByScene: StateFlow<Boolean> =
         combine(
                 sceneInteractor.currentScene,
+                sceneInteractor.currentOverlays,
                 sceneContainerOcclusionInteractor.invisibleDueToOcclusion,
-            ) { currentScene, isOccluded ->
+            ) { currentScene, currentOverlays, isOccluded ->
                 // All scenes have their own status bars, so we should only show the home status bar
-                // if we're not in a scene. The one exception: If the scene is occluded, then the
-                // occluding app needs to show the status bar. (Fullscreen apps actually won't show
-                // the status bar but that's handled with the rest of our fullscreen app logic,
-                // which lives elsewhere.)
-                currentScene == Scenes.Gone || isOccluded
+                // if we're not in a scene. There are two exceptions:
+                // 1) The shade (notifications or quick settings) is shown, because it has its own
+                // status-bar-like header.
+                // 2) If the scene is occluded, then the occluding app needs to show the status bar.
+                // (Fullscreen apps actually won't show the status bar but that's handled with the
+                // rest of our fullscreen app logic, which lives elsewhere.)
+                (currentScene == Scenes.Gone &&
+                    Overlays.NotificationsShade !in currentOverlays &&
+                    Overlays.QuickSettingsShade !in currentOverlays) || isOccluded
             }
-            .stateIn(coroutineScope, SharingStarted.WhileSubscribed(), initialValue = false)
+            .distinctUntilChanged()
+            .logDiffsForTable(
+                tableLogBuffer = tableLogger,
+                columnName = COL_ALLOWED_BY_SCENE,
+                initialValue = false,
+            )
+            .stateIn(bgScope, SharingStarted.WhileSubscribed(), initialValue = false)
 
-    override fun areNotificationsLightsOut(displayId: Int): Flow<Boolean> =
+    override val areNotificationsLightsOut: Flow<Boolean> =
         if (NotificationsLiveDataStoreRefactor.isUnexpectedlyInLegacyMode()) {
-            emptyFlow()
-        } else {
-            combine(
-                    notificationsInteractor.areAnyNotificationsPresent,
-                    lightsOutInteractor.isLowProfile(displayId),
-                ) { hasNotifications, isLowProfile ->
-                    hasNotifications && isLowProfile
+                emptyFlow()
+            } else {
+                combine(
+                        notificationsInteractor.areAnyNotificationsPresent,
+                        lightsOutInteractor.isLowProfile(thisDisplayId) ?: flowOf(false),
+                    ) { hasNotifications, isLowProfile ->
+                        hasNotifications && isLowProfile
+                    }
+                    .distinctUntilChanged()
+            }
+            .logDiffsForTable(
+                tableLogBuffer = tableLogger,
+                columnName = COL_NOTIF_LIGHTS_OUT,
+                initialValue = false,
+            )
+            .flowOn(bgDispatcher)
+
+    override val areaTint: Flow<StatusBarTintColor> =
+        darkIconInteractor
+            .darkState(thisDisplayId)
+            .map { (areas: Collection<Rect>, tint: Int) ->
+                StatusBarTintColor { viewBounds: Rect ->
+                    if (DarkIconDispatcher.isInAreas(areas, viewBounds)) {
+                        tint
+                    } else {
+                        DarkIconDispatcher.DEFAULT_ICON_TINT
+                    }
                 }
-                .distinctUntilChanged()
-        }
+            }
+            .conflate()
+            .distinctUntilChanged()
+            .flowOn(bgDispatcher)
+
+    override val areaDark: IsAreaDark by
+        hydrator.hydratedStateOf(
+            traceName = "areaDark",
+            initialValue = IsAreaDark { true },
+            source = darkIconInteractor.isAreaDark(thisDisplayId),
+        )
 
     /**
      * True if the current SysUI state can show the home status bar (aka this status bar), and false
@@ -213,65 +347,135 @@ constructor(
         }
 
     private val shouldHomeStatusBarBeVisible =
-        combine(isHomeStatusBarAllowed, keyguardInteractor.isSecureCameraActive) {
-            isHomeStatusBarAllowed,
-            isSecureCameraActive ->
-            // When launching the camera over the lockscreen, the status icons would typically
-            // become visible momentarily before animating out, since we're not yet aware that the
-            // launching camera activity is fullscreen. Even once the activity finishes launching,
-            // it takes a short time before WM decides that the top app wants to hide the icons and
-            // tells us to hide them.
-            // To ensure that this high-visibility animation is smooth, keep the icons hidden during
-            // a camera launch. See b/257292822.
-            isHomeStatusBarAllowed && !isSecureCameraActive
-        }
+        combine(
+                isHomeStatusBarAllowed,
+                keyguardInteractor.isSecureCameraActive,
+                headsUpNotificationInteractor.statusBarHeadsUpStatus,
+            ) { isHomeStatusBarAllowed, isSecureCameraActive, headsUpState ->
+                // When launching the camera over the lockscreen, the status icons would typically
+                // become visible momentarily before animating out, since we're not yet aware that
+                // the launching camera activity is fullscreen. Even once the activity finishes
+                // launching, it takes a short time before WM decides that the top app wants to hide
+                // the icons and tells us to hide them. To ensure that this high-visibility
+                // animation is smooth, keep the icons hidden during a camera launch. See
+                // b/257292822.
+                headsUpState.isPinned || (isHomeStatusBarAllowed && !isSecureCameraActive)
+            }
+            .distinctUntilChanged()
+            .logDiffsForTable(
+                tableLogBuffer = tableLogger,
+                columnName = COL_VISIBLE,
+                initialValue = false,
+            )
+            .flowOn(bgDispatcher)
 
     private val isAnyChipVisible =
-        if (StatusBarNotifChips.isEnabled) {
-            ongoingActivityChips.map { it.primary is OngoingActivityChipModel.Shown }
+        if (StatusBarChipsModernization.isEnabled) {
+            ongoingActivityChips.map { it.active.any { chip -> !chip.isHidden } }
+        } else if (StatusBarNotifChips.isEnabled) {
+            ongoingActivityChipsLegacy.map { it.primary is OngoingActivityChipModel.Active }
         } else {
-            primaryOngoingActivityChip.map { it is OngoingActivityChipModel.Shown }
+            primaryOngoingActivityChip.map { it is OngoingActivityChipModel.Active }
+        }
+
+    /**
+     * True if we need to hide the usual start side content in order to show the heads up
+     * notification info.
+     */
+    private val hideStartSideContentForHeadsUp: Flow<Boolean> =
+        if (StatusBarNoHunBehavior.isEnabled) {
+            flowOf(false)
+        } else {
+            headsUpNotificationInteractor.statusBarHeadsUpStatus.map {
+                it == PinnedStatus.PinnedBySystem
+            }
+        }
+
+    override val shouldShowOperatorNameView: Flow<Boolean> =
+        combine(
+                shouldHomeStatusBarBeVisible,
+                hideStartSideContentForHeadsUp,
+                homeStatusBarInteractor.visibilityViaDisableFlags,
+                homeStatusBarInteractor.shouldShowOperatorName,
+            ) {
+                shouldStatusBarBeVisible,
+                hideStartSideContentForHeadsUp,
+                visibilityViaDisableFlags,
+                shouldShowOperator ->
+                shouldStatusBarBeVisible &&
+                    !hideStartSideContentForHeadsUp &&
+                    visibilityViaDisableFlags.isSystemInfoAllowed &&
+                    shouldShowOperator
+            }
+            .distinctUntilChanged()
+            .logDiffsForTable(
+                tableLogBuffer = tableLogger,
+                columnName = COL_SHOW_OPERATOR_NAME,
+                initialValue = false,
+            )
+            .flowOn(bgDispatcher)
+
+    override val canShowOngoingActivityChips: Flow<Boolean> =
+        combine(
+            isHomeStatusBarAllowed,
+            keyguardInteractor.isSecureCameraActive,
+            headsUpNotificationInteractor.statusBarHeadsUpStatus,
+        ) { isHomeStatusBarAllowed, isSecureCameraActive, headsUpState ->
+            isHomeStatusBarAllowed && !isSecureCameraActive && !headsUpState.isPinned
         }
 
     override val isClockVisible: Flow<VisibilityModel> =
         combine(
-            shouldHomeStatusBarBeVisible,
-            headsUpNotificationInteractor.statusBarHeadsUpState,
-            collapsedStatusBarInteractor.visibilityViaDisableFlags,
-        ) { shouldStatusBarBeVisible, headsUpState, visibilityViaDisableFlags ->
-            val hideClockForHeadsUp = headsUpState == PinnedStatus.PinnedBySystem
-            val showClock =
-                shouldStatusBarBeVisible &&
-                    visibilityViaDisableFlags.isClockAllowed &&
-                    !hideClockForHeadsUp
-            // Always use View.INVISIBLE here, so that animations work
-            VisibilityModel(showClock.toVisibleOrInvisible(), visibilityViaDisableFlags.animate)
-        }
+                shouldHomeStatusBarBeVisible,
+                hideStartSideContentForHeadsUp,
+                homeStatusBarInteractor.visibilityViaDisableFlags,
+            ) { shouldStatusBarBeVisible, hideStartSideContentForHeadsUp, visibilityViaDisableFlags
+                ->
+                val showClock =
+                    shouldStatusBarBeVisible &&
+                        visibilityViaDisableFlags.isClockAllowed &&
+                        !hideStartSideContentForHeadsUp
+                // Always use View.INVISIBLE here, so that animations work
+                VisibilityModel(showClock.toVisibleOrInvisible(), visibilityViaDisableFlags.animate)
+            }
+            .distinctUntilChanged()
+            .logDiffsForTable(
+                tableLogBuffer = tableLogger,
+                columnPrefix = COL_PREFIX_CLOCK,
+                initialValue = VisibilityModel(false.toVisibleOrInvisible(), false),
+            )
+            .flowOn(bgDispatcher)
 
     override val isNotificationIconContainerVisible: Flow<VisibilityModel> =
         combine(
-            shouldHomeStatusBarBeVisible,
-            isAnyChipVisible,
-            collapsedStatusBarInteractor.visibilityViaDisableFlags,
-        ) { shouldStatusBarBeVisible, anyChipVisible, visibilityViaDisableFlags ->
-            val showNotificationIconContainer =
-                if (anyChipVisible) {
-                    false
-                } else {
-                    shouldStatusBarBeVisible &&
-                        visibilityViaDisableFlags.areNotificationIconsAllowed
-                }
-            VisibilityModel(
-                showNotificationIconContainer.toVisibleOrGone(),
-                visibilityViaDisableFlags.animate,
+                shouldHomeStatusBarBeVisible,
+                isAnyChipVisible,
+                homeStatusBarInteractor.visibilityViaDisableFlags,
+            ) { shouldStatusBarBeVisible, anyChipVisible, visibilityViaDisableFlags ->
+                val showNotificationIconContainer =
+                    if (anyChipVisible) {
+                        false
+                    } else {
+                        shouldStatusBarBeVisible &&
+                            visibilityViaDisableFlags.areNotificationIconsAllowed
+                    }
+                VisibilityModel(
+                    showNotificationIconContainer.toVisibleOrGone(),
+                    visibilityViaDisableFlags.animate,
+                )
+            }
+            .distinctUntilChanged()
+            .logDiffsForTable(
+                tableLogBuffer = tableLogger,
+                columnPrefix = COL_PREFIX_NOTIF_CONTAINER,
+                initialValue = VisibilityModel(false.toVisibleOrInvisible(), false),
             )
-        }
+            .flowOn(bgDispatcher)
 
     private val isSystemInfoVisible =
-        combine(
-            shouldHomeStatusBarBeVisible,
-            collapsedStatusBarInteractor.visibilityViaDisableFlags,
-        ) { shouldStatusBarBeVisible, visibilityViaDisableFlags ->
+        combine(shouldHomeStatusBarBeVisible, homeStatusBarInteractor.visibilityViaDisableFlags) {
+            shouldStatusBarBeVisible,
+            visibilityViaDisableFlags ->
             val showSystemInfo =
                 shouldStatusBarBeVisible && visibilityViaDisableFlags.isSystemInfoAllowed
             VisibilityModel(showSystemInfo.toVisibleOrGone(), visibilityViaDisableFlags.animate)
@@ -279,19 +483,27 @@ constructor(
 
     override val systemInfoCombinedVis =
         combine(isSystemInfoVisible, animations.animationState) { sysInfoVisible, animationState ->
-                HomeStatusBarViewModel.SystemInfoCombinedVisibilityModel(
-                    sysInfoVisible,
-                    animationState,
-                )
+                SystemInfoCombinedVisibilityModel(sysInfoVisible, animationState)
             }
-            .stateIn(
-                coroutineScope,
-                SharingStarted.WhileSubscribed(),
-                HomeStatusBarViewModel.SystemInfoCombinedVisibilityModel(
-                    VisibilityModel(View.VISIBLE, false),
-                    Idle,
-                ),
+            .distinctUntilChanged()
+            .logDiffsForTable(
+                tableLogBuffer = tableLogger,
+                columnPrefix = COL_PREFIX_SYSTEM_INFO,
+                initialValue =
+                    SystemInfoCombinedVisibilityModel(VisibilityModel(View.VISIBLE, false), Idle),
             )
+            .stateIn(
+                bgScope,
+                SharingStarted.WhileSubscribed(),
+                SystemInfoCombinedVisibilityModel(VisibilityModel(View.VISIBLE, false), Idle),
+            )
+
+    override val iconBlockList: Flow<List<String>> =
+        homeStatusBarIconBlockListInteractor.iconBlockList.flowOn(bgDispatcher)
+
+    override val contentArea: Flow<Rect> =
+        statusBarContentInsetsViewModelStore.forDisplay(thisDisplayId)?.contentArea
+            ?: flowOf(Rect(0, 0, 0, 0)).flowOn(bgDispatcher)
 
     @View.Visibility
     private fun Boolean.toVisibleOrGone(): Int {
@@ -301,4 +513,39 @@ constructor(
     // Similar to the above, but uses INVISIBLE in place of GONE
     @View.Visibility
     private fun Boolean.toVisibleOrInvisible(): Int = if (this) View.VISIBLE else View.INVISIBLE
+
+    override suspend fun onActivated(): Nothing {
+        coroutineScope {
+            launch { hydrator.activate() }
+            if (StatusBarPopupChips.isEnabled) {
+                launch { statusBarPopupChips.activate() }
+            }
+            awaitCancellation()
+        }
+    }
+
+    /** Inject this to create the display-dependent view model */
+    @AssistedFactory
+    interface HomeStatusBarViewModelFactoryImpl :
+        HomeStatusBarViewModel.HomeStatusBarViewModelFactory {
+        override fun create(displayId: Int): HomeStatusBarViewModelImpl
+    }
+
+    companion object {
+        private const val COL_LOCK_TO_OCCLUDED = "Lock->Occluded"
+        private const val COL_ALLOWED_BY_SCENE = "allowedByScene"
+        private const val COL_NOTIF_LIGHTS_OUT = "notifLightsOut"
+        private const val COL_SHOW_OPERATOR_NAME = "showOperatorName"
+        private const val COL_VISIBLE = "visible"
+        private const val COL_PREFIX_CLOCK = "clock"
+        private const val COL_PREFIX_NOTIF_CONTAINER = "notifContainer"
+        private const val COL_PREFIX_SYSTEM_INFO = "systemInfo"
+
+        fun tableLogBufferName(displayId: Int) = "HomeStatusBarViewModel[$displayId]"
+    }
+}
+
+/** Lookup the color for a given view in the status bar */
+fun interface StatusBarTintColor {
+    @ColorInt fun tint(viewBounds: Rect): Int
 }

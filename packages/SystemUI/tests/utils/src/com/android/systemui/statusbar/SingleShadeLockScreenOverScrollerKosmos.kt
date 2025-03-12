@@ -20,10 +20,6 @@ import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.Kosmos.Fixture
 import org.mockito.kotlin.mock
 
-var Kosmos.singleShadeLockScreenOverScroller by Fixture {
-    mock<SingleShadeLockScreenOverScroller>()
-}
-
 var Kosmos.singleShadeLockScreenOverScrollerFactory by Fixture {
-    SingleShadeLockScreenOverScroller.Factory { _ -> singleShadeLockScreenOverScroller }
+    mock<SingleShadeLockScreenOverScroller.Factory>()
 }

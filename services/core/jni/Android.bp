@@ -80,6 +80,7 @@ cc_library_static {
         ":lib_oomConnection_native",
         ":lib_anrTimer_native",
         ":lib_lazilyRegisteredServices_native",
+        ":lib_phantomProcessList_native",
     ],
 
     include_dirs: [
@@ -203,6 +204,7 @@ cc_defaults {
         "android.frameworks.sensorservice-V1-ndk",
         "android.frameworks.stats@1.0",
         "android.frameworks.stats-V2-ndk",
+        "android.os.vibrator.flags-aconfig-cc",
         "android.system.suspend.control-V1-cpp",
         "android.system.suspend.control.internal-cpp",
         "android.system.suspend-V1-ndk",
@@ -263,5 +265,12 @@ filegroup {
         "com_android_server_app_GameManagerService.cpp",
         "com_android_server_utils_LazyJniRegistrar.cpp",
         "com_android_server_vr_VrManagerService.cpp",
+    ],
+}
+
+filegroup {
+    name: "lib_phantomProcessList_native",
+    srcs: [
+        "com_android_server_am_PhantomProcessList.cpp",
     ],
 }

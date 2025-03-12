@@ -16,73 +16,206 @@
 
 package com.android.systemui.volume.dialog.sliders.ui
 
-import android.animation.Animator
-import android.animation.ObjectAnimator
-import android.annotation.SuppressLint
+import android.graphics.drawable.Drawable
 import android.view.View
-import android.view.animation.DecelerateInterpolator
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
+import androidx.compose.material3.VerticalSlider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.android.compose.theme.PlatformTheme
+import com.android.compose.ui.graphics.painter.DrawablePainter
+import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
+import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.res.R
 import com.android.systemui.volume.dialog.sliders.dagger.VolumeDialogSliderScope
-import com.android.systemui.volume.dialog.sliders.ui.viewmodel.VolumeDialogSliderStateModel
+import com.android.systemui.volume.dialog.sliders.ui.compose.VolumeDialogSliderTrack
+import com.android.systemui.volume.dialog.sliders.ui.viewmodel.VolumeDialogOverscrollViewModel
 import com.android.systemui.volume.dialog.sliders.ui.viewmodel.VolumeDialogSliderViewModel
-import com.android.systemui.volume.dialog.ui.utils.JankListenerFactory
-import com.android.systemui.volume.dialog.ui.utils.awaitAnimation
-import com.google.android.material.slider.LabelFormatter
-import com.google.android.material.slider.Slider
+import com.android.systemui.volume.haptics.ui.VolumeHapticsConfigsProvider
 import javax.inject.Inject
-import kotlin.math.roundToInt
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
-
-private const val PROGRESS_CHANGE_ANIMATION_DURATION_MS = 80L
+import kotlin.math.round
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 
 @VolumeDialogSliderScope
 class VolumeDialogSliderViewBinder
 @Inject
 constructor(
     private val viewModel: VolumeDialogSliderViewModel,
-    private val jankListenerFactory: JankListenerFactory,
+    private val overscrollViewModel: VolumeDialogOverscrollViewModel,
+    private val hapticsViewModelFactory: SliderHapticsViewModel.Factory,
 ) {
-
-    fun CoroutineScope.bind(view: View) {
-        val sliderView: Slider =
-            view.requireViewById<Slider>(R.id.volume_dialog_slider).apply {
-                labelBehavior = LabelFormatter.LABEL_GONE
-                trackIconActiveColor = trackInactiveTintList
+    fun bind(view: View) {
+        val sliderComposeView: ComposeView = view.requireViewById(R.id.volume_dialog_slider)
+        sliderComposeView.setContent {
+            PlatformTheme {
+                VolumeDialogSlider(
+                    viewModel = viewModel,
+                    overscrollViewModel = overscrollViewModel,
+                    hapticsViewModelFactory =
+                        if (com.android.systemui.Flags.hapticsForComposeSliders()) {
+                            hapticsViewModelFactory
+                        } else {
+                            null
+                        },
+                )
             }
-        sliderView.addOnChangeListener { _, value, fromUser ->
-            viewModel.setStreamVolume(value.roundToInt(), fromUser)
-        }
-
-        viewModel.state.onEach { it.bindToSlider(sliderView) }.launchIn(this)
-    }
-
-    @SuppressLint("UseCompatLoadingForDrawables")
-    private suspend fun VolumeDialogSliderStateModel.bindToSlider(slider: Slider) {
-        with(slider) {
-            valueFrom = minValue
-            valueTo = maxValue
-            // coerce the current value to the new value range before animating it
-            value = value.coerceIn(valueFrom, valueTo)
-            setValueAnimated(
-                value,
-                jankListenerFactory.update(this, PROGRESS_CHANGE_ANIMATION_DURATION_MS),
-            )
-            trackIconActiveEnd = context.getDrawable(iconRes)
         }
     }
 }
 
-private suspend fun Slider.setValueAnimated(
-    newValue: Float,
-    jankListener: Animator.AnimatorListener,
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun VolumeDialogSlider(
+    viewModel: VolumeDialogSliderViewModel,
+    overscrollViewModel: VolumeDialogOverscrollViewModel,
+    hapticsViewModelFactory: SliderHapticsViewModel.Factory?,
+    modifier: Modifier = Modifier,
 ) {
-    ObjectAnimator.ofFloat(value, newValue)
-        .apply {
-            duration = PROGRESS_CHANGE_ANIMATION_DURATION_MS
-            interpolator = DecelerateInterpolator()
-            addListener(jankListener)
+    val colors =
+        SliderDefaults.colors(
+            thumbColor = MaterialTheme.colorScheme.primary,
+            activeTickColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            inactiveTickColor = MaterialTheme.colorScheme.primary,
+            activeTrackColor = MaterialTheme.colorScheme.primary,
+            inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        )
+    val collectedSliderStateModel by viewModel.state.collectAsStateWithLifecycle(null)
+    val sliderStateModel = collectedSliderStateModel ?: return
+
+    val steps = with(sliderStateModel.valueRange) { endInclusive - start - 1 }.toInt()
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val hapticsViewModel: SliderHapticsViewModel? =
+        hapticsViewModelFactory?.let {
+            rememberViewModel(traceName = "SliderHapticsViewModel") {
+                it.create(
+                    interactionSource,
+                    sliderStateModel.valueRange,
+                    Orientation.Vertical,
+                    VolumeHapticsConfigsProvider.sliderHapticFeedbackConfig(
+                        sliderStateModel.valueRange
+                    ),
+                    VolumeHapticsConfigsProvider.seekableSliderTrackerConfig,
+                )
+            }
         }
-        .awaitAnimation<Float> { value = it }
+
+    val sliderState =
+        remember(steps, sliderStateModel.valueRange) {
+            SliderState(
+                    value = sliderStateModel.value,
+                    valueRange = sliderStateModel.valueRange,
+                    steps = steps,
+                )
+                .also { sliderState ->
+                    sliderState.onValueChangeFinished = {
+                        viewModel.onSliderChangeFinished(sliderState.value)
+                        hapticsViewModel?.onValueChangeEnded()
+                    }
+                    sliderState.onValueChange = { newValue ->
+                        sliderState.value = newValue
+                        hapticsViewModel?.addVelocityDataPoint(newValue)
+                        overscrollViewModel.setSlider(
+                            value = sliderState.value,
+                            min = sliderState.valueRange.start,
+                            max = sliderState.valueRange.endInclusive,
+                        )
+                        viewModel.setStreamVolume(newValue, true)
+                    }
+                }
+        }
+
+    var lastDiscreteStep by remember { mutableFloatStateOf(round(sliderStateModel.value)) }
+    LaunchedEffect(sliderStateModel.value) {
+        val value = sliderStateModel.value
+        sliderState.value = value
+        if (value != lastDiscreteStep) {
+            lastDiscreteStep = value
+            hapticsViewModel?.onValueChange(value)
+        }
+    }
+    LaunchedEffect(interactionSource) {
+        interactionSource.interactions.collect {
+            when (it) {
+                is DragInteraction.Start -> viewModel.onSliderDragStarted()
+                is DragInteraction.Cancel -> viewModel.onSliderDragFinished()
+                is DragInteraction.Stop -> viewModel.onSliderDragFinished()
+            }
+        }
+    }
+
+    VerticalSlider(
+        state = sliderState,
+        enabled = !sliderStateModel.isDisabled,
+        reverseDirection = true,
+        colors = colors,
+        interactionSource = interactionSource,
+        modifier =
+            modifier.pointerInput(Unit) {
+                coroutineScope {
+                    val currentContext = currentCoroutineContext()
+                    awaitPointerEventScope {
+                        while (currentContext.isActive) {
+                            viewModel.onTouchEvent(awaitPointerEvent())
+                        }
+                    }
+                }
+            },
+        track = {
+            VolumeDialogSliderTrack(
+                sliderState,
+                colors = colors,
+                isEnabled = !sliderStateModel.isDisabled,
+                activeTrackEndIcon = { iconsState ->
+                    VolumeIcon(sliderStateModel.icon, iconsState.isActiveTrackEndIconVisible)
+                },
+                inactiveTrackEndIcon = { iconsState ->
+                    VolumeIcon(sliderStateModel.icon, !iconsState.isActiveTrackEndIconVisible)
+                },
+            )
+        },
+    )
+}
+
+@Composable
+private fun BoxScope.VolumeIcon(
+    drawable: Drawable,
+    isVisible: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = isVisible,
+        enter = fadeIn(animationSpec = tween(delayMillis = 33, durationMillis = 100)),
+        exit = fadeOut(animationSpec = tween(durationMillis = 50)),
+        modifier = modifier.align(Alignment.Center).size(40.dp).padding(10.dp),
+    ) {
+        Icon(painter = DrawablePainter(drawable), contentDescription = null)
+    }
 }

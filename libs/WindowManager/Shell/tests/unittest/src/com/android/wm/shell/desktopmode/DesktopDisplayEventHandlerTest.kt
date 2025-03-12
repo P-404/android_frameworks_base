@@ -16,43 +16,30 @@
 
 package com.android.wm.shell.desktopmode
 
-import android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
-import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
-import android.content.ContentResolver
-import android.os.Binder
-import android.provider.Settings
-import android.provider.Settings.Global.DEVELOPMENT_FORCE_DESKTOP_MODE_ON_EXTERNAL_DISPLAYS
+import android.platform.test.annotations.EnableFlags
 import android.testing.AndroidTestingRunner
 import android.view.Display.DEFAULT_DISPLAY
-import android.view.IWindowManager
-import android.view.WindowManager.TRANSIT_CHANGE
-import android.window.DisplayAreaInfo
-import android.window.WindowContainerTransaction
 import androidx.test.filters.SmallTest
+import com.android.dx.mockito.inline.extended.ExtendedMockito.mockitoSession
 import com.android.dx.mockito.inline.extended.ExtendedMockito.never
-import com.android.wm.shell.MockToken
-import com.android.wm.shell.RootTaskDisplayAreaOrganizer
+import com.android.dx.mockito.inline.extended.StaticMockitoSession
+import com.android.window.flags.Flags
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.DisplayController.OnDisplaysChangedListener
 import com.android.wm.shell.common.ShellExecutor
+import com.android.wm.shell.shared.desktopmode.DesktopModeStatus
 import com.android.wm.shell.sysui.ShellInit
-import com.android.wm.shell.transition.Transitions
-import com.google.common.truth.Truth.assertThat
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.mockito.ArgumentCaptor
-import org.mockito.ArgumentMatchers.isNull
 import org.mockito.Mock
-import org.mockito.Mockito.anyInt
 import org.mockito.Mockito.spy
-import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
-import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
-import org.mockito.kotlin.eq
 import org.mockito.kotlin.whenever
+import org.mockito.quality.Strictness
 
 /**
  * Test class for [DesktopDisplayEventHandler]
@@ -62,116 +49,96 @@ import org.mockito.kotlin.whenever
 @SmallTest
 @RunWith(AndroidTestingRunner::class)
 class DesktopDisplayEventHandlerTest : ShellTestCase() {
-
     @Mock lateinit var testExecutor: ShellExecutor
-    @Mock lateinit var transitions: Transitions
     @Mock lateinit var displayController: DisplayController
-    @Mock lateinit var rootTaskDisplayAreaOrganizer: RootTaskDisplayAreaOrganizer
-    @Mock private lateinit var mockWindowManager: IWindowManager
+    @Mock private lateinit var mockDesktopUserRepositories: DesktopUserRepositories
+    @Mock private lateinit var mockDesktopRepository: DesktopRepository
+    @Mock private lateinit var mockDesktopTasksController: DesktopTasksController
+    @Mock private lateinit var desktopDisplayModeController: DesktopDisplayModeController
 
+    private lateinit var mockitoSession: StaticMockitoSession
     private lateinit var shellInit: ShellInit
     private lateinit var handler: DesktopDisplayEventHandler
 
+    private val onDisplaysChangedListenerCaptor = argumentCaptor<OnDisplaysChangedListener>()
+    private val externalDisplayId = 100
+
     @Before
     fun setUp() {
+        mockitoSession =
+            mockitoSession()
+                .strictness(Strictness.LENIENT)
+                .spyStatic(DesktopModeStatus::class.java)
+                .startMocking()
+
         shellInit = spy(ShellInit(testExecutor))
-        whenever(transitions.startTransition(anyInt(), any(), isNull())).thenAnswer { Binder() }
-        val tda = DisplayAreaInfo(MockToken().token(), DEFAULT_DISPLAY, 0)
-        whenever(rootTaskDisplayAreaOrganizer.getDisplayAreaInfo(DEFAULT_DISPLAY)).thenReturn(tda)
+        whenever(mockDesktopUserRepositories.current).thenReturn(mockDesktopRepository)
         handler =
             DesktopDisplayEventHandler(
                 context,
                 shellInit,
-                transitions,
                 displayController,
-                rootTaskDisplayAreaOrganizer,
-                mockWindowManager,
+                mockDesktopUserRepositories,
+                mockDesktopTasksController,
+                desktopDisplayModeController,
             )
         shellInit.init()
+        verify(displayController)
+            .addDisplayWindowListener(onDisplaysChangedListenerCaptor.capture())
     }
 
-    private fun testDisplayWindowingModeSwitch(
-        defaultWindowingMode: Int,
-        extendedDisplayEnabled: Boolean,
-        expectTransition: Boolean,
-    ) {
-        val externalDisplayId = 100
-        val captor = ArgumentCaptor.forClass(OnDisplaysChangedListener::class.java)
-        verify(displayController).addDisplayWindowListener(captor.capture())
-        val tda = rootTaskDisplayAreaOrganizer.getDisplayAreaInfo(DEFAULT_DISPLAY)!!
-        tda.configuration.windowConfiguration.windowingMode = defaultWindowingMode
-        whenever(mockWindowManager.getWindowingMode(anyInt())).thenAnswer { defaultWindowingMode }
-        val settingsSession =
-            ExtendedDisplaySettingsSession(
-                context.contentResolver,
-                if (extendedDisplayEnabled) 1 else 0,
-            )
-
-        settingsSession.use {
-            // The external display connected.
-            whenever(rootTaskDisplayAreaOrganizer.getDisplayIds())
-                .thenReturn(intArrayOf(DEFAULT_DISPLAY, externalDisplayId))
-            captor.value.onDisplayAdded(externalDisplayId)
-            tda.configuration.windowConfiguration.windowingMode = WINDOWING_MODE_FREEFORM
-            // The external display disconnected.
-            whenever(rootTaskDisplayAreaOrganizer.getDisplayIds())
-                .thenReturn(intArrayOf(DEFAULT_DISPLAY))
-            captor.value.onDisplayRemoved(externalDisplayId)
-
-            if (expectTransition) {
-                val arg = argumentCaptor<WindowContainerTransaction>()
-                verify(transitions, times(2))
-                    .startTransition(eq(TRANSIT_CHANGE), arg.capture(), isNull())
-                assertThat(arg.firstValue.changes[tda.token.asBinder()]?.windowingMode)
-                    .isEqualTo(WINDOWING_MODE_FREEFORM)
-                assertThat(arg.secondValue.changes[tda.token.asBinder()]?.windowingMode)
-                    .isEqualTo(defaultWindowingMode)
-            } else {
-                verify(transitions, never()).startTransition(eq(TRANSIT_CHANGE), any(), isNull())
-            }
-        }
+    @After
+    fun tearDown() {
+        mockitoSession.finishMocking()
     }
 
     @Test
-    fun displayWindowingModeSwitchOnDisplayConnected_extendedDisplayDisabled() {
-        testDisplayWindowingModeSwitch(
-            defaultWindowingMode = WINDOWING_MODE_FULLSCREEN,
-            extendedDisplayEnabled = false,
-            expectTransition = false,
-        )
+    fun testDisplayAdded_supportsDesks_createsDesk() {
+        whenever(DesktopModeStatus.canEnterDesktopMode(context)).thenReturn(true)
+
+        onDisplaysChangedListenerCaptor.lastValue.onDisplayAdded(DEFAULT_DISPLAY)
+
+        verify(mockDesktopTasksController).createDesk(DEFAULT_DISPLAY)
     }
 
     @Test
-    fun displayWindowingModeSwitchOnDisplayConnected_fullscreenDisplay() {
-        testDisplayWindowingModeSwitch(
-            defaultWindowingMode = WINDOWING_MODE_FULLSCREEN,
-            extendedDisplayEnabled = true,
-            expectTransition = true,
-        )
+    fun testDisplayAdded_cannotEnterDesktopMode_doesNotCreateDesk() {
+        whenever(DesktopModeStatus.canEnterDesktopMode(context)).thenReturn(false)
+
+        onDisplaysChangedListenerCaptor.lastValue.onDisplayAdded(DEFAULT_DISPLAY)
+
+        verify(mockDesktopTasksController, never()).createDesk(DEFAULT_DISPLAY)
     }
 
     @Test
-    fun displayWindowingModeSwitchOnDisplayConnected_freeformDisplay() {
-        testDisplayWindowingModeSwitch(
-            defaultWindowingMode = WINDOWING_MODE_FREEFORM,
-            extendedDisplayEnabled = true,
-            expectTransition = false,
-        )
+    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
+    fun testDeskRemoved_noDesksRemain_createsDesk() {
+        whenever(mockDesktopRepository.getNumberOfDesks(DEFAULT_DISPLAY)).thenReturn(0)
+
+        handler.onDeskRemoved(DEFAULT_DISPLAY, deskId = 1)
+
+        verify(mockDesktopTasksController).createDesk(DEFAULT_DISPLAY)
     }
 
-    private class ExtendedDisplaySettingsSession(
-        private val contentResolver: ContentResolver,
-        private val overrideValue: Int,
-    ) : AutoCloseable {
-        private val settingName = DEVELOPMENT_FORCE_DESKTOP_MODE_ON_EXTERNAL_DISPLAYS
-        private val initialValue = Settings.Global.getInt(contentResolver, settingName, 0)
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
+    fun testDeskRemoved_desksRemain_doesNotCreateDesk() {
+        whenever(mockDesktopRepository.getNumberOfDesks(DEFAULT_DISPLAY)).thenReturn(1)
 
-        init {
-            Settings.Global.putInt(contentResolver, settingName, overrideValue)
-        }
+        handler.onDeskRemoved(DEFAULT_DISPLAY, deskId = 1)
 
-        override fun close() {
-            Settings.Global.putInt(contentResolver, settingName, initialValue)
-        }
+        verify(mockDesktopTasksController, never()).createDesk(DEFAULT_DISPLAY)
+    }
+
+    @Test
+    fun testConnectExternalDisplay() {
+        onDisplaysChangedListenerCaptor.lastValue.onDisplayAdded(externalDisplayId)
+        verify(desktopDisplayModeController).refreshDisplayWindowingMode()
+    }
+
+    @Test
+    fun testDisconnectExternalDisplay() {
+        onDisplaysChangedListenerCaptor.lastValue.onDisplayRemoved(externalDisplayId)
+        verify(desktopDisplayModeController).refreshDisplayWindowingMode()
     }
 }

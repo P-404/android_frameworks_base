@@ -16,11 +16,14 @@
 
 package com.android.server.power;
 
+import static android.os.PowerManager.SCREEN_TIMEOUT_KEEP_DISPLAY_ON;
+import static android.os.PowerManager.SCREEN_TIMEOUT_ACTIVE;
 import static android.os.PowerManagerInternal.WAKEFULNESS_ASLEEP;
 import static android.os.PowerManagerInternal.WAKEFULNESS_AWAKE;
 
 import static com.google.common.truth.Truth.assertThat;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.mockito.ArgumentMatchers.any;
@@ -29,6 +32,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -48,7 +52,9 @@ import android.hardware.display.DisplayManagerInternal;
 import android.os.BatteryStats;
 import android.os.BatteryStatsInternal;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.IWakeLockCallback;
+import android.os.IScreenTimeoutPolicyListener;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.RemoteException;
@@ -83,6 +89,7 @@ import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 
 import java.util.concurrent.Executor;
@@ -427,6 +434,42 @@ public class NotifierTest {
 
         // THEN native input manager is informed that displays in that group no longer exist
         verify(mInputManagerInternal).setDisplayInteractivities(new SparseBooleanArray());
+    }
+
+    @Test
+    public void testOnGroupChanged_perDisplayWakeByTouchEnabled() {
+        createNotifier();
+        // GIVEN per-display wake by touch is enabled and one display group has been defined with
+        // two displays
+        when(mPowerManagerFlags.isPerDisplayWakeByTouchEnabled()).thenReturn(true);
+        final int groupId = 121;
+        final int displayId1 = 1221;
+        final int displayId2 = 1222;
+        final int[] displays = new int[]{displayId1, displayId2};
+        when(mDisplayManagerInternal.getDisplayIds()).thenReturn(IntArray.wrap(displays));
+        when(mDisplayManagerInternal.getDisplayIdsForGroup(groupId)).thenReturn(displays);
+        SparseArray<int[]> displayIdsByGroupId = new SparseArray<>();
+        displayIdsByGroupId.put(groupId, displays);
+        when(mDisplayManagerInternal.getDisplayIdsByGroupsIds()).thenReturn(displayIdsByGroupId);
+        mNotifier.onGroupWakefulnessChangeStarted(
+                groupId, WAKEFULNESS_AWAKE, PowerManager.WAKE_REASON_TAP, /* eventTime= */ 1000);
+        final SparseBooleanArray expectedDisplayInteractivities = new SparseBooleanArray();
+        expectedDisplayInteractivities.put(displayId1, true);
+        expectedDisplayInteractivities.put(displayId2, true);
+        verify(mInputManagerInternal).setDisplayInteractivities(expectedDisplayInteractivities);
+
+        // WHEN display group is changed to only contain one display
+        SparseArray<int[]> newDisplayIdsByGroupId = new SparseArray<>();
+        newDisplayIdsByGroupId.put(groupId, new int[]{displayId1});
+        when(mDisplayManagerInternal.getDisplayIdsByGroupsIds()).thenReturn(newDisplayIdsByGroupId);
+        mNotifier.onGroupChanged();
+
+        // THEN native input manager is informed that the displays in the group have changed
+        final SparseBooleanArray expectedDisplayInteractivitiesAfterChange =
+            new SparseBooleanArray();
+        expectedDisplayInteractivitiesAfterChange.put(displayId1, true);
+        verify(mInputManagerInternal).setDisplayInteractivities(
+            expectedDisplayInteractivitiesAfterChange);
     }
 
     @Test
@@ -887,6 +930,227 @@ public class NotifierTest {
                 BatteryStats.WAKE_TYPE_FULL, false);
         verify(mAppOpsManager).startOpNoThrow(AppOpsManager.OP_WAKE_LOCK, uid,
                 "my.package.name", false, null, null);
+    }
+
+    @Test
+    public void getWakelockMonitorTypeForLogging_evaluatesWakelockLevel() {
+        createNotifier();
+        assertEquals(mNotifier.getWakelockMonitorTypeForLogging(PowerManager.SCREEN_DIM_WAKE_LOCK),
+                PowerManager.FULL_WAKE_LOCK);
+        assertEquals(mNotifier.getWakelockMonitorTypeForLogging(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK), PowerManager.FULL_WAKE_LOCK);
+        assertEquals(mNotifier.getWakelockMonitorTypeForLogging(PowerManager.DRAW_WAKE_LOCK),
+                PowerManager.DRAW_WAKE_LOCK);
+        assertEquals(mNotifier.getWakelockMonitorTypeForLogging(PowerManager.PARTIAL_WAKE_LOCK),
+                PowerManager.PARTIAL_WAKE_LOCK);
+        assertEquals(mNotifier.getWakelockMonitorTypeForLogging(
+                        PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK),
+                PowerManager.PARTIAL_WAKE_LOCK);
+        assertEquals(mNotifier.getWakelockMonitorTypeForLogging(
+                        PowerManager.DOZE_WAKE_LOCK), -1);
+
+        when(mResourcesSpy.getBoolean(
+                com.android.internal.R.bool.config_suspendWhenScreenOffDueToProximity))
+                .thenReturn(true);
+
+        createNotifier();
+        assertEquals(mNotifier.getWakelockMonitorTypeForLogging(
+                        PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK), -1);
+    }
+
+    @Test
+    public void testScreenTimeoutListener_reportsScreenTimeoutPolicyChange() throws Exception {
+        createNotifier();
+        final IScreenTimeoutPolicyListener listener = Mockito.mock(
+                IScreenTimeoutPolicyListener.class);
+        final IBinder listenerBinder = Mockito.mock(IBinder.class);
+        when(listener.asBinder()).thenReturn(listenerBinder);
+        mNotifier.addScreenTimeoutPolicyListener(Display.DEFAULT_DISPLAY,
+                SCREEN_TIMEOUT_ACTIVE, listener);
+        mTestLooper.dispatchAll();
+        clearInvocations(listener);
+
+        mNotifier.notifyScreenTimeoutPolicyChanges(Display.DEFAULT_DISPLAY_GROUP,
+                /* hasScreenWakeLock= */ SCREEN_TIMEOUT_KEEP_DISPLAY_ON);
+
+        // Verify that the event is sent asynchronously on a handler
+        verify(listener, never()).onScreenTimeoutPolicyChanged(anyInt());
+        mTestLooper.dispatchAll();
+        verify(listener).onScreenTimeoutPolicyChanged(SCREEN_TIMEOUT_KEEP_DISPLAY_ON);
+    }
+
+    @Test
+    public void testScreenTimeoutListener_addAndRemoveListener_doesNotInvokeListener()
+            throws Exception {
+        createNotifier();
+        final IScreenTimeoutPolicyListener listener = Mockito.mock(
+                IScreenTimeoutPolicyListener.class);
+        final IBinder listenerBinder = Mockito.mock(IBinder.class);
+        when(listener.asBinder()).thenReturn(listenerBinder);
+        mNotifier.addScreenTimeoutPolicyListener(Display.DEFAULT_DISPLAY,
+                SCREEN_TIMEOUT_ACTIVE, listener);
+        mTestLooper.dispatchAll();
+        clearInvocations(listener);
+        mNotifier.removeScreenTimeoutPolicyListener(Display.DEFAULT_DISPLAY, listener);
+
+        mNotifier.notifyScreenTimeoutPolicyChanges(Display.DEFAULT_DISPLAY_GROUP,
+                SCREEN_TIMEOUT_KEEP_DISPLAY_ON);
+        mTestLooper.dispatchAll();
+
+        // Callback should not be fired as listener is removed
+        verify(listener, never()).onScreenTimeoutPolicyChanged(anyInt());
+    }
+
+    @Test
+    public void testScreenTimeoutListener_addAndClearListeners_doesNotInvokeListener()
+            throws Exception {
+        createNotifier();
+        final IScreenTimeoutPolicyListener listener = Mockito.mock(
+                IScreenTimeoutPolicyListener.class);
+        final IBinder listenerBinder = Mockito.mock(IBinder.class);
+        when(listener.asBinder()).thenReturn(listenerBinder);
+        mNotifier.addScreenTimeoutPolicyListener(Display.DEFAULT_DISPLAY,
+                SCREEN_TIMEOUT_ACTIVE, listener);
+        mTestLooper.dispatchAll();
+        clearInvocations(listener);
+        mNotifier.clearScreenTimeoutPolicyListeners(Display.DEFAULT_DISPLAY);
+
+        mNotifier.notifyScreenTimeoutPolicyChanges(Display.DEFAULT_DISPLAY_GROUP,
+                SCREEN_TIMEOUT_KEEP_DISPLAY_ON);
+        mTestLooper.dispatchAll();
+
+        // Callback should not be fired as listener is removed
+        verify(listener, never()).onScreenTimeoutPolicyChanged(anyInt());
+    }
+
+    @Test
+    public void testScreenTimeoutListener_subscribedToAnotherDisplay_listenerNotFired()
+            throws Exception {
+        createNotifier();
+
+        final IScreenTimeoutPolicyListener listener = Mockito.mock(
+                IScreenTimeoutPolicyListener.class);
+        final IBinder listenerBinder = Mockito.mock(IBinder.class);
+        when(listener.asBinder()).thenReturn(listenerBinder);
+        mNotifier.addScreenTimeoutPolicyListener(Display.DEFAULT_DISPLAY,
+                SCREEN_TIMEOUT_ACTIVE, listener);
+        mTestLooper.dispatchAll();
+        clearInvocations(listener);
+
+        mNotifier.notifyScreenTimeoutPolicyChanges(/* displayGroupId= */ 123,
+                SCREEN_TIMEOUT_KEEP_DISPLAY_ON);
+        mTestLooper.dispatchAll();
+
+        // Callback should not be fired as we subscribed only to the DEFAULT_DISPLAY
+        verify(listener, never()).onScreenTimeoutPolicyChanged(anyInt());
+    }
+
+    @Test
+    public void testScreenTimeoutListener_listenerDied_listenerNotFired()
+            throws Exception {
+        createNotifier();
+
+        final IScreenTimeoutPolicyListener listener = Mockito.mock(
+                IScreenTimeoutPolicyListener.class);
+        final IBinder listenerBinder = Mockito.mock(IBinder.class);
+        when(listener.asBinder()).thenReturn(listenerBinder);
+
+        mNotifier.addScreenTimeoutPolicyListener(Display.DEFAULT_DISPLAY,
+                SCREEN_TIMEOUT_ACTIVE, listener);
+        mTestLooper.dispatchAll();
+
+        ArgumentCaptor<IBinder.DeathRecipient> captor =
+                ArgumentCaptor.forClass(IBinder.DeathRecipient.class);
+        verify(listenerBinder).linkToDeath(captor.capture(), anyInt());
+        mTestLooper.dispatchAll();
+        captor.getValue().binderDied();
+        clearInvocations(listener);
+
+        mNotifier.notifyScreenTimeoutPolicyChanges(Display.DEFAULT_DISPLAY,
+                SCREEN_TIMEOUT_KEEP_DISPLAY_ON);
+        mTestLooper.dispatchAll();
+
+        // Callback should not be fired as binder died
+        verify(listener, never()).onScreenTimeoutPolicyChanged(anyInt());
+    }
+
+    @Test
+    public void testScreenTimeoutListener_listenerThrowsException_listenerNotFiredSecondTime()
+            throws Exception {
+        createNotifier();
+
+        final IScreenTimeoutPolicyListener listener = Mockito.mock(
+                IScreenTimeoutPolicyListener.class);
+        final IBinder listenerBinder = Mockito.mock(IBinder.class);
+        when(listener.asBinder()).thenReturn(listenerBinder);
+        doThrow(RuntimeException.class).when(listener).onScreenTimeoutPolicyChanged(anyInt());
+        mNotifier.addScreenTimeoutPolicyListener(Display.DEFAULT_DISPLAY_GROUP,
+                SCREEN_TIMEOUT_ACTIVE, listener);
+        mTestLooper.dispatchAll();
+        clearInvocations(listener);
+
+        mNotifier.notifyScreenTimeoutPolicyChanges(Display.DEFAULT_DISPLAY,
+                SCREEN_TIMEOUT_KEEP_DISPLAY_ON);
+        mTestLooper.dispatchAll();
+
+        // Callback should not be fired as it has thrown an exception once
+        verify(listener, never()).onScreenTimeoutPolicyChanged(anyInt());
+    }
+
+    @Test
+    public void testScreenTimeoutListener_nonDefaultDisplay_stillReportsPolicyCorrectly()
+            throws Exception {
+        createNotifier();
+        final int otherDisplayId = 123;
+        final int otherDisplayGroupId = 123_00;
+        when(mDisplayManagerInternal.getGroupIdForDisplay(otherDisplayId)).thenReturn(
+                otherDisplayGroupId);
+        final IScreenTimeoutPolicyListener listener = Mockito.mock(
+                IScreenTimeoutPolicyListener.class);
+        final IBinder listenerBinder = Mockito.mock(IBinder.class);
+        when(listener.asBinder()).thenReturn(listenerBinder);
+        mNotifier.addScreenTimeoutPolicyListener(otherDisplayId,
+                SCREEN_TIMEOUT_ACTIVE, listener);
+        mTestLooper.dispatchAll();
+        clearInvocations(listener);
+
+        mNotifier.notifyScreenTimeoutPolicyChanges(otherDisplayGroupId,
+                SCREEN_TIMEOUT_KEEP_DISPLAY_ON);
+        mTestLooper.dispatchAll();
+
+        verify(listener).onScreenTimeoutPolicyChanged(SCREEN_TIMEOUT_KEEP_DISPLAY_ON);
+    }
+
+    @Test
+    public void testScreenTimeoutListener_timeoutPolicyTimeout_reportsTimeoutOnSubscription()
+            throws Exception {
+        createNotifier();
+        final IScreenTimeoutPolicyListener listener = Mockito.mock(
+                IScreenTimeoutPolicyListener.class);
+        final IBinder listenerBinder = Mockito.mock(IBinder.class);
+        when(listener.asBinder()).thenReturn(listenerBinder);
+
+        mNotifier.addScreenTimeoutPolicyListener(Display.DEFAULT_DISPLAY,
+                SCREEN_TIMEOUT_ACTIVE, listener);
+        mTestLooper.dispatchAll();
+
+        verify(listener).onScreenTimeoutPolicyChanged(SCREEN_TIMEOUT_ACTIVE);
+    }
+
+    @Test
+    public void testScreenTimeoutListener_policyHeld_reportsHeldOnSubscription()
+            throws Exception {
+        createNotifier();
+        final IScreenTimeoutPolicyListener listener = Mockito.mock(
+                IScreenTimeoutPolicyListener.class);
+        final IBinder listenerBinder = Mockito.mock(IBinder.class);
+        when(listener.asBinder()).thenReturn(listenerBinder);
+
+        mNotifier.addScreenTimeoutPolicyListener(Display.DEFAULT_DISPLAY,
+                SCREEN_TIMEOUT_KEEP_DISPLAY_ON, listener);
+        mTestLooper.dispatchAll();
+
+        verify(listener).onScreenTimeoutPolicyChanged(SCREEN_TIMEOUT_KEEP_DISPLAY_ON);
     }
 
     private final PowerManagerService.Injector mInjector = new PowerManagerService.Injector() {
