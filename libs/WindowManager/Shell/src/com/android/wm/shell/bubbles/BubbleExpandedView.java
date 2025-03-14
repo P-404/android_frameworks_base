@@ -468,9 +468,12 @@ public class BubbleExpandedView extends LinearLayout {
                             public void onTaskCreated() {
                                 // The taskId is saved to use for removeTask,
                                 // preventing appearance in recent tasks.
-                                mTaskId = ((BubbleTaskViewListener) mCurrentTaskViewListener)
-                                    .getTaskId();
-
+                                BubbleTaskViewListener listener = mCurrentTaskViewListener != null
+                                        ? ((BubbleTaskViewListener) mCurrentTaskViewListener)
+                                        : null;
+                                mTaskId = listener != null
+                                        ? listener.getTaskId()
+                                        : bubbleTaskView.getTaskId();
                                 setContentVisibility(true);
                             }
 
@@ -604,6 +607,10 @@ public class BubbleExpandedView extends LinearLayout {
         }
         updatePointerViewIfExists();
         updateManageButtonIfExists();
+    }
+
+    public float getCornerRadius() {
+        return mCornerRadius;
     }
 
     /**
