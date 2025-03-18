@@ -37,7 +37,6 @@ import android.view.WindowInsets.Type.systemBars
 import android.view.WindowManager
 import android.widget.ImageButton
 import android.widget.ImageView
-import android.widget.LinearLayout
 import android.widget.Space
 import android.window.DesktopModeFlags
 import android.window.SurfaceSyncGroup
@@ -501,6 +500,12 @@ class HandleMenu(
             t = iconButtondrawableBaseInset,
             b = iconButtondrawableBaseInset, l = 0, r = iconButtondrawableShiftInset
         )
+        private val iconButtonDrawableInsetStart
+            get() =
+                if (context.isRtl) iconButtonDrawableInsetsRight else iconButtonDrawableInsetsLeft
+        private val iconButtonDrawableInsetEnd
+            get() =
+                if (context.isRtl) iconButtonDrawableInsetsLeft else iconButtonDrawableInsetsRight
 
         // App Info Pill.
         private val appInfoPill = rootView.requireViewById<View>(R.id.app_info_pill)
@@ -549,9 +554,8 @@ class HandleMenu(
         private val openInAppOrBrowserPill = rootView.requireViewById<View>(
             R.id.open_in_app_or_browser_pill
         )
-        private val openInAppOrBrowserBtn = openInAppOrBrowserPill.requireViewById<View>(
-            R.id.open_in_app_or_browser_button
-        )
+        private val openInAppOrBrowserBtn = openInAppOrBrowserPill
+            .requireViewById<HandleMenuActionButton>(R.id.open_in_app_or_browser_button)
         private val openByDefaultBtn = openInAppOrBrowserPill.requireViewById<ImageButton>(
             R.id.open_by_default_button
         )
@@ -762,16 +766,11 @@ class HandleMenu(
             desktopBtn.isEnabled = !taskInfo.isFreeform
             desktopBtn.imageTintList = style.windowingButtonColor
 
-            val startInsets = if (context.isRtl) iconButtonDrawableInsetsRight
-            else iconButtonDrawableInsetsLeft
-            val endInsets = if (context.isRtl) iconButtonDrawableInsetsLeft
-            else iconButtonDrawableInsetsRight
-
             fullscreenBtn.apply {
                 background = createBackgroundDrawable(
                     color = style.textColor,
                     cornerRadius = iconButtonRippleRadius,
-                    drawableInsets = startInsets
+                    drawableInsets = iconButtonDrawableInsetStart
                 )
             }
 
@@ -795,7 +794,7 @@ class HandleMenu(
                 background = createBackgroundDrawable(
                     color = style.textColor,
                     cornerRadius = iconButtonRippleRadius,
-                    drawableInsets = endInsets
+                    drawableInsets = iconButtonDrawableInsetEnd
                 )
             }
         }
@@ -808,20 +807,15 @@ class HandleMenu(
                 newWindowBtn to shouldShowNewWindowButton,
                 manageWindowBtn to shouldShowManageWindowsButton,
                 changeAspectRatioBtn to shouldShowChangeAspectRatioButton,
-            ).forEach {
-                val button = it.first
-                val shouldShow = it.second
-
-                val buttonRoot = button.requireViewById<LinearLayout>(R.id.action_button)
-                val label = buttonRoot.requireViewById<MarqueedTextView>(R.id.label)
-                val image = buttonRoot.requireViewById<ImageView>(R.id.image)
-
-                button.isGone = !shouldShow
-                label.apply {
-                    setTextColor(style.textColor)
-                    startMarquee()
+            ).forEach { (button, shouldShow) ->
+                button.apply {
+                    isGone = !shouldShow
+                    textView.apply {
+                        setTextColor(style.textColor)
+                        startMarquee()
+                    }
+                    iconView.imageTintList = ColorStateList.valueOf(style.textColor)
                 }
-                image.imageTintList = ColorStateList.valueOf(style.textColor)
             }
         }
 
@@ -837,20 +831,24 @@ class HandleMenu(
                 getString(R.string.open_in_browser_text)
             }
 
-            val buttonRoot = openInAppOrBrowserBtn.requireViewById<LinearLayout>(R.id.action_button)
-            val label = openInAppOrBrowserBtn.requireViewById<MarqueedTextView>(R.id.label)
-            val image = openInAppOrBrowserBtn.requireViewById<ImageView>(R.id.image)
-            openInAppOrBrowserBtn.contentDescription = btnText
-            buttonRoot.contentDescription = btnText
-            label.apply {
-                text = btnText
-                setTextColor(style.textColor)
-                startMarquee()
+            openInAppOrBrowserBtn.apply {
+                contentDescription = btnText
+                textView.apply {
+                    text = btnText
+                    setTextColor(style.textColor)
+                    startMarquee()
+                }
+                iconView.imageTintList = ColorStateList.valueOf(style.textColor)
             }
-            image.imageTintList = ColorStateList.valueOf(style.textColor)
 
-            openByDefaultBtn.isGone = isBrowserApp
-            openByDefaultBtn.imageTintList = ColorStateList.valueOf(style.textColor)
+            openByDefaultBtn.apply {
+                isGone = isBrowserApp
+                imageTintList = ColorStateList.valueOf(style.textColor)
+                background = createBackgroundDrawable(
+                    color = style.textColor,
+                    cornerRadius = iconButtonRippleRadius,
+                    drawableInsets = iconButtonDrawableInsetEnd)
+            }
         }
 
         private fun getString(@StringRes resId: Int): String = context.resources.getString(resId)

@@ -1907,13 +1907,6 @@ flag {
 }
 
 flag {
-    name: "spatial_model_launcher_pushback"
-    namespace: "systemui"
-    description: "Implement the depth push scaling effect on Launcher when users pull down shade."
-    bug: "370562309"
-}
-
-flag {
     name: "spatial_model_app_pushback"
     namespace: "systemui"
     description: "Implement the depth push scaling effect on the current app when users pull down shade."
@@ -2019,7 +2012,14 @@ flag {
 flag {
   name: "permission_helper_ui_rich_ongoing"
   namespace: "systemui"
-  description: "[RONs] Guards inline permission helper for demoting RONs"
+  description: "[RONs] Guards inline permission helper for demoting RONs [Guts/card version]"
+  bug: "379186372"
+}
+
+flag {
+  name: "permission_helper_inline_ui_rich_ongoing"
+  namespace: "systemui"
+  description: "[RONs] Guards inline permission helper for demoting RONs [Inline version]"
   bug: "379186372"
 }
 
@@ -2145,3 +2145,12 @@ flag {
     }
 }
 
+flag {
+   name: "keyguard_wm_reorder_atms_calls"
+   namespace: "systemui"
+   description: "Calls ATMS#setLockScreenShown before default display callbacks in case they're slow"
+   bug: "399693427"
+   metadata {
+        purpose: PURPOSE_BUGFIX
+   }
+}
