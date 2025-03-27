@@ -47,6 +47,14 @@ public interface Platform {
     int getImageHeight(@NonNull Object image);
 
     /**
+     * Returns true if the platform-specific image object has format ALPHA_8
+     *
+     * @param image platform-specific image object
+     * @return whether or not the platform-specific image object has format ALPHA_8
+     */
+    boolean isAlpha8Image(@NonNull Object image);
+
+    /**
      * Converts a platform-specific path object into a platform-independent float buffer
      *
      * @param path
@@ -71,6 +79,27 @@ public interface Platform {
      */
     void log(LogCategory category, String message);
 
+    /**
+     * Represents a precomputed text layout, for complex text painting / measuring / layout. Allows
+     * the implementation to return a cached / engine after a text measure to be used int the paint
+     * pass.
+     */
+    interface ComputedTextLayout {
+        /**
+         * Horizontal dimension of this text layout
+         *
+         * @return
+         */
+        float getWidth();
+
+        /**
+         * Vertical dimension of this text layout
+         *
+         * @return
+         */
+        float getHeight();
+    }
+
     Platform None =
             new Platform() {
                 @Override
@@ -85,6 +114,11 @@ public interface Platform {
 
                 @Override
                 public int getImageHeight(@NonNull Object image) {
+                    throw new UnsupportedOperationException();
+                }
+
+                @Override
+                public boolean isAlpha8Image(@NonNull Object image) {
                     throw new UnsupportedOperationException();
                 }
 

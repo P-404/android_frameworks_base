@@ -37,6 +37,7 @@ import android.Manifest;
 import android.annotation.AppIdInt;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.SpecialUsers.CanBeALL;
 import android.annotation.UserIdInt;
 import android.app.ActivityManager;
 import android.app.AppOpsManager;
@@ -271,8 +272,9 @@ public class PermissionManagerService extends IPermissionManager.Stub {
             @NonNull String permissionName, int deviceId) {
         Objects.requireNonNull(permissionName, "permission can't be null.");
         Objects.requireNonNull(packageName, "package name can't be null.");
+
         return mPermissionManagerServiceImpl.getPermissionRequestState(packageName, permissionName,
-                getPersistentDeviceId(deviceId));
+                deviceId, getPersistentDeviceId(deviceId));
     }
 
     private String getPersistentDeviceId(int deviceId) {
@@ -764,7 +766,7 @@ public class PermissionManagerService extends IPermissionManager.Stub {
         @Override
         public void onPackageUninstalled(@NonNull String packageName, int appId,
                 @NonNull PackageState packageState, @Nullable AndroidPackage pkg,
-                @NonNull List<AndroidPackage> sharedUserPkgs, @UserIdInt int userId) {
+                @NonNull List<AndroidPackage> sharedUserPkgs, @CanBeALL @UserIdInt int userId) {
             if (userId != UserHandle.USER_ALL) {
                 final int[] userIds = getAllUserIds();
                 if (!ArrayUtils.contains(userIds, userId)) {

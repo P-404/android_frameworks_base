@@ -59,10 +59,7 @@ class SceneTransitionLayoutDataSource(
                 initialValue = emptySet(),
             )
 
-    override fun changeScene(
-        toScene: SceneKey,
-        transitionKey: TransitionKey?,
-    ) {
+    override fun changeScene(toScene: SceneKey, transitionKey: TransitionKey?) {
         state.setTargetScene(
             targetScene = toScene,
             transitionKey = transitionKey,
@@ -71,9 +68,7 @@ class SceneTransitionLayoutDataSource(
     }
 
     override fun snapToScene(toScene: SceneKey) {
-        state.snapToScene(
-            scene = toScene,
-        )
+        state.snapTo(scene = toScene)
     }
 
     override fun showOverlay(overlay: OverlayKey, transitionKey: TransitionKey?) {
@@ -99,5 +94,17 @@ class SceneTransitionLayoutDataSource(
             animationScope = coroutineScope,
             transitionKey = transitionKey,
         )
+    }
+
+    override fun instantlyShowOverlay(overlay: OverlayKey) {
+        state.snapTo(overlays = state.currentOverlays + overlay)
+    }
+
+    override fun instantlyHideOverlay(overlay: OverlayKey) {
+        state.snapTo(overlays = state.currentOverlays - overlay)
+    }
+
+    override fun freezeAndAnimateToCurrentState() {
+        state.currentTransition?.freezeAndAnimateToCurrentState()
     }
 }

@@ -28,6 +28,7 @@ import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
+import android.hardware.HardwareBuffer;
 import android.util.TypedValue;
 import android.view.SurfaceControl;
 import android.window.TaskSnapshot;
@@ -169,8 +170,6 @@ public abstract class PipContentOverlay {
         // The maximum size for app icon in pixel.
         private static final int MAX_APP_ICON_SIZE_DP = 72;
 
-        private static final long RECYCLE_BITMAP_TIMEOUT_MILLIS = 2_000;
-
         private final Context mContext;
         private final int mAppIconSizePx;
         /**
@@ -227,18 +226,17 @@ public abstract class PipContentOverlay {
 
         @Override
         public void attach(SurfaceControl.Transaction tx, SurfaceControl parentLeash) {
+            final HardwareBuffer buffer = mBitmap.getHardwareBuffer();
             tx.show(mLeash);
             tx.setLayer(mLeash, Integer.MAX_VALUE);
-            tx.setBuffer(mLeash, mBitmap.getHardwareBuffer());
+            tx.setBuffer(mLeash, buffer);
             tx.setAlpha(mLeash, 0f);
             tx.reparent(mLeash, parentLeash);
             tx.apply();
-
-            // Recycle the mBitmap as a last resort.
-            if (mContext.getMainThreadHandler() != null) {
-                mContext.getMainThreadHandler().postDelayed(
-                        this::safeRecycle, RECYCLE_BITMAP_TIMEOUT_MILLIS);
-            }
+            // Cleanup the bitmap and buffer after setting up the leash
+            mBitmap.recycle();
+            mBitmap = null;
+            buffer.close();
         }
 
         @Override
@@ -259,18 +257,6 @@ public abstract class PipContentOverlay {
             mTmpTransform.postScale(scale, scale, appBoundsCenterX, appBoundsCenterY);
             atomicTx.setMatrix(mLeash, mTmpTransform, mTmpFloat9)
                     .setAlpha(mLeash, fraction < 0.5f ? 0 : (fraction - 0.5f) * 2);
-        }
-
-        @Override
-        public void detach(SurfaceControl.Transaction tx) {
-            super.detach(tx);
-            safeRecycle();
-        }
-
-        private void safeRecycle() {
-            if (mBitmap != null && !mBitmap.isRecycled()) {
-                mBitmap.recycle();
-            }
         }
 
         private void prepareAppIconOverlay(Drawable appIcon) {
@@ -294,7 +280,9 @@ public abstract class PipContentOverlay {
                     mOverlayHalfSize + mAppIconSizePx / 2);
             appIcon.setBounds(appIconBounds);
             appIcon.draw(canvas);
+            Bitmap oldBitmap = mBitmap;
             mBitmap = mBitmap.copy(Bitmap.Config.HARDWARE, false /* mutable */);
+            oldBitmap.recycle();
         }
     }
 }

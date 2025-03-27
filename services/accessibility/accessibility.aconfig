@@ -11,6 +11,16 @@ flag {
 }
 
 flag {
+    name: "allow_secure_screenshots"
+    namespace: "accessibility"
+    description: "Allow certain AccessibilityServices to take screenshots of FLAG_SECURE screens"
+    bug: "373705911"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "always_allow_observing_touch_events"
     namespace: "accessibility"
     description: "Always allows InputFilter observing SOURCE_TOUCHSCREEN events, even if touch exploration is enabled."
@@ -100,6 +110,13 @@ flag {
 }
 
 flag {
+    name: "enable_low_vision_generic_feedback"
+    namespace: "accessibility"
+    description: "Use generic feedback for low vision."
+    bug: "393981463"
+}
+
+flag {
     name: "enable_low_vision_hats"
     namespace: "accessibility"
     description: "Use HaTS for low vision feedback."
@@ -128,13 +145,10 @@ flag {
 }
 
 flag {
-    name: "enable_magnification_follows_mouse_bugfix"
+    name: "enable_magnification_follows_mouse_with_pointer_motion_filter"
     namespace: "accessibility"
-    description: "Whether to enable mouse following for fullscreen magnification"
-    bug: "354696546"
-    metadata {
-      purpose: PURPOSE_BUGFIX
-    }
+    description: "Whether to enable mouse following using pointer motion filter"
+    bug: "361817142"
 }
 
 flag {
@@ -203,6 +217,16 @@ flag {
     namespace: "accessibility"
     description: "Register receivers on background handler so they have more time to complete"
     bug: "333890389"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "motion_event_injector_cancel_fix"
+    namespace: "accessibility"
+    description: "Fix the ACTION_CANCEL logic used in MotionEventInjector to avoid InputDispatcher inconsistency"
+    bug: "384451671"
     metadata {
         purpose: PURPOSE_BUGFIX
     }

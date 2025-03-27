@@ -47,6 +47,8 @@ public class BatteryStatsHistoryIterator implements Iterator<BatteryStats.Histor
     private boolean mClosed;
     private long mBaseMonotonicTime;
     private long mBaseTimeUtc;
+    private int mItemIndex = 0;
+    private int mMaxHistoryItems;
 
     public BatteryStatsHistoryIterator(@NonNull BatteryStatsHistory history, long startTimeMs,
             long endTimeMs) {
@@ -54,6 +56,7 @@ public class BatteryStatsHistoryIterator implements Iterator<BatteryStats.Histor
         mStartTimeMs = startTimeMs;
         mEndTimeMs = (endTimeMs != MonotonicClock.UNDEFINED) ? endTimeMs : Long.MAX_VALUE;
         mHistoryItem.clear();
+        mMaxHistoryItems = history.getEstimatedItemCount();
     }
 
     @Override
@@ -80,6 +83,11 @@ public class BatteryStatsHistoryIterator implements Iterator<BatteryStats.Histor
 
     private void advance() {
         while (true) {
+            if (mItemIndex > mMaxHistoryItems) {
+                Slog.wtfStack(TAG, "Number of battery history items is too large: " + mItemIndex);
+                break;
+            }
+
             Parcel p = mBatteryStatsHistory.getNextParcel(mStartTimeMs, mEndTimeMs);
             if (p == null) {
                 break;
@@ -109,6 +117,7 @@ public class BatteryStatsHistoryIterator implements Iterator<BatteryStats.Histor
                 break;
             }
             if (mHistoryItem.time >= mStartTimeMs) {
+                mItemIndex++;
                 mNextItemReady = true;
                 return;
             }
@@ -150,11 +159,21 @@ public class BatteryStatsHistoryIterator implements Iterator<BatteryStats.Histor
         final int batteryLevelInt;
         if ((firstToken & BatteryStatsHistory.DELTA_BATTERY_LEVEL_FLAG) != 0) {
             batteryLevelInt = src.readInt();
-            readBatteryLevelInt(batteryLevelInt, cur);
             cur.numReadInts += 1;
+            final boolean overflow =
+                    (batteryLevelInt & BatteryStatsHistory.BATTERY_LEVEL_OVERFLOW_FLAG) != 0;
+            int extendedBatteryLevelInt = 0;
+            if (overflow) {
+                extendedBatteryLevelInt = src.readInt();
+                cur.numReadInts += 1;
+            }
+            readBatteryLevelInts(batteryLevelInt, extendedBatteryLevelInt, cur);
             if (DEBUG) {
                 Slog.i(TAG, "READ DELTA: batteryToken=0x"
                         + Integer.toHexString(batteryLevelInt)
+                        + (overflow
+                                ? " batteryToken2=0x" + Integer.toHexString(extendedBatteryLevelInt)
+                                : "")
                         + " batteryLevel=" + cur.batteryLevel
                         + " batteryTemp=" + cur.batteryTemperature
                         + " batteryVolt=" + (int) cur.batteryVoltage);
@@ -312,15 +331,43 @@ public class BatteryStatsHistoryIterator implements Iterator<BatteryStats.Histor
         return true;
     }
 
-    private static void readBatteryLevelInt(int batteryLevelInt, BatteryStats.HistoryItem out) {
-        out.batteryLevel = (byte) ((batteryLevelInt & 0xfe000000) >>> 25);
-        out.batteryTemperature = (short) ((batteryLevelInt & 0x01ff8000) >>> 15);
-        int voltage = ((batteryLevelInt & 0x00007ffe) >>> 1);
-        if (voltage == 0x3FFF) {
-            voltage = -1;
-        }
+    private static int extractSignedBitField(int bits, int mask, int shift) {
+        mask >>>= shift;
+        bits >>>= shift;
+        int value = bits & mask;
+        int msbMask = mask ^ (mask >>> 1);
+        // Sign extend with MSB
+        if ((value & msbMask) != 0) value |= ~mask;
+        return value;
+    }
 
-        out.batteryVoltage = (short) voltage;
+    private static void readBatteryLevelInts(int batteryInt, int extendedBatteryInt,
+            BatteryStats.HistoryItem out) {
+
+        out.batteryLevel += extractSignedBitField(
+                batteryInt,
+                BatteryStatsHistory.BATTERY_LEVEL_LEVEL_MASK,
+                BatteryStatsHistory.BATTERY_LEVEL_LEVEL_SHIFT);
+
+        if ((batteryInt & BatteryStatsHistory.BATTERY_LEVEL_OVERFLOW_FLAG) == 0) {
+            out.batteryTemperature += extractSignedBitField(
+                    batteryInt,
+                    BatteryStatsHistory.BATTERY_LEVEL_TEMP_MASK,
+                    BatteryStatsHistory.BATTERY_LEVEL_TEMP_SHIFT);
+            out.batteryVoltage += extractSignedBitField(
+                    batteryInt,
+                    BatteryStatsHistory.BATTERY_LEVEL_VOLT_MASK,
+                    BatteryStatsHistory.BATTERY_LEVEL_VOLT_SHIFT);
+        } else {
+            out.batteryTemperature = (short) extractSignedBitField(
+                    extendedBatteryInt,
+                    BatteryStatsHistory.BATTERY_LEVEL2_TEMP_MASK,
+                    BatteryStatsHistory.BATTERY_LEVEL2_TEMP_SHIFT);
+            out.batteryVoltage = (short) extractSignedBitField(
+                    extendedBatteryInt,
+                    BatteryStatsHistory.BATTERY_LEVEL2_VOLT_MASK,
+                    BatteryStatsHistory.BATTERY_LEVEL2_VOLT_SHIFT);
+        }
     }
 
     /**
