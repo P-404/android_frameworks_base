@@ -39,7 +39,8 @@ class AppCompatCameraPolicy {
     @VisibleForTesting
     final CameraStateMonitor mCameraStateMonitor;
     @Nullable
-    private final ActivityRefresher mActivityRefresher;
+    @VisibleForTesting
+    final ActivityRefresher mActivityRefresher;
     @Nullable
     final DisplayRotationCompatPolicy mDisplayRotationCompatPolicy;
     @Nullable
@@ -276,7 +277,7 @@ class AppCompatCameraPolicy {
      */
     static boolean shouldOverrideMinAspectRatioForCamera(@NonNull ActivityRecord activityRecord) {
         return AppCompatCameraPolicy.isCameraRunningAndWindowingModeEligible(activityRecord)
-                && activityRecord.mAppCompatController.getAppCompatCameraOverrides()
+                && activityRecord.mAppCompatController.getCameraOverrides()
                         .isOverrideMinAspectRatioForCameraEnabled();
     }
 }

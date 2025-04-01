@@ -23,9 +23,7 @@ import com.android.systemui.Flags.sceneContainer
 import com.android.systemui.flags.FlagToken
 import com.android.systemui.flags.RefactorFlagUtils
 import com.android.systemui.keyguard.KeyguardWmStateRefactor
-import com.android.systemui.keyguard.MigrateClocksToBlueprint
 import com.android.systemui.statusbar.notification.shared.NotificationThrottleHun
-import com.android.systemui.statusbar.phone.PredictiveBackSysUiFlag
 
 /** Helper for reading or using the scene container flag state. */
 object SceneContainerFlag {
@@ -37,9 +35,7 @@ object SceneContainerFlag {
         get() =
             sceneContainer() && // mainAconfigFlag
                 KeyguardWmStateRefactor.isEnabled &&
-                MigrateClocksToBlueprint.isEnabled &&
-                NotificationThrottleHun.isEnabled &&
-                PredictiveBackSysUiFlag.isEnabled
+                NotificationThrottleHun.isEnabled
 
     // NOTE: Changes should also be made in getSecondaryFlags and @EnableSceneContainer
 
@@ -50,9 +46,7 @@ object SceneContainerFlag {
     inline fun getSecondaryFlags(): Sequence<FlagToken> =
         sequenceOf(
             KeyguardWmStateRefactor.token,
-            MigrateClocksToBlueprint.token,
             NotificationThrottleHun.token,
-            PredictiveBackSysUiFlag.token,
             // NOTE: Changes should also be made in isEnabled and @EnableSceneContainer
         )
 
@@ -95,8 +89,11 @@ object SceneContainerFlag {
     @JvmStatic
     fun requirementDescription(): String {
         return buildString {
-            getAllRequirements().forEach { requirement ->
-                append('\n')
+            getAllRequirements().forEachIndexed { index, requirement ->
+                if (index > 0) {
+                    append('\n')
+                }
+
                 append(if (requirement.isEnabled) "    [MET]" else "[NOT MET]")
                 append(" ${requirement.name}")
             }

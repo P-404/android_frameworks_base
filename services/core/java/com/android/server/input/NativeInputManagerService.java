@@ -130,11 +130,17 @@ interface NativeInputManagerService {
 
     void setPointerSpeed(int speed);
 
-    void setMousePointerAccelerationEnabled(int displayId, boolean enabled);
+    void setMouseScalingEnabled(int displayId, boolean enabled);
 
     void setMouseReverseVerticalScrollingEnabled(boolean enabled);
 
+    void setMouseScrollingAccelerationEnabled(boolean enabled);
+
+    void setMouseScrollingSpeed(int speed);
+
     void setMouseSwapPrimaryButtonEnabled(boolean enabled);
+
+    void setMouseAccelerationEnabled(boolean enabled);
 
     void setTouchpadPointerSpeed(int speed);
 
@@ -151,6 +157,8 @@ interface NativeInputManagerService {
     void setTouchpadThreeFingerTapShortcutEnabled(boolean enabled);
 
     void setTouchpadSystemGesturesEnabled(boolean enabled);
+
+    void setTouchpadAccelerationEnabled(boolean enabled);
 
     void setShowTouches(boolean enabled);
 
@@ -307,6 +315,16 @@ interface NativeInputManagerService {
      */
     boolean setKernelWakeEnabled(int deviceId, boolean enabled);
 
+    /**
+     * Set whether the accessibility pointer motion filter is enabled.
+     * <p>
+     * Once enabled, {@link InputManagerService#filterPointerMotion} is called for evety motion
+     * event from pointer devices.
+     *
+     * @param enabled {@code true} if the filter is enabled, {@code false} otherwise.
+     */
+    void setAccessibilityPointerMotionFilterEnabled(boolean enabled);
+
     /** The native implementation of InputManagerService methods. */
     class NativeImpl implements NativeInputManagerService {
         /** Pointer to native input manager service object, used by native code. */
@@ -415,13 +433,22 @@ interface NativeInputManagerService {
         public native void setPointerSpeed(int speed);
 
         @Override
-        public native void setMousePointerAccelerationEnabled(int displayId, boolean enabled);
+        public native void setMouseScalingEnabled(int displayId, boolean enabled);
 
         @Override
         public native void setMouseReverseVerticalScrollingEnabled(boolean enabled);
 
         @Override
+        public native void setMouseScrollingAccelerationEnabled(boolean enabled);
+
+        @Override
+        public native void setMouseScrollingSpeed(int speed);
+
+        @Override
         public native void setMouseSwapPrimaryButtonEnabled(boolean enabled);
+
+        @Override
+        public native void setMouseAccelerationEnabled(boolean enabled);
 
         @Override
         public native void setTouchpadPointerSpeed(int speed);
@@ -446,6 +473,9 @@ interface NativeInputManagerService {
 
         @Override
         public native void setTouchpadSystemGesturesEnabled(boolean enabled);
+
+        @Override
+        public native void setTouchpadAccelerationEnabled(boolean enabled);
 
         @Override
         public native void setShowTouches(boolean enabled);
@@ -608,5 +638,8 @@ interface NativeInputManagerService {
 
         @Override
         public native boolean setKernelWakeEnabled(int deviceId, boolean enabled);
+
+        @Override
+        public native void setAccessibilityPointerMotionFilterEnabled(boolean enabled);
     }
 }

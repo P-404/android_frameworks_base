@@ -846,33 +846,29 @@ class MediaRouter2ServiceImpl {
         try {
             synchronized (mLock) {
                 UserRecord userRecord = getOrCreateUserRecordLocked(userId);
-                List<RoutingSessionInfo> sessionInfos;
+                SystemMediaRoute2Provider systemProvider = userRecord.mHandler.getSystemProvider();
                 if (hasSystemRoutingPermissions) {
-                    if (setDeviceRouteSelected && !Flags.enableMirroringInMediaRouter2()) {
+                    if (!Flags.enableMirroringInMediaRouter2() && setDeviceRouteSelected) {
                         // Return a fake system session that shows the device route as selected and
                         // available bluetooth routes as transferable.
-                        return userRecord.mHandler.getSystemProvider()
-                                .generateDeviceRouteSelectedSessionInfo(targetPackageName);
+                        return systemProvider.generateDeviceRouteSelectedSessionInfo(
+                                targetPackageName);
                     } else {
-                        sessionInfos = userRecord.mHandler.getSystemProvider().getSessionInfos();
-                        if (!sessionInfos.isEmpty()) {
-                            // Return a copy of the current system session with no modification,
-                            // except setting the client package name.
-                            return new RoutingSessionInfo.Builder(sessionInfos.get(0))
-                                    .setClientPackageName(targetPackageName)
-                                    .build();
+                        RoutingSessionInfo session =
+                                systemProvider.getSessionForPackage(targetPackageName);
+                        if (session != null) {
+                            return session;
                         } else {
                             Slog.w(TAG, "System provider does not have any session info.");
+                            return null;
                         }
                     }
                 } else {
-                    return new RoutingSessionInfo.Builder(
-                                    userRecord.mHandler.getSystemProvider().getDefaultSessionInfo())
+                    return new RoutingSessionInfo.Builder(systemProvider.getDefaultSessionInfo())
                             .setClientPackageName(targetPackageName)
                             .build();
                 }
             }
-            return null;
         } finally {
             Binder.restoreCallingIdentity(token);
         }
@@ -1639,11 +1635,11 @@ class MediaRouter2ServiceImpl {
                             manager));
         }
 
-        List<MediaRoute2Info> routes =
-                userRecord.mHandler.mLastNotifiedRoutesToPrivilegedRouters.values().stream()
-                        .toList();
         userRecord.mHandler.sendMessage(
-                obtainMessage(ManagerRecord::notifyRoutesUpdated, managerRecord, routes));
+                obtainMessage(
+                        UserHandler::dispatchRoutesToManagerOnHandler,
+                        userRecord.mHandler,
+                        managerRecord));
     }
 
     @GuardedBy("mLock")
@@ -2123,6 +2119,9 @@ class MediaRouter2ServiceImpl {
             mHasBluetoothRoutingPermission.set(checkCallerHasBluetoothPermissions(mPid, mUid));
             boolean newSystemRoutingPermissionValue = hasSystemRoutingPermission();
             if (oldSystemRoutingPermissionValue != newSystemRoutingPermissionValue) {
+                // TODO: b/379788233 - Ensure access to fields like
+                // mLastNotifiedRoutesToPrivilegedRouters happens on the right thread. We might need
+                // to run this on the handler.
                 Map<String, MediaRoute2Info> routesToReport =
                         newSystemRoutingPermissionValue
                                 ? mUserRecord.mHandler.mLastNotifiedRoutesToPrivilegedRouters
@@ -2201,7 +2200,7 @@ class MediaRouter2ServiceImpl {
                 mRouter.notifyRouterRegistered(
                         getVisibleRoutes(currentRoutes), currentSystemSessionInfo);
             } catch (RemoteException ex) {
-                Slog.w(TAG, "Failed to notify router registered. Router probably died.", ex);
+                logRemoteException("notifyRegistered", ex);
             }
         }
 
@@ -2216,7 +2215,7 @@ class MediaRouter2ServiceImpl {
             try {
                 mRouter.notifyRoutesUpdated(getVisibleRoutes(routes));
             } catch (RemoteException ex) {
-                Slog.w(TAG, "Failed to notify routes updated. Router probably died.", ex);
+                logRemoteException("notifyRoutesUpdated", ex);
             }
         }
 
@@ -2225,11 +2224,7 @@ class MediaRouter2ServiceImpl {
                 mRouter.notifySessionCreated(
                         requestId, maybeClearTransferInitiatorIdentity(sessionInfo));
             } catch (RemoteException ex) {
-                Slog.w(
-                        TAG,
-                        "Failed to notify router of the session creation."
-                                + " Router probably died.",
-                        ex);
+                logRemoteException("notifySessionCreated", ex);
             }
         }
 
@@ -2242,11 +2237,7 @@ class MediaRouter2ServiceImpl {
             try {
                 mRouter.notifySessionCreated(requestId, /* sessionInfo= */ null);
             } catch (RemoteException ex) {
-                Slog.w(
-                        TAG,
-                        "Failed to notify router of the session creation failure."
-                                + " Router probably died.",
-                        ex);
+                logRemoteException("notifySessionCreationFailed", ex);
             }
         }
 
@@ -2257,10 +2248,7 @@ class MediaRouter2ServiceImpl {
             try {
                 mRouter.notifySessionReleased(sessionInfo);
             } catch (RemoteException ex) {
-                Slog.w(
-                        TAG,
-                        "Failed to notify router of the session release. Router probably died.",
-                        ex);
+                logRemoteException("notifySessionReleased", ex);
             }
         }
 
@@ -2288,11 +2276,7 @@ class MediaRouter2ServiceImpl {
                 }
                 mRouter.requestCreateSessionByManager(uniqueRequestId, oldSession, route);
             } catch (RemoteException ex) {
-                Slog.w(
-                        TAG,
-                        "getSessionHintsForCreatingSessionOnHandler: "
-                                + "Failed to request. Router probably died.",
-                        ex);
+                logRemoteException("requestCreateSessionByManager", ex);
                 managerRecord.notifyRequestFailed(
                         toOriginalRequestId(uniqueRequestId), REASON_UNKNOWN_ERROR);
             }
@@ -2307,7 +2291,7 @@ class MediaRouter2ServiceImpl {
             try {
                 mRouter.notifySessionInfoChanged(maybeClearTransferInitiatorIdentity(sessionInfo));
             } catch (RemoteException ex) {
-                Slog.w(TAG, "Failed to notify session info changed. Router probably died.", ex);
+                logRemoteException("notifySessionInfoChanged", ex);
             }
         }
 
@@ -2365,6 +2349,22 @@ class MediaRouter2ServiceImpl {
                 }
             }
             return false;
+        }
+
+        /** Logs a {@link RemoteException} occurred during the execution of {@code operation}. */
+        private void logRemoteException(String operation, RemoteException exception) {
+            String message =
+                    TextUtils.formatSimple(
+                            "%s failed for %s due to %s",
+                            operation, getDebugString(), exception.toString());
+            Slog.w(TAG, message);
+        }
+
+        /** Returns a human readable representation of this router record for logging purposes. */
+        private String getDebugString() {
+            return TextUtils.formatSimple(
+                    "Router %s (id=%d,pid=%d,userId=%d,uid=%d)",
+                    mPackageName, mRouterId, mPid, mUserRecord.mUserId, mUid);
         }
     }
 
@@ -2546,6 +2546,8 @@ class MediaRouter2ServiceImpl {
          * both system route providers and user route providers.
          *
          * <p>See {@link #getRouterRecords(boolean hasModifyAudioRoutingPermission)}.
+         *
+         * <p>Must be accessed on this handler's thread.
          */
         private final Map<String, MediaRoute2Info> mLastNotifiedRoutesToPrivilegedRouters =
                 new ArrayMap<>();
@@ -2561,6 +2563,8 @@ class MediaRouter2ServiceImpl {
          * (e.g. volume changes) to non-privileged routers.
          *
          * <p>See {@link SystemMediaRoute2Provider#mDefaultRoute}.
+         *
+         * <p>Must be accessed on this handler's thread.
          */
         private final Map<String, MediaRoute2Info> mLastNotifiedRoutesToNonPrivilegedRouters =
                 new ArrayMap<>();
@@ -2638,10 +2642,17 @@ class MediaRouter2ServiceImpl {
         }
 
         @Override
-        public void onSessionUpdated(@NonNull MediaRoute2Provider provider,
-                @NonNull RoutingSessionInfo sessionInfo) {
-            sendMessage(PooledLambda.obtainMessage(UserHandler::onSessionInfoChangedOnHandler,
-                    this, provider, sessionInfo));
+        public void onSessionUpdated(
+                @NonNull MediaRoute2Provider provider,
+                @NonNull RoutingSessionInfo sessionInfo,
+                Set<String> packageNamesWithRoutingSessionOverrides) {
+            sendMessage(
+                    PooledLambda.obtainMessage(
+                            UserHandler::onSessionInfoChangedOnHandler,
+                            this,
+                            provider,
+                            sessionInfo,
+                            packageNamesWithRoutingSessionOverrides));
         }
 
         @Override
@@ -2796,7 +2807,7 @@ class MediaRouter2ServiceImpl {
                                 removedRoutes));
             }
 
-            dispatchUpdates(
+            dispatchUpdatesOnHandler(
                     hasAddedOrModifiedRoutes,
                     hasRemovedRoutes,
                     provider.mIsSystemRouteProvider,
@@ -2818,6 +2829,13 @@ class MediaRouter2ServiceImpl {
                     source, providerId, routesString);
         }
 
+        /** Notifies the given manager of the current routes. */
+        public void dispatchRoutesToManagerOnHandler(ManagerRecord managerRecord) {
+            List<MediaRoute2Info> routes =
+                    mLastNotifiedRoutesToPrivilegedRouters.values().stream().toList();
+            managerRecord.notifyRoutesUpdated(routes);
+        }
+
         /**
          * Dispatches the latest route updates in {@link #mLastNotifiedRoutesToPrivilegedRouters}
          * and {@link #mLastNotifiedRoutesToNonPrivilegedRouters} to registered {@link
@@ -2830,7 +2848,7 @@ class MediaRouter2ServiceImpl {
          * @param isSystemProvider whether the latest update was caused by a system provider.
          * @param defaultRoute the current default route in {@link #mSystemProvider}.
          */
-        private void dispatchUpdates(
+        private void dispatchUpdatesOnHandler(
                 boolean hasAddedOrModifiedRoutes,
                 boolean hasRemovedRoutes,
                 boolean isSystemProvider,
@@ -3152,10 +3170,31 @@ class MediaRouter2ServiceImpl {
                     toOriginalRequestId(uniqueRequestId), sessionInfo);
         }
 
-        private void onSessionInfoChangedOnHandler(@NonNull MediaRoute2Provider provider,
-                @NonNull RoutingSessionInfo sessionInfo) {
+        /**
+         * Implementation of {@link MediaRoute2Provider.Callback#onSessionUpdated}.
+         *
+         * <p>Must run on the thread that corresponds to this {@link UserHandler}.
+         */
+        private void onSessionInfoChangedOnHandler(
+                @NonNull MediaRoute2Provider provider,
+                @NonNull RoutingSessionInfo sessionInfo,
+                Set<String> packageNamesWithRoutingSessionOverrides) {
             List<ManagerRecord> managers = getManagerRecords();
             for (ManagerRecord manager : managers) {
+                if (Flags.enableMirroringInMediaRouter2()) {
+                    String targetPackageName = manager.mTargetPackageName;
+                    boolean skipDueToOverride =
+                            targetPackageName != null
+                                    && packageNamesWithRoutingSessionOverrides.contains(
+                                            targetPackageName);
+                    boolean sessionIsForTargetPackage =
+                            TextUtils.isEmpty(sessionInfo.getClientPackageName()) // is global.
+                                    || TextUtils.equals(
+                                            targetPackageName, sessionInfo.getClientPackageName());
+                    if (skipDueToOverride || !sessionIsForTargetPackage) {
+                        continue;
+                    }
+                }
                 manager.notifySessionUpdated(sessionInfo);
             }
 

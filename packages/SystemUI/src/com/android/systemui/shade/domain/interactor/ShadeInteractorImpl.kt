@@ -40,7 +40,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
-/** The non-empty SceneInteractor implementation. */
+/** The non-empty [ShadeInteractor] implementation. */
 @SysUISingleton
 class ShadeInteractorImpl
 @Inject
@@ -101,11 +101,10 @@ constructor(
             powerInteractor.isAsleep,
             keyguardTransitionInteractor.isInTransition(Edge.create(to = KeyguardState.AOD)),
             keyguardRepository.dozeTransitionModel.map { it.to == DozeStateModel.DOZE_PULSING },
-        ) { isAsleep, goingToSleep, isPulsing ->
+        ) { isAsleep, isTransitioningToAod, isPulsing ->
             when {
-                // If the device is going to sleep, only accept touches if we're still
-                // animating
-                goingToSleep -> dozeParams.shouldControlScreenOff()
+                // If the device is transitioning to AOD, only accept touches if still animating.
+                isTransitioningToAod -> dozeParams.shouldControlScreenOff()
                 // If the device is asleep, only accept touches if there's a pulse
                 isAsleep -> isPulsing
                 else -> true
@@ -128,4 +127,8 @@ constructor(
                 disableFlags.isQuickSettingsEnabled() &&
                 !isDozing
         }
+
+    companion object {
+        private const val TAG = "ShadeInteractor"
+    }
 }

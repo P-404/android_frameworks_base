@@ -17,6 +17,7 @@ package com.android.systemui.statusbar.phone
 
 import android.app.Notification
 import android.app.Notification.Builder
+import android.app.PendingIntent
 import android.app.StatusBarManager
 import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
@@ -36,11 +37,11 @@ import com.android.systemui.kosmos.runTest
 import com.android.systemui.plugins.activityStarter
 import com.android.systemui.power.domain.interactor.powerInteractor
 import com.android.systemui.settings.FakeDisplayTracker
-import com.android.systemui.shade.NotificationShadeWindowView
-import com.android.systemui.shade.ShadeViewController
 import com.android.systemui.shade.domain.interactor.panelExpansionInteractor
+import com.android.systemui.shade.notificationShadeWindowView
 import com.android.systemui.statusbar.CommandQueue
 import com.android.systemui.statusbar.StatusBarState
+import com.android.systemui.statusbar.commandQueue
 import com.android.systemui.statusbar.lockscreenShadeTransitionController
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.collection.NotificationEntryBuilder
@@ -79,40 +80,34 @@ import org.mockito.kotlin.whenever
 @RunWith(AndroidJUnit4::class)
 @RunWithLooper
 class StatusBarNotificationPresenterTest : SysuiTestCase() {
-    private lateinit var kosmos: Kosmos
+    private val kosmos: Kosmos =
+        testKosmos().apply {
+            whenever(notificationShadeWindowView.resources).thenReturn(mContext.resources)
+            whenever(notificationStackScrollLayoutController.view).thenReturn(mock())
+            whenever(notificationAlertsInteractor.areNotificationAlertsEnabled()).thenReturn(true)
+            commandQueue = CommandQueue(mContext, FakeDisplayTracker(mContext))
 
+            // override this controller with a mock, otherwise it would start some animators which
+            // are not cleaned up after these tests
+            lockscreenShadeTransitionController = mock()
+        }
+
+    // initiated by argumentCaptors later in the setup step, based on the flag states
     private var interruptSuppressor: NotificationInterruptSuppressor? = null
     private var alertsDisabledCondition: VisualInterruptionCondition? = null
     private var vrModeCondition: VisualInterruptionCondition? = null
     private var needsRedactionFilter: VisualInterruptionFilter? = null
     private var panelsDisabledCondition: VisualInterruptionCondition? = null
 
-    private val commandQueue: CommandQueue = CommandQueue(mContext, FakeDisplayTracker(mContext))
-    private val keyguardStateController: KeyguardStateController
-        get() = kosmos.keyguardStateController
-
-    private val notificationAlertsInteractor
-        get() = kosmos.notificationAlertsInteractor
-
-    private val visualInterruptionDecisionProvider
-        get() = kosmos.visualInterruptionDecisionProvider
+    private val commandQueue: CommandQueue = kosmos.commandQueue
+    private val keyguardStateController: KeyguardStateController = kosmos.keyguardStateController
+    private val notificationAlertsInteractor = kosmos.notificationAlertsInteractor
+    private val visualInterruptionDecisionProvider = kosmos.visualInterruptionDecisionProvider
 
     private lateinit var underTest: StatusBarNotificationPresenter
 
     @Before
     fun setup() {
-        kosmos =
-            testKosmos().apply {
-                whenever(notificationAlertsInteractor.areNotificationAlertsEnabled())
-                    .thenReturn(true)
-                whenever(notificationStackScrollLayoutController.expandHelperCallback)
-                    .thenReturn(mock())
-                lockscreenShadeTransitionController.setStackScroller(
-                    notificationStackScrollLayoutController
-                )
-                lockscreenShadeTransitionController.centralSurfaces = mock()
-            }
-
         underTest = createPresenter()
         if (VisualInterruptionRefactor.isEnabled) {
             verifyAndCaptureSuppressors()
@@ -162,13 +157,12 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
     @DisableFlags(VisualInterruptionRefactor.FLAG_NAME)
     fun testSuppressHeadsUp_disabledStatusBar_refactorDisabled() {
         commandQueue.disable(
-            DEFAULT_DISPLAY,
-            StatusBarManager.DISABLE_EXPAND,
-            0,
-            false, /* animate */
+            /* displayId = */ DEFAULT_DISPLAY,
+            /* flags = */ StatusBarManager.DISABLE_EXPAND,
+            /* reason = */ 0,
+            /* animate = */ false,
         )
         TestableLooper.get(this).processAllMessages()
-
         assertWithMessage("The panel should suppress heads up while disabled")
             .that(interruptSuppressor!!.suppressAwakeHeadsUp(createNotificationEntry()))
             .isTrue()
@@ -178,13 +172,12 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
     @EnableFlags(VisualInterruptionRefactor.FLAG_NAME)
     fun testSuppressHeadsUp_disabledStatusBar_refactorEnabled() {
         commandQueue.disable(
-            DEFAULT_DISPLAY,
-            StatusBarManager.DISABLE_EXPAND,
-            0,
-            false, /* animate */
+            /* displayId = */ DEFAULT_DISPLAY,
+            /* flags = */ StatusBarManager.DISABLE_EXPAND,
+            /* reason = */ 0,
+            /* animate = */ false,
         )
         TestableLooper.get(this).processAllMessages()
-
         assertWithMessage("The panel should suppress heads up while disabled")
             .that(panelsDisabledCondition!!.shouldSuppress())
             .isTrue()
@@ -194,13 +187,12 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
     @DisableFlags(VisualInterruptionRefactor.FLAG_NAME)
     fun testSuppressHeadsUp_disabledNotificationShade_refactorDisabled() {
         commandQueue.disable(
-            DEFAULT_DISPLAY,
-            0,
-            StatusBarManager.DISABLE2_NOTIFICATION_SHADE,
-            false, /* animate */
+            /* displayId = */ DEFAULT_DISPLAY,
+            /* flags = */ 0,
+            /* reason = */ StatusBarManager.DISABLE2_NOTIFICATION_SHADE,
+            /* animate = */ false,
         )
         TestableLooper.get(this).processAllMessages()
-
         assertWithMessage(
                 "The panel should suppress interruptions while notification shade disabled"
             )
@@ -212,13 +204,12 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
     @EnableFlags(VisualInterruptionRefactor.FLAG_NAME)
     fun testSuppressHeadsUp_disabledNotificationShade_refactorEnabled() {
         commandQueue.disable(
-            DEFAULT_DISPLAY,
-            0,
-            StatusBarManager.DISABLE2_NOTIFICATION_SHADE,
-            false, /* animate */
+            /* displayId = */ DEFAULT_DISPLAY,
+            /* flags = */ 0,
+            /* reason = */ StatusBarManager.DISABLE2_NOTIFICATION_SHADE,
+            /* animate = */ false,
         )
         TestableLooper.get(this).processAllMessages()
-
         assertWithMessage(
                 "The panel should suppress interruptions while notification shade disabled"
             )
@@ -240,7 +231,6 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
     fun testNoSuppressHeadsUp_FSI_nonOccludedKeyguard_refactorDisabled() {
         whenever(keyguardStateController.isShowing()).thenReturn(true)
         whenever(keyguardStateController.isOccluded()).thenReturn(false)
-
         assertThat(interruptSuppressor!!.suppressAwakeHeadsUp(createFsiNotificationEntry()))
             .isFalse()
     }
@@ -250,9 +240,7 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
     fun testNoSuppressHeadsUp_FSI_nonOccludedKeyguard_refactorEnabled() {
         whenever(keyguardStateController.isShowing()).thenReturn(true)
         whenever(keyguardStateController.isOccluded()).thenReturn(false)
-
         assertThat(needsRedactionFilter!!.shouldSuppress(createFsiNotificationEntry())).isFalse()
-
         val types: Set<VisualInterruptionType> = needsRedactionFilter!!.types
         assertThat(types).contains(VisualInterruptionType.PEEK)
         assertThat(types)
@@ -263,7 +251,6 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
     @DisableFlags(VisualInterruptionRefactor.FLAG_NAME)
     fun testSuppressInterruptions_vrMode_refactorDisabled() {
         underTest.mVrMode = true
-
         assertWithMessage("Vr mode should suppress interruptions")
             .that(interruptSuppressor!!.suppressAwakeInterruptions(createNotificationEntry()))
             .isTrue()
@@ -273,11 +260,9 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
     @EnableFlags(VisualInterruptionRefactor.FLAG_NAME)
     fun testSuppressInterruptions_vrMode_refactorEnabled() {
         underTest.mVrMode = true
-
         assertWithMessage("Vr mode should suppress interruptions")
             .that(vrModeCondition!!.shouldSuppress())
             .isTrue()
-
         val types: Set<VisualInterruptionType> = vrModeCondition!!.types
         assertThat(types).contains(VisualInterruptionType.PEEK)
         assertThat(types).doesNotContain(VisualInterruptionType.PULSE)
@@ -288,7 +273,6 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
     @DisableFlags(VisualInterruptionRefactor.FLAG_NAME)
     fun testSuppressInterruptions_statusBarAlertsDisabled_refactorDisabled() {
         whenever(notificationAlertsInteractor.areNotificationAlertsEnabled()).thenReturn(false)
-
         assertWithMessage("When alerts aren't enabled, interruptions are suppressed")
             .that(interruptSuppressor!!.suppressInterruptions(createNotificationEntry()))
             .isTrue()
@@ -298,11 +282,9 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
     @EnableFlags(VisualInterruptionRefactor.FLAG_NAME)
     fun testSuppressInterruptions_statusBarAlertsDisabled_refactorEnabled() {
         whenever(notificationAlertsInteractor.areNotificationAlertsEnabled()).thenReturn(false)
-
         assertWithMessage("When alerts aren't enabled, interruptions are suppressed")
             .that(alertsDisabledCondition!!.shouldSuppress())
             .isTrue()
-
         val types: Set<VisualInterruptionType> = alertsDisabledCondition!!.types
         assertThat(types).contains(VisualInterruptionType.PEEK)
         assertThat(types).contains(VisualInterruptionType.PULSE)
@@ -321,15 +303,16 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
             )
 
             // When the user expands a sensitive Notification
+            val row = createRow()
             val entry =
-                createRow().entry.apply {
-                    setSensitive(/* sensitive= */ true, /* deviceSensitive= */ true)
-                }
+                row.entry.apply { setSensitive(/* sensitive= */ true, /* deviceSensitive= */ true) }
+
             underTest.onExpandClicked(entry, mock(), /* nowExpanded= */ true)
 
             // Then we open the locked shade
-            assertThat(kosmos.sysuiStatusBarStateController.state)
-                .isEqualTo(StatusBarState.SHADE_LOCKED)
+            verify(kosmos.lockscreenShadeTransitionController)
+                // Explicit parameters to avoid issues with Kotlin default arguments in Mockito
+                .goToLockedShade(row, true)
         }
 
     @Test
@@ -352,27 +335,17 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
 
             // Then we show the bouncer
             verify(kosmos.activityStarter).dismissKeyguardThenExecute(any(), eq(null), eq(false))
-            // AND we are still on the locked shade
-            assertThat(kosmos.sysuiStatusBarStateController.state)
-                .isEqualTo(StatusBarState.SHADE_LOCKED)
         }
 
     private fun createPresenter(): StatusBarNotificationPresenter {
-        val shadeViewController: ShadeViewController = mock()
-
-        val notificationShadeWindowView: NotificationShadeWindowView = mock()
-        whenever(notificationShadeWindowView.resources).thenReturn(mContext.resources)
-        whenever(kosmos.notificationStackScrollLayoutController.view).thenReturn(mock())
-
         val initController: InitController = InitController()
-
         return StatusBarNotificationPresenter(
-                mContext,
-                shadeViewController,
+                /* context = */ mContext,
+                /* panel = */ mock(),
                 kosmos.panelExpansionInteractor,
                 /* quickSettingsController = */ mock(),
                 kosmos.headsUpManager,
-                notificationShadeWindowView,
+                kosmos.notificationShadeWindowView,
                 kosmos.activityStarter,
                 kosmos.notificationStackScrollLayoutController,
                 kosmos.dozeScrimController,
@@ -382,13 +355,13 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
                 kosmos.notificationAlertsInteractor,
                 kosmos.lockscreenShadeTransitionController,
                 kosmos.powerInteractor,
-                commandQueue,
+                kosmos.commandQueue,
                 kosmos.notificationLockscreenUserManager,
                 kosmos.sysuiStatusBarStateController,
                 /* notifShadeEventSource = */ mock(),
                 /* notificationMediaManager = */ mock(),
                 /* notificationGutsManager = */ mock(),
-                initController,
+                /* initController = */ initController,
                 kosmos.visualInterruptionDecisionProvider,
                 kosmos.notificationRemoteInputManager,
                 /* remoteInputManagerCallback = */ mock(),
@@ -403,6 +376,7 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
 
         val conditionCaptor = argumentCaptor<VisualInterruptionCondition>()
         verify(visualInterruptionDecisionProvider, times(3)).addCondition(conditionCaptor.capture())
+
         val conditions: List<VisualInterruptionCondition> = conditionCaptor.allValues
         alertsDisabledCondition = conditions[0]
         vrModeCondition = conditions[1]
@@ -442,8 +416,9 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
 
     private fun createFsiNotificationEntry(): NotificationEntry {
         val notification: Notification =
-            Builder(mContext, "a").setFullScreenIntent(mock(), true).build()
-
+            Builder(mContext, "a")
+                .setFullScreenIntent(mock<PendingIntent>(), /* highPriority= */ true)
+                .build()
         return NotificationEntryBuilder()
             .setPkg("a")
             .setOpPkg("a")

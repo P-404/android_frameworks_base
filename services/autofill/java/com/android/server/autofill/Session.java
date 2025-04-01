@@ -442,6 +442,9 @@ final class Session
     private Bundle mClientState;
 
     @GuardedBy("mLock")
+    private Bundle mClientStateForSecondary;
+
+    @GuardedBy("mLock")
     boolean mDestroyed;
 
     /**
@@ -980,13 +983,19 @@ final class Session
                         mergePreviousSessionLocked(/* forSave= */ false);
                 final List<String> hints = getTypeHintsForProvider();
 
+                Bundle sendBackClientState = mClientState;
+                if (Flags.multipleFillHistory()
+                        && mRequestId.isSecondaryProvider(requestId)) {
+                    sendBackClientState = mClientStateForSecondary;
+                }
+
                 mDelayedFillPendingIntent = createPendingIntent(requestId);
                 request =
                         new FillRequest(
                                 requestId,
                                 contexts,
                                 hints,
-                                mClientState,
+                                sendBackClientState,
                                 flags,
                                 /* inlineSuggestionsRequest= */ null,
                                 /* delayedFillIntentSender= */ mDelayedFillPendingIntent == null
@@ -1962,7 +1971,7 @@ final class Session
 
             if (mLogViewEntered) {
                 mLogViewEntered = false;
-                mService.logViewEntered(id, null, mCurrentViewId);
+                mService.logViewEntered(id, null, mCurrentViewId, shouldAddEventToHistory());
             }
         }
 
@@ -2866,7 +2875,12 @@ final class Session
                 forceRemoveFromServiceLocked();
                 return;
             }
-            mService.setAuthenticationSelected(id, mClientState, uiType, mCurrentViewId);
+            mService.setAuthenticationSelected(
+                    id,
+                    mClientState,
+                    uiType,
+                    mCurrentViewId,
+                    shouldAddEventToHistory());
         }
 
 
@@ -2941,7 +2955,12 @@ final class Session
                 if (!mLoggedInlineDatasetShown) {
                     // Chip inflation already logged, do not log again.
                     // This is needed because every chip inflation will call this.
-                    mService.logDatasetShown(this.id, mClientState, uiType, mCurrentViewId);
+                    mService.logDatasetShown(
+                            this.id,
+                            mClientState,
+                            uiType,
+                            mCurrentViewId,
+                            shouldAddEventToHistory());
                     Slog.d(TAG, "onShown(): " + uiType + ", " + numDatasetsShown);
                 }
                 mLoggedInlineDatasetShown = true;
@@ -2949,7 +2968,12 @@ final class Session
                 mPresentationStatsEventLogger.logWhenDatasetShown(numDatasetsShown);
                 // Explicitly sets maybeSetSuggestionPresentedTimestampMs
                 mPresentationStatsEventLogger.maybeSetSuggestionPresentedTimestampMs();
-                mService.logDatasetShown(this.id, mClientState, uiType, mCurrentViewId);
+                mService.logDatasetShown(
+                        this.id,
+                        mClientState,
+                        uiType,
+                        mCurrentViewId,
+                        shouldAddEventToHistory());
                 Slog.d(TAG, "onShown(): " + uiType + ", " + numDatasetsShown);
             }
         }
@@ -3302,7 +3326,7 @@ final class Session
                         AUTHENTICATION_RESULT_SUCCESS);
                 if (newClientState != null) {
                     if (sDebug) Slog.d(TAG, "Updating client state from auth dataset");
-                    mClientState = newClientState;
+                    setClientState(newClientState, requestId);
                 }
                 Dataset datasetFromResult = getEffectiveDatasetForAuthentication((Dataset) result);
                 final Dataset oldDataset = authenticatedResponse.getDatasets().get(datasetIdx);
@@ -3943,7 +3967,8 @@ final class Session
                 detectedFieldClassifications,
                 mComponentName,
                 mCompatMode,
-                saveDialogNotShowReason);
+                saveDialogNotShowReason,
+                shouldAddEventToHistory());
         mSessionCommittedEventLogger.maybeSetCommitReason(commitReason);
         mSessionCommittedEventLogger.maybeSetRequestCount(mRequestCount);
         mSaveEventLogger.maybeSetSaveUiNotShownReason(saveDialogNotShowReason);
@@ -4590,7 +4615,7 @@ final class Session
     }
 
     private void logSaveShown() {
-        mService.logSaveShown(id, mClientState);
+        mService.logSaveShown(id, mClientState, shouldAddEventToHistory());
     }
 
     @Nullable
@@ -5248,7 +5273,8 @@ final class Session
                         // so this calling logViewEntered will be a nop.
                         // Calling logViewEntered() twice will only log it once
                         // TODO(271181979): this is broken for multiple partitions
-                        mService.logViewEntered(this.id, null, mCurrentViewId);
+                        mService.logViewEntered(
+                                this.id, null, mCurrentViewId, shouldAddEventToHistory());
                     }
 
                     // If this is the first time view is entered for inline, the last
@@ -6683,6 +6709,18 @@ final class Session
     }
 
     @GuardedBy("mLock")
+    private void setClientState(@Nullable Bundle newClientState, int requestId) {
+        if (Flags.multipleFillHistory()
+                && mRequestId.isSecondaryProvider(requestId)) {
+            // Set the secondary clientstate
+            mClientStateForSecondary = newClientState;
+        } else {
+            // The old way - only set the primary provider clientstate
+            mClientState = newClientState;
+        }
+    }
+
+    @GuardedBy("mLock")
     private void processResponseLocked(
             @NonNull FillResponse newResponse, @Nullable Bundle newClientState, int flags) {
         // Make sure we are hiding the UI which will be shown
@@ -6717,7 +6755,9 @@ final class Session
             mResponses = new SparseArray<>(2);
         }
         mResponses.put(requestId, newResponse);
-        mClientState = newClientState != null ? newClientState : newResponse.getClientState();
+
+        setClientState(newClientState != null ? newClientState : newResponse.getClientState(),
+                requestId);
 
         boolean webviewRequestedCredman =
                 newClientState != null
@@ -6863,8 +6903,13 @@ final class Session
             // Autofill it directly...
             if (dataset.getAuthentication() == null) {
                 if (generateEvent) {
-                    mService.logDatasetSelected(dataset.getId(), id, mClientState, uiType,
-                            mCurrentViewId);
+                    mService.logDatasetSelected(
+                            dataset.getId(),
+                            id,
+                            mClientState,
+                            uiType,
+                            mCurrentViewId,
+                            shouldAddEventToHistory());
                 }
                 if (mCurrentViewId != null) {
                     mInlineSessionController.hideInlineSuggestionsUiLocked(mCurrentViewId);
@@ -6875,7 +6920,7 @@ final class Session
 
             // ...or handle authentication.
             mService.logDatasetAuthenticationSelected(dataset.getId(), id, mClientState, uiType,
-                        mCurrentViewId);
+                        mCurrentViewId, shouldAddEventToHistory());
             mPresentationStatsEventLogger.maybeSetAuthenticationType(
                     AUTHENTICATION_TYPE_DATASET_AUTHENTICATION);
             // does not matter the value of isPrimary because null response won't be overridden.
@@ -8016,6 +8061,32 @@ final class Session
                         + " i="
                         + isInline;
         mService.getMaster().logRequestLocked(historyItem);
+    }
+
+    /**
+     * Don't add secondary providers to FillEventHistory
+     */
+    boolean shouldAddEventToHistory() {
+
+        FillResponse lastResponse = null;
+
+        synchronized (mLock) {
+            lastResponse = getLastResponseLocked("shouldAddEventToHistory(%s)");
+        }
+
+        // There might be events (like TYPE_VIEW_REQUESTED_AUTOFILL) that are
+        // generated before FillRequest/FillResponse mechanism are started, so
+        // still need to log it
+        if (lastResponse == null) {
+            return true;
+        }
+
+        if (mRequestId.isSecondaryProvider(lastResponse.getRequestId())) {
+            // The request was to a secondary provider - don't log these events
+            return false;
+        }
+
+        return true;
     }
 
     private void wtf(@Nullable Exception e, String fmt, Object... args) {

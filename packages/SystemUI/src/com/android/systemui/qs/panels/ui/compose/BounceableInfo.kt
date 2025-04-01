@@ -16,31 +16,19 @@
 
 package com.android.systemui.qs.panels.ui.compose
 
+import androidx.compose.runtime.Stable
 import com.android.compose.animation.Bounceable
 import com.android.systemui.qs.panels.shared.model.SizedTile
-import com.android.systemui.qs.panels.ui.model.GridCell
-import com.android.systemui.qs.panels.ui.model.TileGridCell
 import com.android.systemui.qs.panels.ui.viewmodel.BounceableTileViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.TileViewModel
 
+@Stable
 data class BounceableInfo(
     val bounceable: BounceableTileViewModel,
     val previousTile: Bounceable?,
     val nextTile: Bounceable?,
     val bounceEnd: Boolean,
 )
-
-fun List<Pair<GridCell, BounceableTileViewModel>>.bounceableInfo(
-    index: Int,
-    columns: Int,
-): BounceableInfo {
-    val cell = this[index].first as TileGridCell
-    // Only look for neighbor bounceables if they are on the same row
-    val onLastColumn = cell.onLastColumn(cell.column, columns)
-    val previousTile = getOrNull(index - 1)?.takeIf { cell.column != 0 }
-    val nextTile = getOrNull(index + 1)?.takeIf { !onLastColumn }
-    return BounceableInfo(this[index].second, previousTile?.second, nextTile?.second, !onLastColumn)
-}
 
 fun List<BounceableTileViewModel>.bounceableInfo(
     sizedTile: SizedTile<TileViewModel>,

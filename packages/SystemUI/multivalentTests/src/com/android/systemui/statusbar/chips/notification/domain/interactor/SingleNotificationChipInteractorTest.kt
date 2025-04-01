@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.chips.notification.domain.interactor
 
+import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
@@ -30,6 +31,7 @@ import com.android.systemui.statusbar.core.StatusBarConnectedDisplays
 import com.android.systemui.statusbar.notification.data.model.activeNotificationModel
 import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModel
 import com.android.systemui.testKosmos
+import com.android.systemui.util.time.fakeSystemClock
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,15 +50,17 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
             val startingNotif =
                 activeNotificationModel(
                     key = "notif1",
+                    appName = "Fake Name",
                     statusBarChipIcon = icon,
                     promotedContent = PROMOTED_CONTENT,
                 )
 
-            val underTest = factory.create(startingNotif)
+            val underTest = factory.create(startingNotif, creationTime = 1)
 
             val latest by collectLastValue(underTest.notificationChip)
 
             assertThat(latest!!.key).isEqualTo("notif1")
+            assertThat(latest!!.appName).isEqualTo("Fake Name")
             assertThat(latest!!.statusBarChipIconView).isEqualTo(icon)
             assertThat(latest!!.promotedContent).isEqualTo(PROMOTED_CONTENT)
         }
@@ -69,9 +73,11 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
                 factory.create(
                     activeNotificationModel(
                         key = "notif1",
+                        appName = "Fake Name",
                         statusBarChipIcon = originalIconView,
                         promotedContent = PROMOTED_CONTENT,
-                    )
+                    ),
+                    creationTime = 1,
                 )
 
             val latest by collectLastValue(underTest.notificationChip)
@@ -80,12 +86,14 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
             underTest.setNotification(
                 activeNotificationModel(
                     key = "notif1",
+                    appName = "New Name",
                     statusBarChipIcon = newIconView,
                     promotedContent = PROMOTED_CONTENT,
                 )
             )
 
             assertThat(latest!!.key).isEqualTo("notif1")
+            assertThat(latest!!.appName).isEqualTo("New Name")
             assertThat(latest!!.statusBarChipIconView).isEqualTo(newIconView)
         }
 
@@ -99,7 +107,8 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
                         key = "notif1",
                         statusBarChipIcon = originalIconView,
                         promotedContent = PROMOTED_CONTENT,
-                    )
+                    ),
+                    creationTime = 1,
                 )
 
             val latest by collectLastValue(underTest.notificationChip)
@@ -127,7 +136,8 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
                         key = "notif1",
                         statusBarChipIcon = originalIconView,
                         promotedContent = PROMOTED_CONTENT,
-                    )
+                    ),
+                    creationTime = 1,
                 )
 
             val latest by collectLastValue(underTest.notificationChip)
@@ -145,7 +155,8 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    fun notificationChip_missingStatusBarIconChipView_inConstructor_emitsNull() =
+    @DisableFlags(StatusBarConnectedDisplays.FLAG_NAME)
+    fun notificationChip_missingStatusBarIconChipView_cdFlagDisabled_inConstructor_emitsNull() =
         kosmos.runTest {
             val underTest =
                 factory.create(
@@ -153,12 +164,32 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
                         key = "notif1",
                         statusBarChipIcon = null,
                         promotedContent = PROMOTED_CONTENT,
-                    )
+                    ),
+                    creationTime = 1,
                 )
 
             val latest by collectLastValue(underTest.notificationChip)
 
             assertThat(latest).isNull()
+        }
+
+    @Test
+    @EnableFlags(StatusBarConnectedDisplays.FLAG_NAME)
+    fun notificationChip_missingStatusBarIconChipView_cdFlagEnabled_inConstructor_emitsNotNull() =
+        kosmos.runTest {
+            val underTest =
+                factory.create(
+                    activeNotificationModel(
+                        key = "notif1",
+                        statusBarChipIcon = null,
+                        promotedContent = PROMOTED_CONTENT,
+                    ),
+                    creationTime = 32L,
+                )
+
+            val latest by collectLastValue(underTest.notificationChip)
+
+            assertThat(latest).isNotNull()
         }
 
     @Test
@@ -171,7 +202,8 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
                         key = "notif1",
                         statusBarChipIcon = null,
                         promotedContent = PROMOTED_CONTENT,
-                    )
+                    ),
+                    creationTime = 1,
                 )
 
             val latest by collectLastValue(underTest.notificationChip)
@@ -181,7 +213,8 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    fun notificationChip_missingStatusBarIconChipView_inSet_emitsNull() =
+    @DisableFlags(StatusBarConnectedDisplays.FLAG_NAME)
+    fun notificationChip_cdFlagDisabled_missingStatusBarIconChipView_inSet_emitsNull() =
         kosmos.runTest {
             val startingNotif =
                 activeNotificationModel(
@@ -189,7 +222,7 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
                     statusBarChipIcon = mock(),
                     promotedContent = PROMOTED_CONTENT,
                 )
-            val underTest = factory.create(startingNotif)
+            val underTest = factory.create(startingNotif, creationTime = 1)
             val latest by collectLastValue(underTest.notificationChip)
             assertThat(latest).isNotNull()
 
@@ -206,6 +239,31 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
 
     @Test
     @EnableFlags(StatusBarConnectedDisplays.FLAG_NAME)
+    fun notificationChip_cdFlagEnabled_missingStatusBarIconChipView_inSet_emitsNotNull() =
+        kosmos.runTest {
+            val startingNotif =
+                activeNotificationModel(
+                    key = "notif1",
+                    statusBarChipIcon = mock(),
+                    promotedContent = PROMOTED_CONTENT,
+                )
+            val underTest = factory.create(startingNotif, creationTime = 123L)
+            val latest by collectLastValue(underTest.notificationChip)
+            assertThat(latest).isNotNull()
+
+            underTest.setNotification(
+                activeNotificationModel(
+                    key = "notif1",
+                    statusBarChipIcon = null,
+                    promotedContent = PROMOTED_CONTENT,
+                )
+            )
+
+            assertThat(latest).isNotNull()
+        }
+
+    @Test
+    @EnableFlags(StatusBarConnectedDisplays.FLAG_NAME)
     fun notificationChip_missingStatusBarIconChipView_inSet_cdEnabled_emitsNotNull() =
         kosmos.runTest {
             val startingNotif =
@@ -214,7 +272,7 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
                     statusBarChipIcon = mock(),
                     promotedContent = PROMOTED_CONTENT,
                 )
-            val underTest = factory.create(startingNotif)
+            val underTest = factory.create(startingNotif, creationTime = 1)
             val latest by collectLastValue(underTest.notificationChip)
             assertThat(latest).isNotNull()
 
@@ -239,7 +297,8 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
                         key = "notif1",
                         statusBarChipIcon = mock(),
                         promotedContent = null,
-                    )
+                    ),
+                    creationTime = 1,
                 )
 
             val latest by collectLastValue(underTest.notificationChip)
@@ -248,9 +307,10 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    fun notificationChip_appIsVisibleOnCreation_emitsNull() =
+    fun notificationChip_appIsVisibleOnCreation_emitsIsAppVisibleTrueWithTime() =
         kosmos.runTest {
             activityManagerRepository.fake.startingIsAppVisibleValue = true
+            fakeSystemClock.setCurrentTimeMillis(9000)
 
             val underTest =
                 factory.create(
@@ -259,96 +319,133 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
                         uid = UID,
                         statusBarChipIcon = mock(),
                         promotedContent = PROMOTED_CONTENT,
-                    )
+                    ),
+                    creationTime = 1,
                 )
 
             val latest by collectLastValue(underTest.notificationChip)
 
-            assertThat(latest).isNull()
+            assertThat(latest).isNotNull()
+            assertThat(latest!!.isAppVisible).isTrue()
+            assertThat(latest!!.lastAppVisibleTime).isEqualTo(9000)
         }
 
     @Test
-    fun notificationChip_appNotVisibleOnCreation_emitsValue() =
+    fun notificationChip_appNotVisibleOnCreation_emitsIsAppVisibleFalseWithNoTime() =
+        kosmos.runTest {
+            activityManagerRepository.fake.startingIsAppVisibleValue = false
+            fakeSystemClock.setCurrentTimeMillis(9000)
+
+            val underTest =
+                factory.create(
+                    activeNotificationModel(
+                        key = "notif",
+                        uid = UID,
+                        statusBarChipIcon = mock(),
+                        promotedContent = PROMOTED_CONTENT,
+                    ),
+                    creationTime = 1,
+                )
+
+            val latest by collectLastValue(underTest.notificationChip)
+
+            assertThat(latest).isNotNull()
+            assertThat(latest!!.isAppVisible).isFalse()
+            assertThat(latest!!.lastAppVisibleTime).isNull()
+        }
+
+    @Test
+    fun notificationChip_updatesWhenAppIsVisible() =
+        kosmos.runTest {
+            activityManagerRepository.fake.startingIsAppVisibleValue = false
+            fakeSystemClock.setCurrentTimeMillis(9000)
+
+            val underTest =
+                factory.create(
+                    activeNotificationModel(
+                        key = "notif",
+                        uid = UID,
+                        statusBarChipIcon = mock(),
+                        promotedContent = PROMOTED_CONTENT,
+                    ),
+                    creationTime = 1,
+                )
+
+            val latest by collectLastValue(underTest.notificationChip)
+
+            activityManagerRepository.fake.setIsAppVisible(UID, isAppVisible = false)
+            assertThat(latest!!.isAppVisible).isFalse()
+            assertThat(latest!!.lastAppVisibleTime).isNull()
+
+            fakeSystemClock.setCurrentTimeMillis(11000)
+            activityManagerRepository.fake.setIsAppVisible(UID, isAppVisible = true)
+            assertThat(latest!!.isAppVisible).isTrue()
+            assertThat(latest!!.lastAppVisibleTime).isEqualTo(11000)
+
+            fakeSystemClock.setCurrentTimeMillis(13000)
+            activityManagerRepository.fake.setIsAppVisible(UID, isAppVisible = false)
+            assertThat(latest!!.isAppVisible).isFalse()
+            assertThat(latest!!.lastAppVisibleTime).isEqualTo(11000)
+
+            fakeSystemClock.setCurrentTimeMillis(15000)
+            activityManagerRepository.fake.setIsAppVisible(UID, isAppVisible = true)
+            assertThat(latest!!.isAppVisible).isTrue()
+            assertThat(latest!!.lastAppVisibleTime).isEqualTo(15000)
+        }
+
+    @Test
+    fun notificationChip_updatedUid_newUidIsIgnoredButOtherDataNotIgnored() =
         kosmos.runTest {
             activityManagerRepository.fake.startingIsAppVisibleValue = false
 
-            val underTest =
-                factory.create(
-                    activeNotificationModel(
-                        key = "notif",
-                        uid = UID,
-                        statusBarChipIcon = mock(),
-                        promotedContent = PROMOTED_CONTENT,
-                    )
-                )
-
-            val latest by collectLastValue(underTest.notificationChip)
-
-            assertThat(latest).isNotNull()
-        }
-
-    @Test
-    fun notificationChip_hidesWhenAppIsVisible() =
-        kosmos.runTest {
-            val underTest =
-                factory.create(
-                    activeNotificationModel(
-                        key = "notif",
-                        uid = UID,
-                        statusBarChipIcon = mock(),
-                        promotedContent = PROMOTED_CONTENT,
-                    )
-                )
-
-            val latest by collectLastValue(underTest.notificationChip)
-
-            activityManagerRepository.fake.setIsAppVisible(UID, false)
-            assertThat(latest).isNotNull()
-
-            activityManagerRepository.fake.setIsAppVisible(UID, true)
-            assertThat(latest).isNull()
-
-            activityManagerRepository.fake.setIsAppVisible(UID, false)
-            assertThat(latest).isNotNull()
-        }
-
-    // Note: This test is theoretically impossible because the notification key should contain the
-    // UID, so if the UID changes then the key would also change and a new interactor would be
-    // created. But, test it just in case.
-    @Test
-    fun notificationChip_updatedUid_rechecksAppVisibility_oldObserverUnregistered() =
-        kosmos.runTest {
-            activityManagerRepository.fake.startingIsAppVisibleValue = false
-
-            val hiddenUid = 100
-            val shownUid = 101
+            val originalUid = 100
+            val newUid = 101
 
             val underTest =
                 factory.create(
                     activeNotificationModel(
                         key = "notif",
-                        uid = hiddenUid,
+                        uid = originalUid,
                         statusBarChipIcon = mock(),
                         promotedContent = PROMOTED_CONTENT,
-                    )
+                    ),
+                    creationTime = 1,
                 )
             val latest by collectLastValue(underTest.notificationChip)
             assertThat(latest).isNotNull()
+            assertThat(latest!!.isAppVisible).isFalse()
 
             // WHEN the notif gets a new UID that starts as visible
             activityManagerRepository.fake.startingIsAppVisibleValue = true
+            val newPromotedContentBuilder =
+                PromotedNotificationContentModel.Builder("notif").apply {
+                    this.shortCriticalText = "Arrived"
+                }
+            val newPromotedContent = newPromotedContentBuilder.build()
             underTest.setNotification(
                 activeNotificationModel(
                     key = "notif",
-                    uid = shownUid,
+                    uid = newUid,
                     statusBarChipIcon = mock(),
-                    promotedContent = PROMOTED_CONTENT,
+                    promotedContent = newPromotedContent,
                 )
             )
 
-            // THEN we re-fetch the app visibility state with the new UID, and since that UID is
-            // visible, we hide the chip
-            assertThat(latest).isNull()
+            // THEN we do update other fields like promoted content
+            assertThat(latest!!.promotedContent).isEqualTo(newPromotedContent)
+
+            // THEN we don't fetch the app visibility state for the new UID
+            assertThat(latest!!.isAppVisible).isFalse()
+
+            // AND don't listen to updates for the new UID
+            activityManagerRepository.fake.setIsAppVisible(newUid, isAppVisible = false)
+            activityManagerRepository.fake.setIsAppVisible(newUid, isAppVisible = true)
+            assertThat(latest!!.isAppVisible).isFalse()
+
+            // AND we still use updates from the old UID
+            // TODO(b/364653005): This particular behavior isn't great, can we do better?
+            activityManagerRepository.fake.setIsAppVisible(originalUid, isAppVisible = true)
+            assertThat(latest!!.isAppVisible).isTrue()
         }
 
     companion object {
