@@ -1256,7 +1256,7 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
     }
 
     /*package*/ long getFadeOutDurationOnFocusLossMillis(AudioAttributes aa) {
-        if (!ENFORCE_FADEOUT_FOR_FOCUS_LOSS && mFocusController.isUsbHeadsetActive()) {
+        if (!ENFORCE_FADEOUT_FOR_FOCUS_LOSS && isUsbHeadsetActive()) {
             return 0;
         }
         return FadeOutManager.getFadeOutDurationOnFocusLossMillis(aa);
