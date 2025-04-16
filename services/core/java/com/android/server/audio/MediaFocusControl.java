@@ -38,6 +38,7 @@ import android.os.Message;
 import android.os.RemoteException;
 import android.provider.Settings;
 import android.util.Log;
+import android.media.AudioDeviceInfo;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.server.utils.EventLogger;
@@ -67,7 +68,7 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
      * set to true so the framework enforces ducking itself, without communicating to apps
      * that they lost focus for most use cases.
      */
-    static final boolean ENFORCE_DUCKING = true;
+    static boolean ENFORCE_DUCKING = true;
     /**
      * set to true to the framework enforces ducking itself only with apps above a given SDK
      * target level. Is ignored if ENFORCE_DUCKING is false.
@@ -89,12 +90,13 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
      * set to true so the framework enforces fading out apps that lose audio focus in a
      * non-transient way.
      */
-    static final boolean ENFORCE_FADEOUT_FOR_FOCUS_LOSS = true;
+    static boolean ENFORCE_FADEOUT_FOR_FOCUS_LOSS = true;
 
     private final Context mContext;
     private final AppOpsManager mAppOps;
     private PlayerFocusEnforcer mFocusEnforcer; // never null
     private boolean mMultiAudioFocusEnabled = false;
+    private AudioManager mAudioManager;
 
     private boolean mRingOrCallActive = false;
 
@@ -110,6 +112,12 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
         mMultiAudioFocusEnabled = Settings.System.getIntForUser(cr,
                 Settings.System.MULTI_AUDIO_FOCUS_ENABLED, 0, cr.getUserId()) != 0;
         initFocusThreading();
+        mAudioManager = mContext.getSystemService(AudioManager.class);
+        String valueStr = mAudioManager.getParameters("is_dual_bt_i2s_enabled");
+        if (valueStr.contains("true")) {
+            ENFORCE_DUCKING = false;
+            ENFORCE_FADEOUT_FOR_FOCUS_LOSS = false;
+        }
     }
 
     protected void dump(PrintWriter pw) {
@@ -1236,8 +1244,19 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
         return mMultiAudioFocusEnabled;
     }
 
+    public boolean isUsbHeadsetActive() {
+        if (mAudioManager != null) {
+            AudioDeviceInfo commDevice = mAudioManager.getCommunicationDevice();
+
+            if (commDevice != null &&
+                    commDevice.getType() == AudioDeviceInfo.TYPE_USB_HEADSET)
+                return true;
+        }
+        return false;
+    }
+
     /*package*/ long getFadeOutDurationOnFocusLossMillis(AudioAttributes aa) {
-        if (!ENFORCE_FADEOUT_FOR_FOCUS_LOSS) {
+        if (!ENFORCE_FADEOUT_FOR_FOCUS_LOSS && mFocusController.isUsbHeadsetActive()) {
             return 0;
         }
         return FadeOutManager.getFadeOutDurationOnFocusLossMillis(aa);
