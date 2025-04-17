@@ -1811,9 +1811,9 @@ public class SizeCompatTests extends WindowTestsBase {
         }
         addStatusBar(mActivity.mDisplayContent);
 
-        mActivity.setVisible(false);
-        mActivity.mDisplayContent.prepareAppTransition(WindowManager.TRANSIT_OPEN);
-        mActivity.mDisplayContent.mOpeningApps.add(mActivity);
+        mActivity.setVisibleRequested(false);
+        requestTransition(mActivity, WindowManager.TRANSIT_OPEN);
+        mActivity.setVisibility(true);
         final float maxAspect = 1.8f;
         prepareUnresizable(mActivity, maxAspect, SCREEN_ORIENTATION_LANDSCAPE);
 
@@ -4461,11 +4461,35 @@ public class SizeCompatTests extends WindowTestsBase {
         // are aligned to the top of the parentAppBounds
         assertEquals(new Rect(0, notchHeight, 1000, 1200), appBounds);
         assertEquals(new Rect(0, 0, 1000, 1200), bounds);
+
     }
 
     @Test
+    public void testInsetOverrideNotAppliedInFreeform() {
+        final int notchHeight = 100;
+        final DisplayContent display = new TestDisplayContent.Builder(mAtm, 1000, 2800)
+                .setNotch(notchHeight)
+                .build();
+        setUpApp(display);
+
+        // Simulate inset override for legacy app bound behaviour
+        mActivity.mResolveConfigHint.mUseOverrideInsetsForConfig = true;
+        // Set task as freeform
+        mTask.setWindowingMode(WindowConfiguration.WINDOWING_MODE_FREEFORM);
+        prepareUnresizable(mActivity, SCREEN_ORIENTATION_PORTRAIT);
+
+        Rect bounds = new Rect(mActivity.getWindowConfiguration().getBounds());
+        Rect appBounds = new Rect(mActivity.getWindowConfiguration().getAppBounds());
+        // App bounds should not include insets and should match bounds when in freeform.
+        assertEquals(new Rect(0, 0, 1000, 2800), appBounds);
+        assertEquals(new Rect(0, 0, 1000, 2800), bounds);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_EXCLUDE_CAPTION_FROM_APP_BOUNDS)
     @DisableCompatChanges({ActivityInfo.INSETS_DECOUPLED_CONFIGURATION_ENFORCED})
     public void testInFreeform_boundsSandboxedToAppBounds() {
+        allowDesktopMode();
         final int dw = 2800;
         final int dh = 1400;
         final int notchHeight = 100;
@@ -4503,26 +4527,6 @@ public class SizeCompatTests extends WindowTestsBase {
         assertEquals(notchHeight, appBounds.top - bounds.top);
     }
 
-    @Test
-    public void testInsetOverrideNotAppliedInFreeform() {
-        final int notchHeight = 100;
-        final DisplayContent display = new TestDisplayContent.Builder(mAtm, 1000, 2800)
-                .setNotch(notchHeight)
-                .build();
-        setUpApp(display);
-
-        // Simulate inset override for legacy app bound behaviour
-        mActivity.mResolveConfigHint.mUseOverrideInsetsForConfig = true;
-        // Set task as freeform
-        mTask.setWindowingMode(WindowConfiguration.WINDOWING_MODE_FREEFORM);
-        prepareUnresizable(mActivity, SCREEN_ORIENTATION_PORTRAIT);
-
-        Rect bounds = new Rect(mActivity.getWindowConfiguration().getBounds());
-        Rect appBounds = new Rect(mActivity.getWindowConfiguration().getAppBounds());
-        // App bounds should not include insets and should match bounds when in freeform.
-        assertEquals(new Rect(0, 0, 1000, 2800), appBounds);
-        assertEquals(new Rect(0, 0, 1000, 2800), bounds);
-    }
 
     @Test
     @EnableFlags(Flags.FLAG_IGNORE_ASPECT_RATIO_RESTRICTIONS_FOR_RESIZEABLE_FREEFORM_ACTIVITIES)
@@ -5124,9 +5128,9 @@ public class SizeCompatTests extends WindowTestsBase {
 
         // Application level.
         try {
-            doReturn(property).when(pm).getProperty(
+            doReturn(property).when(pm).getPropertyAsUser(
                     WindowManager.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY,
-                    name.getPackageName());
+                    name.getPackageName(), null /* className */, 0 /* userId */);
         } catch (PackageManager.NameNotFoundException e) {
             throw new RuntimeException(e);
         }

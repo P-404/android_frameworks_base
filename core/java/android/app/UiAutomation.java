@@ -18,8 +18,6 @@ package android.app;
 
 import static android.view.Display.DEFAULT_DISPLAY;
 
-import static com.android.input.flags.Flags.FLAG_DEPRECATE_UIAUTOMATION_INPUT_INJECTION;
-
 import android.accessibilityservice.AccessibilityGestureEvent;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityService.Callbacks;
@@ -28,7 +26,6 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.IAccessibilityServiceClient;
 import android.accessibilityservice.IAccessibilityServiceConnection;
 import android.accessibilityservice.MagnificationConfig;
-import android.annotation.FlaggedApi;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -111,10 +108,7 @@ import java.util.concurrent.TimeoutException;
  * client should be using a higher-level library or implement high-level functions.
  * For example, performing a tap on the screen requires construction and injecting
  * of a touch down and up events which have to be delivered to the system by a
- * call to {@link #injectInputEvent(InputEvent, boolean)}. <strong>Note:</strong> For CTS tests, it
- * is preferable to inject input events using uinput (com.android.cts.input.UinputDevice) or hid
- * devices (com.android.cts.input.HidDevice). Alternatively, use InjectInputInProcess
- * (com.android.cts.input.InjectInputInProcess) for in-process injection.
+ * call to {@link #injectInputEvent(InputEvent, boolean)}.
  * </p>
  * <p>
  * The APIs exposed by this class operate across applications enabling a client
@@ -128,7 +122,7 @@ public final class UiAutomation {
     private static final String LOG_TAG = UiAutomation.class.getSimpleName();
 
     private static final boolean DEBUG = false;
-    private static final boolean VERBOSE = Build.IS_DEBUGGABLE;
+    private static final boolean VERBOSE = false;
 
     private static final int CONNECTION_ID_UNDEFINED = -1;
 
@@ -962,15 +956,6 @@ public final class UiAutomation {
      * <p>
      * <strong>Note:</strong> It is caller's responsibility to recycle the event.
      * </p>
-     *
-     * <p>
-     * <strong>Note:</strong> Avoid this method when injecting input events in CTS tests. Instead
-     * use uinput (com.android.cts.input.UinputDevice)
-     * or hid devices (com.android.cts.input.HidDevice), as they provide a more accurate simulation
-     * of real device behavior. Alternatively, InjectInputInProcess
-     * (com.android.cts.input.InjectInputProcess) can be used for in-process injection.
-     * </p>
-     *
      * @param event the event to inject
      * @param sync whether to inject the event synchronously
      * @return {@code true} if event injection succeeded
@@ -1000,7 +985,7 @@ public final class UiAutomation {
      */
     @TestApi
     @Deprecated  // Deprecated for CTS tests
-    @FlaggedApi(FLAG_DEPRECATE_UIAUTOMATION_INPUT_INJECTION)
+    @SuppressLint("UnflaggedApi")  // @FlaggedApi breaks previously released @TestApi, b/395889250
     public boolean injectInputEvent(@NonNull InputEvent event, boolean sync,
             boolean waitForAnimations) {
         try {
@@ -1031,7 +1016,7 @@ public final class UiAutomation {
      */
     @TestApi
     @Deprecated
-    @FlaggedApi(FLAG_DEPRECATE_UIAUTOMATION_INPUT_INJECTION)
+    @SuppressLint("UnflaggedApi")  // @FlaggedApi breaks previously released @TestApi, b/395889250
     public void injectInputEventToInputFilter(@NonNull InputEvent event) {
         try {
             mUiAutomationConnection.injectInputEventToInputFilter(event);

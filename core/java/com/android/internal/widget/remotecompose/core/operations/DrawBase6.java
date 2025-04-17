@@ -23,11 +23,13 @@ import com.android.internal.widget.remotecompose.core.PaintOperation;
 import com.android.internal.widget.remotecompose.core.RemoteContext;
 import com.android.internal.widget.remotecompose.core.VariableSupport;
 import com.android.internal.widget.remotecompose.core.WireBuffer;
+import com.android.internal.widget.remotecompose.core.serialize.MapSerializer;
+import com.android.internal.widget.remotecompose.core.serialize.Serializable;
 
 import java.util.List;
 
 /** Base class for draw commands the take 6 floats */
-public abstract class DrawBase6 extends PaintOperation implements VariableSupport {
+public abstract class DrawBase6 extends PaintOperation implements VariableSupport, Serializable {
     @NonNull protected String mName = "DrawRectBase";
     float mV1;
     float mV2;
@@ -160,5 +162,22 @@ public abstract class DrawBase6 extends PaintOperation implements VariableSuppor
     @NonNull
     public static String name() {
         return "DrawBase6";
+    }
+
+    protected MapSerializer serialize(
+            MapSerializer serializer,
+            String v1Name,
+            String v2Name,
+            String v3Name,
+            String v4Name,
+            String v5Name,
+            String v6Name) {
+        return serializer
+                .add(v1Name, mValue1, mV1)
+                .add(v2Name, mValue2, mV2)
+                .add(v3Name, mValue3, mV3)
+                .add(v4Name, mValue4, mV4)
+                .add(v5Name, mValue5, mV5)
+                .add(v6Name, mValue6, mV6);
     }
 }

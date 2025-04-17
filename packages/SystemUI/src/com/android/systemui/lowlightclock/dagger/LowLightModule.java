@@ -16,6 +16,7 @@
 
 package com.android.systemui.lowlightclock.dagger;
 
+import android.annotation.Nullable;
 import android.content.res.Resources;
 import android.hardware.Sensor;
 
@@ -77,7 +78,7 @@ public abstract class LowLightModule {
 
     @Provides
     @IntoSet
-    @Named(com.android.systemui.lowlightclock.dagger.LowLightModule.LOW_LIGHT_PRECONDITIONS)
+    @Named(LOW_LIGHT_PRECONDITIONS)
     static Condition provideLowLightCondition(LowLightCondition lowLightCondition,
             DirectBootCondition directBootCondition) {
         // Start lowlight if we are either in lowlight or in direct boot. The ordering of the
@@ -100,6 +101,7 @@ public abstract class LowLightModule {
     abstract LowLightDisplayController bindsLowLightDisplayController();
 
     @BindsOptionalOf
+    @Nullable
     @Named(LIGHT_SENSOR)
     abstract Sensor bindsLightSensor();
 

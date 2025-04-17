@@ -11,13 +11,6 @@ package: "android.companion.virtualdevice.flags"
 container: "system"
 
 flag {
-     namespace: "virtual_devices"
-     name: "virtual_camera_service_discovery"
-     description: "Enable discovery of the Virtual Camera HAL without a VINTF entry"
-     bug: "305170199"
-}
-
-flag {
     namespace: "virtual_devices"
     name: "virtual_display_insets"
     description: "APIs for specifying virtual display insets (via cutout)"
@@ -34,26 +27,11 @@ flag {
 }
 
 flag {
-     namespace: "virtual_devices"
-     name: "camera_device_awareness"
-     description: "Enable device awareness in camera service"
-     bug: "305170199"
-}
-
-flag {
     name: "virtual_rotary"
     is_exported: true
     namespace: "virtual_devices"
     description: "Enable virtual rotary input"
     bug: "320328752"
-}
-
-flag {
-    namespace: "virtual_devices"
-    name: "device_aware_drm"
-    description: "Makes MediaDrm APIs device-aware"
-    bug: "303535376"
-    is_fixed_read_only: true
 }
 
 flag {
@@ -142,8 +120,33 @@ flag {
 }
 
 flag {
+    name: "correct_virtual_display_power_state"
+    namespace: "virtual_devices"
+    description: "Fix the virtual display power state"
+    bug: "371125136"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "vdm_settings"
     namespace: "virtual_devices"
     description: "Show virtual devices in Settings"
     bug: "338974320"
+}
+
+flag {
+    name: "migrate_viewconfiguration_constants_to_resources"
+    namespace: "virtual_devices"
+    description: "Use resources instead of constants in ViewConfiguration"
+    is_fixed_read_only: true
+    bug: "370928384"
+}
+
+flag {
+    name: "device_aware_settings_override"
+    namespace: "virtual_devices"
+    description: "Settings override for virtual devices"
+    bug: "371801645"
 }

@@ -206,7 +206,7 @@ final class HistoricalRegistry {
         if (Flags.enableSqliteAppopsAccesses()) {
             mDiscreteRegistry = new DiscreteOpsSqlRegistry(context);
         } else {
-            mDiscreteRegistry = new DiscreteOpsXmlRegistry(context);
+            mDiscreteRegistry = new DiscreteOpsXmlRegistry(lock);
         }
     }
 
@@ -750,6 +750,7 @@ final class HistoricalRegistry {
         }
         // Do not call persistPendingHistory inside the memory lock, due to possible deadlock
         persistPendingHistory();
+        mDiscreteRegistry.shutdown();
     }
 
     void persistPendingHistory() {

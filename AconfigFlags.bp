@@ -84,7 +84,7 @@ aconfig_declarations_group {
         "android.view.inputmethod.flags-aconfig-java",
         "android.webkit.flags-aconfig-java",
         "android.widget.flags-aconfig-java",
-        "android.xr.flags-aconfig-java",
+        "android.xr.flags-aconfig-java-export",
         "art_exported_aconfig_flags_lib",
         "backstage_power_flags_lib",
         "backup_flags_lib",
@@ -227,6 +227,17 @@ java_aconfig_library {
 java_aconfig_library {
     name: "telephony_flags_core_java_lib",
     aconfig_declarations: "telephony_flags",
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+}
+
+java_aconfig_library {
+    name: "telephony_flags_core_java_exported_lib",
+    aconfig_declarations: "telephony_flags",
+    mode: "exported",
+    min_sdk_version: "30",
+    apex_available: [
+        "com.android.wifi",
+    ],
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
 }
 
@@ -599,6 +610,13 @@ cc_aconfig_library {
     vendor_available: true,
 }
 
+java_aconfig_library {
+    name: "android.os.vibrator.flags-aconfig-java-host",
+    aconfig_declarations: "android.os.vibrator.flags-aconfig",
+    host_supported: true,
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+}
+
 // View
 aconfig_declarations {
     name: "android.view.flags-aconfig",
@@ -848,6 +866,7 @@ java_aconfig_library {
         "//apex_available:platform",
         "com.android.nfcservices",
         "com.android.permission",
+        "com.android.extservices",
     ],
 }
 
@@ -988,15 +1007,22 @@ java_aconfig_library {
 // XR
 aconfig_declarations {
     name: "android.xr.flags-aconfig",
-    package: "android.xr",
     container: "system",
+    exportable: true,
+    package: "android.xr",
     srcs: ["core/java/android/content/pm/xr.aconfig"],
 }
 
 java_aconfig_library {
-    name: "android.xr.flags-aconfig-java",
+    name: "android.xr.flags-aconfig-java-export",
     aconfig_declarations: "android.xr.flags-aconfig",
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
+    min_sdk_version: "30",
+    mode: "exported",
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.permission",
+    ],
 }
 
 // android.app
@@ -1570,6 +1596,13 @@ java_aconfig_library {
 java_aconfig_library {
     name: "power_flags_lib",
     aconfig_declarations: "power_flags",
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+}
+
+java_aconfig_library {
+    name: "power_flags_lib_host",
+    aconfig_declarations: "power_flags",
+    host_supported: true,
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
 }
 

@@ -28,7 +28,7 @@ import com.android.systemui.shade.data.repository.shadeExpansionIntent
 import com.android.systemui.statusbar.notification.domain.interactor.activeNotificationsInteractor
 import com.android.systemui.statusbar.notification.row.notificationRebindingTracker
 import com.android.systemui.statusbar.notification.stack.notificationStackRebindingHider
-import java.util.Optional
+import com.android.systemui.statusbar.policy.configurationController
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
@@ -54,10 +54,11 @@ val Kosmos.shadeDisplaysInteractor by
             testScope.backgroundScope,
             testScope.backgroundScope.coroutineContext,
             mockedShadeDisplayChangeLatencyTracker,
-            Optional.of(shadeExpandedStateInteractor),
+            shadeExpandedStateInteractor,
             shadeExpansionIntent,
             activeNotificationsInteractor,
             notificationRebindingTracker,
-            Optional.of(notificationStackRebindingHider),
+            notificationStackRebindingHider,
+            configurationController,
         )
     }

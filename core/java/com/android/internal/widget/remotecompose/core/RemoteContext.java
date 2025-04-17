@@ -26,6 +26,7 @@ import com.android.internal.widget.remotecompose.core.operations.layout.Componen
 import com.android.internal.widget.remotecompose.core.operations.utilities.ArrayAccess;
 import com.android.internal.widget.remotecompose.core.operations.utilities.CollectionsAccess;
 import com.android.internal.widget.remotecompose.core.operations.utilities.DataMap;
+import com.android.internal.widget.remotecompose.core.operations.utilities.IntMap;
 
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -210,6 +211,14 @@ public abstract class RemoteContext {
     public abstract void clearNamedFloatOverride(String floatName);
 
     /**
+     * Set the value of a named long. This modifies the content of a LongConstant
+     *
+     * @param name the name of the float to override
+     * @param value Override the default float
+     */
+    public abstract void setNamedLong(String name, long value);
+
+    /**
      * Set the value of a named Object. This overrides the Object in the document
      *
      * @param dataName the name of the Object to override
@@ -392,6 +401,7 @@ public abstract class RemoteContext {
      * @param width original width of the document when created
      * @param height original height of the document when created
      * @param capabilities bitmask of capabilities used in the document (TBD)
+     * @param properties properties of the document (TBD)
      */
     public void header(
             int majorVersion,
@@ -399,13 +409,15 @@ public abstract class RemoteContext {
             int patchVersion,
             int width,
             int height,
-            long capabilities) {
+            long capabilities,
+            IntMap<Object> properties) {
         mRemoteComposeState.setWindowWidth(width);
         mRemoteComposeState.setWindowHeight(height);
         mDocument.setVersion(majorVersion, minorVersion, patchVersion);
         mDocument.setWidth(width);
         mDocument.setHeight(height);
         mDocument.setRequiredCapabilities(capabilities);
+        mDocument.setProperties(properties);
     }
 
     /**

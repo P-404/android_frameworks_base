@@ -46,6 +46,7 @@ import com.android.internal.widget.remotecompose.core.operations.layout.modifier
 import com.android.internal.widget.remotecompose.core.operations.layout.modifiers.WidthModifierOperation;
 import com.android.internal.widget.remotecompose.core.operations.layout.modifiers.ZIndexModifierOperation;
 import com.android.internal.widget.remotecompose.core.serialize.MapSerializer;
+import com.android.internal.widget.remotecompose.core.serialize.SerializeTags;
 
 import java.util.ArrayList;
 
@@ -74,6 +75,7 @@ public class LayoutComponent extends Component {
     protected ArrayList<Component> mChildrenComponents = new ArrayList<>(); // members are not null
 
     protected boolean mChildrenHaveZIndex = false;
+    private CanvasOperations mDrawContentOperations;
 
     public LayoutComponent(
             @Nullable Component parent,
@@ -137,6 +139,7 @@ public class LayoutComponent extends Component {
                 mChildrenComponents.clear();
                 LayoutComponentContent content = (LayoutComponentContent) op;
                 content.getComponents(mChildrenComponents);
+                mDrawContentOperations = content.getCanvasOperations(this);
                 if (USE_IMAGE_TEMP_FIX) {
                     if (mChildrenComponents.isEmpty() && !mContent.mList.isEmpty()) {
                         CanvasContent canvasContent =
@@ -311,6 +314,31 @@ public class LayoutComponent extends Component {
 
     public void setScrollY(float value) {
         mScrollY = value;
+    }
+
+    @Override
+    public void paint(@NonNull PaintContext context) {
+        if (mDrawContentOperations != null) {
+            context.save();
+            context.translate(mX, mY);
+            mDrawContentOperations.paint(context);
+            context.restore();
+            return;
+        }
+        super.paint(context);
+    }
+
+    /**
+     * Paint the component content. Used by the DrawContent operation. (back out mX/mY -- TODO:
+     * refactor paintingComponent instead, to not include mX/mY etc.)
+     *
+     * @param context painting context
+     */
+    public void drawContent(@NonNull PaintContext context) {
+        context.save();
+        context.translate(-mX, -mY);
+        paintingComponent(context);
+        context.restore();
     }
 
     @Override
@@ -491,10 +519,33 @@ public class LayoutComponent extends Component {
     @Override
     public void serialize(MapSerializer serializer) {
         super.serialize(serializer);
-        serializer.add("children", mChildrenComponents);
-        serializer.add("paddingLeft", mPaddingLeft);
-        serializer.add("paddingRight", mPaddingRight);
-        serializer.add("paddingTop", mPaddingTop);
-        serializer.add("paddingBottom", mPaddingBottom);
+        serializer
+                .addTags(SerializeTags.LAYOUT_COMPONENT)
+                .add("paddingLeft", mPaddingLeft)
+                .add("paddingRight", mPaddingRight)
+                .add("paddingTop", mPaddingTop)
+                .add("paddingBottom", mPaddingBottom);
+    }
+
+    @Override
+    public <T> @Nullable T selfOrModifier(Class<T> operationClass) {
+        if (operationClass.isInstance(this)) {
+            return operationClass.cast(this);
+        }
+
+        for (ModifierOperation op : mComponentModifiers.getList()) {
+            if (operationClass.isInstance(op)) {
+                return operationClass.cast(op);
+            }
+        }
+
+        return null;
+    }
+
+    @Override
+    public void registerVariables(RemoteContext context) {
+        if (mDrawContentOperations != null) {
+            mDrawContentOperations.registerListening(context);
+        }
     }
 }

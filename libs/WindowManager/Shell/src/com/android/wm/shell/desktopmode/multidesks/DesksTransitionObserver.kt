@@ -17,21 +17,28 @@ package com.android.wm.shell.desktopmode.multidesks
 
 import android.os.IBinder
 import android.view.WindowManager.TRANSIT_CLOSE
+import android.window.DesktopExperienceFlags
 import android.window.TransitionInfo
-import com.android.window.flags.Flags
+import com.android.internal.protolog.ProtoLog
 import com.android.wm.shell.desktopmode.DesktopUserRepositories
+import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 
 /**
  * Observer of desk-related transitions, such as adding, removing or activating a whole desk. It
  * tracks pending transitions and updates repository state once they finish.
  */
-class DesksTransitionObserver(private val desktopUserRepositories: DesktopUserRepositories) {
-    private val deskTransitions = mutableMapOf<IBinder, DeskTransition>()
+class DesksTransitionObserver(
+    private val desktopUserRepositories: DesktopUserRepositories,
+    private val desksOrganizer: DesksOrganizer,
+) {
+    private val deskTransitions = mutableMapOf<IBinder, MutableSet<DeskTransition>>()
 
     /** Adds a pending desk transition to be tracked. */
     fun addPendingTransition(transition: DeskTransition) {
-        if (!Flags.enableMultipleDesktopsBackend()) return
-        deskTransitions[transition.token] = transition
+        if (!DesktopExperienceFlags.ENABLE_MULTIPLE_DESKTOPS_BACKEND.isTrue) return
+        val transitions = deskTransitions[transition.token] ?: mutableSetOf()
+        transitions += transition
+        deskTransitions[transition.token] = transitions
     }
 
     /**
@@ -39,8 +46,13 @@ class DesksTransitionObserver(private val desktopUserRepositories: DesktopUserRe
      * observer.
      */
     fun onTransitionReady(transition: IBinder, info: TransitionInfo) {
-        if (!Flags.enableMultipleDesktopsBackend()) return
-        val deskTransition = deskTransitions.remove(transition) ?: return
+        if (!DesktopExperienceFlags.ENABLE_MULTIPLE_DESKTOPS_BACKEND.isTrue) return
+        val deskTransitions = deskTransitions.remove(transition) ?: return
+        deskTransitions.forEach { deskTransition -> handleDeskTransition(info, deskTransition) }
+    }
+
+    private fun handleDeskTransition(info: TransitionInfo, deskTransition: DeskTransition) {
+        logD("Desk transition ready: %s", deskTransition)
         val desktopRepository = desktopUserRepositories.current
         when (deskTransition) {
             is DeskTransition.RemoveDesk -> {
@@ -53,6 +65,79 @@ class DesksTransitionObserver(private val desktopUserRepositories: DesktopUserRe
                 desktopRepository.removeDesk(deskTransition.deskId)
                 deskTransition.onDeskRemovedListener?.onDeskRemoved(displayId, deskId)
             }
+            is DeskTransition.ActivateDesk -> {
+                val activateDeskChange =
+                    info.changes.find { change ->
+                        desksOrganizer.isDeskActiveAtEnd(change, deskTransition.deskId)
+                    }
+                if (activateDeskChange == null) {
+                    // Always activate even if there is no change in the transition for the
+                    // activated desk. This is necessary because some activation requests, such as
+                    // those involving empty desks, may not contain visibility changes that are
+                    // reported in the transition change list.
+                    logD("Activating desk without transition change")
+                }
+                desktopRepository.setActiveDesk(
+                    displayId = deskTransition.displayId,
+                    deskId = deskTransition.deskId,
+                )
+            }
+            is DeskTransition.ActiveDeskWithTask -> {
+                val withTask =
+                    info.changes.find { change ->
+                        change.taskInfo?.taskId == deskTransition.enterTaskId &&
+                            change.taskInfo?.isVisibleRequested == true &&
+                            desksOrganizer.getDeskAtEnd(change) == deskTransition.deskId
+                    }
+                withTask?.let {
+                    desktopRepository.setActiveDesk(
+                        displayId = deskTransition.displayId,
+                        deskId = deskTransition.deskId,
+                    )
+                    desktopRepository.addTaskToDesk(
+                        displayId = deskTransition.displayId,
+                        deskId = deskTransition.deskId,
+                        taskId = deskTransition.enterTaskId,
+                        isVisible = true,
+                    )
+                }
+            }
+            is DeskTransition.DeactivateDesk -> {
+                var visibleDeactivation = false
+                for (change in info.changes) {
+                    val isDeskChange = desksOrganizer.isDeskChange(change, deskTransition.deskId)
+                    if (isDeskChange) {
+                        visibleDeactivation = true
+                        continue
+                    }
+                    val taskId = change.taskInfo?.taskId ?: continue
+                    val removedFromDesk =
+                        desktopRepository.getDeskIdForTask(taskId) == deskTransition.deskId &&
+                            desksOrganizer.getDeskAtEnd(change) == null
+                    if (removedFromDesk) {
+                        desktopRepository.removeTaskFromDesk(
+                            deskId = deskTransition.deskId,
+                            taskId = taskId,
+                        )
+                    }
+                }
+                // Always deactivate even if there's no change that confirms the desk was
+                // deactivated. Some interactions, such as the desk deactivating because it's
+                // occluded by a fullscreen task result in a transition change, but others, such
+                // as transitioning from an empty desk to home may not.
+                if (!visibleDeactivation) {
+                    logD("Deactivating desk without transition change")
+                }
+                desktopRepository.setDeskInactive(deskId = deskTransition.deskId)
+            }
         }
+    }
+
+    private fun logD(msg: String, vararg arguments: Any?) {
+        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
+    }
+
+    private companion object {
+        private const val TAG = "DesksTransitionObserver"
     }
 }

@@ -20,6 +20,7 @@ import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
 
 import android.app.ActivityManager;
+import android.window.DesktopExperienceFlags;
 import android.window.DisplayAreaInfo;
 import android.window.WindowContainerToken;
 import android.window.WindowContainerTransaction;
@@ -67,7 +68,7 @@ public class PipDesktopState {
 
     /** Returns whether PiP in Connected Displays is enabled by checking the flag. */
     public boolean isConnectedDisplaysPipEnabled() {
-        return Flags.enableConnectedDisplaysPip();
+        return DesktopExperienceFlags.ENABLE_CONNECTED_DISPLAYS_PIP.isTrue();
     }
 
     /** Returns whether the display with the PiP task is in freeform windowing mode. */
@@ -81,14 +82,14 @@ public class PipDesktopState {
         return false;
     }
 
-    /** Returns whether PiP is exiting while we're in a Desktop Mode session. */
-    private boolean isPipExitingToDesktopMode() {
+    /** Returns whether PiP is active in a display that is in active Desktop Mode session. */
+    public boolean isPipInDesktopMode() {
         // Early return if PiP in Desktop Windowing is not supported.
         if (!isDesktopWindowingPipEnabled()) {
             return false;
         }
         final int displayId = mPipDisplayLayoutState.getDisplayId();
-        return getDesktopRepository().getVisibleTaskCount(displayId) > 0
+        return getDesktopRepository().isAnyDeskActive(displayId)
                 || getDesktopWallpaperActivityTokenProvider().isWallpaperActivityVisible(displayId)
                 || isDisplayInFreeform();
     }
@@ -100,7 +101,7 @@ public class PipDesktopState {
             return false;
         }
         final DesktopRepository desktopRepository = getDesktopRepository();
-        return desktopRepository.getVisibleTaskCount(pipTask.getDisplayId()) > 0
+        return desktopRepository.isAnyDeskActive(pipTask.getDisplayId())
                 || desktopRepository.isMinimizedPipPresentInDisplay(pipTask.getDisplayId());
     }
 
@@ -114,7 +115,7 @@ public class PipDesktopState {
             return false;
         }
         final int displayId = mPipDisplayLayoutState.getDisplayId();
-        return getDesktopRepository().getVisibleTaskCount(displayId) == 0
+        return !getDesktopRepository().isAnyDeskActive(displayId)
                 && getDesktopWallpaperActivityTokenProvider().isWallpaperActivityVisible(displayId);
     }
 
@@ -137,7 +138,7 @@ public class PipDesktopState {
         // 1) If the display windowing mode is freeform, set windowing mode to UNDEFINED so it will
         //    resolve the windowing mode to the display's windowing mode.
         // 2) If the display windowing mode is not FREEFORM, set windowing mode to FREEFORM.
-        if (isPipExitingToDesktopMode()) {
+        if (isPipInDesktopMode()) {
             if (isDisplayInFreeform()) {
                 return WINDOWING_MODE_UNDEFINED;
             } else {

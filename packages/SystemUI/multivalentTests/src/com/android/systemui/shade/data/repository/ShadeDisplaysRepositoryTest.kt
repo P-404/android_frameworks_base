@@ -32,6 +32,7 @@ import com.android.systemui.kosmos.useUnconfinedTestDispatcher
 import com.android.systemui.shade.display.AnyExternalShadeDisplayPolicy
 import com.android.systemui.shade.display.DefaultDisplayShadePolicy
 import com.android.systemui.shade.display.FakeShadeDisplayPolicy
+import com.android.systemui.shade.display.FocusShadeDisplayPolicy
 import com.android.systemui.shade.display.StatusBarTouchShadeDisplayPolicy
 import com.android.systemui.testKosmos
 import com.android.systemui.util.settings.fakeGlobalSettings
@@ -59,6 +60,7 @@ class ShadeDisplaysRepositoryTest : SysuiTestCase() {
             policies,
             shadeOnDefaultDisplayWhenLocked = shadeOnDefaultDisplayWhenLocked,
             keyguardRepository,
+            displayRepository,
         )
 
     @Test
@@ -89,6 +91,30 @@ class ShadeDisplaysRepositoryTest : SysuiTestCase() {
         }
 
     @Test
+    fun displayId_afterDisplayDisconnected_fallsBackToDefaultDisplay() =
+        testScope.runTest {
+            val underTest = createUnderTest()
+            globalSettings.putString(
+                DEVELOPMENT_SHADE_DISPLAY_AWARENESS,
+                FakeShadeDisplayPolicy.name,
+            )
+            val displayId by collectLastValue(underTest.displayId)
+
+            displayRepository.addDisplay(displayId = 1)
+
+            FakeShadeDisplayPolicy.setDisplayId(1)
+            assertThat(displayId).isEqualTo(1)
+
+            // Let's disconnect and make sure it goes back to the default one
+            displayRepository.removeDisplay(displayId = 1)
+            assertThat(displayId).isEqualTo(Display.DEFAULT_DISPLAY)
+
+            // Let's re-connect it and make sure it goes back to the non-default one
+            displayRepository.addDisplay(displayId = 1)
+            assertThat(displayId).isEqualTo(1)
+        }
+
+    @Test
     fun policy_updatesBasedOnSettingValue_defaultDisplay() =
         testScope.runTest {
             val underTest = createUnderTest()
@@ -108,13 +134,22 @@ class ShadeDisplaysRepositoryTest : SysuiTestCase() {
         }
 
     @Test
-    fun policy_updatesBasedOnSettingValue_focusBased() =
+    fun policy_updatesBasedOnSettingValue_lastStatusBarTouch() =
         testScope.runTest {
             val underTest = createUnderTest()
             globalSettings.putString(DEVELOPMENT_SHADE_DISPLAY_AWARENESS, "status_bar_latest_touch")
 
             assertThat(underTest.currentPolicy)
                 .isInstanceOf(StatusBarTouchShadeDisplayPolicy::class.java)
+        }
+
+    @Test
+    fun policy_updatesBasedOnSettingValue_focusBased() =
+        testScope.runTest {
+            val underTest = createUnderTest()
+            globalSettings.putString(DEVELOPMENT_SHADE_DISPLAY_AWARENESS, "focused_display")
+
+            assertThat(underTest.currentPolicy).isInstanceOf(FocusShadeDisplayPolicy::class.java)
         }
 
     @Test

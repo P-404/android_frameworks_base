@@ -33,7 +33,6 @@ import android.window.WindowContainerTransaction
 import androidx.annotation.VisibleForTesting
 import com.android.internal.jank.InteractionJankMonitor
 import com.android.internal.protolog.ProtoLog
-import com.android.window.flags.Flags
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer
 import com.android.wm.shell.freeform.FreeformTaskTransitionHandler
 import com.android.wm.shell.freeform.FreeformTaskTransitionStarter
@@ -53,7 +52,7 @@ class DesktopMixedTransitionHandler(
     private val freeformTaskTransitionHandler: FreeformTaskTransitionHandler,
     private val closeDesktopTaskTransitionHandler: CloseDesktopTaskTransitionHandler,
     private val desktopImmersiveController: DesktopImmersiveController,
-    private val desktopBackNavigationTransitionHandler: DesktopBackNavigationTransitionHandler,
+    private val desktopMinimizationTransitionHandler: DesktopMinimizationTransitionHandler,
     private val interactionJankMonitor: InteractionJankMonitor,
     @ShellMainThread private val handler: Handler,
     shellInit: ShellInit,
@@ -72,9 +71,31 @@ class DesktopMixedTransitionHandler(
         wct: WindowContainerTransaction?,
     ) = freeformTaskTransitionHandler.startWindowingModeTransition(targetWindowingMode, wct)
 
-    /** Delegates starting minimized mode transition to [FreeformTaskTransitionHandler]. */
-    override fun startMinimizedModeTransition(wct: WindowContainerTransaction?): IBinder =
-        freeformTaskTransitionHandler.startMinimizedModeTransition(wct)
+    /**
+     * Starts a minimize transition for [taskId], with [isLastTask] which is true if the task going
+     * to be minimized is the last visible task.
+     */
+    override fun startMinimizedModeTransition(
+        wct: WindowContainerTransaction?,
+        taskId: Int,
+        isLastTask: Boolean,
+    ): IBinder {
+        if (!DesktopModeFlags.ENABLE_DESKTOP_WINDOWING_EXIT_BY_MINIMIZE_TRANSITION_BUGFIX.isTrue) {
+            return freeformTaskTransitionHandler.startMinimizedModeTransition(
+                wct,
+                taskId,
+                isLastTask,
+            )
+        }
+        requireNotNull(wct)
+        return transitions
+            .startTransition(Transitions.TRANSIT_MINIMIZE, wct, /* handler= */ this)
+            .also { transition ->
+                pendingMixedTransitions.add(
+                    PendingMixedTransition.Minimize(transition, taskId, isLastTask)
+                )
+            }
+    }
 
     /** Delegates starting PiP transition to [FreeformTaskTransitionHandler]. */
     override fun startPipTransition(wct: WindowContainerTransaction?): IBinder =
@@ -105,7 +126,7 @@ class DesktopMixedTransitionHandler(
         exitingImmersiveTask: Int? = null,
     ): IBinder {
         if (
-            !Flags.enableFullyImmersiveInDesktop() &&
+            !DesktopModeFlags.ENABLE_FULLY_IMMERSIVE_IN_DESKTOP.isTrue &&
                 !DesktopModeFlags.ENABLE_DESKTOP_APP_LAUNCH_TRANSITIONS_BUGFIX.isTrue
         ) {
             return transitions.startTransition(transitionType, wct, /* handler= */ null)
@@ -299,7 +320,15 @@ class DesktopMixedTransitionHandler(
         finishTransaction: SurfaceControl.Transaction,
         finishCallback: TransitionFinishCallback,
     ): Boolean {
-        if (!DesktopModeFlags.ENABLE_DESKTOP_WINDOWING_BACK_NAVIGATION.isTrue) return false
+        val shouldAnimate =
+            if (info.type == Transitions.TRANSIT_MINIMIZE) {
+                DesktopModeFlags.ENABLE_DESKTOP_WINDOWING_EXIT_BY_MINIMIZE_TRANSITION_BUGFIX.isTrue
+            } else {
+                DesktopModeFlags.ENABLE_DESKTOP_WINDOWING_BACK_NAVIGATION.isTrue
+            }
+        if (!shouldAnimate) {
+            return false
+        }
 
         val minimizeChange = findTaskChange(info, pending.minimizingTask)
         if (minimizeChange == null) {
@@ -317,8 +346,8 @@ class DesktopMixedTransitionHandler(
             )
         }
 
-        // Animate minimizing desktop task transition with [DesktopBackNavigationTransitionHandler].
-        return desktopBackNavigationTransitionHandler.startAnimation(
+        // Animate minimizing desktop task transition with [DesktopMinimizationTransitionHandler].
+        return desktopMinimizationTransitionHandler.startAnimation(
             transition,
             info,
             startTransaction,
