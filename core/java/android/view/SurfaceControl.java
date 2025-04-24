@@ -28,6 +28,7 @@ import static android.view.SurfaceControlProto.NAME;
 
 import android.Manifest;
 import android.annotation.CallbackExecutor;
+import android.annotation.DurationNanosLong;
 import android.annotation.FlaggedApi;
 import android.annotation.FloatRange;
 import android.annotation.IntDef;
@@ -46,6 +47,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.graphics.Region;
+import android.gui.BorderSettings;
 import android.gui.DropInputMode;
 import android.gui.StalledTransactionInfo;
 import android.gui.TrustedOverlay;
@@ -260,6 +262,10 @@ public final class SurfaceControl implements Parcelable {
     private static native void nativeWriteTransactionToParcel(long nativeObject, Parcel out);
     private static native void nativeSetShadowRadius(long transactionObj, long nativeObject,
             float shadowRadius);
+
+    private static native void nativeSetBorderSettings(long transactionObj, long nativeObject,
+            Parcel settings);
+
     private static native void nativeSetGlobalShadowSettings(@Size(4) float[] ambientColor,
             @Size(4) float[] spotColor, float lightPosY, float lightPosZ, float lightRadius);
     private static native DisplayDecorationSupport nativeGetDisplayDecorationSupport(
@@ -469,9 +475,9 @@ public final class SurfaceControl implements Parcelable {
 
         private final long mFrameVsyncId;
         private final @JankType int mJankType;
-        private final long mFrameIntervalNs;
-        private final long mScheduledAppFrameTimeNs;
-        private final long mActualAppFrameTimeNs;
+        private final @DurationNanosLong long mFrameIntervalNs;
+        private final @DurationNanosLong long mScheduledAppFrameTimeNs;
+        private final @DurationNanosLong long mActualAppFrameTimeNs;
 
         /**
          * @hide
@@ -512,7 +518,7 @@ public final class SurfaceControl implements Parcelable {
          * @return the frame interval in ns
          * @hide
          */
-        public long getFrameIntervalNanos() {
+        public @DurationNanosLong long getFrameIntervalNanos() {
             return mFrameIntervalNs;
         }
 
@@ -525,7 +531,7 @@ public final class SurfaceControl implements Parcelable {
          *
          * @return scheduled app time in ns
          */
-        public long getScheduledAppFrameTimeNanos() {
+        public @DurationNanosLong long getScheduledAppFrameTimeNanos() {
             return mScheduledAppFrameTimeNs;
         }
 
@@ -534,7 +540,7 @@ public final class SurfaceControl implements Parcelable {
          *
          * @return the actual app time in ns
          */
-        public long getActualAppFrameTimeNanos() {
+        public @DurationNanosLong long getActualAppFrameTimeNanos() {
             return mActualAppFrameTimeNs;
         }
 
@@ -2591,7 +2597,7 @@ public final class SurfaceControl implements Parcelable {
         int[] dataspaces = nativeGetCompositionDataspaces();
         ColorSpace srgb = ColorSpace.get(ColorSpace.Named.SRGB);
         ColorSpace[] colorSpaces = { srgb, srgb };
-        if (dataspaces.length == 2) {
+        if (dataspaces != null && dataspaces.length == 2) {
             for (int i = 0; i < 2; ++i) {
                 ColorSpace cs = ColorSpace.getFromDataSpace(dataspaces[i]);
                 if (cs != null) {
@@ -4128,6 +4134,36 @@ public final class SurfaceControl implements Parcelable {
                         "setShadowRadius", this, sc, "radius=" + shadowRadius);
             }
             nativeSetShadowRadius(mNativeObject, sc.mNativeObject, shadowRadius);
+            return this;
+        }
+
+        /**
+         * Sets the outline settings on this SurfaceControl. If a shadow radius is set,
+         * the outline will be drawn after the shadow and before any buffers.
+         * The outline will be drawn on the border (outside) of the rounded rectangle
+         * that is used for shadow casting. I.e. for an opaque layer,
+         * the outline begins where shadow is visible.
+         *
+         * @hide
+         */
+        public Transaction setBorderSettings(SurfaceControl sc,
+                @NonNull BorderSettings settings) {
+            checkPreconditions(sc);
+            if (SurfaceControlRegistry.sCallStackDebuggingEnabled) {
+                SurfaceControlRegistry.getProcessInstance().checkCallStackDebugging(
+                        "setBorderSettings", this, sc, "settings=" + settings);
+            }
+
+            if (!Flags.enableBorderSettings()) {
+                Log.w(TAG, "setBorderSettings was called but"
+                            + "enable_border_settings flag is disabled");
+                return this;
+            }
+
+            Parcel settingsParcel = Parcel.obtain();
+            settings.writeToParcel(settingsParcel, 0);
+            settingsParcel.setDataPosition(0);
+            nativeSetBorderSettings(mNativeObject, sc.mNativeObject, settingsParcel);
             return this;
         }
 
