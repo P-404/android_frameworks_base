@@ -20,6 +20,7 @@ import static android.media.audio.Flags.FLAG_ROUTED_DEVICE_IDS;
 
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.SuppressLint;
 import android.annotation.FloatRange;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
@@ -676,6 +677,9 @@ public class MediaRecorder implements AudioRouting,
         public static final int VORBIS = 6;
         /** Opus audio codec */
         public static final int OPUS = 7;
+        /** High Efficiency AAC with Parametric Stereo coding (HE-AAC v2, object type PS) */
+        @SuppressLint("UnflaggedApi")
+        public static final int HE_AAC_PS = 8;
     }
 
     /**
@@ -687,6 +691,7 @@ public class MediaRecorder implements AudioRouting,
         AudioEncoder.AMR_WB,
         AudioEncoder.AAC,
         AudioEncoder.HE_AAC,
+        AudioEncoder.HE_AAC_PS,
         AudioEncoder.AAC_ELD,
         AudioEncoder.VORBIS,
         AudioEncoder.OPUS,

@@ -40,7 +40,6 @@ import com.android.systemui.util.time.SystemClock
 import java.io.PrintWriter
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -70,7 +69,6 @@ import kotlinx.coroutines.flow.transformLatest
  * Don't use this constructor directly. Instead, inject [QSTileViewModelFactory] to create a new
  * instance of this class.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 class QSTileViewModelImpl<DATA_TYPE>(
     override val config: QSTileConfig,
     private val userActionInteractor: () -> QSTileUserActionInteractor<DATA_TYPE>,
@@ -85,6 +83,7 @@ class QSTileViewModelImpl<DATA_TYPE>(
     private val backgroundDispatcher: CoroutineDispatcher,
     uiBackgroundDispatcher: CoroutineDispatcher,
     private val tileScope: CoroutineScope,
+    override val tileDetailsViewModel: TileDetailsViewModel? = null,
 ) : QSTileViewModel, Dumpable {
 
     private val users: MutableStateFlow<UserHandle> =
@@ -97,6 +96,9 @@ class QSTileViewModelImpl<DATA_TYPE>(
         get() = config.tileSpec
 
     private val tileData: SharedFlow<DATA_TYPE?> = createTileDataFlow()
+
+    override val currentTileUser: Int
+        get() = users.value.identifier
 
     override val state: StateFlow<QSTileState?> =
         tileData
@@ -115,9 +117,6 @@ class QSTileViewModelImpl<DATA_TYPE>(
             .flatMapLatest { tileDataInteractor().availability(it) }
             .flowOn(backgroundDispatcher)
             .stateIn(tileScope, SharingStarted.WhileSubscribed(), true)
-
-    override val detailsViewModel: TileDetailsViewModel?
-        get() = userActionInteractor().detailsViewModel
 
     override fun forceUpdate() {
         tileScope.launch(context = backgroundDispatcher) { forceUpdates.emit(Unit) }

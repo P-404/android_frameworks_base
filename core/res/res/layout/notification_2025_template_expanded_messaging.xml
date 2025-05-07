@@ -48,6 +48,9 @@
             android:orientation="vertical"
             android:clipChildren="false"
             >
+
+            <include layout="@layout/notification_template_part_line1"/>
+
             <com.android.internal.widget.MessagingLinearLayout
                 android:id="@+id/notification_messaging"
                 android:layout_width="match_parent"

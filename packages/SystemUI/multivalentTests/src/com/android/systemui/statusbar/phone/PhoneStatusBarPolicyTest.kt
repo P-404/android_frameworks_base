@@ -36,7 +36,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.internal.statusbar.StatusBarIcon
 import com.android.settingslib.notification.modes.TestModeBuilder
-import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.broadcast.BroadcastDispatcher
 import com.android.systemui.display.domain.interactor.ConnectedDisplayInteractor
@@ -68,7 +67,6 @@ import com.android.systemui.util.kotlin.JavaAdapter
 import com.android.systemui.util.mockito.capture
 import com.android.systemui.util.time.DateFormatUtil
 import com.android.systemui.util.time.FakeSystemClock
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
@@ -94,7 +92,6 @@ import org.mockito.kotlin.reset
 
 @RunWith(AndroidJUnit4::class)
 @RunWithLooper
-@OptIn(ExperimentalCoroutinesApi::class)
 @SmallTest
 class PhoneStatusBarPolicyTest : SysuiTestCase() {
 
@@ -480,8 +477,6 @@ class PhoneStatusBarPolicyTest : SysuiTestCase() {
 
         override fun getZen(): Int = zen
 
-        override fun getManualRule(): ZenModeConfig.ZenRule = throw NotImplementedError()
-
         override fun getConfig(): ZenModeConfig = throw NotImplementedError()
 
         override fun getConsolidatedPolicy(): NotificationManager.Policy = consolidatedPolicy
@@ -490,14 +485,6 @@ class PhoneStatusBarPolicyTest : SysuiTestCase() {
 
         override fun isZenAvailable() = throw NotImplementedError()
 
-        override fun getEffectsSuppressor() = throw NotImplementedError()
-
-        override fun isCountdownConditionSupported() = throw NotImplementedError()
-
         override fun getCurrentUser() = throw NotImplementedError()
-
-        override fun isVolumeRestricted() = throw NotImplementedError()
-
-        override fun areNotificationsHiddenInShade() = throw NotImplementedError()
     }
 }

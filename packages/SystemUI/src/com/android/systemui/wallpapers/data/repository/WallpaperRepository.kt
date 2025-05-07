@@ -21,36 +21,41 @@ import android.app.WallpaperManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.PointF
+import android.graphics.RectF
 import android.os.Bundle
 import android.os.UserHandle
+import android.provider.Settings
+import android.util.Log
 import android.view.View
-import androidx.annotation.VisibleForTesting
-import com.android.systemui.Flags
+import com.android.internal.R
 import com.android.systemui.broadcast.BroadcastDispatcher
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Background
-import com.android.systemui.keyguard.data.repository.KeyguardClockRepository
-import com.android.systemui.keyguard.data.repository.KeyguardRepository
+import com.android.systemui.res.R as SysUIR
 import com.android.systemui.shared.Flags.ambientAod
+import com.android.systemui.shared.Flags.extendedWallpaperEffects
 import com.android.systemui.user.data.model.SelectedUserModel
 import com.android.systemui.user.data.model.SelectionStatus
 import com.android.systemui.user.data.repository.UserRepository
+import com.android.systemui.util.settings.SecureSettings
+import com.android.systemui.util.settings.SettingsProxyExt.observerFlow
 import com.android.systemui.utils.coroutines.flow.mapLatestConflated
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.SharingStarted.Companion.WhileSubscribed
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
-import com.android.app.tracing.coroutines.launchTraced as launch
 import kotlinx.coroutines.withContext
 
 /** A repository storing information about the current wallpaper. */
@@ -59,10 +64,17 @@ interface WallpaperRepository {
     val wallpaperInfo: StateFlow<WallpaperInfo?>
 
     /** Emits true if the current user's current wallpaper supports ambient mode. */
-    val wallpaperSupportsAmbientMode: StateFlow<Boolean>
+    val wallpaperSupportsAmbientMode: Flow<Boolean>
 
     /** Set rootView to get its windowToken afterwards */
     var rootView: View?
+
+    /** some wallpapers require bounds to be sent from keyguard */
+    val shouldSendFocalArea: StateFlow<Boolean>
+
+    fun sendLockScreenLayoutChangeCommand(wallpaperFocalAreaBounds: RectF)
+
+    fun sendTapCommand(tapPosition: PointF)
 }
 
 @SysUISingleton
@@ -73,14 +85,10 @@ constructor(
     @Background private val bgDispatcher: CoroutineDispatcher,
     broadcastDispatcher: BroadcastDispatcher,
     userRepository: UserRepository,
-    keyguardRepository: KeyguardRepository,
-    keyguardClockRepository: KeyguardClockRepository,
     private val wallpaperManager: WallpaperManager,
-    context: Context,
+    private val context: Context,
+    private val secureSettings: SecureSettings,
 ) : WallpaperRepository {
-    private val deviceSupportsAodWallpaper =
-        context.resources.getBoolean(com.android.internal.R.bool.config_dozeSupportsAodWallpaper)
-
     private val wallpaperChanged: Flow<Unit> =
         broadcastDispatcher
             .broadcastFlow(IntentFilter(Intent.ACTION_WALLPAPER_CHANGED), user = UserHandle.ALL)
@@ -98,30 +106,8 @@ constructor(
             // Only update the wallpaper status once the user selection has finished.
             .filter { it.selectionStatus == SelectionStatus.SELECTION_COMPLETE }
 
-    /** The bottom of notification stack respect to the top of screen. */
-    private val notificationStackAbsoluteBottom: StateFlow<Float> =
-        keyguardRepository.notificationStackAbsoluteBottom
-
-    /** The top of shortcut respect to the top of screen. */
-    private val shortcutAbsoluteTop: StateFlow<Float> = keyguardRepository.shortcutAbsoluteTop
-
-    /**
-     * The top of notification stack to give a default state of lockscreen remaining space for
-     * states with notifications to compare with. It's the bottom of smartspace date and weather
-     * smartspace in small clock state, plus proper bottom margin.
-     */
-    private val notificationStackDefaultTop = keyguardClockRepository.notificationDefaultTop
-    @VisibleForTesting var sendLockscreenLayoutJob: Job? = null
-    private val lockscreenRemainingSpaceWithNotification: Flow<Triple<Float, Float, Float>> =
-        combine(
-            notificationStackAbsoluteBottom,
-            notificationStackDefaultTop,
-            shortcutAbsoluteTop,
-            ::Triple,
-        )
-
     override val wallpaperInfo: StateFlow<WallpaperInfo?> =
-        if (!wallpaperManager.isWallpaperSupported || !deviceSupportsAodWallpaper) {
+        if (!wallpaperManager.isWallpaperSupported) {
             MutableStateFlow(null).asStateFlow()
         } else {
             combine(wallpaperChanged, selectedUser, ::Pair)
@@ -136,68 +122,66 @@ constructor(
                 )
         }
 
-    override val wallpaperSupportsAmbientMode: StateFlow<Boolean> =
-        wallpaperInfo
+    override val wallpaperSupportsAmbientMode: Flow<Boolean> =
+        secureSettings
+            .observerFlow(UserHandle.USER_ALL, Settings.Secure.DOZE_ALWAYS_ON_WALLPAPER_ENABLED)
+            .onStart { emit(Unit) }
             .map {
-                if (ambientAod()) {
-                    // Force this mode for now, until ImageWallpaper supports it directly
-                    // TODO(b/371236225)
-                    true
-                } else {
-                    // If WallpaperInfo is null, it's ImageWallpaper which never supports ambient
-                    // mode.
-                    it?.supportsAmbientMode() == true
-                }
+                val userEnabled =
+                    secureSettings.getInt(Settings.Secure.DOZE_ALWAYS_ON_WALLPAPER_ENABLED, 1) == 1
+                userEnabled &&
+                    context.resources.getBoolean(R.bool.config_dozeSupportsAodWallpaper) &&
+                    ambientAod()
             }
-            .stateIn(
-                scope,
-                // Always be listening for wallpaper changes.
-                SharingStarted.Eagerly,
-                initialValue = if (ambientAod()) true else false,
-            )
+            .flowOn(bgDispatcher)
 
     override var rootView: View? = null
 
-    val shouldSendNotificationLayout =
+    override fun sendLockScreenLayoutChangeCommand(wallpaperFocalAreaBounds: RectF) {
+        if (DEBUG) {
+            Log.d(TAG, "sendLockScreenLayoutChangeCommand $wallpaperFocalAreaBounds")
+        }
+        wallpaperManager.sendWallpaperCommand(
+            /* windowToken = */ rootView?.windowToken,
+            /* action = */ WallpaperManager.COMMAND_LOCKSCREEN_LAYOUT_CHANGED,
+            /* x = */ 0,
+            /* y = */ 0,
+            /* z = */ 0,
+            /* extras = */ Bundle().apply {
+                putFloat("wallpaperFocalAreaLeft", wallpaperFocalAreaBounds.left)
+                putFloat("wallpaperFocalAreaRight", wallpaperFocalAreaBounds.right)
+                putFloat("wallpaperFocalAreaTop", wallpaperFocalAreaBounds.top)
+                putFloat("wallpaperFocalAreaBottom", wallpaperFocalAreaBounds.bottom)
+            },
+        )
+    }
+
+    override fun sendTapCommand(tapPosition: PointF) {
+        if (DEBUG) {
+            Log.d(TAG, "sendTapCommand $tapPosition")
+        }
+
+        wallpaperManager.sendWallpaperCommand(
+            /* windowToken = */ rootView?.windowToken,
+            /* action = */ WallpaperManager.COMMAND_LOCKSCREEN_TAP,
+            /* x = */ tapPosition.x.toInt(),
+            /* y = */ tapPosition.y.toInt(),
+            /* z = */ 0,
+            /* extras = */ Bundle(),
+        )
+    }
+
+    override val shouldSendFocalArea =
         wallpaperInfo
             .map {
-                val shouldSendNotificationLayout = shouldSendNotificationLayout(it)
-                if (shouldSendNotificationLayout) {
-                    sendLockscreenLayoutJob =
-                        scope.launch {
-                            lockscreenRemainingSpaceWithNotification.collect {
-                                (notificationBottom, notificationDefaultTop, shortcutTop) ->
-                                wallpaperManager.sendWallpaperCommand(
-                                    /* windowToken = */ rootView?.windowToken,
-                                    /* action = */ WallpaperManager
-                                        .COMMAND_LOCKSCREEN_LAYOUT_CHANGED,
-                                    /* x = */ 0,
-                                    /* y = */ 0,
-                                    /* z = */ 0,
-                                    /* extras = */ Bundle().apply {
-                                        putFloat("screenLeft", 0F)
-                                        putFloat("smartspaceBottom", notificationDefaultTop)
-                                        putFloat("notificationBottom", notificationBottom)
-                                        putFloat(
-                                            "screenRight",
-                                            context.resources.displayMetrics.widthPixels.toFloat(),
-                                        )
-                                        putFloat("shortCutTop", shortcutTop)
-                                    },
-                                )
-                            }
-                        }
-                } else {
-                    sendLockscreenLayoutJob?.cancel()
-                }
+                val focalAreaTarget = context.resources.getString(SysUIR.string.focal_area_target)
+                val shouldSendNotificationLayout = it?.component?.className == focalAreaTarget
                 shouldSendNotificationLayout
             }
             .stateIn(
                 scope,
-                // Always be listening for wallpaper changes.
-                if (Flags.magicPortraitWallpapers()) SharingStarted.Eagerly
-                else SharingStarted.Lazily,
-                initialValue = false,
+                if (extendedWallpaperEffects()) SharingStarted.Eagerly else WhileSubscribed(),
+                initialValue = extendedWallpaperEffects(),
             )
 
     private suspend fun getWallpaper(selectedUser: SelectedUserModel): WallpaperInfo? {
@@ -206,16 +190,8 @@ constructor(
         }
     }
 
-    private fun shouldSendNotificationLayout(wallpaperInfo: WallpaperInfo?): Boolean {
-        return if (wallpaperInfo != null && wallpaperInfo.component != null) {
-            wallpaperInfo.component!!.className == MAGIC_PORTRAIT_CLASSNAME
-        } else {
-            false
-        }
-    }
-
     companion object {
-        const val MAGIC_PORTRAIT_CLASSNAME =
-            "com.google.android.apps.magicportrait.service.MagicPortraitWallpaperService"
+        private val TAG = WallpaperRepositoryImpl::class.simpleName
+        private val DEBUG = true
     }
 }

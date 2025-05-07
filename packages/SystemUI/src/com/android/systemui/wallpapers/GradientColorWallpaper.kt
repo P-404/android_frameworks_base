@@ -16,17 +16,35 @@
 
 package com.android.systemui.wallpapers
 
+import android.app.Flags
+import android.content.res.Configuration.UI_MODE_NIGHT_MASK
+import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.service.wallpaper.WallpaperService
 import android.util.Log
 import android.view.SurfaceHolder
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.toRectF
+import com.android.systemui.res.R
 
 /** A wallpaper that shows a static gradient color image wallpaper. */
 class GradientColorWallpaper : WallpaperService() {
 
-    override fun onCreateEngine(): Engine = GradientColorWallpaperEngine()
+    override fun onCreateEngine(): Engine =
+        if (Flags.enableConnectedDisplaysWallpaper()) {
+            GradientColorWallpaperEngine()
+        } else {
+            EmptyWallpaperEngine()
+        }
+
+    /** Empty engine used when the feature flag is disabled. */
+    inner class EmptyWallpaperEngine : Engine()
 
     inner class GradientColorWallpaperEngine : Engine() {
         init {
@@ -45,9 +63,82 @@ class GradientColorWallpaper : WallpaperService() {
                 canvas = surface.lockHardwareCanvas()
                 val destRectF = surfaceHolder.surfaceFrame.toRectF()
                 val toColor = context.getColor(com.android.internal.R.color.materialColorPrimary)
+                val fromColor =
+                    ColorUtils.setAlphaComponent(
+                        context.getColor(
+                            com.android.internal.R.color.materialColorPrimaryContainer
+                        ),
+                        /* alpha= */ 153, // 0.6f * 255
+                    )
 
-                // TODO(b/384519696): Draw the actual gradient color wallpaper instead.
                 canvas.drawRect(destRectF, Paint().apply { color = toColor })
+
+                val offsetPx: Float =
+                    context.resources
+                        .getDimensionPixelSize(R.dimen.gradient_color_wallpaper_center_offset)
+                        .toFloat()
+                val totalHeight = destRectF.height() + (offsetPx * 2)
+                val leftCenterX = -offsetPx
+                val leftCenterY = totalHeight - offsetPx
+                val rightCenterX = offsetPx + destRectF.width()
+                val rightCenterY = -offsetPx
+                val radius = (destRectF.width() / 2) + offsetPx
+
+                canvas.drawCircle(
+                    leftCenterX,
+                    leftCenterY,
+                    radius,
+                    Paint().apply {
+                        shader =
+                            RadialGradient(
+                                /* centerX= */ leftCenterX,
+                                /* centerY= */ leftCenterY,
+                                /* radius= */ radius,
+                                /* centerColor= */ fromColor,
+                                /* edgeColor= */ toColor,
+                                /* tileMode= */ Shader.TileMode.CLAMP,
+                            )
+                    },
+                )
+
+                canvas.drawCircle(
+                    rightCenterX,
+                    rightCenterY,
+                    radius,
+                    Paint().apply {
+                        shader =
+                            RadialGradient(
+                                /* centerX= */ rightCenterX,
+                                /* centerY= */ rightCenterY,
+                                /* radius= */ radius,
+                                /* centerColor= */ fromColor,
+                                /* edgeColor= */ toColor,
+                                /* tileMode= */ Shader.TileMode.CLAMP,
+                            )
+                    },
+                )
+
+                val isDarkMode =
+                    context.resources.configuration.uiMode and UI_MODE_NIGHT_MASK ==
+                        UI_MODE_NIGHT_YES
+                val maskColor =
+                    ColorUtils.setAlphaComponent(
+                        if (isDarkMode) Color.BLACK else Color.WHITE,
+                        /* alpha= */ 87, // 0.34f * 255
+                    )
+                val maskPaint =
+                    Paint().apply {
+                        xfermode =
+                            PorterDuffXfermode(
+                                if (isDarkMode) {
+                                    PorterDuff.Mode.DARKEN
+                                } else {
+                                    PorterDuff.Mode.LIGHTEN
+                                }
+                            )
+                        color = maskColor
+                    }
+                canvas.drawRect(destRectF, maskPaint)
             } catch (exception: IllegalStateException) {
                 Log.d(TAG, "Fail to draw in the canvas", exception)
             } finally {

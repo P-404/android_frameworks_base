@@ -19,7 +19,6 @@ package android.app;
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
@@ -30,8 +29,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import android.annotation.Nullable;
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.content.pm.PackageManager;
 import android.content.pm.ParceledListSlice;
 import android.os.UserHandle;
 import android.platform.test.annotations.EnableFlags;
@@ -50,6 +51,7 @@ import org.junit.runner.RunWith;
 
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.ArrayList;
 import java.util.List;
 
 @RunWith(AndroidJUnit4.class)
@@ -71,7 +73,7 @@ public class NotificationManagerTest {
 
         // Caches must be in test mode in order to be used in tests.
         PropertyInvalidatedCache.setTestMode(true);
-        mNotificationManager.setChannelCacheToTestMode();
+        mNotificationManager.setChannelCachesToTestMode();
     }
 
     @After
@@ -263,6 +265,38 @@ public class NotificationManagerTest {
     }
 
     @Test
+    @EnableFlags({Flags.FLAG_NM_BINDER_PERF_THROTTLE_NOTIFY,
+            Flags.FLAG_NM_BINDER_PERF_LOG_NM_THROTTLING})
+    public void notify_rapidUpdate_logsOncePerSecond() throws Exception {
+        Notification n = exampleNotification();
+
+        for (int i = 0; i < 650; i++) {
+            mNotificationManager.notify(1, n);
+            mClock.advanceByMillis(10);
+        }
+
+        // Runs for a total of 6.5 seconds, so should log once (when RateEstimator catches up) + 6
+        // more times (after 1 second each).
+        verify(mNotificationManager.mBackendService, times(7)).incrementCounter(
+                eq("notifications.value_client_throttled_notify_update"));
+    }
+
+    @Test
+    @EnableFlags({Flags.FLAG_NM_BINDER_PERF_THROTTLE_NOTIFY,
+            Flags.FLAG_NM_BINDER_PERF_LOG_NM_THROTTLING})
+    public void cancel_unnecessaryAndRapid_logsOncePerSecond() throws Exception {
+        for (int i = 0; i < 650; i++) {
+            mNotificationManager.cancel(1);
+            mClock.advanceByMillis(10);
+        }
+
+        // Runs for a total of 6.5 seconds, so should log once (when RateEstimator catches up) + 6
+        // more times (after 1 second each).
+        verify(mNotificationManager.mBackendService, times(7)).incrementCounter(
+                eq("notifications.value_client_throttled_cancel_duplicate"));
+    }
+
+    @Test
     @EnableFlags(Flags.FLAG_NM_BINDER_PERF_CACHE_CHANNELS)
     public void getNotificationChannel_cachedUntilInvalidated() throws Exception {
         // Invalidate the cache first because the cache won't do anything until then
@@ -270,9 +304,8 @@ public class NotificationManagerTest {
 
         // It doesn't matter what the returned contents are, as long as we return a channel.
         // This setup must set up getNotificationChannels(), as that's the method called.
-        when(mNotificationManager.mBackendService.getOrCreateNotificationChannels(any(), any(),
-                anyInt(), anyBoolean())).thenReturn(
-                    new ParceledListSlice<>(List.of(exampleChannel())));
+        when(mNotificationManager.mBackendService.getNotificationChannels(any(), any(),
+                anyInt())).thenReturn(new ParceledListSlice<>(List.of(exampleChannel())));
 
         // ask for the same channel 100 times without invalidating the cache
         for (int i = 0; i < 100; i++) {
@@ -284,7 +317,7 @@ public class NotificationManagerTest {
         NotificationChannel unused = mNotificationManager.getNotificationChannel("id");
 
         verify(mNotificationManager.mBackendService, times(2))
-                .getOrCreateNotificationChannels(any(), any(), anyInt(), anyBoolean());
+                .getNotificationChannels(any(), any(), anyInt());
     }
 
     @Test
@@ -297,27 +330,26 @@ public class NotificationManagerTest {
         NotificationChannel c2 = new NotificationChannel("id2", "name2",
                 NotificationManager.IMPORTANCE_NONE);
 
-        when(mNotificationManager.mBackendService.getOrCreateNotificationChannels(any(), any(),
-                anyInt(), anyBoolean())).thenReturn(new ParceledListSlice<>(List.of(c1, c2)));
+        when(mNotificationManager.mBackendService.getNotificationChannels(any(), any(),
+                anyInt())).thenReturn(new ParceledListSlice<>(List.of(c1, c2)));
 
         assertThat(mNotificationManager.getNotificationChannel("id1")).isEqualTo(c1);
         assertThat(mNotificationManager.getNotificationChannel("id2")).isEqualTo(c2);
         assertThat(mNotificationManager.getNotificationChannel("id3")).isNull();
 
         verify(mNotificationManager.mBackendService, times(1))
-                .getOrCreateNotificationChannels(any(), any(), anyInt(), anyBoolean());
+                .getNotificationChannels(any(), any(), anyInt());
     }
 
     @Test
     @EnableFlags(Flags.FLAG_NM_BINDER_PERF_CACHE_CHANNELS)
     public void getNotificationChannels_cachedUntilInvalidated() throws Exception {
         NotificationManager.invalidateNotificationChannelCache();
-        when(mNotificationManager.mBackendService.getOrCreateNotificationChannels(any(), any(),
-                anyInt(), anyBoolean())).thenReturn(
-                    new ParceledListSlice<>(List.of(exampleChannel())));
+        when(mNotificationManager.mBackendService.getNotificationChannels(any(), any(),
+                anyInt())).thenReturn(new ParceledListSlice<>(List.of(exampleChannel())));
 
-        // ask for channels 100 times without invalidating the cache
-        for (int i = 0; i < 100; i++) {
+        // ask for channels 5 times without invalidating the cache
+        for (int i = 0; i < 5; i++) {
             List<NotificationChannel> unused = mNotificationManager.getNotificationChannels();
         }
 
@@ -326,7 +358,7 @@ public class NotificationManagerTest {
         List<NotificationChannel> res = mNotificationManager.getNotificationChannels();
 
         verify(mNotificationManager.mBackendService, times(2))
-                .getOrCreateNotificationChannels(any(), any(), anyInt(), anyBoolean());
+                .getNotificationChannels(any(), any(), anyInt());
         assertThat(res).containsExactlyElementsIn(List.of(exampleChannel()));
     }
 
@@ -344,9 +376,8 @@ public class NotificationManagerTest {
         NotificationChannel c2 = new NotificationChannel("other", "name2",
                 NotificationManager.IMPORTANCE_DEFAULT);
 
-        when(mNotificationManager.mBackendService.getOrCreateNotificationChannels(any(), any(),
-                anyInt(), anyBoolean())).thenReturn(
-                    new ParceledListSlice<>(List.of(c1, conv1, c2)));
+        when(mNotificationManager.mBackendService.getNotificationChannels(any(), any(),
+                anyInt())).thenReturn(new ParceledListSlice<>(List.of(c1, conv1, c2)));
 
         // Lookup for channel c1 and c2: returned as expected
         assertThat(mNotificationManager.getNotificationChannel("id")).isEqualTo(c1);
@@ -363,9 +394,9 @@ public class NotificationManagerTest {
         // Lookup of a nonexistent channel is null
         assertThat(mNotificationManager.getNotificationChannel("id3")).isNull();
 
-        // All of that should have been one call to getOrCreateNotificationChannels()
+        // All of that should have been one call to getNotificationChannels()
         verify(mNotificationManager.mBackendService, times(1))
-                .getOrCreateNotificationChannels(any(), any(), anyInt(), anyBoolean());
+                .getNotificationChannels(any(), any(), anyInt());
     }
 
     @Test
@@ -385,12 +416,12 @@ public class NotificationManagerTest {
         NotificationChannel channel3 = channel1.copy();
         channel3.setName("name3");
 
-        when(mNotificationManager.mBackendService.getOrCreateNotificationChannels(any(), eq(pkg1),
-                eq(userId), anyBoolean())).thenReturn(new ParceledListSlice<>(List.of(channel1)));
-        when(mNotificationManager.mBackendService.getOrCreateNotificationChannels(any(), eq(pkg2),
-                eq(userId), anyBoolean())).thenReturn(new ParceledListSlice<>(List.of(channel2)));
-        when(mNotificationManager.mBackendService.getOrCreateNotificationChannels(any(), eq(pkg1),
-                eq(userId1), anyBoolean())).thenReturn(new ParceledListSlice<>(List.of(channel3)));
+        when(mNotificationManager.mBackendService.getNotificationChannels(any(), eq(pkg1),
+                eq(userId))).thenReturn(new ParceledListSlice<>(List.of(channel1)));
+        when(mNotificationManager.mBackendService.getNotificationChannels(any(), eq(pkg2),
+                eq(userId))).thenReturn(new ParceledListSlice<>(List.of(channel2)));
+        when(mNotificationManager.mBackendService.getNotificationChannels(any(), eq(pkg1),
+                eq(userId1))).thenReturn(new ParceledListSlice<>(List.of(channel3)));
 
         // set our context to pretend to be from package 1 and userId 0
         mContext.setParameters(pkg1, pkg1, userId);
@@ -406,7 +437,127 @@ public class NotificationManagerTest {
 
         // Those should have been three different calls
         verify(mNotificationManager.mBackendService, times(3))
-                .getOrCreateNotificationChannels(any(), any(), anyInt(), anyBoolean());
+                .getNotificationChannels(any(), any(), anyInt());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_NM_BINDER_PERF_CACHE_CHANNELS)
+    public void getNotificationChannelGroup_cachedUntilInvalidated() throws Exception {
+        // Data setup: group has some channels in it
+        NotificationChannelGroup g1 = new NotificationChannelGroup("g1", "group one");
+
+        NotificationChannel nc1 = new NotificationChannel("nc1", "channel one",
+                NotificationManager.IMPORTANCE_DEFAULT);
+        nc1.setGroup("g1");
+        NotificationChannel nc2 = new NotificationChannel("nc2", "channel two",
+                NotificationManager.IMPORTANCE_DEFAULT);
+        nc2.setGroup("g1");
+
+        NotificationManager.invalidateNotificationChannelCache();
+        NotificationManager.invalidateNotificationChannelGroupCache();
+        when(mNotificationManager.mBackendService.getNotificationChannelGroupsWithoutChannels(
+                any())).thenReturn(new ParceledListSlice<>(List.of(g1)));
+
+        // getting notification channel groups also involves looking for channels
+        when(mNotificationManager.mBackendService.getNotificationChannels(any(), any(), anyInt()))
+                .thenReturn(new ParceledListSlice<>(List.of(nc1, nc2)));
+
+        // ask for group 5 times without invalidating the cache
+        for (int i = 0; i < 5; i++) {
+            NotificationChannelGroup unused = mNotificationManager.getNotificationChannelGroup(
+                    "g1");
+        }
+
+        // invalidate group cache but not channels cache; then ask for groups again
+        NotificationManager.invalidateNotificationChannelGroupCache();
+        NotificationChannelGroup receivedG1 = mNotificationManager.getNotificationChannelGroup(
+                "g1");
+
+        verify(mNotificationManager.mBackendService, times(1))
+                .getNotificationChannels(any(), any(), anyInt());
+        verify(mNotificationManager.mBackendService,
+                times(2)).getNotificationChannelGroupsWithoutChannels(any());
+
+        // Also confirm that we got sensible information in the return value
+        assertThat(receivedG1).isNotNull();
+        assertThat(receivedG1.getChannels()).hasSize(2);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_NM_BINDER_PERF_CACHE_CHANNELS)
+    public void getNotificationChannelGroups_cachedUntilInvalidated() throws Exception {
+        NotificationChannelGroup g1 = new NotificationChannelGroup("g1", "group one");
+        NotificationChannelGroup g2 = new NotificationChannelGroup("g2", "group two");
+        NotificationChannel nc1 = new NotificationChannel("nc1", "channel one",
+                NotificationManager.IMPORTANCE_DEFAULT);
+        nc1.setGroup("g1");
+
+        NotificationManager.invalidateNotificationChannelCache();
+        NotificationManager.invalidateNotificationChannelGroupCache();
+        when(mNotificationManager.mBackendService.getNotificationChannelGroupsWithoutChannels(
+                any())).thenReturn(new ParceledListSlice<>(List.of(g1, g2)));
+        when(mNotificationManager.mBackendService.getNotificationChannels(any(), any(), anyInt()))
+                .thenReturn(new ParceledListSlice<>(List.of(nc1)));
+
+        // ask for groups 5 times without invalidating the cache
+        for (int i = 0; i < 5; i++) {
+            List<NotificationChannelGroup> unused =
+                    mNotificationManager.getNotificationChannelGroups();
+        }
+
+        // invalidate group cache; ask again
+        NotificationManager.invalidateNotificationChannelGroupCache();
+        List<NotificationChannelGroup> result = mNotificationManager.getNotificationChannelGroups();
+
+        verify(mNotificationManager.mBackendService,
+                times(2)).getNotificationChannelGroupsWithoutChannels(any());
+
+        NotificationChannelGroup expectedG1 = g1.clone();
+        expectedG1.setChannels(List.of(nc1));
+        NotificationChannelGroup expectedG2 = g2.clone();
+        expectedG2.setChannels(new ArrayList<>());
+
+        assertThat(result).containsExactly(expectedG1, expectedG2);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_MODES_UI)
+    public void areAutomaticZenRulesUserManaged_handheld_isTrue() {
+        PackageManager pm = mock(PackageManager.class);
+        when(pm.hasSystemFeature(any())).thenReturn(false);
+        mContext.setPackageManager(pm);
+
+        assertThat(mNotificationManager.areAutomaticZenRulesUserManaged()).isTrue();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_MODES_UI)
+    public void areAutomaticZenRulesUserManaged_auto_isFalse() {
+        PackageManager pm = mock(PackageManager.class);
+        when(pm.hasSystemFeature(eq(PackageManager.FEATURE_AUTOMOTIVE))).thenReturn(true);
+        mContext.setPackageManager(pm);
+
+        assertThat(mNotificationManager.areAutomaticZenRulesUserManaged()).isFalse();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_MODES_UI)
+    public void areAutomaticZenRulesUserManaged_tv_isFalse() {
+        PackageManager pm = mock(PackageManager.class);
+        when(pm.hasSystemFeature(eq(PackageManager.FEATURE_LEANBACK))).thenReturn(true);
+        mContext.setPackageManager(pm);
+
+        assertThat(mNotificationManager.areAutomaticZenRulesUserManaged()).isFalse();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_MODES_UI)
+    public void areAutomaticZenRulesUserManaged_watch_isFalse() {
+        PackageManager pm = mock(PackageManager.class);
+        when(pm.hasSystemFeature(eq(PackageManager.FEATURE_WATCH))).thenReturn(true);
+        mContext.setPackageManager(pm);
+
+        assertThat(mNotificationManager.areAutomaticZenRulesUserManaged()).isFalse();
     }
 
     private Notification exampleNotification() {
@@ -438,6 +589,7 @@ public class NotificationManagerTest {
     // Helper context wrapper class where we can control just the return values of getPackageName,
     // getOpPackageName, and getUserId (used in getNotificationChannels).
     private static class PackageTestableContext extends ContextWrapper {
+        private PackageManager mPm;
         private String mPackage;
         private String mOpPackage;
         private Integer mUserId;
@@ -446,10 +598,20 @@ public class NotificationManagerTest {
             super(base);
         }
 
+        void setPackageManager(@Nullable PackageManager pm) {
+            mPm = pm;
+        }
+
         void setParameters(String packageName, String opPackageName, int userId) {
             mPackage = packageName;
             mOpPackage = opPackageName;
             mUserId = userId;
+        }
+
+        @Override
+        public PackageManager getPackageManager() {
+            if (mPm != null) return mPm;
+            return super.getPackageManager();
         }
 
         @Override

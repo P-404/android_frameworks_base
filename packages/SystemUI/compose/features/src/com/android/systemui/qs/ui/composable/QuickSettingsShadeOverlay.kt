@@ -17,6 +17,7 @@
 package com.android.systemui.qs.ui.composable
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,20 +36,22 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ContentScope
+import com.android.compose.animation.scene.ElementKey
 import com.android.compose.animation.scene.UserAction
 import com.android.compose.animation.scene.UserActionResult
-import com.android.systemui.battery.BatteryMeterViewController
 import com.android.systemui.brightness.ui.compose.BrightnessSliderContainer
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.lifecycle.rememberViewModel
+import com.android.systemui.media.controls.ui.composable.MediaCarousel
+import com.android.systemui.media.controls.ui.view.MediaHostState.Companion.COLLAPSED
 import com.android.systemui.notifications.ui.composable.SnoozeableHeadsUpNotificationSpace
 import com.android.systemui.qs.composefragment.ui.GridAnchor
 import com.android.systemui.qs.flags.QsDetailedView
@@ -61,14 +64,13 @@ import com.android.systemui.qs.ui.viewmodel.QuickSettingsShadeOverlayActionsView
 import com.android.systemui.qs.ui.viewmodel.QuickSettingsShadeOverlayContentViewModel
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.ui.composable.Overlay
-import com.android.systemui.shade.ui.composable.CollapsedShadeHeader
 import com.android.systemui.shade.ui.composable.OverlayShade
+import com.android.systemui.shade.ui.composable.OverlayShadeHeader
+import com.android.systemui.shade.ui.composable.QuickSettingsOverlayHeader
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrimBounds
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrimShape
 import com.android.systemui.statusbar.notification.stack.ui.view.NotificationScrollView
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.NotificationsPlaceholderViewModel
-import com.android.systemui.statusbar.phone.ui.StatusBarIconController
-import com.android.systemui.statusbar.phone.ui.TintedIconManager
 import dagger.Lazy
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
@@ -79,9 +81,7 @@ class QuickSettingsShadeOverlay
 constructor(
     private val actionsViewModelFactory: QuickSettingsShadeOverlayActionsViewModel.Factory,
     private val contentViewModelFactory: QuickSettingsShadeOverlayContentViewModel.Factory,
-    private val tintedIconManagerFactory: TintedIconManager.Factory,
-    private val batteryMeterViewControllerFactory: BatteryMeterViewController.Factory,
-    private val statusBarIconController: StatusBarIconController,
+    private val quickSettingsContainerViewModelFactory: QuickSettingsContainerViewModel.Factory,
     private val notificationStackScrollView: Lazy<NotificationScrollView>,
     private val notificationsPlaceholderViewModelFactory: NotificationsPlaceholderViewModel.Factory,
 ) : Overlay {
@@ -100,64 +100,68 @@ constructor(
 
     @Composable
     override fun ContentScope.Content(modifier: Modifier) {
-        val viewModel =
-            rememberViewModel("QuickSettingsShadeOverlay") { contentViewModelFactory.create() }
-        val panelCornerRadius =
-            with(LocalDensity.current) { OverlayShade.Dimensions.PanelCornerRadius.toPx().toInt() }
-
-        // set the bounds to null when the QuickSettings overlay disappears
-        DisposableEffect(Unit) { onDispose { viewModel.onPanelShapeChanged(null) } }
-
-        OverlayShade(
-            panelAlignment = Alignment.TopEnd,
-            modifier = modifier,
-            onScrimClicked = viewModel::onScrimClicked,
-        ) {
-            Column(
-                modifier =
-                    Modifier.onPlaced { coordinates ->
-                        val boundsInWindow = coordinates.boundsInWindow()
-                        val shadeScrimBounds =
-                            ShadeScrimBounds(
-                                left = boundsInWindow.left,
-                                top = boundsInWindow.top,
-                                right = boundsInWindow.right,
-                                bottom = boundsInWindow.bottom,
-                            )
-                        val shape =
-                            ShadeScrimShape(
-                                bounds = shadeScrimBounds,
-                                topRadius = 0,
-                                bottomRadius = panelCornerRadius,
-                            )
-                        viewModel.onPanelShapeChanged(shape)
-                    }
-            ) {
-                if (viewModel.showHeader) {
-                    CollapsedShadeHeader(
-                        viewModelFactory = viewModel.shadeHeaderViewModelFactory,
-                        createTintedIconManager = tintedIconManagerFactory::create,
-                        createBatteryMeterViewController =
-                            batteryMeterViewControllerFactory::create,
-                        statusBarIconController = statusBarIconController,
-                    )
-                }
-                ShadeBody(viewModel = viewModel.quickSettingsContainerViewModel)
+        val contentViewModel =
+            rememberViewModel("QuickSettingsShadeOverlayContent") {
+                contentViewModelFactory.create()
+            }
+        val quickSettingsContainerViewModel =
+            rememberViewModel("QuickSettingsShadeOverlayContainer") {
+                quickSettingsContainerViewModelFactory.create(
+                    supportsBrightnessMirroring = true,
+                    expansion = COLLAPSED,
+                )
+            }
+        val hunPlaceholderViewModel =
+            rememberViewModel("QuickSettingsShadeOverlayPlaceholder") {
+                notificationsPlaceholderViewModelFactory.create()
             }
 
+        val panelCornerRadius =
+            with(LocalDensity.current) { OverlayShade.Dimensions.PanelCornerRadius.toPx().toInt() }
+        val showBrightnessMirror =
+            quickSettingsContainerViewModel.brightnessSliderViewModel.showMirror
+        val contentAlphaFromBrightnessMirror by
+            animateFloatAsState(if (showBrightnessMirror) 0f else 1f)
+
+        // Set the bounds to null when the QuickSettings overlay disappears.
+        DisposableEffect(Unit) { onDispose { contentViewModel.onPanelShapeChanged(null) } }
+
+        Box(modifier = modifier.graphicsLayer { alpha = contentAlphaFromBrightnessMirror }) {
+            OverlayShade(
+                panelElement = QuickSettingsShade.Elements.Panel,
+                alignmentOnWideScreens = Alignment.TopEnd,
+                onScrimClicked = contentViewModel::onScrimClicked,
+                header = {
+                    OverlayShadeHeader(
+                        viewModel = quickSettingsContainerViewModel.shadeHeaderViewModel,
+                        modifier = Modifier.element(QuickSettingsShade.Elements.StatusBar),
+                    )
+                },
+            ) {
+                QuickSettingsContainer(
+                    viewModel = quickSettingsContainerViewModel,
+                    modifier =
+                        Modifier.onPlaced { coordinates ->
+                            val shape =
+                                ShadeScrimShape(
+                                    bounds = ShadeScrimBounds(coordinates.boundsInWindow()),
+                                    topRadius = 0,
+                                    bottomRadius = panelCornerRadius,
+                                )
+                            contentViewModel.onPanelShapeChanged(shape)
+                        },
+                )
+            }
             SnoozeableHeadsUpNotificationSpace(
                 stackScrollView = notificationStackScrollView.get(),
-                viewModel =
-                    rememberViewModel("QuickSettingsShadeOverlay") {
-                        notificationsPlaceholderViewModelFactory.create()
-                    },
+                viewModel = hunPlaceholderViewModel,
             )
         }
     }
 }
 
-// The possible states of the `ShadeBody`.
-sealed interface ShadeBodyState {
+/** The possible states of the `ShadeBody`. */
+private sealed interface ShadeBodyState {
     data object Editing : ShadeBodyState
 
     data object TileDetails : ShadeBodyState
@@ -166,7 +170,10 @@ sealed interface ShadeBodyState {
 }
 
 @Composable
-fun ContentScope.ShadeBody(viewModel: QuickSettingsContainerViewModel) {
+fun ContentScope.QuickSettingsContainer(
+    viewModel: QuickSettingsContainerViewModel,
+    modifier: Modifier = Modifier,
+) {
     val isEditing by viewModel.editModeViewModel.isEditing.collectAsStateWithLifecycle()
     val tileDetails =
         if (QsDetailedView.isEnabled) viewModel.detailsViewModel.activeTileDetails else null
@@ -185,16 +192,18 @@ fun ContentScope.ShadeBody(viewModel: QuickSettingsContainerViewModel) {
                 EditMode(
                     viewModel = viewModel.editModeViewModel,
                     modifier =
-                        Modifier.fillMaxWidth().padding(QuickSettingsShade.Dimensions.Padding),
+                        modifier.fillMaxWidth().padding(QuickSettingsShade.Dimensions.Padding),
                 )
             }
+
             ShadeBodyState.TileDetails -> {
-                TileDetails(viewModel.detailsViewModel)
+                TileDetails(modifier = modifier, viewModel.detailsViewModel)
             }
-            else -> {
+
+            ShadeBodyState.Default -> {
                 QuickSettingsLayout(
                     viewModel = viewModel,
-                    modifier = Modifier.sysuiResTag("quick_settings_panel"),
+                    modifier = modifier.sysuiResTag("quick_settings_panel"),
                 )
             }
         }
@@ -217,22 +226,39 @@ fun ContentScope.QuickSettingsLayout(
                 bottom = QuickSettingsShade.Dimensions.Padding,
             ),
     ) {
+        if (viewModel.showHeader) {
+            QuickSettingsOverlayHeader(
+                viewModel = viewModel.shadeHeaderViewModel,
+                modifier =
+                    Modifier.element(QuickSettingsShade.Elements.Header)
+                        .padding(top = QuickSettingsShade.Dimensions.Padding),
+            )
+        }
         Toolbar(
             modifier =
                 Modifier.fillMaxWidth().requiredHeight(QuickSettingsShade.Dimensions.ToolbarHeight),
-            toolbarViewModelFactory = viewModel.toolbarViewModelFactory,
+            viewModel = viewModel.toolbarViewModel,
         )
         Column(
             verticalArrangement = Arrangement.spacedBy(QuickSettingsShade.Dimensions.Padding),
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         ) {
+            MediaCarousel(
+                isVisible = viewModel.showMedia,
+                mediaHost = viewModel.mediaHost,
+                carouselController = viewModel.mediaCarouselController,
+                usingCollapsedLandscapeMedia = true,
+                modifier = Modifier.padding(horizontal = QuickSettingsShade.Dimensions.Padding),
+            )
+
             BrightnessSliderContainer(
                 viewModel = viewModel.brightnessSliderViewModel,
-                containerColor = Color.Transparent,
+                containerColor = OverlayShade.Colors.PanelBackground,
                 modifier =
                     Modifier.fillMaxWidth()
                         .height(QuickSettingsShade.Dimensions.BrightnessSliderHeight),
             )
+
             Box {
                 GridAnchor()
                 TileGrid(
@@ -245,6 +271,11 @@ fun ContentScope.QuickSettingsLayout(
 }
 
 object QuickSettingsShade {
+    object Elements {
+        val StatusBar = ElementKey("QuickSettingsShadeOverlayStatusBar")
+        val Panel = ElementKey("QuickSettingsShadeOverlayPanel")
+        val Header = ElementKey("QuickSettingsShadeOverlayHeader")
+    }
 
     object Dimensions {
         val Padding = 16.dp

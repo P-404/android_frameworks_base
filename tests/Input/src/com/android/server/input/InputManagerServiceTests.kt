@@ -31,9 +31,12 @@ import android.hardware.input.InputManagerGlobal
 import android.hardware.input.InputSettings
 import android.hardware.input.KeyGestureEvent
 import android.os.InputEventInjectionSync
+import android.os.PermissionEnforcer
 import android.os.SystemClock
+import android.os.test.FakePermissionEnforcer
 import android.os.test.TestLooper
 import android.platform.test.annotations.Presubmit
+import android.platform.test.annotations.EnableFlags
 import android.platform.test.flag.junit.SetFlagsRule
 import android.provider.Settings
 import android.view.View.OnKeyListener
@@ -66,11 +69,13 @@ import org.mockito.ArgumentMatchers.anyFloat
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mock
+import org.mockito.Mockito.doReturn
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.spy
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoMoreInteractions
 import org.mockito.Mockito.verifyZeroInteractions
 import org.mockito.Mockito.`when`
 import org.mockito.stubbing.OngoingStubbing
@@ -136,17 +141,26 @@ class InputManagerServiceTests {
     private lateinit var testLooper: TestLooper
     private lateinit var contentResolver: MockContentResolver
     private lateinit var inputManagerGlobalSession: InputManagerGlobal.TestSession
+    private lateinit var fakePermissionEnforcer: FakePermissionEnforcer
 
     @Before
     fun setup() {
         context = spy(ContextWrapper(InstrumentationRegistry.getInstrumentation().getContext()))
+        fakePermissionEnforcer = FakePermissionEnforcer()
+        doReturn(Context.PERMISSION_ENFORCER_SERVICE).`when`(context).getSystemServiceName(
+            eq(PermissionEnforcer::class.java)
+        )
+        doReturn(fakePermissionEnforcer).`when`(context).getSystemService(
+            eq(Context.PERMISSION_ENFORCER_SERVICE)
+        )
+
         contentResolver = MockContentResolver(context)
         contentResolver.addProvider(Settings.AUTHORITY, FakeSettingsProvider())
         whenever(context.contentResolver).thenReturn(contentResolver)
         testLooper = TestLooper()
         service =
             InputManagerService(object : InputManagerService.Injector(
-                    context, testLooper.looper, uEventManager) {
+                    context, testLooper.looper, testLooper.looper, uEventManager) {
                 override fun getNativeService(
                     service: InputManagerService?
                 ): NativeInputManagerService {
@@ -162,7 +176,7 @@ class InputManagerServiceTests {
                 ): InputManagerService.KeyboardBacklightControllerInterface {
                     return kbdController
                 }
-            })
+            }, fakePermissionEnforcer)
         inputManagerGlobalSession = InputManagerGlobal.createTestSession(service)
         val inputManager = InputManager(context)
         whenever(context.getSystemService(InputManager::class.java)).thenReturn(inputManager)
@@ -314,7 +328,75 @@ class InputManagerServiceTests {
         }
     }
 
-    private fun createVirtualDisplays(count: Int): List<VirtualDisplay> {
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_KEY_EVENT_ACTIVITY_DETECTION)
+    fun testKeyActivenessNotifyEventsLifecycle() {
+        service.systemRunning()
+
+        fakePermissionEnforcer.grant(android.Manifest.permission.LISTEN_FOR_KEY_ACTIVITY)
+
+        val inputManager = context.getSystemService(InputManager::class.java)
+
+        /* register for key event activeness */
+        var listener = mock(InputManager.KeyEventActivityListener::class.java)
+        assertEquals(true, inputManager.registerKeyEventActivityListener(listener))
+
+        /* mimic key event pressed */
+        val event = createKeycodeAEvent(createInputDevice(), KeyEvent.ACTION_DOWN)
+        service.interceptKeyBeforeQueueing(event, 0)
+
+        /* verify onKeyEventActivity callback called */
+        verify(listener, times(1)).onKeyEventActivity()
+
+        /* unregister for key event activeness */
+        assertEquals(true, inputManager.unregisterKeyEventActivityListener(listener))
+
+        /* mimic key event pressed */
+        service.interceptKeyBeforeQueueing(event, /* policyFlags */ 0)
+
+        /* verify onKeyEventActivity callback not called */
+        verifyNoMoreInteractions(listener)
+    }
+
+    @Test
+    fun testKeyEventsForwardedToFocusedWindow_whenWmAllows() {
+        service.systemRunning()
+        overrideSendActionKeyEventsToFocusedWindow(
+            /* hasPermission = */false,
+            /* hasPrivateFlag = */false
+        )
+        whenever(wmCallbacks.interceptKeyBeforeDispatching(any(), any(), anyInt())).thenReturn(0)
+
+        val event = KeyEvent( /* downTime= */0, /* eventTime= */0, KeyEvent.ACTION_DOWN,
+            KeyEvent.KEYCODE_SPACE, /* repeat= */0, KeyEvent.META_CTRL_ON)
+        assertEquals(0, service.interceptKeyBeforeDispatching(null, event, 0))
+    }
+
+    @Test
+    fun testKeyEventsNotForwardedToFocusedWindow_whenWmConsumes() {
+        service.systemRunning()
+        overrideSendActionKeyEventsToFocusedWindow(
+            /* hasPermission = */false,
+            /* hasPrivateFlag = */false
+        )
+        whenever(wmCallbacks.interceptKeyBeforeDispatching(any(), any(), anyInt())).thenReturn(-1)
+
+        val event = KeyEvent( /* downTime= */0, /* eventTime= */0, KeyEvent.ACTION_DOWN,
+            KeyEvent.KEYCODE_SPACE, /* repeat= */0, KeyEvent.META_CTRL_ON)
+        assertEquals(-1, service.interceptKeyBeforeDispatching(null, event, 0))
+    }
+
+    private class AutoClosingVirtualDisplays(val displays: List<VirtualDisplay>) : AutoCloseable {
+        operator fun get(i: Int): VirtualDisplay = displays[i]
+
+        override fun close() {
+            for (display in displays) {
+                display.release()
+            }
+        }
+    }
+
+    private fun createVirtualDisplays(count: Int): AutoClosingVirtualDisplays {
         val displayManager: DisplayManager = context.getSystemService(
                 DisplayManager::class.java
         ) as DisplayManager
@@ -329,7 +411,7 @@ class InputManagerServiceTests {
                     /* flags= */ 0
             ))
         }
-        return virtualDisplays
+        return AutoClosingVirtualDisplays(virtualDisplays)
     }
 
     // Helper function that creates a KeyEvent with Keycode A with the given action
@@ -374,50 +456,51 @@ class InputManagerServiceTests {
         val mockSurfaceHolder2 = mock(SurfaceHolder::class.java)
         `when`(mockSurfaceView2.holder).thenReturn(mockSurfaceHolder2)
 
-        val virtualDisplays = createVirtualDisplays(2)
+        createVirtualDisplays(2).use { virtualDisplays ->
+            // Simulate an InputDevice
+            val inputDevice = createInputDevice()
 
-        // Simulate an InputDevice
-        val inputDevice = createInputDevice()
+            // Associate input device with display
+            service.addUniqueIdAssociationByDescriptor(
+                    inputDevice.descriptor,
+                    virtualDisplays[0].display.displayId.toString()
+            )
 
-        // Associate input device with display
-        service.addUniqueIdAssociationByDescriptor(
-                inputDevice.descriptor,
-                virtualDisplays[0].display.displayId.toString()
-        )
+            // Simulate 2 different KeyEvents
+            val downEvent = createKeycodeAEvent(inputDevice, KeyEvent.ACTION_DOWN)
+            val upEvent = createKeycodeAEvent(inputDevice, KeyEvent.ACTION_UP)
 
-        // Simulate 2 different KeyEvents
-        val downEvent = createKeycodeAEvent(inputDevice, KeyEvent.ACTION_DOWN)
-        val upEvent = createKeycodeAEvent(inputDevice, KeyEvent.ACTION_UP)
+            // Create a mock OnKeyListener object
+            val mockOnKeyListener = mock(OnKeyListener::class.java)
 
-        // Create a mock OnKeyListener object
-        val mockOnKeyListener = mock(OnKeyListener::class.java)
+            // Verify that the event went to Display 1 not Display 2
+            service.injectInputEvent(downEvent, InputEventInjectionSync.NONE)
 
-        // Verify that the event went to Display 1 not Display 2
-        service.injectInputEvent(downEvent, InputEventInjectionSync.NONE)
+            // Call the onKey method on the mock OnKeyListener object
+            mockOnKeyListener.onKey(mockSurfaceView1, /* keyCode= */ KeyEvent.KEYCODE_A, downEvent)
+            mockOnKeyListener.onKey(mockSurfaceView2, /* keyCode= */ KeyEvent.KEYCODE_A, upEvent)
 
-        // Call the onKey method on the mock OnKeyListener object
-        mockOnKeyListener.onKey(mockSurfaceView1, /* keyCode= */ KeyEvent.KEYCODE_A, downEvent)
-        mockOnKeyListener.onKey(mockSurfaceView2, /* keyCode= */ KeyEvent.KEYCODE_A, upEvent)
+            // Verify that the onKey method was called with the expected arguments
+            verify(mockOnKeyListener).onKey(mockSurfaceView1, KeyEvent.KEYCODE_A, downEvent)
+            verify(mockOnKeyListener, never())
+                .onKey(mockSurfaceView2, KeyEvent.KEYCODE_A, downEvent)
 
-        // Verify that the onKey method was called with the expected arguments
-        verify(mockOnKeyListener).onKey(mockSurfaceView1, KeyEvent.KEYCODE_A, downEvent)
-        verify(mockOnKeyListener, never()).onKey(mockSurfaceView2, KeyEvent.KEYCODE_A, downEvent)
+            // Remove association
+            service.removeUniqueIdAssociationByDescriptor(inputDevice.descriptor)
 
-        // Remove association
-        service.removeUniqueIdAssociationByDescriptor(inputDevice.descriptor)
+            // Associate with Display 2
+            service.addUniqueIdAssociationByDescriptor(
+                    inputDevice.descriptor,
+                    virtualDisplays[1].display.displayId.toString()
+            )
 
-        // Associate with Display 2
-        service.addUniqueIdAssociationByDescriptor(
-                inputDevice.descriptor,
-                virtualDisplays[1].display.displayId.toString()
-        )
+            // Simulate a KeyEvent
+            service.injectInputEvent(upEvent, InputEventInjectionSync.NONE)
 
-        // Simulate a KeyEvent
-        service.injectInputEvent(upEvent, InputEventInjectionSync.NONE)
-
-        // Verify that the event went to Display 2 not Display 1
-        verify(mockOnKeyListener).onKey(mockSurfaceView2, KeyEvent.KEYCODE_A, upEvent)
-        verify(mockOnKeyListener, never()).onKey(mockSurfaceView1, KeyEvent.KEYCODE_A, upEvent)
+            // Verify that the event went to Display 2 not Display 1
+            verify(mockOnKeyListener).onKey(mockSurfaceView2, KeyEvent.KEYCODE_A, upEvent)
+            verify(mockOnKeyListener, never()).onKey(mockSurfaceView1, KeyEvent.KEYCODE_A, upEvent)
+        }
     }
 
     @Test
@@ -436,50 +519,51 @@ class InputManagerServiceTests {
         val mockSurfaceHolder2 = mock(SurfaceHolder::class.java)
         `when`(mockSurfaceView2.holder).thenReturn(mockSurfaceHolder2)
 
-        val virtualDisplays = createVirtualDisplays(2)
+        createVirtualDisplays(2).use { virtualDisplays ->
+            // Simulate an InputDevice
+            val inputDevice = createInputDevice()
 
-        // Simulate an InputDevice
-        val inputDevice = createInputDevice()
+            // Associate input device with display
+            service.addUniqueIdAssociationByPort(
+                    inputDevice.name,
+                    virtualDisplays[0].display.displayId.toString()
+            )
 
-        // Associate input device with display
-        service.addUniqueIdAssociationByPort(
-                inputDevice.name,
-                virtualDisplays[0].display.displayId.toString()
-        )
+            // Simulate 2 different KeyEvents
+            val downEvent = createKeycodeAEvent(inputDevice, KeyEvent.ACTION_DOWN)
+            val upEvent = createKeycodeAEvent(inputDevice, KeyEvent.ACTION_UP)
 
-        // Simulate 2 different KeyEvents
-        val downEvent = createKeycodeAEvent(inputDevice, KeyEvent.ACTION_DOWN)
-        val upEvent = createKeycodeAEvent(inputDevice, KeyEvent.ACTION_UP)
+            // Create a mock OnKeyListener object
+            val mockOnKeyListener = mock(OnKeyListener::class.java)
 
-        // Create a mock OnKeyListener object
-        val mockOnKeyListener = mock(OnKeyListener::class.java)
+            // Verify that the event went to Display 1 not Display 2
+            service.injectInputEvent(downEvent, InputEventInjectionSync.NONE)
 
-        // Verify that the event went to Display 1 not Display 2
-        service.injectInputEvent(downEvent, InputEventInjectionSync.NONE)
+            // Call the onKey method on the mock OnKeyListener object
+            mockOnKeyListener.onKey(mockSurfaceView1, /* keyCode= */ KeyEvent.KEYCODE_A, downEvent)
+            mockOnKeyListener.onKey(mockSurfaceView2, /* keyCode= */ KeyEvent.KEYCODE_A, upEvent)
 
-        // Call the onKey method on the mock OnKeyListener object
-        mockOnKeyListener.onKey(mockSurfaceView1, /* keyCode= */ KeyEvent.KEYCODE_A, downEvent)
-        mockOnKeyListener.onKey(mockSurfaceView2, /* keyCode= */ KeyEvent.KEYCODE_A, upEvent)
+            // Verify that the onKey method was called with the expected arguments
+            verify(mockOnKeyListener).onKey(mockSurfaceView1, KeyEvent.KEYCODE_A, downEvent)
+            verify(mockOnKeyListener, never())
+                .onKey(mockSurfaceView2, KeyEvent.KEYCODE_A, downEvent)
 
-        // Verify that the onKey method was called with the expected arguments
-        verify(mockOnKeyListener).onKey(mockSurfaceView1, KeyEvent.KEYCODE_A, downEvent)
-        verify(mockOnKeyListener, never()).onKey(mockSurfaceView2, KeyEvent.KEYCODE_A, downEvent)
+            // Remove association
+            service.removeUniqueIdAssociationByPort(inputDevice.name)
 
-        // Remove association
-        service.removeUniqueIdAssociationByPort(inputDevice.name)
+            // Associate with Display 2
+            service.addUniqueIdAssociationByPort(
+                    inputDevice.name,
+                    virtualDisplays[1].display.displayId.toString()
+            )
 
-        // Associate with Display 2
-        service.addUniqueIdAssociationByPort(
-                inputDevice.name,
-                virtualDisplays[1].display.displayId.toString()
-        )
+            // Simulate a KeyEvent
+            service.injectInputEvent(upEvent, InputEventInjectionSync.NONE)
 
-        // Simulate a KeyEvent
-        service.injectInputEvent(upEvent, InputEventInjectionSync.NONE)
-
-        // Verify that the event went to Display 2 not Display 1
-        verify(mockOnKeyListener).onKey(mockSurfaceView2, KeyEvent.KEYCODE_A, upEvent)
-        verify(mockOnKeyListener, never()).onKey(mockSurfaceView1, KeyEvent.KEYCODE_A, upEvent)
+            // Verify that the event went to Display 2 not Display 1
+            verify(mockOnKeyListener).onKey(mockSurfaceView2, KeyEvent.KEYCODE_A, upEvent)
+            verify(mockOnKeyListener, never()).onKey(mockSurfaceView1, KeyEvent.KEYCODE_A, upEvent)
+        }
     }
 
     @Test
@@ -503,9 +587,6 @@ class InputManagerServiceTests {
 
     @Test
     fun handleKeyGestures_a11yBounceKeysShortcut() {
-        ExtendedMockito.doReturn(true).`when` {
-            InputSettings.isAccessibilityBounceKeysFeatureEnabled()
-        }
         val toggleBounceKeysEvent =
             KeyGestureEvent.Builder()
                 .setKeyGestureType(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_BOUNCE_KEYS)
@@ -538,9 +619,6 @@ class InputManagerServiceTests {
 
     @Test
     fun handleKeyGestures_a11yStickyKeysShortcut() {
-        ExtendedMockito.doReturn(true).`when` {
-            InputSettings.isAccessibilityStickyKeysFeatureEnabled()
-        }
         val toggleStickyKeysEvent =
             KeyGestureEvent.Builder()
                 .setKeyGestureType(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_STICKY_KEYS)
@@ -554,9 +632,6 @@ class InputManagerServiceTests {
 
     @Test
     fun handleKeyGestures_a11ySlowKeysShortcut() {
-        ExtendedMockito.doReturn(true).`when` {
-            InputSettings.isAccessibilitySlowKeysFeatureFlagEnabled()
-        }
         val toggleSlowKeysEvent =
             KeyGestureEvent.Builder()
                 .setKeyGestureType(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_SLOW_KEYS)

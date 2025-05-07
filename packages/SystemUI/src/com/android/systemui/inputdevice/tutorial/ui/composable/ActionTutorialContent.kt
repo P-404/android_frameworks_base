@@ -43,7 +43,6 @@ import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -109,6 +108,7 @@ fun ActionTutorialContent(
     actionState: TutorialActionState,
     onDoneButtonClicked: () -> Unit,
     config: TutorialScreenConfig,
+    onAutoProceed: (suspend () -> Unit)? = null,
 ) {
     Column(
         verticalArrangement = Arrangement.Center,
@@ -136,9 +136,13 @@ fun ActionTutorialContent(
         val buttonAlpha by animateFloatAsState(if (actionState is Finished) 1f else 0f)
         DoneButton(
             onDoneButtonClicked = onDoneButtonClicked,
-            modifier = Modifier.graphicsLayer { alpha = buttonAlpha },
+            modifier = Modifier.padding(horizontal = 60.dp).graphicsLayer { alpha = buttonAlpha },
             enabled = actionState is Finished,
+            isNext = onAutoProceed != null,
         )
+    }
+    if (actionState is Finished) {
+        LaunchedEffect(Unit) { onAutoProceed?.invoke() }
     }
 }
 
@@ -216,7 +220,7 @@ fun TutorialDescription(
         Text(
             text = stringResource(id = bodyTextId),
             style = MaterialTheme.typography.bodyLarge,
-            color = Color.White,
+            color = config.colors.bodyText,
         )
     }
 }

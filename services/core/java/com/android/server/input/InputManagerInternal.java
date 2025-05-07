@@ -16,11 +16,12 @@
 
 package com.android.server.input;
 
+import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 import android.graphics.PointF;
-import android.hardware.display.DisplayTopology;
+import android.hardware.display.DisplayTopologyGraph;
 import android.hardware.display.DisplayViewport;
 import android.hardware.input.KeyGestureEvent;
 import android.os.IBinder;
@@ -32,7 +33,11 @@ import android.view.inputmethod.InputMethodSubtype;
 import com.android.internal.inputmethod.InputMethodSubtypeHandle;
 import com.android.internal.policy.IShortcutService;
 
+import org.xmlpull.v1.XmlPullParserException;
+
+import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Input manager local system service interface.
@@ -40,6 +45,15 @@ import java.util.List;
  * @hide Only for use within the system server.
  */
 public abstract class InputManagerInternal {
+
+    // Backup and restore information for custom input gestures.
+    public static final int BACKUP_CATEGORY_INPUT_GESTURES = 0;
+
+    // Backup and Restore categories for sending map of data back and forth to backup and restore
+    // infrastructure.
+    @IntDef({BACKUP_CATEGORY_INPUT_GESTURES})
+    public @interface BackupCategory {
+    }
 
     /**
      * Called by the display manager to set information about the displays as needed
@@ -51,7 +65,7 @@ public abstract class InputManagerInternal {
      * Called by {@link com.android.server.display.DisplayManagerService} to inform InputManager
      * about changes in the displays topology.
      */
-    public abstract void setDisplayTopology(DisplayTopology topology);
+    public abstract void setDisplayTopology(DisplayTopologyGraph topology);
 
     /**
      * Called by the power manager to tell the input manager whether it should start
@@ -312,4 +326,60 @@ public abstract class InputManagerInternal {
      * @return true if setting power wakeup was successful.
      */
     public abstract boolean setKernelWakeEnabled(int deviceId, boolean enabled);
+
+    /**
+     * Retrieves the input gestures backup payload data.
+     *
+     * @param userId the user ID of the backup data.
+     * @return byte array of UTF-8 encoded backup data.
+     */
+    public abstract Map<Integer, byte[]> getBackupPayload(int userId) throws IOException;
+
+    /**
+     * Applies the given UTF-8 encoded byte array payload to the given user's input data
+     * on a best effort basis.
+     *
+     * @param payload UTF-8 encoded map of byte arrays of restored data
+     * @param userId the user ID for which to apply the payload data
+     */
+    public abstract void applyBackupPayload(Map<Integer, byte[]> payload, int userId)
+            throws XmlPullParserException, IOException;
+
+    /**
+     * An interface for filtering pointer motion event before cursor position is determined.
+     * <p>
+     * Different from {@code android.view.InputFilter}, this filter can filter motion events at
+     * an early stage of the input pipeline, but only called for pointer's relative motion events.
+     * Unless the user really needs to filter events before the cursor position in the display is
+     * determined, use {@code android.view.InputFilter} instead.
+     */
+    public interface AccessibilityPointerMotionFilter {
+        /**
+         * Called everytime pointer's relative motion event happens.
+         * The returned dx and dy will be used to move the cursor in the display.
+         * <p>
+         * This call happens on the input hot path and it is extremely performance sensitive. It
+         * also must not call back into native code.
+         *
+         * @param dx        delta x of the event in pixels.
+         * @param dy        delta y of the event in pixels.
+         * @param currentX  the cursor x coordinate on the screen before the motion event.
+         * @param currentY  the cursor y coordinate on the screen before the motion event.
+         * @param displayId the display ID of the current cursor.
+         * @return an array of length 2, delta x and delta y after filtering the motion. The delta
+         *         values are in pixels and must be between 0 and original delta.
+         */
+        @NonNull
+        float[] filterPointerMotionEvent(float dx, float dy, float currentX, float currentY,
+                int displayId);
+    }
+
+    /**
+     * Registers an {@code AccessibilityCursorFilter}.
+     *
+     * @param filter The filter to register. If a filter is already registered, the old filter is
+     *               unregistered. {@code null} unregisters the filter that is already registered.
+     */
+    public abstract void registerAccessibilityPointerMotionFilter(
+            @Nullable AccessibilityPointerMotionFilter filter);
 }

@@ -194,6 +194,11 @@
   <string-array name="tile_states_notes">
     <item msgid="5894333929299989301">"לא זמין"</item>
     <item msgid="6419996398343291862">"מושבת"</item>
-    <item msgid="5908720590832378783">"מופעל"</item>
+    <item msgid="5908720590832378783">"מצב פעיל"</item>
+  </string-array>
+  <string-array name="tile_states_desktopeffects">
+    <item msgid="6253480000354287321">"לא זמין"</item>
+    <item msgid="6641673879029894995">"מושבת"</item>
+    <item msgid="5806682401126108403">"מופעל"</item>
   </string-array>
 </resources>

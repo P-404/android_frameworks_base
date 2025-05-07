@@ -357,11 +357,9 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
     public void onDisplayChanged(int displayId) {}
 
     /**
-     * Private API used by NotificationManagerService.
+     * Private API used by NotificationManagerService and other system services.
      */
     private final StatusBarManagerInternal mInternalService = new StatusBarManagerInternal() {
-        private boolean mNotificationLightOn;
-
         @Override
         public void setNotificationDelegate(NotificationDelegate delegate) {
             mNotificationDelegate = delegate;
@@ -734,7 +732,7 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
 
         @Override
         public void immersiveModeChanged(int displayId, int rootDisplayAreaId,
-                boolean isImmersiveMode) {
+                boolean isImmersiveMode, int windowType) {
             if (mBar == null) {
                 return;
             }
@@ -748,7 +746,7 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
             if (!CLIENT_TRANSIENT) {
                 // Only call from here when the client transient is not enabled.
                 try {
-                    mBar.immersiveModeChanged(rootDisplayAreaId, isImmersiveMode);
+                    mBar.immersiveModeChanged(rootDisplayAreaId, isImmersiveMode, windowType);
                 } catch (RemoteException ex) {
                 }
             }
@@ -772,10 +770,11 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
         }
 
         @Override
-        public void onDisplayReady(int displayId) {
+        public void onDisplayAddSystemDecorations(int displayId) {
             if (isVisibleBackgroundUserOnDisplay(displayId)) {
                 if (SPEW) {
-                    Slog.d(TAG, "Skipping onDisplayReady for visible background user "
+                    Slog.d(TAG, "Skipping onDisplayAddSystemDecorations for visible background "
+                            + "user "
                             + mUserManagerInternal.getUserAssignedToDisplay(displayId));
                 }
                 return;
@@ -783,7 +782,27 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
             IStatusBar bar = mBar;
             if (bar != null) {
                 try {
-                    bar.onDisplayReady(displayId);
+                    bar.onDisplayAddSystemDecorations(displayId);
+                } catch (RemoteException ex) {}
+            }
+        }
+
+        @Override
+        public void onDisplayRemoveSystemDecorations(int displayId) {
+            if (isVisibleBackgroundUserOnDisplay(displayId)) {
+                if (SPEW) {
+                    Slog.d(TAG,
+                            "Skipping onDisplayRemoveSystemDecorations for visible background "
+                                    + "user "
+                                    + mUserManagerInternal.getUserAssignedToDisplay(displayId));
+                }
+                return;
+            }
+
+            IStatusBar bar = mBar;
+            if (bar != null) {
+                try {
+                    bar.onDisplayRemoveSystemDecorations(displayId);
                 } catch (RemoteException ex) {}
             }
         }
@@ -986,6 +1005,11 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
         @Override
         public void removeQsTile(ComponentName tile) {
             StatusBarManagerService.this.remTile(tile);
+        }
+
+        @Override
+        public void passThroughShellCommand(String[] args, FileDescriptor fd) {
+            StatusBarManagerService.this.passThroughShellCommand(args, fd);
         }
     };
 
@@ -1511,10 +1535,13 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
             getUiState(displayId).setImeWindowState(vis, backDisposition, showImeSwitcher);
 
             mHandler.post(() -> {
-                if (mBar == null) return;
-                try {
-                    mBar.setImeWindowStatus(displayId, vis, backDisposition, showImeSwitcher);
-                } catch (RemoteException ex) { }
+                IStatusBar bar = mBar;
+                if (bar != null) {
+                    try {
+                        bar.setImeWindowStatus(displayId, vis, backDisposition, showImeSwitcher);
+                    } catch (RemoteException ex) {
+                    }
+                }
             });
         }
     }
@@ -2168,33 +2195,6 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
             Binder.restoreCallingIdentity(identity);
         }
     }
-
-    /**
-     *  Called when the notification should be unbundled.
-     * @param key the notification key
-     */
-    @Override
-    public void unbundleNotification(@Nullable String key) {
-        enforceStatusBarService();
-        enforceValidCallingUser();
-        Binder.withCleanCallingIdentity(() -> {
-            mNotificationDelegate.unbundleNotification(key);
-        });
-    }
-
-    /**
-     *  Called when the notification should be rebundled.
-     * @param key the notification key
-     */
-    @Override
-    public void rebundleNotification(String key) {
-        enforceStatusBarService();
-        enforceValidCallingUser();
-        Binder.withCleanCallingIdentity(() -> {
-            mNotificationDelegate.rebundleNotification(key);
-        });
-    }
-
 
     @Override
     public void onShellCommand(FileDescriptor in, FileDescriptor out, FileDescriptor err,

@@ -20,6 +20,7 @@ android_test {
     ],
 
     static_libs: [
+        "compatibility-device-util-axt-minus-dexmaker",
         "frameworks-base-testutils",
         "services.accessibility",
         "services.core",
@@ -31,6 +32,7 @@ android_test {
         "androidx.test.rules",
         "hamcrest-library",
         "mockito-target-inline-minus-junit4",
+        "mockito-target-extended",
         "platform-compat-test-rules",
         "platform-test-annotations",
         "platformprotosnano",

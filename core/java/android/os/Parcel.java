@@ -46,6 +46,7 @@ import android.util.SparseBooleanArray;
 import android.util.SparseIntArray;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.ArrayUtils;
 
 import dalvik.annotation.optimization.CriticalNative;
@@ -4623,9 +4624,11 @@ public final class Parcel {
             object = readValue(type, loader, clazz, itemTypes);
             int actual = dataPosition() - start;
             if (actual != length) {
-                Slog.wtfStack(TAG,
-                        "Unparcelling of " + object + " of type " + Parcel.valueTypeToString(type)
-                                + "  consumed " + actual + " bytes, but " + length + " expected.");
+                String error = "Unparcelling of " + object + " of type "
+                                + Parcel.valueTypeToString(type) + "  consumed " + actual
+                                + " bytes, but " + length + " expected.";
+                Slog.wtfStack(TAG, error);
+                throw new BadParcelableException(error);
             }
         } else {
             object = readValue(type, loader, clazz, itemTypes);
@@ -4766,6 +4769,12 @@ public final class Parcel {
             }
 
             return Parcel.hasFileDescriptors(mObject);
+        }
+
+        /** @hide */
+        @VisibleForTesting
+        public ClassLoader getClassLoader() {
+            return mLoaderProvider.getClassLoader();
         }
 
         @Override

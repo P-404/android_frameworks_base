@@ -26,10 +26,11 @@ import android.window.DesktopModeFlags
 import android.window.TransitionInfo
 import android.window.WindowContainerTransaction
 import androidx.annotation.VisibleForTesting
-import com.android.internal.jank.Cuj.CUJ_DESKTOP_MODE_MINIMIZE_WINDOW
 import com.android.internal.jank.InteractionJankMonitor
 import com.android.internal.protolog.ProtoLog
 import com.android.wm.shell.ShellTaskOrganizer
+import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.MinimizeReason
+import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.UnminimizeReason
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.shared.annotations.ShellMainThread
 import com.android.wm.shell.sysui.UserChangeListener
@@ -67,19 +68,53 @@ class DesktopTasksLimiter(
         logV("Starting limiter with a maximum of %d tasks", maxTasksLimit)
     }
 
-    private data class TaskDetails(
+    data class TaskDetails(
         val displayId: Int,
         val taskId: Int,
-        var transitionInfo: TransitionInfo?,
+        var transitionInfo: TransitionInfo? = null,
+        val minimizeReason: MinimizeReason? = null,
+        val unminimizeReason: UnminimizeReason? = null,
     )
+
+    /**
+     * Returns the task being minimized in the given transition if that transition is a pending or
+     * active minimize transition.
+     */
+    fun getMinimizingTask(transition: IBinder): TaskDetails? {
+        return minimizeTransitionObserver.getMinimizingTask(transition)
+    }
+
+    /**
+     * Returns the task being unminimized in the given transition if that transition is a pending or
+     * active unminimize transition.
+     */
+    fun getUnminimizingTask(transition: IBinder): TaskDetails? {
+        return minimizeTransitionObserver.getUnminimizingTask(transition)
+    }
 
     // TODO(b/333018485): replace this observer when implementing the minimize-animation
     private inner class MinimizeTransitionObserver : TransitionObserver {
         private val pendingTransitionTokensAndTasks = mutableMapOf<IBinder, TaskDetails>()
         private val activeTransitionTokensAndTasks = mutableMapOf<IBinder, TaskDetails>()
+        private val pendingUnminimizeTransitionTokensAndTasks = mutableMapOf<IBinder, TaskDetails>()
+        private val activeUnminimizeTransitionTokensAndTasks = mutableMapOf<IBinder, TaskDetails>()
 
         fun addPendingTransitionToken(transition: IBinder, taskDetails: TaskDetails) {
             pendingTransitionTokensAndTasks[transition] = taskDetails
+        }
+
+        fun addPendingUnminimizeTransitionToken(transition: IBinder, taskDetails: TaskDetails) {
+            pendingUnminimizeTransitionTokensAndTasks[transition] = taskDetails
+        }
+
+        fun getMinimizingTask(transition: IBinder): TaskDetails? {
+            return pendingTransitionTokensAndTasks[transition]
+                ?: activeTransitionTokensAndTasks[transition]
+        }
+
+        fun getUnminimizingTask(transition: IBinder): TaskDetails? {
+            return pendingUnminimizeTransitionTokensAndTasks[transition]
+                ?: activeUnminimizeTransitionTokensAndTasks[transition]
         }
 
         override fun onTransitionReady(
@@ -89,6 +124,15 @@ class DesktopTasksLimiter(
             finishTransaction: SurfaceControl.Transaction,
         ) {
             val taskRepository = desktopUserRepositories.current
+            handleMinimizeTransitionReady(taskRepository, transition, info)
+            handleUnminimizeTransitionReady(transition)
+        }
+
+        private fun handleMinimizeTransitionReady(
+            taskRepository: DesktopRepository,
+            transition: IBinder,
+            info: TransitionInfo,
+        ) {
             val taskToMinimize = pendingTransitionTokensAndTasks.remove(transition) ?: return
             if (!taskRepository.isActiveTask(taskToMinimize.taskId)) return
             if (!isTaskReadyForMinimize(info, taskToMinimize)) {
@@ -108,6 +152,12 @@ class DesktopTasksLimiter(
             this@DesktopTasksLimiter.minimizeTask(taskToMinimize.displayId, taskToMinimize.taskId)
         }
 
+        private fun handleUnminimizeTransitionReady(transition: IBinder) {
+            val taskToUnminimize =
+                pendingUnminimizeTransitionTokensAndTasks.remove(transition) ?: return
+            activeUnminimizeTransitionTokensAndTasks[transition] = taskToUnminimize
+        }
+
         /**
          * Returns whether the Task [taskDetails] is being reordered to the back in the transition
          * [info], or is already invisible.
@@ -125,42 +175,27 @@ class DesktopTasksLimiter(
             return taskChange.mode == TRANSIT_TO_BACK
         }
 
-        override fun onTransitionStarting(transition: IBinder) {
-            val mActiveTaskDetails = activeTransitionTokensAndTasks[transition]
-            val info = mActiveTaskDetails?.transitionInfo ?: return
-            val minimizeChange = getMinimizeChange(info, mActiveTaskDetails.taskId) ?: return
-            // Begin minimize window CUJ instrumentation.
-            interactionJankMonitor.begin(
-                minimizeChange.leash,
-                context,
-                handler,
-                CUJ_DESKTOP_MODE_MINIMIZE_WINDOW,
-            )
-        }
-
         private fun getMinimizeChange(info: TransitionInfo, taskId: Int): TransitionInfo.Change? =
             info.changes.find { change ->
                 change.taskInfo?.taskId == taskId && change.mode == TRANSIT_TO_BACK
             }
 
         override fun onTransitionMerged(merged: IBinder, playing: IBinder) {
-            if (activeTransitionTokensAndTasks.remove(merged) != null) {
-                interactionJankMonitor.end(CUJ_DESKTOP_MODE_MINIMIZE_WINDOW)
-            }
+            activeTransitionTokensAndTasks.remove(merged)
             pendingTransitionTokensAndTasks.remove(merged)?.let { taskToTransfer ->
                 pendingTransitionTokensAndTasks[playing] = taskToTransfer
+            }
+
+            activeUnminimizeTransitionTokensAndTasks.remove(merged)
+            pendingUnminimizeTransitionTokensAndTasks.remove(merged)?.let { taskToTransfer ->
+                pendingUnminimizeTransitionTokensAndTasks[playing] = taskToTransfer
             }
         }
 
         override fun onTransitionFinished(transition: IBinder, aborted: Boolean) {
-            if (activeTransitionTokensAndTasks.remove(transition) != null) {
-                if (aborted) {
-                    interactionJankMonitor.cancel(CUJ_DESKTOP_MODE_MINIMIZE_WINDOW)
-                } else {
-                    interactionJankMonitor.end(CUJ_DESKTOP_MODE_MINIMIZE_WINDOW)
-                }
-            }
             pendingTransitionTokensAndTasks.remove(transition)
+            activeUnminimizeTransitionTokensAndTasks.remove(transition)
+            pendingUnminimizeTransitionTokensAndTasks.remove(transition)
         }
     }
 
@@ -241,12 +276,32 @@ class DesktopTasksLimiter(
      * Add a pending minimize transition change to update the list of minimized apps once the
      * transition goes through.
      */
-    fun addPendingMinimizeChange(transition: IBinder, displayId: Int, taskId: Int) {
+    fun addPendingMinimizeChange(
+        transition: IBinder,
+        displayId: Int,
+        taskId: Int,
+        minimizeReason: MinimizeReason,
+    ) {
         minimizeTransitionObserver.addPendingTransitionToken(
             transition,
-            TaskDetails(displayId, taskId, transitionInfo = null),
+            TaskDetails(displayId, taskId, transitionInfo = null, minimizeReason = minimizeReason),
         )
     }
+
+    /**
+     * Add a pending unminimize transition change to allow tracking unminimizing transitions /
+     * tasks.
+     */
+    fun addPendingUnminimizeChange(
+        transition: IBinder,
+        displayId: Int,
+        taskId: Int,
+        unminimizeReason: UnminimizeReason,
+    ) =
+        minimizeTransitionObserver.addPendingUnminimizeTransitionToken(
+            transition,
+            TaskDetails(displayId, taskId, unminimizeReason = unminimizeReason),
+        )
 
     /**
      * Returns the minimized task from the list of visible tasks ordered from front to back with the

@@ -16,13 +16,9 @@
 
 package com.android.systemui.qs.ui.viewmodel
 
-import androidx.compose.runtime.getValue
 import com.android.systemui.lifecycle.ExclusiveActivatable
-import com.android.systemui.lifecycle.Hydrator
 import com.android.systemui.scene.domain.interactor.SceneInteractor
-import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
-import com.android.systemui.shade.ui.viewmodel.ShadeHeaderViewModel
 import com.android.systemui.statusbar.notification.stack.domain.interactor.NotificationStackAppearanceInteractor
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrimShape
 import dagger.assisted.AssistedFactory
@@ -31,7 +27,6 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -46,37 +41,10 @@ constructor(
     val shadeInteractor: ShadeInteractor,
     val sceneInteractor: SceneInteractor,
     val notificationStackAppearanceInteractor: NotificationStackAppearanceInteractor,
-    val shadeHeaderViewModelFactory: ShadeHeaderViewModel.Factory,
-    quickSettingsContainerViewModelFactory: QuickSettingsContainerViewModel.Factory,
 ) : ExclusiveActivatable() {
-
-    private val hydrator = Hydrator("QuickSettingsContainerViewModel.hydrator")
-
-    val showHeader: Boolean by
-        hydrator.hydratedStateOf(
-            traceName = "showHeader",
-            initialValue = !shadeInteractor.isShadeLayoutWide.value,
-            source = shadeInteractor.isShadeLayoutWide.map { !it },
-        )
-
-    val quickSettingsContainerViewModel = quickSettingsContainerViewModelFactory.create(false)
 
     override suspend fun onActivated(): Nothing {
         coroutineScope {
-            launch { hydrator.activate() }
-
-            launch {
-                sceneInteractor.currentScene.collect { currentScene ->
-                    when (currentScene) {
-                        // TODO(b/369513770): The ShadeSession should be preserved in this scenario.
-                        Scenes.Bouncer ->
-                            shadeInteractor.collapseQuickSettingsShade(
-                                loggingReason = "bouncer shown while shade is open"
-                            )
-                    }
-                }
-            }
-
             launch {
                 shadeInteractor.isShadeTouchable
                     .distinctUntilChanged()
@@ -87,8 +55,6 @@ constructor(
                         )
                     }
             }
-
-            launch { quickSettingsContainerViewModel.activate() }
         }
 
         awaitCancellation()
@@ -96,7 +62,7 @@ constructor(
 
     /** Notifies that the bounds of the QuickSettings panel have changed. */
     fun onPanelShapeChanged(shape: ShadeScrimShape?) {
-        notificationStackAppearanceInteractor.setQsPanelShape(shape)
+        notificationStackAppearanceInteractor.sendQsPanelShape(shape)
     }
 
     fun onScrimClicked() {

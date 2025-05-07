@@ -39,6 +39,7 @@ import com.android.systemui.statusbar.HeadsUpStatusBarView;
 import com.android.systemui.statusbar.StatusBarState;
 import com.android.systemui.statusbar.chips.notification.shared.StatusBarNotifChips;
 import com.android.systemui.statusbar.core.StatusBarRootModernization;
+import com.android.systemui.statusbar.headsup.shared.StatusBarNoHunBehavior;
 import com.android.systemui.statusbar.notification.NotificationWakeUpCoordinator;
 import com.android.systemui.statusbar.notification.SourceType;
 import com.android.systemui.statusbar.notification.collection.NotificationEntry;
@@ -151,19 +152,21 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
         mOperatorNameViewOptional = operatorNameViewOptional;
         mDarkIconDispatcher = darkIconDispatcher;
 
-        mView.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-            @Override
-            public void onLayoutChange(View v, int left, int top, int right, int bottom,
-                    int oldLeft, int oldTop, int oldRight, int oldBottom) {
-                if (shouldHeadsUpStatusBarBeVisible()) {
-                    updateTopEntry();
+        if (!StatusBarNoHunBehavior.isEnabled()) {
+            mView.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override
+                public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                        int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                    if (shouldHeadsUpStatusBarBeVisible()) {
+                        updatePinnedStatus();
 
-                    // trigger scroller to notify the latest panel translation
-                    mStackScrollerController.requestLayout();
+                        // trigger scroller to notify the latest panel translation
+                        mStackScrollerController.requestLayout();
+                    }
+                    mView.removeOnLayoutChangeListener(this);
                 }
-                mView.removeOnLayoutChangeListener(this);
-            }
-        });
+            });
+        }
         mBypassController = bypassController;
         mStatusBarStateController = stateController;
         mPhoneStatusBarTransitions = phoneStatusBarTransitions;
@@ -175,13 +178,15 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
     @Override
     protected void onViewAttached() {
         mHeadsUpManager.addListener(this);
-        mView.setOnDrawingRectChangedListener(this::updateIsolatedIconLocation);
-        updateIsolatedIconLocation();
-        mWakeUpCoordinator.addListener(this);
+        if (!StatusBarNoHunBehavior.isEnabled()) {
+            mView.setOnDrawingRectChangedListener(this::updateIsolatedIconLocation);
+            updateIsolatedIconLocation();
+            mDarkIconDispatcher.addDarkReceiver(this);
+            mWakeUpCoordinator.addListener(this);
+        }
         getShadeHeadsUpTracker().addTrackingHeadsUpListener(mSetTrackingHeadsUp);
         getShadeHeadsUpTracker().setHeadsUpAppearanceController(this);
         mStackScrollerController.addOnExpandedHeightChangedListener(mSetExpandedHeight);
-        mDarkIconDispatcher.addDarkReceiver(this);
     }
 
     private ShadeHeadsUpTracker getShadeHeadsUpTracker() {
@@ -191,33 +196,39 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
     @Override
     protected void onViewDetached() {
         mHeadsUpManager.removeListener(this);
-        mView.setOnDrawingRectChangedListener(null);
-        mHeadsUpNotificationIconInteractor.setIsolatedIconLocation(null);
-        mWakeUpCoordinator.removeListener(this);
+        if (!StatusBarNoHunBehavior.isEnabled()) {
+            mView.setOnDrawingRectChangedListener(null);
+            mHeadsUpNotificationIconInteractor.setIsolatedIconLocation(null);
+            mDarkIconDispatcher.removeDarkReceiver(this);
+            mWakeUpCoordinator.removeListener(this);
+        }
         getShadeHeadsUpTracker().removeTrackingHeadsUpListener(mSetTrackingHeadsUp);
         getShadeHeadsUpTracker().setHeadsUpAppearanceController(null);
         mStackScrollerController.removeOnExpandedHeightChangedListener(mSetExpandedHeight);
-        mDarkIconDispatcher.removeDarkReceiver(this);
     }
 
     private void updateIsolatedIconLocation() {
+        StatusBarNoHunBehavior.assertInLegacyMode();
         mHeadsUpNotificationIconInteractor.setIsolatedIconLocation(mView.getIconDrawingRect());
     }
 
     @Override
     public void onHeadsUpPinned(NotificationEntry entry) {
-        updateTopEntry();
-        updateHeader(entry);
-        updateHeadsUpAndPulsingRoundness(entry);
+        updatePinnedStatus();
+        updateHeader(entry.getRow());
+        updateHeadsUpAndPulsingRoundness(entry.getRow());
     }
 
     @Override
     public void onHeadsUpStateChanged(@NonNull NotificationEntry entry, boolean isHeadsUp) {
-        updateHeadsUpAndPulsingRoundness(entry);
+        updateHeadsUpAndPulsingRoundness(entry.getRow());
         mPhoneStatusBarTransitions.onHeadsUpStateChanged(isHeadsUp);
     }
 
-    private void updateTopEntry() {
+    private void updatePinnedStatus() {
+        if (StatusBarNoHunBehavior.isEnabled()) {
+            return;
+        }
         NotificationEntry newEntry = null;
         if (shouldHeadsUpStatusBarBeVisible()) {
             newEntry = mHeadsUpManager.getTopEntry();
@@ -239,6 +250,7 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
     }
 
     private static @Nullable String getIsolatedIconKey(NotificationEntry newEntry) {
+        StatusBarNoHunBehavior.assertInLegacyMode();
         if (newEntry == null) {
             return null;
         }
@@ -259,6 +271,9 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
     }
 
     private void setPinnedStatus(PinnedStatus pinnedStatus) {
+        if (StatusBarNoHunBehavior.isEnabled()) {
+            return;
+        }
         if (mPinnedStatus != pinnedStatus) {
             mPinnedStatus = pinnedStatus;
 
@@ -292,6 +307,7 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
     }
 
     private void updateParentClipping(boolean shouldClip) {
+        StatusBarNoHunBehavior.assertInLegacyMode();
         ViewClippingUtil.setClippingDeactivated(
                 mView, !shouldClip, mParentClippingParams);
     }
@@ -319,6 +335,8 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
      *
      */
     private void hide(View view, int endState, Runnable callback) {
+        StatusBarNoHunBehavior.assertInLegacyMode();
+
         if (mAnimationsEnabled) {
             CrossFadeHelper.fadeOut(view, CONTENT_FADE_DURATION /* duration */,
                     0 /* delay */, () -> {
@@ -336,6 +354,8 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
     }
 
     private void show(View view) {
+        StatusBarNoHunBehavior.assertInLegacyMode();
+
         if (mAnimationsEnabled) {
             CrossFadeHelper.fadeIn(view, CONTENT_FADE_DURATION /* duration */,
                     CONTENT_FADE_DELAY /* delay */);
@@ -351,6 +371,9 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
 
     @VisibleForTesting
     public PinnedStatus getPinnedStatus() {
+        if (StatusBarNoHunBehavior.isEnabled()) {
+            return PinnedStatus.NotPinned;
+        }
         return mPinnedStatus;
     }
 
@@ -375,6 +398,10 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
      */
     @Deprecated
     public boolean shouldHeadsUpStatusBarBeVisible() {
+        if (StatusBarNoHunBehavior.isEnabled()) {
+            return false;
+        }
+
         if (StatusBarNotifChips.isEnabled()) {
             return canShowHeadsUp()
                     && mHeadsUpManager.pinnedHeadsUpStatus() == PinnedStatus.PinnedBySystem;
@@ -388,9 +415,9 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
 
     @Override
     public void onHeadsUpUnPinned(NotificationEntry entry) {
-        updateTopEntry();
-        updateHeader(entry);
-        updateHeadsUpAndPulsingRoundness(entry);
+        updatePinnedStatus();
+        updateHeader(entry.getRow());
+        updateHeadsUpAndPulsingRoundness(entry.getRow());
     }
 
     public void setAppearFraction(float expandedHeight, float appearFraction) {
@@ -406,7 +433,7 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
             updateHeadsUpHeaders();
         }
         if (isExpanded() != oldIsExpanded) {
-            updateTopEntry();
+            updatePinnedStatus();
         }
     }
 
@@ -421,9 +448,8 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
         ExpandableNotificationRow previousTracked = mTrackedChild;
         mTrackedChild = trackedChild;
         if (previousTracked != null) {
-            NotificationEntry entry = previousTracked.getEntry();
-            updateHeader(entry);
-            updateHeadsUpAndPulsingRoundness(entry);
+            updateHeader(previousTracked);
+            updateHeadsUpAndPulsingRoundness(previousTracked);
         }
     }
 
@@ -433,13 +459,12 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
 
     private void updateHeadsUpHeaders() {
         mHeadsUpManager.getAllEntries().forEach(entry -> {
-            updateHeader(entry);
-            updateHeadsUpAndPulsingRoundness(entry);
+            updateHeader(entry.getRow());
+            updateHeadsUpAndPulsingRoundness(entry.getRow());
         });
     }
 
-    public void updateHeader(NotificationEntry entry) {
-        ExpandableNotificationRow row = entry.getRow();
+    public void updateHeader(ExpandableNotificationRow row) {
         float headerVisibleAmount = 1.0f;
         // To fix the invisible HUN group header issue
         if (!AsyncGroupHeaderViewInflation.isEnabled()) {
@@ -453,10 +478,9 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
 
     /**
      * Update the HeadsUp and the Pulsing roundness based on current state
-     * @param entry target notification
+     * @param row target notification row
      */
-    public void updateHeadsUpAndPulsingRoundness(NotificationEntry entry) {
-        ExpandableNotificationRow row = entry.getRow();
+    public void updateHeadsUpAndPulsingRoundness(ExpandableNotificationRow row) {
         boolean isTrackedChild = row == mTrackedChild;
         if (row.isPinned() || row.isHeadsUpAnimatingAway() || isTrackedChild) {
             float roundness = MathUtils.saturate(1f - mAppearFraction);
@@ -476,15 +500,18 @@ public class HeadsUpAppearanceController extends ViewController<HeadsUpStatusBar
 
     @Override
     public void onDarkChanged(ArrayList<Rect> areas, float darkIntensity, int tint) {
+        StatusBarNoHunBehavior.assertInLegacyMode();
         mView.onDarkChanged(areas, darkIntensity, tint);
     }
 
     public void onStateChanged() {
-        updateTopEntry();
+        StatusBarNoHunBehavior.assertInLegacyMode();
+        updatePinnedStatus();
     }
 
     @Override
     public void onFullyHiddenChanged(boolean isFullyHidden) {
-        updateTopEntry();
+        StatusBarNoHunBehavior.assertInLegacyMode();
+        updatePinnedStatus();
     }
 }

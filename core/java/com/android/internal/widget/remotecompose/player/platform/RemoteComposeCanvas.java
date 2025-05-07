@@ -31,6 +31,7 @@ import android.widget.FrameLayout;
 
 import com.android.internal.widget.remotecompose.core.CoreDocument;
 import com.android.internal.widget.remotecompose.core.RemoteContext;
+import com.android.internal.widget.remotecompose.core.operations.Header;
 import com.android.internal.widget.remotecompose.core.operations.RootContentBehavior;
 import com.android.internal.widget.remotecompose.core.operations.Theme;
 import com.android.internal.widget.remotecompose.player.RemoteComposeDocument;
@@ -48,7 +49,7 @@ public class RemoteComposeCanvas extends FrameLayout implements View.OnAttachSta
     boolean mHasClickAreas = false;
     Point mActionDownPoint = new Point(0, 0);
     AndroidRemoteContext mARContext = new AndroidRemoteContext();
-    float mDensity = 1f;
+    float mDensity = Float.NaN;
     long mStart = System.nanoTime();
 
     long mLastFrameDelay = 1;
@@ -68,24 +69,18 @@ public class RemoteComposeCanvas extends FrameLayout implements View.OnAttachSta
 
     public RemoteComposeCanvas(Context context) {
         super(context);
-        if (USE_VIEW_AREA_CLICK) {
-            addOnAttachStateChangeListener(this);
-        }
+        addOnAttachStateChangeListener(this);
     }
 
     public RemoteComposeCanvas(Context context, AttributeSet attrs) {
         super(context, attrs);
-        if (USE_VIEW_AREA_CLICK) {
-            addOnAttachStateChangeListener(this);
-        }
+        addOnAttachStateChangeListener(this);
     }
 
     public RemoteComposeCanvas(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
         setBackgroundColor(Color.WHITE);
-        if (USE_VIEW_AREA_CLICK) {
-            addOnAttachStateChangeListener(this);
-        }
+        addOnAttachStateChangeListener(this);
     }
 
     public void setDebug(int value) {
@@ -111,10 +106,16 @@ public class RemoteComposeCanvas extends FrameLayout implements View.OnAttachSta
         mARContext.setDensity(mDensity);
         mARContext.setUseChoreographer(true);
         setContentDescription(mDocument.getDocument().getContentDescription());
+
         updateClickAreas();
         requestLayout();
         mARContext.loadFloat(RemoteContext.ID_TOUCH_EVENT_TIME, -Float.MAX_VALUE);
         invalidate();
+        Integer fps = (Integer) mDocument.getDocument().getProperty(Header.DOC_DESIRED_FPS);
+        if (fps != null && fps > 0) {
+            mMaxFrameRate = fps;
+            mMaxFrameDelay = (long) (1000 / mMaxFrameRate);
+        }
     }
 
     @Override
@@ -124,6 +125,7 @@ public class RemoteComposeCanvas extends FrameLayout implements View.OnAttachSta
             mChoreographer.postFrameCallback(mFrameCallback);
         }
         mDensity = getContext().getResources().getDisplayMetrics().density;
+        mARContext.setDensity(mDensity);
         if (mDocument == null) {
             return;
         }
@@ -152,7 +154,7 @@ public class RemoteComposeCanvas extends FrameLayout implements View.OnAttachSta
                 param.leftMargin = (int) area.getLeft();
                 param.topMargin = (int) area.getTop();
                 viewArea.setOnClickListener(
-                        view1 -> mDocument.getDocument().performClick(area.getId()));
+                        view1 -> mDocument.getDocument().performClick(mARContext, area.getId()));
                 addView(viewArea, param);
             }
             if (!clickAreas.isEmpty()) {
@@ -196,6 +198,16 @@ public class RemoteComposeCanvas extends FrameLayout implements View.OnAttachSta
      */
     public void setColor(String colorName, int colorValue) {
         mARContext.setNamedColorOverride(colorName, colorValue);
+    }
+
+    /**
+     * set the value of a long associated with this name.
+     *
+     * @param name Name of color typically "android.xxx"
+     * @param value the long value
+     */
+    public void setLong(String name, long value) {
+        mARContext.setNamedLong(name, value);
     }
 
     public RemoteComposeDocument getDocument() {
@@ -306,6 +318,10 @@ public class RemoteComposeCanvas extends FrameLayout implements View.OnAttachSta
      */
     public void setUseChoreographer(boolean value) {
         mARContext.setUseChoreographer(value);
+    }
+
+    public RemoteContext getRemoteContext() {
+        return mARContext;
     }
 
     public interface ClickCallbacks {

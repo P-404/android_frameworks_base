@@ -35,6 +35,21 @@ internal fun Element(
     sceneOrOverlay: Content,
     key: ElementKey,
     modifier: Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(
+        modifier.element(layoutImpl, sceneOrOverlay, key),
+        propagateMinConstraints = true,
+        content = content,
+    )
+}
+
+@Composable
+internal fun ElementWithValues(
+    layoutImpl: SceneTransitionLayoutImpl,
+    sceneOrOverlay: Content,
+    key: ElementKey,
+    modifier: Modifier,
     content: @Composable ElementScope<ElementContentScope>.() -> Unit,
 ) {
     Box(modifier.element(layoutImpl, sceneOrOverlay, key), propagateMinConstraints = true) {
@@ -212,8 +227,8 @@ private fun shouldComposeMoveableElement(
         scenePicker.contentDuringTransition(
             element = elementKey,
             transition = transition,
-            fromContentZIndex = layoutImpl.content(transition.fromContent).zIndex,
-            toContentZIndex = layoutImpl.content(transition.toContent).zIndex,
+            fromContentZIndex = layoutImpl.content(transition.fromContent).globalZIndex,
+            toContentZIndex = layoutImpl.content(transition.toContent).globalZIndex,
         )
 
     return pickedScene == content

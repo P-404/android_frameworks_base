@@ -34,7 +34,6 @@ import android.util.SparseArray;
 import com.android.internal.protolog.ProtoLog;
 
 import java.io.PrintWriter;
-import java.util.function.Consumer;
 
 /**
  * A token that represents a set of wallpaper windows.
@@ -89,8 +88,9 @@ class WallpaperWindowToken extends WindowToken {
             // Similar to Task.prepareSurfaces, outside of transitions we need to apply visibility
             // changes directly. In transitions the transition player will take care of applying the
             // visibility change.
-            if (!mTransitionController.inTransition(this)) {
-                getSyncTransaction().setVisibility(mSurfaceControl, isVisible());
+            if (!mTransitionController.isCollecting(this)
+                    && !mTransitionController.isPlayingTarget(this)) {
+                getPendingTransaction().setVisibility(mSurfaceControl, isVisible());
             }
         }
     }
@@ -217,8 +217,7 @@ class WallpaperWindowToken extends WindowToken {
         }
 
         // If in a transition, defer commits for activities that are going invisible
-        if (!visible && (mTransitionController.inTransition()
-                || getDisplayContent().mAppTransition.isRunning())) {
+        if (!visible && mTransitionController.inTransition()) {
             return;
         }
 
@@ -246,11 +245,6 @@ class WallpaperWindowToken extends WindowToken {
             }
         }
         return false;
-    }
-
-    @Override
-    void forAllWallpaperWindows(Consumer<WallpaperWindowToken> callback) {
-        callback.accept(this);
     }
 
     @Override

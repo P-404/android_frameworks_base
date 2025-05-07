@@ -98,6 +98,7 @@ import com.android.server.policy.PermissionPolicyInternal;
 import com.android.server.statusbar.StatusBarManagerInternal;
 import com.android.server.testutils.StubTransaction;
 import com.android.server.uri.UriGrantsManagerInternal;
+import com.android.window.flags.Flags;
 
 import org.junit.rules.TestRule;
 import org.junit.runner.Description;
@@ -263,7 +264,8 @@ public class SystemServicesTestRule implements TestRule {
         final DisplayManagerGlobal dmg = DisplayManagerGlobal.getInstance();
         spyOn(dmg);
         doNothing().when(dmg).registerDisplayListener(
-                any(), any(Executor.class), anyLong(), anyString());
+                any(), any(Executor.class), anyLong(), anyString(), anyBoolean());
+        doNothing().when(dmg).registerTopologyListener(any(Executor.class), any(), anyString());
     }
 
     private void setUpLocalServices() {
@@ -656,6 +658,13 @@ public class SystemServicesTestRule implements TestRule {
             AppWarnings appWarnings = getAppWarningsLocked();
             spyOn(appWarnings);
             doNothing().when(appWarnings).onStartActivity(any());
+
+            if (Flags.trackSystemUiContextBeforeWms()) {
+                final Context uiContext = getUiContext();
+                spyOn(uiContext);
+                doNothing().when(uiContext).registerComponentCallbacks(any());
+                doNothing().when(uiContext).unregisterComponentCallbacks(any());
+            }
         }
 
         @Override

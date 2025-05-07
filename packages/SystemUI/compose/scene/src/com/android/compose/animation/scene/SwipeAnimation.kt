@@ -14,19 +14,25 @@
  * limitations under the License.
  */
 
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.android.compose.animation.scene
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.DecayAnimationSpec
+import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.util.fastCoerceIn
 import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.animation.scene.content.state.TransitionState.Companion.DistanceUnspecified
+import com.android.mechanics.GestureContext
+import com.android.mechanics.MutableDragOffsetGestureContext
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
@@ -37,6 +43,8 @@ internal fun createSwipeAnimation(
     isUpOrLeft: Boolean,
     orientation: Orientation,
     distance: Float,
+    gestureContext: MutableDragOffsetGestureContext,
+    decayAnimationSpec: DecayAnimationSpec<Float>,
 ): SwipeAnimation<*> {
     return createSwipeAnimation(
         layoutState,
@@ -47,6 +55,8 @@ internal fun createSwipeAnimation(
         contentForUserActions = {
             error("Computing contentForUserActions requires a SceneTransitionLayoutImpl")
         },
+        gestureContext = gestureContext,
+        decayAnimationSpec = decayAnimationSpec,
     )
 }
 
@@ -55,6 +65,8 @@ internal fun createSwipeAnimation(
     result: UserActionResult,
     isUpOrLeft: Boolean,
     orientation: Orientation,
+    gestureContext: MutableDragOffsetGestureContext,
+    decayAnimationSpec: DecayAnimationSpec<Float>,
     distance: Float = DistanceUnspecified,
 ): SwipeAnimation<*> {
     var lastDistance = distance
@@ -98,6 +110,8 @@ internal fun createSwipeAnimation(
         orientation,
         distance = ::distance,
         contentForUserActions = { layoutImpl.contentForUserActions().key },
+        gestureContext = gestureContext,
+        decayAnimationSpec = decayAnimationSpec,
     )
 }
 
@@ -108,6 +122,8 @@ private fun createSwipeAnimation(
     orientation: Orientation,
     distance: (SwipeAnimation<*>) -> Float,
     contentForUserActions: () -> ContentKey,
+    gestureContext: MutableDragOffsetGestureContext,
+    decayAnimationSpec: DecayAnimationSpec<Float>,
 ): SwipeAnimation<*> {
     fun <T : ContentKey> swipeAnimation(fromContent: T, toContent: T): SwipeAnimation<T> {
         return SwipeAnimation(
@@ -118,6 +134,8 @@ private fun createSwipeAnimation(
             isUpOrLeft = isUpOrLeft,
             requiresFullDistanceSwipe = result.requiresFullDistanceSwipe,
             distance = distance,
+            gestureContext = gestureContext,
+            decayAnimationSpec = decayAnimationSpec,
         )
     }
 
@@ -132,6 +150,7 @@ private fun createSwipeAnimation(
                 )
                 .swipeAnimation
         }
+
         is UserActionResult.ShowOverlay -> {
             val fromScene = layoutState.currentScene
             val overlay = result.overlay
@@ -144,6 +163,7 @@ private fun createSwipeAnimation(
                 )
                 .swipeAnimation
         }
+
         is UserActionResult.HideOverlay -> {
             val toScene = layoutState.currentScene
             val overlay = result.overlay
@@ -156,11 +176,13 @@ private fun createSwipeAnimation(
                 )
                 .swipeAnimation
         }
+
         is UserActionResult.ReplaceByOverlay -> {
             val fromOverlay =
                 when (val contentForUserActions = contentForUserActions()) {
                     is SceneKey ->
                         error("ReplaceByOverlay can only be called when an overlay is shown")
+
                     is OverlayKey -> contentForUserActions
                 }
 
@@ -186,8 +208,9 @@ internal class SwipeAnimation<T : ContentKey>(
     val requiresFullDistanceSwipe: Boolean,
     private val distance: (SwipeAnimation<T>) -> Float,
     currentContent: T = fromContent,
-    dragOffset: Float = 0f,
-) {
+    private val gestureContext: MutableDragOffsetGestureContext,
+    private val decayAnimationSpec: DecayAnimationSpec<Float>,
+) : MutableDragOffsetGestureContext by gestureContext {
     /** The [TransitionState.Transition] whose implementation delegates to this [SwipeAnimation]. */
     lateinit var contentTransition: TransitionState.Transition
 
@@ -253,9 +276,6 @@ internal class SwipeAnimation<T : ContentKey>(
 
     val isInPreviewStage: Boolean
         get() = contentTransition.previewTransformationSpec != null && currentContent == fromContent
-
-    /** The current offset caused by the drag gesture. */
-    var dragOffset by mutableFloatStateOf(dragOffset)
 
     /** The offset animation that animates the offset once the user lifts their finger. */
     private var offsetAnimation: Animatable<Float, AnimationVector1D>? by mutableStateOf(null)
@@ -356,23 +376,10 @@ internal class SwipeAnimation<T : ContentKey>(
 
         check(isAnimatingOffset())
 
-        val motionSpatialSpec =
-            spec
-                ?: contentTransition.transformationSpec.motionSpatialSpec
-                ?: layoutState.transitions.defaultMotionSpatialSpec
-
         val velocityConsumed = CompletableDeferred<Float>()
         offsetAnimationRunnable.complete {
-            val result =
-                animatable.animateTo(
-                    targetValue = targetOffset,
-                    animationSpec = motionSpatialSpec,
-                    initialVelocity = initialVelocity,
-                )
-
-            // We are no longer able to consume the velocity, the rest can be consumed by another
-            // component in the hierarchy.
-            velocityConsumed.complete(initialVelocity - result.endState.velocity)
+            val consumed = animateOffset(animatable, targetOffset, initialVelocity, spec)
+            velocityConsumed.complete(consumed)
 
             // Wait for overscroll to finish so that the transition is removed from the STLState
             // only after the overscroll is done, to avoid dropping frame right when the user lifts
@@ -383,10 +390,65 @@ internal class SwipeAnimation<T : ContentKey>(
         return velocityConsumed.await()
     }
 
+    private suspend fun animateOffset(
+        animatable: Animatable<Float, AnimationVector1D>,
+        targetOffset: Float,
+        initialVelocity: Float,
+        spec: AnimationSpec<Float>?,
+    ): Float {
+        val initialOffset = animatable.value
+        val decayOffset =
+            decayAnimationSpec.calculateTargetValue(
+                initialVelocity = initialVelocity,
+                initialValue = initialOffset,
+            )
+
+        // The decay animation should only play if decayOffset exceeds targetOffset.
+        val lowerBound = checkNotNull(animatable.lowerBound) { "No lower bound" }
+        val upperBound = checkNotNull(animatable.upperBound) { "No upper bound" }
+        val willDecayReachBounds =
+            when (targetOffset) {
+                lowerBound -> decayOffset <= lowerBound
+                upperBound -> decayOffset >= upperBound
+                else -> error("Target $targetOffset should be $lowerBound or $upperBound")
+            }
+
+        if (willDecayReachBounds) {
+            val result = animatable.animateDecay(initialVelocity, decayAnimationSpec)
+            check(animatable.value == targetOffset) {
+                buildString {
+                    appendLine(
+                        "animatable.value = ${animatable.value} != $targetOffset = targetOffset"
+                    )
+                    appendLine("  initialOffset=$initialOffset")
+                    appendLine("  targetOffset=$targetOffset")
+                    appendLine("  initialVelocity=$initialVelocity")
+                    appendLine("  decayOffset=$decayOffset")
+                    appendLine(
+                        "  animateDecay result: reason=${result.endReason} " +
+                            "value=${result.endState.value} velocity=${result.endState.velocity}"
+                    )
+                }
+            }
+            return initialVelocity - result.endState.velocity
+        }
+
+        val motionSpatialSpec = spec ?: layoutState.motionScheme.defaultSpatialSpec()
+        animatable.animateTo(
+            targetValue = targetOffset,
+            animationSpec = motionSpatialSpec,
+            initialVelocity = initialVelocity,
+        )
+
+        // We consumed the whole velocity.
+        return initialVelocity
+    }
+
     private fun canChangeContent(targetContent: ContentKey): Boolean {
         return when (val transition = contentTransition) {
             is TransitionState.Transition.ChangeScene ->
                 layoutState.canChangeScene(targetContent as SceneKey)
+
             is TransitionState.Transition.ShowOrHideOverlay -> {
                 if (targetContent == transition.overlay) {
                     layoutState.canShowOverlay(transition.overlay)
@@ -394,6 +456,7 @@ internal class SwipeAnimation<T : ContentKey>(
                     layoutState.canHideOverlay(transition.overlay)
                 }
             }
+
             is TransitionState.Transition.ReplaceOverlay -> {
                 val to = targetContent as OverlayKey
                 val from =
@@ -464,6 +527,8 @@ private class ChangeSceneSwipeTransition(
     override val isUserInputOngoing: Boolean
         get() = swipeAnimation.isUserInputOngoing
 
+    override val gestureContext: GestureContext = swipeAnimation
+
     override suspend fun run() {
         swipeAnimation.run()
     }
@@ -515,6 +580,8 @@ private class ShowOrHideOverlaySwipeTransition(
     override val isUserInputOngoing: Boolean
         get() = swipeAnimation.isUserInputOngoing
 
+    override val gestureContext: GestureContext = swipeAnimation
+
     override suspend fun run() {
         swipeAnimation.run()
     }
@@ -561,6 +628,8 @@ private class ReplaceOverlaySwipeTransition(
 
     override val isUserInputOngoing: Boolean
         get() = swipeAnimation.isUserInputOngoing
+
+    override val gestureContext: GestureContext = swipeAnimation
 
     override suspend fun run() {
         swipeAnimation.run()

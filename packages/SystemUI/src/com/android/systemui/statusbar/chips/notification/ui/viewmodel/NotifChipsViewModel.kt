@@ -16,10 +16,14 @@
 
 package com.android.systemui.statusbar.chips.notification.ui.viewmodel
 
+import android.content.Context
 import android.view.View
 import com.android.systemui.Flags
+import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.dagger.qualifiers.Main
+import com.android.systemui.res.R
 import com.android.systemui.statusbar.chips.notification.domain.interactor.StatusBarNotificationChipsInteractor
 import com.android.systemui.statusbar.chips.notification.domain.model.NotificationChipModel
 import com.android.systemui.statusbar.chips.notification.shared.StatusBarNotifChips
@@ -30,6 +34,8 @@ import com.android.systemui.statusbar.notification.domain.interactor.HeadsUpNoti
 import com.android.systemui.statusbar.notification.domain.model.TopPinnedState
 import com.android.systemui.statusbar.notification.headsup.PinnedStatus
 import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModel
+import com.android.systemui.statusbar.phone.ongoingcall.StatusBarChipsModernization
+import com.android.systemui.util.time.SystemClock
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -42,17 +48,19 @@ import kotlinx.coroutines.launch
 class NotifChipsViewModel
 @Inject
 constructor(
+    @Main private val context: Context,
     @Application private val applicationScope: CoroutineScope,
     private val notifChipsInteractor: StatusBarNotificationChipsInteractor,
     headsUpNotificationInteractor: HeadsUpNotificationInteractor,
+    private val systemClock: SystemClock,
 ) {
     /**
      * A flow modeling the notification chips that should be shown. Emits an empty list if there are
      * no notifications that should show a status bar chip.
      */
-    val chips: Flow<List<OngoingActivityChipModel.Shown>> =
+    val chips: Flow<List<OngoingActivityChipModel.Active>> =
         combine(
-                notifChipsInteractor.notificationChips,
+                notifChipsInteractor.shownNotificationChips,
                 headsUpNotificationInteractor.statusBarHeadsUpState,
             ) { notifications, headsUpState ->
                 notifications.map { it.toActivityChipModel(headsUpState) }
@@ -62,31 +70,42 @@ constructor(
     /** Converts the notification to the [OngoingActivityChipModel] object. */
     private fun NotificationChipModel.toActivityChipModel(
         headsUpState: TopPinnedState
-    ): OngoingActivityChipModel.Shown {
+    ): OngoingActivityChipModel.Active {
         StatusBarNotifChips.assertInNewMode()
+        val contentDescription = getContentDescription(this.appName)
         val icon =
             if (this.statusBarChipIconView != null) {
                 StatusBarConnectedDisplays.assertInLegacyMode()
-                OngoingActivityChipModel.ChipIcon.StatusBarView(this.statusBarChipIconView)
+                OngoingActivityChipModel.ChipIcon.StatusBarView(
+                    this.statusBarChipIconView,
+                    contentDescription,
+                )
             } else {
                 StatusBarConnectedDisplays.assertInNewMode()
-                OngoingActivityChipModel.ChipIcon.StatusBarNotificationIcon(this.key)
+                OngoingActivityChipModel.ChipIcon.StatusBarNotificationIcon(
+                    this.key,
+                    contentDescription,
+                )
             }
-        val colors =
-            ColorsModel.Custom(
-                backgroundColorInt = this.promotedContent.colors.backgroundColor,
-                primaryTextColorInt = this.promotedContent.colors.primaryTextColor,
-            )
-        val onClickListener =
+        val colors = ColorsModel.SystemThemed
+        val clickListener: () -> Unit = {
+            // The notification pipeline needs everything to run on the main thread, so keep
+            // this event on the main thread.
+            applicationScope.launch {
+                // TODO(b/364653005): Move accessibility focus to the HUN when chip is tapped.
+                notifChipsInteractor.onPromotedNotificationChipTapped(this@toActivityChipModel.key)
+            }
+        }
+        val onClickListenerLegacy =
             View.OnClickListener {
-                // The notification pipeline needs everything to run on the main thread, so keep
-                // this event on the main thread.
-                applicationScope.launch {
-                    notifChipsInteractor.onPromotedNotificationChipTapped(
-                        this@toActivityChipModel.key
-                    )
-                }
+                StatusBarChipsModernization.assertInLegacyMode()
+                clickListener.invoke()
             }
+        val clickBehavior =
+            OngoingActivityChipModel.ClickBehavior.ShowHeadsUpNotification({
+                StatusBarChipsModernization.assertInNewMode()
+                clickListener.invoke()
+            })
 
         val isShowingHeadsUpFromChipTap =
             headsUpState is TopPinnedState.Pinned &&
@@ -95,15 +114,23 @@ constructor(
         if (isShowingHeadsUpFromChipTap) {
             // If the user tapped this chip to show the HUN, we want to just show the icon because
             // the HUN will show the rest of the information.
-            return OngoingActivityChipModel.Shown.IconOnly(icon, colors, onClickListener)
+            return OngoingActivityChipModel.Active.IconOnly(
+                this.key,
+                icon,
+                colors,
+                onClickListenerLegacy,
+                clickBehavior,
+            )
         }
 
         if (this.promotedContent.shortCriticalText != null) {
-            return OngoingActivityChipModel.Shown.Text(
+            return OngoingActivityChipModel.Active.Text(
+                this.key,
                 icon,
                 colors,
                 this.promotedContent.shortCriticalText,
-                onClickListener,
+                onClickListenerLegacy,
+                clickBehavior,
             )
         }
 
@@ -115,38 +142,88 @@ constructor(
             // notification will likely just be set to the current time, which would cause the chip
             // to always show "now". We don't want early testers to get that experience since it's
             // not what will happen at launch, so just don't show any time.
-            return OngoingActivityChipModel.Shown.IconOnly(icon, colors, onClickListener)
+            return OngoingActivityChipModel.Active.IconOnly(
+                this.key,
+                icon,
+                colors,
+                onClickListenerLegacy,
+                clickBehavior,
+            )
         }
 
         if (this.promotedContent.time == null) {
-            return OngoingActivityChipModel.Shown.IconOnly(icon, colors, onClickListener)
+            return OngoingActivityChipModel.Active.IconOnly(
+                this.key,
+                icon,
+                colors,
+                onClickListenerLegacy,
+                clickBehavior,
+            )
         }
-        when (this.promotedContent.time.mode) {
-            PromotedNotificationContentModel.When.Mode.BasicTime -> {
-                return OngoingActivityChipModel.Shown.ShortTimeDelta(
-                    icon,
-                    colors,
-                    time = this.promotedContent.time.time,
-                    onClickListener,
-                )
+
+        when (this.promotedContent.time) {
+            is PromotedNotificationContentModel.When.Time -> {
+                return if (
+                    this.promotedContent.time.currentTimeMillis >=
+                        systemClock.currentTimeMillis() + FUTURE_TIME_THRESHOLD_MILLIS
+                ) {
+                    OngoingActivityChipModel.Active.ShortTimeDelta(
+                        this.key,
+                        icon,
+                        colors,
+                        time = this.promotedContent.time.currentTimeMillis,
+                        onClickListenerLegacy,
+                        clickBehavior,
+                    )
+                } else {
+                    // Don't show a `when` time that's close to now or in the past because it's
+                    // likely that the app didn't intentionally set the `when` time to be shown in
+                    // the status bar chip.
+                    // TODO(b/393369213): If a notification sets a `when` time in the future and
+                    // then that time comes and goes, the chip *will* start showing times in the
+                    // past. Not going to fix this right now because the Compose implementation
+                    // automatically handles this for us and we're hoping to launch the notification
+                    // chips at the same time as the Compose chips.
+                    return OngoingActivityChipModel.Active.IconOnly(
+                        this.key,
+                        icon,
+                        colors,
+                        onClickListenerLegacy,
+                        clickBehavior,
+                    )
+                }
             }
-            PromotedNotificationContentModel.When.Mode.CountUp -> {
-                return OngoingActivityChipModel.Shown.Timer(
+            is PromotedNotificationContentModel.When.Chronometer -> {
+                // TODO(b/364653005): Check isCountDown and support CountDown.
+                return OngoingActivityChipModel.Active.Timer(
+                    this.key,
                     icon,
                     colors,
-                    startTimeMs = this.promotedContent.time.time,
-                    onClickListener,
-                )
-            }
-            PromotedNotificationContentModel.When.Mode.CountDown -> {
-                // TODO(b/364653005): Support CountDown.
-                return OngoingActivityChipModel.Shown.Timer(
-                    icon,
-                    colors,
-                    startTimeMs = this.promotedContent.time.time,
-                    onClickListener,
+                    startTimeMs = this.promotedContent.time.elapsedRealtimeMillis,
+                    onClickListenerLegacy,
+                    clickBehavior,
                 )
             }
         }
+    }
+
+    private fun getContentDescription(appName: String): ContentDescription {
+        val ongoingDescription =
+            context.getString(R.string.ongoing_notification_extra_content_description)
+        return ContentDescription.Loaded(
+            context.getString(
+                R.string.accessibility_desc_notification_icon,
+                appName,
+                ongoingDescription,
+            )
+        )
+    }
+
+    companion object {
+        /**
+         * Notifications must have a `when` time of at least 1 minute in the future in order for the
+         * status bar chip to show the time.
+         */
+        private const val FUTURE_TIME_THRESHOLD_MILLIS = 60 * 1000
     }
 }

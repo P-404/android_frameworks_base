@@ -67,6 +67,8 @@ import com.android.systemui.statusbar.notification.collection.provider.HighPrior
 import com.android.systemui.statusbar.notification.domain.interactor.activeNotificationsInteractor
 import com.android.systemui.statusbar.notification.headsup.mockHeadsUpManager
 import com.android.systemui.statusbar.notification.people.PeopleNotificationIdentifier
+import com.android.systemui.statusbar.notification.row.icon.appIconProvider
+import com.android.systemui.statusbar.notification.row.icon.notificationIconStyleProvider
 import com.android.systemui.statusbar.notification.stack.NotificationListContainer
 import com.android.systemui.statusbar.notificationLockscreenUserManager
 import com.android.systemui.statusbar.policy.deviceProvisionedController
@@ -75,7 +77,6 @@ import com.android.systemui.util.kotlin.JavaAdapter
 import com.android.systemui.wmshell.BubblesManager
 import java.util.Optional
 import kotlin.test.assertEquals
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert
@@ -98,7 +99,6 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
 /** Tests for [NotificationGutsManager] with the scene container enabled. */
-@OptIn(ExperimentalCoroutinesApi::class)
 @SmallTest
 @RunWith(AndroidJUnit4::class)
 @RunWithLooper
@@ -130,6 +130,8 @@ class NotificationGutsManagerWithScenesTest : SysuiTestCase() {
     private val statusBarStateController = kosmos.statusBarStateController
     private val headsUpManager = kosmos.mockHeadsUpManager
     private val activityStarter = kosmos.activityStarter
+    private val appIconProvider = kosmos.appIconProvider
+    private val iconStyleProvider = kosmos.notificationIconStyleProvider
     private val userManager = kosmos.userManager
     private val activeNotificationsInteractor = kosmos.activeNotificationsInteractor
     private val sceneInteractor = kosmos.sceneInteractor
@@ -176,6 +178,8 @@ class NotificationGutsManagerWithScenesTest : SysuiTestCase() {
                 accessibilityManager,
                 highPriorityProvider,
                 notificationManager,
+                appIconProvider,
+                iconStyleProvider,
                 userManager,
                 peopleSpaceWidgetManager,
                 launcherApps,
@@ -423,7 +427,6 @@ class NotificationGutsManagerWithScenesTest : SysuiTestCase() {
             .setUserSentiment(Ranking.USER_SENTIMENT_NEGATIVE)
             .setImportance(NotificationManager.IMPORTANCE_HIGH)
             .build()
-        whenever(row.getIsNonblockable()).thenReturn(false)
         whenever(highPriorityProvider.isHighPriority(entry)).thenReturn(true)
         val statusBarNotification = entry.sbn
         gutsManager.initializeNotificationInfo(row, notificationInfoView)
@@ -431,6 +434,8 @@ class NotificationGutsManagerWithScenesTest : SysuiTestCase() {
             .bindNotification(
                 any<PackageManager>(),
                 any<INotificationManager>(),
+                eq(appIconProvider),
+                eq(iconStyleProvider),
                 eq(onUserInteractionCallback),
                 eq(channelEditorDialogController),
                 eq(statusBarNotification.packageName),
@@ -438,12 +443,14 @@ class NotificationGutsManagerWithScenesTest : SysuiTestCase() {
                 eq(entry),
                 any<NotificationInfo.OnSettingsClickListener>(),
                 any<NotificationInfo.OnAppSettingsClickListener>(),
+                any<NotificationInfo.OnFeedbackClickListener>(),
                 any<UiEventLogger>(),
                 eq(true),
                 eq(false),
                 eq(true), /* wasShownHighPriority */
                 eq(assistantFeedbackController),
                 any<MetricsLogger>(),
+                any<View.OnClickListener>(),
             )
     }
 
@@ -455,7 +462,6 @@ class NotificationGutsManagerWithScenesTest : SysuiTestCase() {
         NotificationEntryHelper.modifyRanking(row.entry)
             .setUserSentiment(Ranking.USER_SENTIMENT_NEGATIVE)
             .build()
-        whenever(row.getIsNonblockable()).thenReturn(false)
         val statusBarNotification = row.entry.sbn
         val entry = row.entry
         gutsManager.initializeNotificationInfo(row, notificationInfoView)
@@ -463,6 +469,8 @@ class NotificationGutsManagerWithScenesTest : SysuiTestCase() {
             .bindNotification(
                 any<PackageManager>(),
                 any<INotificationManager>(),
+                eq(appIconProvider),
+                eq(iconStyleProvider),
                 eq(onUserInteractionCallback),
                 eq(channelEditorDialogController),
                 eq(statusBarNotification.packageName),
@@ -470,12 +478,14 @@ class NotificationGutsManagerWithScenesTest : SysuiTestCase() {
                 eq(entry),
                 any<NotificationInfo.OnSettingsClickListener>(),
                 any<NotificationInfo.OnAppSettingsClickListener>(),
+                any<NotificationInfo.OnFeedbackClickListener>(),
                 any<UiEventLogger>(),
                 eq(true),
                 eq(false),
                 eq(false), /* wasShownHighPriority */
                 eq(assistantFeedbackController),
                 any<MetricsLogger>(),
+                any<View.OnClickListener>(),
             )
     }
 
@@ -487,7 +497,6 @@ class NotificationGutsManagerWithScenesTest : SysuiTestCase() {
         NotificationEntryHelper.modifyRanking(row.entry)
             .setUserSentiment(Ranking.USER_SENTIMENT_NEGATIVE)
             .build()
-        whenever(row.getIsNonblockable()).thenReturn(false)
         val statusBarNotification = row.entry.sbn
         val entry = row.entry
         gutsManager.initializeNotificationInfo(row, notificationInfoView)
@@ -495,6 +504,8 @@ class NotificationGutsManagerWithScenesTest : SysuiTestCase() {
             .bindNotification(
                 any<PackageManager>(),
                 any<INotificationManager>(),
+                eq(appIconProvider),
+                eq(iconStyleProvider),
                 eq(onUserInteractionCallback),
                 eq(channelEditorDialogController),
                 eq(statusBarNotification.packageName),
@@ -502,12 +513,14 @@ class NotificationGutsManagerWithScenesTest : SysuiTestCase() {
                 eq(entry),
                 any<NotificationInfo.OnSettingsClickListener>(),
                 any<NotificationInfo.OnAppSettingsClickListener>(),
+                any<NotificationInfo.OnFeedbackClickListener>(),
                 any<UiEventLogger>(),
                 eq(true),
                 eq(false),
                 eq(false), /* wasShownHighPriority */
                 eq(assistantFeedbackController),
                 any<MetricsLogger>(),
+                any<View.OnClickListener>(),
             )
     }
 
@@ -525,8 +538,8 @@ class NotificationGutsManagerWithScenesTest : SysuiTestCase() {
                 .setChannel(testNotificationChannel)
                 .build()
             row
-        } catch (e: Exception) {
-            org.junit.Assert.fail()
+        } catch (_: Exception) {
+            Assert.fail()
             null
         }
     }
@@ -536,7 +549,7 @@ class NotificationGutsManagerWithScenesTest : SysuiTestCase() {
             if (isVisible) {
                 Scenes.Lockscreen
             } else {
-                Scenes.Bouncer
+                Scenes.Communal
             }
         sceneInteractor.changeScene(key, "test")
         sceneInteractor.setTransitionState(
@@ -550,7 +563,7 @@ class NotificationGutsManagerWithScenesTest : SysuiTestCase() {
     ): NotificationMenuRowPlugin.MenuItem {
         val menuRow: NotificationMenuRowPlugin =
             NotificationMenuRow(mContext, peopleNotificationIdentifier)
-        menuRow.createMenu(row, row!!.entry.sbn)
+        menuRow.createMenu(row)
         val menuItem = menuRow.getLongpressMenuItem(mContext)
         Assert.assertNotNull(menuItem)
         return menuItem

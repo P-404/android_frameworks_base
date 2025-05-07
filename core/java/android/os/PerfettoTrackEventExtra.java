@@ -16,11 +16,15 @@
 
 package android.os;
 
+import com.android.internal.ravenwood.RavenwoodEnvironment;
+
 import dalvik.annotation.optimization.CriticalNative;
 import dalvik.annotation.optimization.FastNative;
 
 import libcore.util.NativeAllocationRegistry;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
@@ -29,7 +33,9 @@ import java.util.function.Supplier;
  *
  * @hide
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class PerfettoTrackEventExtra {
+    private static final boolean DEBUG = false;
     private static final int DEFAULT_EXTRA_CACHE_SIZE = 5;
     private static final ThreadLocal<PerfettoTrackEventExtra> sTrackEventExtra =
             new ThreadLocal<PerfettoTrackEventExtra>() {
@@ -39,11 +45,19 @@ public final class PerfettoTrackEventExtra {
                 }
             };
     private static final AtomicLong sNamedTrackId = new AtomicLong();
+    private static final Supplier<Flow> sFlowSupplier = Flow::new;
+    private static final Supplier<Builder> sBuilderSupplier = Builder::new;
+    private static final Supplier<FieldInt64> sFieldInt64Supplier = FieldInt64::new;
+    private static final Supplier<FieldDouble> sFieldDoubleSupplier = FieldDouble::new;
+    private static final Supplier<FieldString> sFieldStringSupplier = FieldString::new;
+    private static final Supplier<FieldNested> sFieldNestedSupplier = FieldNested::new;
 
-    private boolean mIsInUse;
+    private final List<PerfettoPointer> mPendingPointers = new ArrayList<>();
     private CounterInt64 mCounterInt64;
     private CounterDouble mCounterDouble;
     private Proto mProto;
+    private Flow mFlow;
+    private Flow mTerminatingFlow;
 
     /**
      * Represents a native pointer to a Perfetto C SDK struct. E.g. PerfettoTeHlExtra.
@@ -131,13 +145,21 @@ public final class PerfettoTrackEventExtra {
         // perfetto pointers being added. This way, we avoid an additional list to hold
         // the pointers in Java and we can pass them down directly to native code.
         private final PerfettoTrackEventExtra mExtra;
+
+        private int mTraceType;
+        private PerfettoTrace.Category mCategory;
+        private String mEventName;
         private boolean mIsBuilt;
+
         private Builder mParent;
         private FieldContainer mCurrentContainer;
+        private boolean mIsCategoryEnabled;
 
         private final CounterInt64 mCounterInt64;
         private final CounterDouble mCounterDouble;
         private final Proto mProto;
+        private final Flow mFlow;
+        private final Flow mTerminatingFlow;
 
         private final RingBuffer<NamedTrack> mNamedTrackCache;
         private final RingBuffer<CounterTrack> mCounterTrackCache;
@@ -150,18 +172,10 @@ public final class PerfettoTrackEventExtra {
         private final Pool<FieldDouble> mFieldDoubleCache;
         private final Pool<FieldString> mFieldStringCache;
         private final Pool<FieldNested> mFieldNestedCache;
-        private final Pool<Flow> mFlowCache;
         private final Pool<Builder> mBuilderCache;
 
         private Builder() {
-            this(sTrackEventExtra.get(), null, null);
-        }
-
-        private Builder(PerfettoTrackEventExtra extra, Builder parent, FieldContainer container) {
-            mExtra = extra;
-            mParent = parent;
-            mCurrentContainer = container;
-
+            mExtra = sTrackEventExtra.get();
             mNamedTrackCache = mExtra.mNamedTrackCache;
             mCounterTrackCache = mExtra.mCounterTrackCache;
             mArgInt64Cache = mExtra.mArgInt64Cache;
@@ -172,35 +186,66 @@ public final class PerfettoTrackEventExtra {
             mFieldDoubleCache = mExtra.mFieldDoubleCache;
             mFieldStringCache = mExtra.mFieldStringCache;
             mFieldNestedCache = mExtra.mFieldNestedCache;
-            mFlowCache = mExtra.mFlowCache;
             mBuilderCache = mExtra.mBuilderCache;
 
             mCounterInt64 = mExtra.getCounterInt64();
             mCounterDouble = mExtra.getCounterDouble();
             mProto = mExtra.getProto();
+            mFlow = mExtra.getFlow();
+            mTerminatingFlow = mExtra.getTerminatingFlow();
         }
 
         /**
-         * Builds the track event extra.
+         * Emits the track event.
          */
-        public PerfettoTrackEventExtra build() {
-            checkParent();
-            mIsBuilt = true;
+        public void emit() {
+            if (!mIsCategoryEnabled) {
+                return;
+            }
+            if (DEBUG) {
+                checkParent();
+            }
 
+            mIsBuilt = true;
+            native_emit(mTraceType, mCategory.getPtr(), mEventName, mExtra.getPtr());
+        }
+
+        /**
+         * Initialize the builder for a new trace event.
+         */
+        public Builder init(int traceType, PerfettoTrace.Category category) {
+            mTraceType = traceType;
+            mCategory = category;
+            mEventName = "";
             mFieldInt64Cache.reset();
             mFieldDoubleCache.reset();
             mFieldStringCache.reset();
             mFieldNestedCache.reset();
             mBuilderCache.reset();
 
-            return mExtra;
+            mExtra.reset();
+            // Reset after on init in case the thread created builders without calling emit
+            return initInternal(this, null, category.isEnabled());
+        }
+
+        /**
+         * Sets the event name for the track event.
+         */
+        public Builder setEventName(String eventName) {
+            mEventName = eventName;
+            return this;
         }
 
         /**
          * Adds a debug arg with key {@code name} and value {@code val}.
          */
         public Builder addArg(String name, long val) {
-            checkParent();
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            if (DEBUG) {
+                checkParent();
+            }
             ArgInt64 arg = mArgInt64Cache.get(name.hashCode());
             if (arg == null || !arg.getName().equals(name)) {
                 arg = new ArgInt64(name);
@@ -215,7 +260,12 @@ public final class PerfettoTrackEventExtra {
          * Adds a debug arg with key {@code name} and value {@code val}.
          */
         public Builder addArg(String name, boolean val) {
-            checkParent();
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            if (DEBUG) {
+                checkParent();
+            }
             ArgBool arg = mArgBoolCache.get(name.hashCode());
             if (arg == null || !arg.getName().equals(name)) {
                 arg = new ArgBool(name);
@@ -230,7 +280,12 @@ public final class PerfettoTrackEventExtra {
          * Adds a debug arg with key {@code name} and value {@code val}.
          */
         public Builder addArg(String name, double val) {
-            checkParent();
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            if (DEBUG) {
+                checkParent();
+            }
             ArgDouble arg = mArgDoubleCache.get(name.hashCode());
             if (arg == null || !arg.getName().equals(name)) {
                 arg = new ArgDouble(name);
@@ -245,7 +300,12 @@ public final class PerfettoTrackEventExtra {
          * Adds a debug arg with key {@code name} and value {@code val}.
          */
         public Builder addArg(String name, String val) {
-            checkParent();
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            if (DEBUG) {
+                checkParent();
+            }
             ArgString arg = mArgStringCache.get(name.hashCode());
             if (arg == null || !arg.getName().equals(name)) {
                 arg = new ArgString(name);
@@ -259,22 +319,30 @@ public final class PerfettoTrackEventExtra {
         /**
          * Adds a flow with {@code id}.
          */
-        public Builder addFlow(int id) {
-            checkParent();
-            Flow flow = mFlowCache.get(Flow::new);
-            flow.setProcessFlow(id);
-            mExtra.addPerfettoPointer(flow);
+        public Builder setFlow(long id) {
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            if (DEBUG) {
+                checkParent();
+            }
+            mFlow.setProcessFlow(id);
+            mExtra.addPerfettoPointer(mFlow);
             return this;
         }
 
         /**
          * Adds a terminating flow with {@code id}.
          */
-        public Builder addTerminatingFlow(int id) {
-            checkParent();
-            Flow flow = mFlowCache.get(Flow::new);
-            flow.setProcessTerminatingFlow(id);
-            mExtra.addPerfettoPointer(flow);
+        public Builder setTerminatingFlow(long id) {
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            if (DEBUG) {
+                checkParent();
+            }
+            mTerminatingFlow.setProcessTerminatingFlow(id);
+            mExtra.addPerfettoPointer(mTerminatingFlow);
             return this;
         }
 
@@ -282,8 +350,14 @@ public final class PerfettoTrackEventExtra {
          * Adds the events to a named track instead of the thread track where the
          * event occurred.
          */
-        public Builder usingNamedTrack(String name, long parentUuid) {
-            checkParent();
+        public Builder usingNamedTrack(long parentUuid, String name) {
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            if (DEBUG) {
+                checkParent();
+            }
+
             NamedTrack track = mNamedTrackCache.get(name.hashCode());
             if (track == null || !track.getName().equals(name)) {
                 track = new NamedTrack(name, parentUuid);
@@ -294,12 +368,39 @@ public final class PerfettoTrackEventExtra {
         }
 
         /**
+         * Adds the events to a process scoped named track instead of the thread track where the
+         * event occurred.
+         */
+        public Builder usingProcessNamedTrack(String name) {
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            return usingNamedTrack(PerfettoTrace.getProcessTrackUuid(), name);
+        }
+
+        /**
+         * Adds the events to a thread scoped named track instead of the thread track where the
+         * event occurred.
+         */
+        public Builder usingThreadNamedTrack(long tid, String name) {
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            return usingNamedTrack(PerfettoTrace.getThreadTrackUuid(tid), name);
+        }
+
+        /**
          * Adds the events to a counter track instead. This is required for
          * setting counter values.
-         *
          */
-        public Builder usingCounterTrack(String name, long parentUuid) {
-            checkParent();
+        public Builder usingCounterTrack(long parentUuid, String name) {
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            if (DEBUG) {
+                checkParent();
+            }
+
             CounterTrack track = mCounterTrackCache.get(name.hashCode());
             if (track == null || !track.getName().equals(name)) {
                 track = new CounterTrack(name, parentUuid);
@@ -310,11 +411,38 @@ public final class PerfettoTrackEventExtra {
         }
 
         /**
+         * Adds the events to a process scoped counter track instead. This is required for
+         * setting counter values.
+         */
+        public Builder usingProcessCounterTrack(String name) {
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            return usingCounterTrack(PerfettoTrace.getProcessTrackUuid(), name);
+        }
+
+        /**
+         * Adds the events to a thread scoped counter track instead. This is required for
+         * setting counter values.
+         */
+        public Builder usingThreadCounterTrack(long tid, String name) {
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            return usingCounterTrack(PerfettoTrace.getThreadTrackUuid(tid), name);
+        }
+
+        /**
          * Sets a long counter value on the event.
          *
          */
         public Builder setCounter(long val) {
-            checkParent();
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            if (DEBUG) {
+                checkParent();
+            }
             mCounterInt64.setValue(val);
             mExtra.addPerfettoPointer(mCounterInt64);
             return this;
@@ -325,7 +453,12 @@ public final class PerfettoTrackEventExtra {
          *
          */
         public Builder setCounter(double val) {
-            checkParent();
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            if (DEBUG) {
+                checkParent();
+            }
             mCounterDouble.setValue(val);
             mExtra.addPerfettoPointer(mCounterDouble);
             return this;
@@ -335,10 +468,15 @@ public final class PerfettoTrackEventExtra {
          * Adds a proto field with field id {@code id} and value {@code val}.
          */
         public Builder addField(long id, long val) {
-            checkContainer();
-            FieldInt64 field = mFieldInt64Cache.get(FieldInt64::new);
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            if (DEBUG) {
+                checkContainer();
+            }
+            FieldInt64 field = mFieldInt64Cache.get(sFieldInt64Supplier);
             field.setValue(id, val);
-            mCurrentContainer.addField(field);
+            mExtra.addPerfettoPointer(mCurrentContainer, field);
             return this;
         }
 
@@ -346,10 +484,15 @@ public final class PerfettoTrackEventExtra {
          * Adds a proto field with field id {@code id} and value {@code val}.
          */
         public Builder addField(long id, double val) {
-            checkContainer();
-            FieldDouble field = mFieldDoubleCache.get(FieldDouble::new);
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            if (DEBUG) {
+                checkContainer();
+            }
+            FieldDouble field = mFieldDoubleCache.get(sFieldDoubleSupplier);
             field.setValue(id, val);
-            mCurrentContainer.addField(field);
+            mExtra.addPerfettoPointer(mCurrentContainer, field);
             return this;
         }
 
@@ -357,15 +500,20 @@ public final class PerfettoTrackEventExtra {
          * Adds a proto field with field id {@code id} and value {@code val}.
          */
         public Builder addField(long id, String val) {
-            checkContainer();
-            FieldString field = mFieldStringCache.get(FieldString::new);
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            if (DEBUG) {
+                checkContainer();
+            }
+            FieldString field = mFieldStringCache.get(sFieldStringSupplier);
             field.setValue(id, val);
-            mCurrentContainer.addField(field);
+            mExtra.addPerfettoPointer(mCurrentContainer, field);
             return this;
         }
 
         /**
-         * Begins a proto field with field
+         * Begins a proto field.
          * Fields can be added from this point and there must be a corresponding
          * {@link endProto}.
          *
@@ -373,16 +521,24 @@ public final class PerfettoTrackEventExtra {
          * one {@link beginProto} and {@link endProto} within the {@link Builder}.
          */
         public Builder beginProto() {
-            checkParent();
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            if (DEBUG) {
+                checkParent();
+            }
             mProto.clearFields();
             mExtra.addPerfettoPointer(mProto);
-            return mBuilderCache.get(Builder::new).init(this, mProto);
+            return mBuilderCache.get(sBuilderSupplier).initInternal(this, mProto, true);
         }
 
         /**
          * Ends a proto field.
          */
         public Builder endProto() {
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
             if (mParent == null || mCurrentContainer == null) {
                 throw new IllegalStateException("No proto to end");
             }
@@ -395,38 +551,39 @@ public final class PerfettoTrackEventExtra {
          * {@link endNested}.
          */
         public Builder beginNested(long id) {
-            checkContainer();
-            FieldNested field = mFieldNestedCache.get(FieldNested::new);
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
+            if (DEBUG) {
+                checkContainer();
+            }
+            FieldNested field = mFieldNestedCache.get(sFieldNestedSupplier);
             field.setId(id);
-            mCurrentContainer.addField(field);
-            return mBuilderCache.get(Builder::new).init(this, field);
+            mExtra.addPerfettoPointer(mCurrentContainer, field);
+            return mBuilderCache.get(sBuilderSupplier).initInternal(this, field, true);
         }
 
         /**
          * Ends a nested proto field.
          */
         public Builder endNested() {
+            if (!mIsCategoryEnabled) {
+                return this;
+            }
             if (mParent == null || mCurrentContainer == null) {
                 throw new IllegalStateException("No nested field to end");
             }
             return mParent;
         }
 
-        /**
-         * Initializes a {@link Builder}.
-         */
-        public Builder init(Builder parent, FieldContainer container) {
+
+        private Builder initInternal(Builder parent, FieldContainer field,
+                boolean isCategoryEnabled) {
             mParent = parent;
-            mCurrentContainer = container;
+            mCurrentContainer = field;
+            mIsCategoryEnabled = isCategoryEnabled;
             mIsBuilt = false;
 
-            if (mParent == null) {
-                if (mExtra.mIsInUse) {
-                    throw new IllegalStateException("Cannot create a new builder when another"
-                            + " extra is in use");
-                }
-                mExtra.mIsInUse = true;
-            }
             return this;
         }
 
@@ -439,9 +596,8 @@ public final class PerfettoTrackEventExtra {
 
         private void checkParent() {
             checkState();
-            if (mParent != null) {
-                throw new IllegalStateException(
-                    "This builder has already been used. Create a new builder for another event.");
+            if (!this.equals(mParent)) {
+                throw new IllegalStateException("Operation not supported for proto");
             }
         }
 
@@ -458,7 +614,8 @@ public final class PerfettoTrackEventExtra {
      * Start a {@link Builder} to build a {@link PerfettoTrackEventExtra}.
      */
     public static Builder builder() {
-        return sTrackEventExtra.get().mBuilderCache.get(Builder::new).init(null, null);
+        return sTrackEventExtra.get().mBuilderCache.get(sBuilderSupplier).initInternal(null, null,
+            false);
     }
 
     private final RingBuffer<NamedTrack> mNamedTrackCache =
@@ -475,7 +632,6 @@ public final class PerfettoTrackEventExtra {
     private final Pool<FieldDouble> mFieldDoubleCache = new Pool(DEFAULT_EXTRA_CACHE_SIZE);
     private final Pool<FieldString> mFieldStringCache = new Pool(DEFAULT_EXTRA_CACHE_SIZE);
     private final Pool<FieldNested> mFieldNestedCache = new Pool(DEFAULT_EXTRA_CACHE_SIZE);
-    private final Pool<Flow> mFlowCache = new Pool(DEFAULT_EXTRA_CACHE_SIZE);
     private final Pool<Builder> mBuilderCache = new Pool(DEFAULT_EXTRA_CACHE_SIZE);
 
     private static final NativeAllocationRegistry sRegistry =
@@ -487,7 +643,9 @@ public final class PerfettoTrackEventExtra {
 
     private PerfettoTrackEventExtra() {
         mPtr = native_init();
-        sRegistry.registerNativeAllocation(this, mPtr);
+        if (!RavenwoodEnvironment.getInstance().isRunningOnRavenwood()) {
+            sRegistry.registerNativeAllocation(this, mPtr);
+        }
     }
 
     /**
@@ -502,6 +660,15 @@ public final class PerfettoTrackEventExtra {
      */
     public void addPerfettoPointer(PerfettoPointer extra) {
         native_add_arg(mPtr, extra.getPtr());
+        mPendingPointers.add(extra);
+    }
+
+    /**
+     * Adds a pointer representing a track event parameter to the {@code container}.
+     */
+    public void addPerfettoPointer(FieldContainer container, PerfettoPointer extra) {
+        container.addField(extra);
+        mPendingPointers.add(extra);
     }
 
     /**
@@ -509,9 +676,10 @@ public final class PerfettoTrackEventExtra {
      */
     public void reset() {
         native_clear_args(mPtr);
-        mIsInUse = false;
+        mPendingPointers.clear();
     }
 
+    @android.ravenwood.annotation.RavenwoodReplace
     private CounterInt64 getCounterInt64() {
         if (mCounterInt64 == null) {
             mCounterInt64 = new CounterInt64();
@@ -519,6 +687,7 @@ public final class PerfettoTrackEventExtra {
         return mCounterInt64;
     }
 
+    @android.ravenwood.annotation.RavenwoodReplace
     private CounterDouble getCounterDouble() {
         if (mCounterDouble == null) {
             mCounterDouble = new CounterDouble();
@@ -526,11 +695,28 @@ public final class PerfettoTrackEventExtra {
         return mCounterDouble;
     }
 
+    @android.ravenwood.annotation.RavenwoodReplace
     private Proto getProto() {
         if (mProto == null) {
             mProto = new Proto();
         }
         return mProto;
+    }
+
+    @android.ravenwood.annotation.RavenwoodReplace
+    private Flow getFlow() {
+        if (mFlow == null) {
+            mFlow = new Flow();
+        }
+        return mFlow;
+    }
+
+    @android.ravenwood.annotation.RavenwoodReplace
+    private Flow getTerminatingFlow() {
+        if (mTerminatingFlow == null) {
+            mTerminatingFlow = new Flow();
+        }
+        return mTerminatingFlow;
     }
 
     private static final class Flow implements PerfettoPointer {
@@ -1071,11 +1257,50 @@ public final class PerfettoTrackEventExtra {
     }
 
     @CriticalNative
+    @android.ravenwood.annotation.RavenwoodReplace
     private static native long native_init();
     @CriticalNative
+    @android.ravenwood.annotation.RavenwoodReplace
     private static native long native_delete();
     @CriticalNative
     private static native void native_add_arg(long ptr, long extraPtr);
     @CriticalNative
     private static native void native_clear_args(long ptr);
+    @FastNative
+    private static native void native_emit(int type, long tag, String name, long ptr);
+
+    private static long native_init$ravenwood() {
+        // Tracing currently completely disabled under Ravenwood
+        return 0;
+    }
+
+    private static long native_delete$ravenwood() {
+        // Tracing currently completely disabled under Ravenwood
+        return 0;
+    }
+
+    private CounterInt64 getCounterInt64$ravenwood() {
+        // Tracing currently completely disabled under Ravenwood
+        return null;
+    }
+
+    private CounterDouble getCounterDouble$ravenwood() {
+        // Tracing currently completely disabled under Ravenwood
+        return null;
+    }
+
+    private Proto getProto$ravenwood() {
+        // Tracing currently completely disabled under Ravenwood
+        return null;
+    }
+
+    private Flow getFlow$ravenwood() {
+        // Tracing currently completely disabled under Ravenwood
+        return null;
+    }
+
+    private Flow getTerminatingFlow$ravenwood() {
+        // Tracing currently completely disabled under Ravenwood
+        return null;
+    }
 }

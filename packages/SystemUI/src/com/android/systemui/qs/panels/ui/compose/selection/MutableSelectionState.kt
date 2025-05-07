@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import com.android.systemui.qs.pipeline.shared.TileSpec
@@ -31,25 +32,21 @@ fun rememberSelectionState(): MutableSelectionState {
     return remember { MutableSelectionState() }
 }
 
-/**
- * Holds the selected [TileSpec] and whether the selection was manual, i.e. caused by a tap from the
- * user.
- */
-data class Selection(val tileSpec: TileSpec, val manual: Boolean)
-
 /** Holds the state of the current selection. */
 class MutableSelectionState {
-    private var _selection = mutableStateOf<Selection?>(null)
+    /** The [TileSpec] of a tile is selected, null if not. */
+    var selection by mutableStateOf<TileSpec?>(null)
+        private set
 
-    /** The [Selection] if a tile is selected, null if not. */
-    val selection by _selection
+    val selected: Boolean
+        get() = selection != null
 
-    fun select(tileSpec: TileSpec, manual: Boolean) {
-        _selection.value = Selection(tileSpec, manual)
+    fun select(tileSpec: TileSpec) {
+        selection = tileSpec
     }
 
     fun unSelect() {
-        _selection.value = null
+        selection = null
     }
 }
 
@@ -65,10 +62,10 @@ fun Modifier.selectableTile(
     return pointerInput(Unit) {
         detectTapGestures(
             onTap = {
-                if (selectionState.selection?.tileSpec == tileSpec) {
+                if (selectionState.selection == tileSpec) {
                     selectionState.unSelect()
                 } else {
-                    selectionState.select(tileSpec, manual = true)
+                    selectionState.select(tileSpec)
                 }
                 onClick()
             }
