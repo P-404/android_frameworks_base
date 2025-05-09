@@ -23,6 +23,7 @@ import static android.content.pm.ActivityInfo.SIZE_CHANGES_UNSUPPORTED_METADATA;
 import static android.content.pm.ActivityInfo.SIZE_CHANGES_UNSUPPORTED_OVERRIDE;
 import static android.content.res.Configuration.ORIENTATION_UNDEFINED;
 
+import static com.android.window.flags.Flags.enableSizeCompatModeImprovementsForConnectedDisplays;
 import static com.android.server.wm.AppCompatUtils.isInDesktopMode;
 
 import android.annotation.NonNull;
@@ -170,8 +171,7 @@ class AppCompatSizeCompatModePolicy {
                 .clearInheritedAppCompatDisplayInsets();
     }
 
-    void clearSizeCompatMode() {
-        clearSizeCompatModeAttributes();
+    private Configuration clearOverrideConfiguration() {
         // Clear config override in #updateAppCompatDisplayInsets().
         final int activityType = mActivityRecord.getActivityType();
         final Configuration overrideConfig = mActivityRecord.getRequestedOverrideConfiguration();
@@ -179,7 +179,21 @@ class AppCompatSizeCompatModePolicy {
         // Keep the activity type which was set when attaching to a task to prevent leaving it
         // undefined.
         overrideConfig.windowConfiguration.setActivityType(activityType);
+        return overrideConfig;
+    }
+
+    void clearSizeCompatMode() {
+        clearSizeCompatModeAttributes();
+        final Configuration overrideConfig = clearOverrideConfiguration();
         mActivityRecord.onRequestedOverrideConfigurationChanged(overrideConfig);
+    }
+
+    void clearSizeCompatModeIfNeededOnResolveOverrideConfiguration() {
+        if (mAppCompatDisplayInsets == null || !mActivityRecord.isUniversalResizeable()) {
+            return;
+        }
+        clearSizeCompatModeAttributes();
+        clearOverrideConfiguration();
     }
 
     void dump(@NonNull PrintWriter pw, @NonNull String prefix) {
@@ -357,6 +371,14 @@ class AppCompatSizeCompatModePolicy {
         // relatively fixed.
         overrideConfig.colorMode = fullConfig.colorMode;
         overrideConfig.densityDpi = fullConfig.densityDpi;
+        if (enableSizeCompatModeImprovementsForConnectedDisplays()) {
+            overrideConfig.touchscreen = fullConfig.touchscreen;
+            overrideConfig.navigation = fullConfig.navigation;
+            overrideConfig.keyboard = fullConfig.keyboard;
+            overrideConfig.keyboardHidden = fullConfig.keyboardHidden;
+            overrideConfig.hardKeyboardHidden = fullConfig.hardKeyboardHidden;
+            overrideConfig.navigationHidden = fullConfig.navigationHidden;
+        }
         // The smallest screen width is the short side of screen bounds. Because the bounds
         // and density won't be changed, smallestScreenWidthDp is also fixed.
         overrideConfig.smallestScreenWidthDp = fullConfig.smallestScreenWidthDp;

@@ -19,7 +19,11 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.widget.remotecompose.core.operations.BitmapData;
 import com.android.internal.widget.remotecompose.core.operations.ComponentValue;
+import com.android.internal.widget.remotecompose.core.operations.DataListFloat;
+import com.android.internal.widget.remotecompose.core.operations.DrawContent;
+import com.android.internal.widget.remotecompose.core.operations.FloatConstant;
 import com.android.internal.widget.remotecompose.core.operations.FloatExpression;
 import com.android.internal.widget.remotecompose.core.operations.Header;
 import com.android.internal.widget.remotecompose.core.operations.IntegerExpression;
@@ -28,9 +32,11 @@ import com.android.internal.widget.remotecompose.core.operations.RootContentBeha
 import com.android.internal.widget.remotecompose.core.operations.ShaderData;
 import com.android.internal.widget.remotecompose.core.operations.TextData;
 import com.android.internal.widget.remotecompose.core.operations.Theme;
+import com.android.internal.widget.remotecompose.core.operations.layout.CanvasOperations;
 import com.android.internal.widget.remotecompose.core.operations.layout.Component;
 import com.android.internal.widget.remotecompose.core.operations.layout.Container;
 import com.android.internal.widget.remotecompose.core.operations.layout.ContainerEnd;
+import com.android.internal.widget.remotecompose.core.operations.layout.LayoutComponent;
 import com.android.internal.widget.remotecompose.core.operations.layout.LoopOperation;
 import com.android.internal.widget.remotecompose.core.operations.layout.RootLayoutComponent;
 import com.android.internal.widget.remotecompose.core.operations.layout.modifiers.ComponentModifiers;
@@ -39,6 +45,8 @@ import com.android.internal.widget.remotecompose.core.operations.utilities.IntMa
 import com.android.internal.widget.remotecompose.core.operations.utilities.StringSerializer;
 import com.android.internal.widget.remotecompose.core.serialize.MapSerializer;
 import com.android.internal.widget.remotecompose.core.serialize.Serializable;
+import com.android.internal.widget.remotecompose.core.types.IntegerConstant;
+import com.android.internal.widget.remotecompose.core.types.LongConstant;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -56,16 +64,18 @@ public class CoreDocument implements Serializable {
     private static final boolean DEBUG = false;
 
     // Semantic version
-    public static final int MAJOR_VERSION = 0;
-    public static final int MINOR_VERSION = 4;
+    public static final int MAJOR_VERSION = 1;
+    public static final int MINOR_VERSION = 0;
     public static final int PATCH_VERSION = 0;
 
     // Internal version level
-    public static final int DOCUMENT_API_LEVEL = 4;
+    public static final int DOCUMENT_API_LEVEL = 6;
 
     // We also keep a more fine-grained BUILD number, exposed as
     // ID_API_LEVEL = DOCUMENT_API_LEVEL + BUILD
-    static final float BUILD = 0.3f;
+    static final float BUILD = 0.0f;
+
+    private static final boolean UPDATE_VARIABLES_BEFORE_LAYOUT = false;
 
     @NonNull ArrayList<Operation> mOperations = new ArrayList<>();
 
@@ -101,6 +111,9 @@ public class CoreDocument implements Serializable {
     private int mLastId = 1; // last component id when inflating the file
 
     private IntMap<Object> mDocProperties;
+
+    boolean mFirstPaint = true;
+    private boolean mIsUpdateDoc = false;
 
     /** Returns a version number that is monotonically increasing. */
     public static int getDocumentApiLevel() {
@@ -437,6 +450,104 @@ public class CoreDocument implements Serializable {
         return mDocProperties.get(key);
     }
 
+    /**
+     * Apply a collection of operations to the document
+     *
+     * @param delta the delta to apply
+     */
+    public void applyUpdate(CoreDocument delta) {
+        HashMap<Integer, TextData> txtData = new HashMap<Integer, TextData>();
+        HashMap<Integer, BitmapData> imgData = new HashMap<Integer, BitmapData>();
+        HashMap<Integer, FloatConstant> fltData = new HashMap<Integer, FloatConstant>();
+        HashMap<Integer, IntegerConstant> intData = new HashMap<Integer, IntegerConstant>();
+        HashMap<Integer, LongConstant> longData = new HashMap<Integer, LongConstant>();
+        HashMap<Integer, DataListFloat> floatListData = new HashMap<Integer, DataListFloat>();
+        recursiveTraverse(
+                mOperations,
+                (op) -> {
+                    if (op instanceof TextData) {
+                        TextData d = (TextData) op;
+                        txtData.put(d.mTextId, d);
+                    } else if (op instanceof BitmapData) {
+                        BitmapData d = (BitmapData) op;
+                        imgData.put(d.mImageId, d);
+                    } else if (op instanceof FloatConstant) {
+                        FloatConstant d = (FloatConstant) op;
+                        fltData.put(d.mId, d);
+                    } else if (op instanceof IntegerConstant) {
+                        IntegerConstant d = (IntegerConstant) op;
+                        intData.put(d.mId, d);
+                    } else if (op instanceof LongConstant) {
+                        LongConstant d = (LongConstant) op;
+                        longData.put(d.mId, d);
+                    } else if (op instanceof DataListFloat) {
+                        DataListFloat d = (DataListFloat) op;
+                        floatListData.put(d.mId, d);
+                    }
+                });
+
+        recursiveTraverse(
+                delta.mOperations,
+                (op) -> {
+                    if (op instanceof TextData) {
+                        TextData t = (TextData) op;
+                        TextData txtInDoc = txtData.get(t.mTextId);
+                        if (txtInDoc != null) {
+                            txtInDoc.update(t);
+                            txtInDoc.markDirty();
+                        }
+                    } else if (op instanceof BitmapData) {
+                        BitmapData b = (BitmapData) op;
+                        BitmapData imgInDoc = imgData.get(b.mImageId);
+                        if (imgInDoc != null) {
+                            imgInDoc.update(b);
+                            imgInDoc.markDirty();
+                        }
+                    } else if (op instanceof FloatConstant) {
+                        FloatConstant f = (FloatConstant) op;
+                        FloatConstant fltInDoc = fltData.get(f.mId);
+                        if (fltInDoc != null) {
+                            fltInDoc.update(f);
+                            fltInDoc.markDirty();
+                        }
+                    } else if (op instanceof IntegerConstant) {
+                        IntegerConstant ic = (IntegerConstant) op;
+                        IntegerConstant intInDoc = intData.get(ic.mId);
+                        if (intInDoc != null) {
+                            intInDoc.update(ic);
+                            intInDoc.markDirty();
+                        }
+                    } else if (op instanceof LongConstant) {
+                        LongConstant lc = (LongConstant) op;
+                        LongConstant longInDoc = longData.get(lc.mId);
+                        if (longInDoc != null) {
+                            longInDoc.update(lc);
+                            longInDoc.markDirty();
+                        }
+                    } else if (op instanceof DataListFloat) {
+                        DataListFloat lc = (DataListFloat) op;
+                        DataListFloat longInDoc = floatListData.get(lc.mId);
+                        if (longInDoc != null) {
+                            longInDoc.update(lc);
+                            longInDoc.markDirty();
+                        }
+                    }
+                });
+    }
+
+    private interface Visitor {
+        void visit(Operation op);
+    }
+
+    private void recursiveTraverse(ArrayList<Operation> mOperations, Visitor visitor) {
+        for (Operation op : mOperations) {
+            if (op instanceof Container) {
+                recursiveTraverse(((Container) op).getList(), visitor);
+            }
+            visitor.visit(op);
+        }
+    }
+
     // ============== Haptic support ==================
     public interface HapticEngine {
         /**
@@ -539,6 +650,32 @@ public class CoreDocument implements Serializable {
             this.major = major;
             this.minor = minor;
             this.patchLevel = patchLevel;
+        }
+
+        /**
+         * Returns true if the document has been encoded for at least the given version MAJOR.MINOR
+         *
+         * @param major major version number
+         * @param minor minor version number
+         * @param patch patch version number
+         * @return true if the document was written at least with the given version
+         */
+        public boolean supportsVersion(int major, int minor, int patch) {
+            if (major > this.major) {
+                return false;
+            }
+            if (major < this.major) {
+                return true;
+            }
+            // major is the same
+            if (minor > this.minor) {
+                return false;
+            }
+            if (minor < this.minor) {
+                return true;
+            }
+            // minor is the same
+            return patch <= this.patchLevel;
         }
     }
 
@@ -678,6 +815,7 @@ public class CoreDocument implements Serializable {
         ArrayList<Operation> ops = finalOperationsList;
 
         ArrayList<Container> containers = new ArrayList<>();
+        LayoutComponent lastLayoutComponent = null;
 
         mLastId = -1;
         for (Operation o : operations) {
@@ -696,6 +834,9 @@ public class CoreDocument implements Serializable {
                     }
                     if (component.getComponentId() < mLastId) {
                         mLastId = component.getComponentId();
+                    }
+                    if (component instanceof LayoutComponent) {
+                        lastLayoutComponent = (LayoutComponent) component;
                     }
                 }
                 containers.add(container);
@@ -723,7 +864,13 @@ public class CoreDocument implements Serializable {
                     }
                     ops.add((Operation) container);
                 }
+                if (container instanceof CanvasOperations) {
+                    ((CanvasOperations) container).setComponent(lastLayoutComponent);
+                }
             } else {
+                if (o instanceof DrawContent) {
+                    ((DrawContent) o).setComponent(lastLayoutComponent);
+                }
                 ops.add(o);
             }
         }
@@ -732,17 +879,24 @@ public class CoreDocument implements Serializable {
 
     @NonNull private HashMap<Integer, Component> mComponentMap = new HashMap<Integer, Component>();
 
+    /**
+     * Register all the operations recursively
+     *
+     * @param context
+     * @param list
+     */
     private void registerVariables(
             @NonNull RemoteContext context, @NonNull ArrayList<Operation> list) {
         for (Operation op : list) {
             if (op instanceof VariableSupport) {
-                ((VariableSupport) op).updateVariables(context);
                 ((VariableSupport) op).registerListening(context);
             }
             if (op instanceof Component) {
                 mComponentMap.put(((Component) op).getComponentId(), (Component) op);
-                registerVariables(context, ((Component) op).getList());
                 ((Component) op).registerVariables(context);
+            }
+            if (op instanceof Container) {
+                registerVariables(context, ((Container) op).getList());
             }
             if (op instanceof ComponentValue) {
                 ComponentValue v = (ComponentValue) op;
@@ -756,14 +910,34 @@ public class CoreDocument implements Serializable {
             if (op instanceof ComponentModifiers) {
                 for (ModifierOperation modifier : ((ComponentModifiers) op).getList()) {
                     if (modifier instanceof VariableSupport) {
-                        ((VariableSupport) modifier).updateVariables(context);
                         ((VariableSupport) modifier).registerListening(context);
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Apply the operations recursively, for the original initialization pass with mode == DATA
+     *
+     * @param context
+     * @param list
+     */
+    private void applyOperations(
+            @NonNull RemoteContext context, @NonNull ArrayList<Operation> list) {
+        for (Operation op : list) {
+            if (op instanceof VariableSupport) {
+                ((VariableSupport) op).updateVariables(context);
+            }
+            if (op instanceof Component) { // for componentvalues...
+                ((Component) op).updateVariables(context);
+            }
             op.markNotDirty();
             op.apply(context);
             context.incrementOpCount();
+            if (op instanceof Container) {
+                applyOperations(context, ((Container) op).getList());
+            }
         }
     }
 
@@ -783,7 +957,12 @@ public class CoreDocument implements Serializable {
         mTimeVariables.updateTime(context);
 
         registerVariables(context, mOperations);
+        applyOperations(context, mOperations);
         context.mMode = RemoteContext.ContextMode.UNSET;
+
+        if (UPDATE_VARIABLES_BEFORE_LAYOUT) {
+            mFirstPaint = true;
+        }
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////////
@@ -793,12 +972,20 @@ public class CoreDocument implements Serializable {
     /**
      * Returns true if the document can be displayed given this version of the player
      *
-     * @param majorVersion the max major version supported by the player
-     * @param minorVersion the max minor version supported by the player
+     * @param playerMajorVersion the max major version supported by the player
+     * @param playerMinorVersion the max minor version supported by the player
      * @param capabilities a bitmask of capabilities the player supports (unused for now)
      */
-    public boolean canBeDisplayed(int majorVersion, int minorVersion, long capabilities) {
-        return mVersion.major <= majorVersion && mVersion.minor <= minorVersion;
+    public boolean canBeDisplayed(
+            int playerMajorVersion, int playerMinorVersion, long capabilities) {
+        if (mVersion.major < playerMajorVersion) {
+            return true;
+        }
+        if (mVersion.major > playerMajorVersion) {
+            return false;
+        }
+        // same major version
+        return mVersion.minor <= playerMinorVersion;
     }
 
     /**
@@ -895,7 +1082,7 @@ public class CoreDocument implements Serializable {
      *
      * @param id the click area id
      */
-    public void performClick(@NonNull RemoteContext context, int id) {
+    public void performClick(@NonNull RemoteContext context, int id, @NonNull String metadata) {
         for (ClickAreaRepresentation clickArea : mClickAreas) {
             if (clickArea.mId == id) {
                 warnClickListeners(clickArea);
@@ -904,7 +1091,7 @@ public class CoreDocument implements Serializable {
         }
 
         for (IdActionCallback listener : mIdActionListeners) {
-            listener.onAction(id, "");
+            listener.onAction(id, metadata);
         }
 
         Component component = getComponent(id);
@@ -1040,29 +1227,23 @@ public class CoreDocument implements Serializable {
      * @return array of named variables or null
      */
     public String[] getNamedVariables(int type) {
-        int count = 0;
-        for (Operation op : mOperations) {
+        ArrayList<String> ret = new ArrayList<>();
+        getNamedVars(type, mOperations, ret);
+        return ret.toArray(new String[0]);
+    }
+
+    private void getNamedVars(int type, ArrayList<Operation> ops, ArrayList<String> list) {
+        for (Operation op : ops) {
             if (op instanceof NamedVariable) {
                 NamedVariable n = (NamedVariable) op;
                 if (n.mVarType == type) {
-                    count++;
+                    list.add(n.mVarName);
                 }
             }
-        }
-        if (count == 0) {
-            return null;
-        }
-        String[] ret = new String[count];
-        int i = 0;
-        for (Operation op : mOperations) {
-            if (op instanceof NamedVariable) {
-                NamedVariable n = (NamedVariable) op;
-                if (n.mVarType == type) {
-                    ret[i++] = n.mVarName;
-                }
+            if (op instanceof Container) {
+                getNamedVars(type, ((Container) op).getList(), list);
             }
         }
-        return ret;
     }
 
     //////////////////////////////////////////////////////////////////////////
@@ -1093,6 +1274,28 @@ public class CoreDocument implements Serializable {
     }
 
     /**
+     * Traverse the list of operations to update the variables. TODO: this should walk the
+     * dependency tree instead
+     *
+     * @param context
+     * @param operations
+     */
+    private void updateVariables(
+            @NonNull RemoteContext context, int theme, List<Operation> operations) {
+        for (int i = 0; i < operations.size(); i++) {
+            Operation op = operations.get(i);
+            if (op.isDirty() && op instanceof VariableSupport) {
+                ((VariableSupport) op).updateVariables(context);
+                op.apply(context);
+                op.markNotDirty();
+            }
+            if (op instanceof Container) {
+                updateVariables(context, theme, ((Container) op).getList());
+            }
+        }
+    }
+
+    /**
      * Paint the document
      *
      * @param context the provided PaintContext
@@ -1109,6 +1312,15 @@ public class CoreDocument implements Serializable {
 
         context.mRemoteComposeState = mRemoteComposeState;
         context.mRemoteComposeState.setContext(context);
+
+        if (UPDATE_VARIABLES_BEFORE_LAYOUT) {
+            // Update any dirty variables
+            if (mFirstPaint) {
+                mFirstPaint = false;
+            } else {
+                updateVariables(context, theme, mOperations);
+            }
+        }
 
         // If we have a content sizing set, we are going to take the original document
         // dimension into account and apply scale+translate according to the RootContentBehavior
@@ -1369,5 +1581,21 @@ public class CoreDocument implements Serializable {
                 sd.enable(ctl.isShaderValid(str));
             }
         }
+    }
+
+    /**
+     * Set if this is an update doc
+     *
+     * @param isUpdateDoc
+     */
+    public void setUpdateDoc(boolean isUpdateDoc) {
+        mIsUpdateDoc = isUpdateDoc;
+    }
+
+    /**
+     * @return if this is an update doc
+     */
+    public boolean isUpdateDoc() {
+        return mIsUpdateDoc;
     }
 }

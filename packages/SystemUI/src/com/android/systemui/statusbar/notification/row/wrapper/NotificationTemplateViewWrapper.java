@@ -43,7 +43,6 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.ContrastColorUtil;
 import com.android.internal.widget.NotificationActionListLayout;
 import com.android.systemui.Dependency;
-import com.android.systemui.Flags;
 import com.android.systemui.UiOffloadThread;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.CrossFadeHelper;
@@ -53,8 +52,8 @@ import com.android.systemui.statusbar.notification.ImageTransformState;
 import com.android.systemui.statusbar.notification.TransformState;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 import com.android.systemui.statusbar.notification.row.HybridNotificationView;
-import com.android.systemui.util.DimensionKt;
 import com.android.systemui.statusbar.notification.shared.NotificationBundleUi;
+import com.android.systemui.util.DimensionKt;
 
 import java.util.function.Consumer;
 
@@ -196,7 +195,7 @@ public class NotificationTemplateViewWrapper extends NotificationHeaderViewWrapp
     }
 
     private void adjustTitleAndRightIconForPromotedOngoing() {
-        if (Flags.uiRichOngoingForceExpanded() && mRow.isPromotedOngoing() && mRightIcon != null) {
+        if (mRow.isPromotedOngoing() && mRightIcon != null) {
             final int horizontalMargin;
             if (notificationsRedesignTemplates()) {
                 horizontalMargin = mView.getResources().getDimensionPixelSize(
@@ -211,14 +210,28 @@ public class NotificationTemplateViewWrapper extends NotificationHeaderViewWrapp
             rightIconLP.setMarginEnd(horizontalMargin);
             mRightIcon.setLayoutParams(rightIconLP);
 
+            // if there is no title and topline view, there is nothing to adjust.
+            if (mNotificationTopLine == null && mTitle == null) {
+                return;
+            }
+
             // align top line view to start of the right icon.
             final int iconSize = mView.getResources().getDimensionPixelSize(
                 com.android.internal.R.dimen.notification_right_icon_size);
             final int marginEnd = 2 * horizontalMargin + iconSize;
-            mNotificationTopLine.setHeaderTextMarginEnd(marginEnd);
+            final boolean isTitleInTopLine;
+            // set margin end for the top line view if it exists
+            if (mNotificationTopLine != null) {
+                mNotificationTopLine.setHeaderTextMarginEnd(marginEnd);
+                isTitleInTopLine = mNotificationTopLine.isTitlePresent();
+            } else {
+                isTitleInTopLine = false;
+            }
 
+            // Margin is to be applied to the title only when it is in the body,
+            // but not in the title.
             // title has too much margin on the right, so we need to reduce it
-            if (mTitle != null) {
+            if (!isTitleInTopLine && mTitle != null) {
                 final ViewGroup.MarginLayoutParams titleLP =
                     (ViewGroup.MarginLayoutParams) mTitle.getLayoutParams();
                 titleLP.setMarginEnd(marginEnd);
@@ -313,7 +326,7 @@ public class NotificationTemplateViewWrapper extends NotificationHeaderViewWrapp
         // the transformation types and we need to have our values set by then.
         resolveTemplateViews(NotificationBundleUi.isEnabled()
                 ? row.getEntryAdapter().getSbn()
-                : row.getEntry().getSbn());
+                : row.getEntryLegacy().getSbn());
         super.onContentUpdated(row);
         // With the modern templates, a large icon visually overlaps the header, so we can't
         // hide the header, we must show it.
@@ -397,7 +410,8 @@ public class NotificationTemplateViewWrapper extends NotificationHeaderViewWrapp
     @Override
     public int getExtraMeasureHeight() {
         int extra = 0;
-        if (mActions != null) {
+        if (!notificationsRedesignTemplates() && mActions != null) {
+            // With the redesign, this should always be 0.
             extra = mActions.getExtraMeasureHeight();
         }
         if (mRemoteInputHistory != null && mRemoteInputHistory.getVisibility() != View.GONE) {

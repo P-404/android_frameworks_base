@@ -80,9 +80,6 @@ import static android.view.WindowLayoutParamsProto.WINDOW_ANIMATIONS;
 import static android.view.WindowLayoutParamsProto.X;
 import static android.view.WindowLayoutParamsProto.Y;
 
-import static com.android.hardware.input.Flags.FLAG_OVERRIDE_POWER_KEY_BEHAVIOR_IN_FOCUSED_WINDOW;
-import static com.android.hardware.input.Flags.overridePowerKeyBehaviorInFocusedWindow;
-
 import android.Manifest.permission;
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
@@ -1512,6 +1509,44 @@ public interface WindowManager extends ViewManager {
     // TODO(b/357141415): Remove this from sdk 37
     String PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY =
             "android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY";
+
+    /**
+     * Application or Activity level
+     * {@link android.content.pm.PackageManager.Property PackageManager.Property} that specifies
+     * whether this package or activity wants to allow safe region letterboxing. A safe
+     * region policy may be applied by the system to improve the user experience by ensuring that
+     * the activity does not have any content that is occluded and has the correct current
+     * window metrics.
+     *
+     * <p>Not setting the property at all defaults it to {@code true}. In such a case, the activity
+     * will be letterboxed in the safe region.
+     *
+     * <p>To not allow the safe region letterboxing, add this property to your app
+     * manifest and set the value to {@code false}. An app should ignore safe region
+     * letterboxing if it can handle bounds and insets from all four directions correctly when a
+     * request to go immersive is denied by the system. If the application does not allow safe
+     * region letterboxing, the system will not override this behavior.
+     *
+     * <p><b>Syntax:</b>
+     * <pre>
+     * &lt;application&gt;
+     *   &lt;property
+     *     android:name="android.window.PROPERTY_COMPAT_ALLOW_SAFE_REGION_LETTERBOXING"
+     *     android:value="false"/&gt;
+     * &lt;/application&gt;
+     * </pre>or
+     * <pre>
+     * &lt;activity&gt;
+     *   &lt;property
+     *     android:name="android.window.PROPERTY_COMPAT_ALLOW_SAFE_REGION_LETTERBOXING"
+     *     android:value="false"/&gt;
+     * &lt;/activity&gt;
+     * </pre>
+     * @hide
+     */
+    @FlaggedApi(Flags.FLAG_SAFE_REGION_LETTERBOXING)
+    String PROPERTY_COMPAT_ALLOW_SAFE_REGION_LETTERBOXING =
+            "android.window.PROPERTY_COMPAT_ALLOW_SAFE_REGION_LETTERBOXING";
 
     /**
      * @hide
@@ -4511,29 +4546,6 @@ public interface WindowManager extends ViewManager {
         public static final int INPUT_FEATURE_SENSITIVE_FOR_PRIVACY = 1 << 3;
 
         /**
-         * Input feature used to indicate that the system should send power key events to this
-         * window when it's in the foreground. The window can override the double press power key
-         * gesture behavior.
-         *
-         * A double press gesture is defined as two
-         * {@link KeyEvent.Callback#onKeyDown(int, KeyEvent)} events within a time span defined by
-         *  {@link ViewConfiguration#getMultiPressTimeout()}.
-         *
-         * Note: While the window may receive all power key {@link KeyEvent}s, it can only
-         * override the double press gesture behavior. The system will perform default behavior for
-         * single, long-press and other multi-press gestures, regardless of if the app handles the
-         * key or not.
-         *
-         * To override the default behavior for double press, the app must return true for the
-         * second {@link KeyEvent.Callback#onKeyDown(int, KeyEvent)}. If the app returns false, the
-         * system behavior will be performed for double press.
-         * @hide
-         */
-        @RequiresPermission(permission.OVERRIDE_SYSTEM_KEY_BEHAVIOR_IN_FOCUSED_WINDOW)
-        public static final int
-                INPUT_FEATURE_RECEIVE_POWER_KEY_DOUBLE_PRESS = 1 << 4;
-
-        /**
          * An internal annotation for flags that can be specified to {@link #inputFeatures}.
          *
          * NOTE: These are not the same as {@link android.os.InputConfig} flags.
@@ -4545,8 +4557,7 @@ public interface WindowManager extends ViewManager {
                 INPUT_FEATURE_NO_INPUT_CHANNEL,
                 INPUT_FEATURE_DISABLE_USER_ACTIVITY,
                 INPUT_FEATURE_SPY,
-                INPUT_FEATURE_SENSITIVE_FOR_PRIVACY,
-                INPUT_FEATURE_RECEIVE_POWER_KEY_DOUBLE_PRESS
+                INPUT_FEATURE_SENSITIVE_FOR_PRIVACY
         })
         public @interface InputFeatureFlags {
         }
@@ -4836,44 +4847,6 @@ public interface WindowManager extends ViewManager {
         }
 
         /**
-         * Specifies if the system should send power key events to this window when it's in the
-         * foreground, with only the double tap gesture behavior being overrideable.
-         *
-         * @param enabled if true, the system should send power key events to this window when it's
-         *              in the foreground, with only the power key double tap gesture being
-         *              overrideable.
-         * @hide
-         */
-        @SystemApi
-        @RequiresPermission(permission.OVERRIDE_SYSTEM_KEY_BEHAVIOR_IN_FOCUSED_WINDOW)
-        @FlaggedApi(FLAG_OVERRIDE_POWER_KEY_BEHAVIOR_IN_FOCUSED_WINDOW)
-        public void setReceivePowerKeyDoublePressEnabled(boolean enabled) {
-            if (enabled) {
-                inputFeatures
-                        |= INPUT_FEATURE_RECEIVE_POWER_KEY_DOUBLE_PRESS;
-            } else {
-                inputFeatures
-                        &= ~INPUT_FEATURE_RECEIVE_POWER_KEY_DOUBLE_PRESS;
-            }
-        }
-
-        /**
-         * Returns whether or not the system should send power key events to this window when it's
-         * in the foreground, with only the double tap gesture being overrideable.
-         *
-         * @return if the system should send power key events to this window when it's in the
-         * foreground, with only the double tap gesture being overrideable.
-         * @hide
-         */
-        @SystemApi
-        @RequiresPermission(permission.OVERRIDE_SYSTEM_KEY_BEHAVIOR_IN_FOCUSED_WINDOW)
-        @FlaggedApi(FLAG_OVERRIDE_POWER_KEY_BEHAVIOR_IN_FOCUSED_WINDOW)
-        public boolean isReceivePowerKeyDoublePressEnabled() {
-            return (inputFeatures
-                    & INPUT_FEATURE_RECEIVE_POWER_KEY_DOUBLE_PRESS) != 0;
-        }
-
-        /**
          * Specifies that the window should be considered a trusted system overlay. Trusted system
          * overlays are ignored when considering whether windows are obscured during input
          * dispatch. Requires the {@link android.Manifest.permission#INTERNAL_SYSTEM_WINDOW}
@@ -5057,6 +5030,15 @@ public interface WindowManager extends ViewManager {
             format = _format;
         }
 
+        /**
+         * Sets a title for the window.
+         * <p>
+         * This title will be used primarily for debugging, and may be exposed via {@link
+         * android.view.accessibility.AccessibilityWindowInfo#getTitle} if no {@link Window#setTitle
+         * user-facing title} has been set.
+         *
+         * @see Window#setTitle
+         */
         public final void setTitle(CharSequence title) {
             if (null == title)
                 title = "";
@@ -6264,16 +6246,6 @@ public interface WindowManager extends ViewManager {
             if ((inputFeatures & INPUT_FEATURE_SPY) != 0) {
                 inputFeatures &= ~INPUT_FEATURE_SPY;
                 features.add("INPUT_FEATURE_SPY");
-            }
-            if (overridePowerKeyBehaviorInFocusedWindow()) {
-                if ((inputFeatures
-                        & INPUT_FEATURE_RECEIVE_POWER_KEY_DOUBLE_PRESS)
-                        != 0) {
-                    inputFeatures
-                            &=
-                            ~INPUT_FEATURE_RECEIVE_POWER_KEY_DOUBLE_PRESS;
-                    features.add("INPUT_FEATURE_RECEIVE_POWER_KEY_DOUBLE_PRESS");
-                }
             }
             if (inputFeatures != 0) {
                 features.add(Integer.toHexString(inputFeatures));

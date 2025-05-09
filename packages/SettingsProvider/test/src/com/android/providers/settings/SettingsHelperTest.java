@@ -388,7 +388,46 @@ public class SettingsHelperTest {
                         LocaleList.forLanguageTags("zh-Hant-TW"),  // current
                         new String[] { "fa-Arab-AF-u-nu-latn", "zh-Hant-TW" }));  // supported
 
+        assertEquals(LocaleList.forLanguageTags("en-US,zh-Hans-TW,fr-FR"),
+                SettingsHelper.resolveLocales(
+                        // restore
+                        LocaleList.forLanguageTags("en-UK,en-GB,zh-Hans-HK,fr-FR"),
 
+                        // current
+                        LocaleList.forLanguageTags("en-US,zh-Hans-TW"),
+
+                        // supported
+                        new String[] {
+                                "en-US" , "zh-Hans-TW" , "en-UK", "en-GB", "zh-Hans-HK", "fr-FR"
+                        }));
+
+        assertEquals(LocaleList.forLanguageTags("en-US-u-ms-uksystem-mu-celsius"),
+                SettingsHelper.resolveLocales(
+                        // restore
+                        LocaleList.forLanguageTags("en-US-u-ms-uksystem-mu-celsius"),
+
+                        // current
+                        LocaleList.forLanguageTags("en-US"),
+
+                        // supported
+                        new String[] {
+                                "en-US"
+                        }));
+
+        assertEquals(LocaleList.forLanguageTags(
+                "en-US-u-ms-uksystem-mu-celsius,fr-FR-u-ms-uksystem-mu-celsius"),
+                SettingsHelper.resolveLocales(
+                        // restore
+                        LocaleList.forLanguageTags(
+                                "en-US-u-ms-uksystem-mu-celsius,fr-FR-u-ms-uksystem-mu-celsius"),
+
+                        // current
+                        LocaleList.forLanguageTags("en-US"),
+
+                        // supported
+                        new String[] {
+                                "en-US", "fr-FR"
+                        }));
     }
 
     @Test

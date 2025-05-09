@@ -21,6 +21,7 @@ import static com.android.internal.widget.remotecompose.core.CoreDocument.MINOR_
 import android.app.Application;
 import android.content.Context;
 import android.content.res.TypedArray;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
@@ -41,6 +42,7 @@ import com.android.internal.widget.remotecompose.core.RemoteContext;
 import com.android.internal.widget.remotecompose.core.RemoteContextAware;
 import com.android.internal.widget.remotecompose.core.operations.NamedVariable;
 import com.android.internal.widget.remotecompose.core.operations.RootContentBehavior;
+import com.android.internal.widget.remotecompose.player.platform.AndroidRemoteContext;
 import com.android.internal.widget.remotecompose.player.platform.RemoteComposeCanvas;
 
 /** A view to to display and play RemoteCompose documents */
@@ -114,10 +116,31 @@ public class RemoteComposePlayer extends FrameLayout implements RemoteContextAwa
         return mInner.getDocument();
     }
 
+    /**
+     * This will update values in the already loaded document.
+     *
+     * @param value the document to update variables in the current document width
+     */
+    public void updateDocument(RemoteComposeDocument value) {
+        RemoteComposeDocument document = value;
+        AndroidRemoteContext tmpContext = new AndroidRemoteContext();
+        document.initializeContext(tmpContext);
+        float density = getContext().getResources().getDisplayMetrics().density;
+        tmpContext.setAnimationEnabled(true);
+        tmpContext.setDensity(density);
+        tmpContext.setUseChoreographer(false);
+        mInner.getDocument().mDocument.applyUpdate(document.mDocument);
+        mInner.invalidate();
+    }
+
     public void setDocument(RemoteComposeDocument value) {
         if (value != null) {
             if (value.canBeDisplayed(
                     MAX_SUPPORTED_MAJOR_VERSION, MAX_SUPPORTED_MINOR_VERSION, 0L)) {
+                if (value.isUpdateDoc()) {
+                    updateDocument(value);
+                    return;
+                }
                 mInner.setDocument(value);
                 int contentBehavior = value.getDocument().getContentScroll();
                 applyContentBehavior(contentBehavior);
@@ -131,6 +154,7 @@ public class RemoteComposePlayer extends FrameLayout implements RemoteContextAwa
 
             RemoteComposeTouchHelper.REGISTRAR.clearAccessibilityDelegate(this);
         }
+
         mapColors();
         setupSensors();
         mInner.setHapticEngine(
@@ -245,6 +269,45 @@ public class RemoteComposePlayer extends FrameLayout implements RemoteContextAwa
     }
 
     /**
+     * Set an override for a user domain int resource
+     *
+     * @param name name of the int
+     * @param value value of the int
+     */
+    public void setUserLocalColor(String name, int value) {
+        mInner.setLocalColor("USER:" + name, value);
+    }
+
+    /**
+     * Set an override for a user domain float resource
+     *
+     * @param name name of the float
+     * @param value value of the float
+     */
+    public void setUserLocalFloat(String name, float value) {
+        mInner.setLocalFloat("USER:" + name, value);
+    }
+
+    /**
+     * Set an override for a user domain int resource
+     *
+     * @param name name of the int
+     * @param value value of the int
+     */
+    public void setUserLocalBitmap(String name, Bitmap value) {
+        mInner.setLocalBitmap("USER:" + name, value);
+    }
+
+    /**
+     * Clear the override of the given user bitmap
+     *
+     * @param name name of the bitmap
+     */
+    public void clearUserLocalBitmap(String name) {
+        mInner.clearLocalBitmap("USER:" + name);
+    }
+
+    /**
      * Clear the override of the given user string
      *
      * @param name name of the string
@@ -260,6 +323,24 @@ public class RemoteComposePlayer extends FrameLayout implements RemoteContextAwa
      */
     public void clearUserLocalInt(String name) {
         mInner.clearLocalInt("USER:" + name);
+    }
+
+    /**
+     * Clear the override of the given user color
+     *
+     * @param name name of the color
+     */
+    public void clearUserLocalColor(String name) {
+        mInner.clearLocalColor("USER:" + name);
+    }
+
+    /**
+     * Clear the override of the given user int
+     *
+     * @param name name of the int
+     */
+    public void clearUserLocalFloat(String name) {
+        mInner.clearLocalFloat("USER:" + name);
     }
 
     /**
@@ -312,7 +393,8 @@ public class RemoteComposePlayer extends FrameLayout implements RemoteContextAwa
     }
 
     /**
-     * Add a callback for handling id actions events on the document
+     * Add a callback for handling id actions events on the document. Can only be added after the
+     * document has been loaded.
      *
      * @param callback the callback lambda that will be used when a action is executed
      *     <p>The parameter of the callback are:
