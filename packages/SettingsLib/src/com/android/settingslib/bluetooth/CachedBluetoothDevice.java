@@ -12,6 +12,11 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ *
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
 package com.android.settingslib.bluetooth;
@@ -20,6 +25,7 @@ import android.annotation.CallbackExecutor;
 import android.annotation.StringRes;
 import android.app.UiModeManager;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothAdapterUtil;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothCsipSetCoordinator;
 import android.bluetooth.BluetoothDevice;
@@ -230,7 +236,7 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
     CachedBluetoothDevice(Context context, LocalBluetoothProfileManager profileManager,
             BluetoothDevice device) {
         mContext = context;
-        mLocalAdapter = BluetoothAdapter.getDefaultAdapter();
+        mLocalAdapter = adapterOf(device);
         mProfileManager = profileManager;
         mDevice = device;
         fillData();
@@ -279,8 +285,7 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
             Log.d(TAG, "onProfileStateChanged: profile " + profile + ", device "
                     + mDevice.getAnonymizedAddress() + ", newProfileState " + newProfileState);
         }
-        if (mLocalAdapter.getState() == BluetoothAdapter.STATE_TURNING_OFF)
-        {
+        if (mLocalAdapter.getState() == BluetoothAdapter.STATE_TURNING_OFF) {
             if (BluetoothUtils.D) {
                 Log.d(TAG, " BT Turninig Off...Profile conn state change ignored...");
             }
@@ -309,7 +314,8 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
                             mHandler.removeMessages(profile.getProfileId());
                             if (profile.getConnectionPolicy(mDevice) >
                                     BluetoothProfile.CONNECTION_POLICY_FORBIDDEN) {
-                                if (profile instanceof A2dpProfile && isAndroidAuto()) {
+                                if (profile instanceof A2dpProfile && isAndroidAuto()
+                                        && !isNewAdapterRequired()) {
                                     Log.w(TAG,
                                             "onProfileStateChanged(): Skip setting A2DP "
                                                     + "connection fail for Android Auto");
@@ -1360,17 +1366,23 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
         return builder.toString();
     }
 
+    static BluetoothAdapter adapterOf(BluetoothDevice device) {
+        return device.getAdapter();
+    }
+
     @Override
     public boolean equals(Object o) {
         if ((o == null) || !(o instanceof CachedBluetoothDevice)) {
             return false;
         }
-        return mDevice.equals(((CachedBluetoothDevice) o).mDevice);
+        CachedBluetoothDevice other = (CachedBluetoothDevice) o;
+        return mDevice.equals(other.mDevice)
+                && mDevice.getAdapterIndex() == other.mDevice.getAdapterIndex();
     }
 
     @Override
     public int hashCode() {
-        return mDevice.getAddress().hashCode();
+        return mDevice.getAddress().hashCode() ^ mDevice.getAdapterIndex();
     }
 
     // This comparison uses non-final fields so the sort order may change
@@ -2705,5 +2717,13 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
                     TAG,
                     "No metadata listener registered for device " + mDevice.getAnonymizedAddress());
         }
+    }
+
+    /**
+     * [Dual Bluetooth] Require new BluetoothAdapter or not
+     */
+    private boolean isNewAdapterRequired() {
+        // TODO: Get the flag from Settings
+        return true;
     }
 }
