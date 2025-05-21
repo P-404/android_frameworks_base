@@ -12,11 +12,17 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ *
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
 package com.android.settingslib.bluetooth;
 
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothAdapterUtil;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothProfile;
 import android.bluetooth.BluetoothStatusCodes;
@@ -26,6 +32,8 @@ import android.os.ParcelUuid;
 import android.util.Log;
 
 import java.time.Duration;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -46,6 +54,7 @@ public class LocalBluetoothAdapter {
 
     /** This class does not allow direct access to the BluetoothAdapter. */
     private final BluetoothAdapter mAdapter;
+    private final BluetoothAdapter mNewAdapter;
 
     private LocalBluetoothProfileManager mProfileManager;
 
@@ -59,6 +68,11 @@ public class LocalBluetoothAdapter {
 
     private LocalBluetoothAdapter(BluetoothAdapter adapter) {
         mAdapter = adapter;
+        /**
+         * Get new BluetoothAdapter only if adapter is default.
+         * New BluetoothAdapter is null if dual Bluetooth is not supported.
+         */
+        mNewAdapter = getNewAdapter(adapter);
     }
 
     void setProfileManager(LocalBluetoothProfileManager manager) {
@@ -106,7 +120,11 @@ public class LocalBluetoothAdapter {
     }
 
     public Set<BluetoothDevice> getBondedDevices() {
-        return mAdapter.getBondedDevices();
+        Set<BluetoothDevice> devices = mAdapter.getBondedDevices();
+        Set<BluetoothDevice> devices1 = (mNewAdapter != null) ?
+                mNewAdapter.getBondedDevices() :
+                null;
+        return toDeviceSet(devices, devices1);
     }
 
     public String getName() {
@@ -258,5 +276,23 @@ public class LocalBluetoothAdapter {
 
     public List<Integer> getSupportedProfiles() {
         return mAdapter.getSupportedProfiles();
+    }
+
+    private BluetoothAdapter getNewAdapter(BluetoothAdapter adapter) {
+        return !BluetoothAdapterUtil.isNewAdapter(adapter) ?
+                BluetoothAdapterUtil.getNewAdapter() : null;
+    }
+
+    private Set<BluetoothDevice> toDeviceSet(Set<BluetoothDevice> devices,
+            Set<BluetoothDevice> devices1) {
+        // Combine devices in different Bluetooth adapters
+        Set<BluetoothDevice> deviceSet = new HashSet<BluetoothDevice>();
+        if (devices != null) {
+            deviceSet.addAll(devices);
+        }
+        if (devices1 != null) {
+            deviceSet.addAll(devices1);
+        }
+        return Collections.unmodifiableSet(deviceSet);
     }
 }
