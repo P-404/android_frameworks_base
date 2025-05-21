@@ -3017,23 +3017,19 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         }
         boolean oldShowingPublic = mShowingPublic;
         mShowingPublic = mSensitive && hideSensitive;
-        if (mShowingPublicInitialized && mShowingPublic == oldShowingPublic) {
+        boolean isShowingLayoutNotChanged = mShowingPublic == oldShowingPublic;
+        if (mShowingPublicInitialized && isShowingLayoutNotChanged) {
             return;
         }
 
-        if (!animated) {
-            if (!NotificationContentAlphaOptimization.isEnabled()
-                    || mShowingPublic != oldShowingPublic) {
-                // Don't reset the alpha or cancel the animation if the showing layout doesn't
-                // change
-                mPublicLayout.animate().cancel();
-                mPrivateLayout.animate().cancel();
-                if (mChildrenContainer != null) {
-                    mChildrenContainer.animate().cancel();
-                }
-                resetAllContentAlphas();
-            } else {
-                mLogger.logSkipResetAllContentAlphas(getEntry());
+        final boolean shouldSkipHideSensitiveAnimation =
+                mShowingPublic && isShowingLayoutNotChanged;
+
+        if (!animated || shouldSkipHideSensitiveAnimation) {
+            mPublicLayout.animate().cancel();
+            mPrivateLayout.animate().cancel();
+            if (mChildrenContainer != null) {
+                mChildrenContainer.animate().cancel();
             }
             mPublicLayout.setVisibility(mShowingPublic ? View.VISIBLE : View.INVISIBLE);
             updateChildrenVisibility();
