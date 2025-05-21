@@ -18,6 +18,7 @@ package com.android.settingslib.bluetooth;
 
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothCsipSetCoordinator;
+import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothProfile;
 import android.bluetooth.le.ScanFilter;
@@ -264,6 +265,15 @@ public class CachedBluetoothDeviceManager {
         return device.getAddress();
     }
 
+    public BluetoothClass getBluetoothClass(BluetoothDevice device) {
+        CachedBluetoothDevice cachedDevice = findDevice(device);
+        if (cachedDevice != null && cachedDevice.getBtClass() != null) {
+            return cachedDevice.getBtClass();
+        }
+
+        return device.getBluetoothClass();
+    }
+
     public synchronized void clearNonBondedDevices() {
         clearNonBondedSubDevices();
         final List<CachedBluetoothDevice> removedCachedDevice = new ArrayList<>();
@@ -346,6 +356,8 @@ public class CachedBluetoothDeviceManager {
                     cachedDevice.setJustDiscovered(false);
                     cachedDevice.release();
                     mCachedDevices.remove(i);
+                } else {
+                    cachedDevice.updateDevice();
                 }
             }
 

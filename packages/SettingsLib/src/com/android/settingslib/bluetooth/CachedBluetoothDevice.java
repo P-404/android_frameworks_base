@@ -21,6 +21,7 @@ import static com.android.settingslib.flags.Flags.enableSetPreferredTransportFor
 import android.annotation.CallbackExecutor;
 import android.annotation.StringRes;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothAdapterUtil;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothCsipSetCoordinator;
 import android.bluetooth.BluetoothDevice;
@@ -100,9 +101,12 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
 
     private final Context mContext;
     private final BluetoothAdapter mLocalAdapter;
+    // Active BluetoothAdapter (default or new)
+    private BluetoothAdapter mActiveAdapter;
     private final LocalBluetoothProfileManager mProfileManager;
     private final Object mProfileLock = new Object();
     BluetoothDevice mDevice;
+    private BluetoothDevice mActiveDevice;
     private HearingAidInfo mHearingAidInfo;
     private int mGroupId;
     private Timestamp mBondTimestamp;
@@ -186,7 +190,7 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
         mContext = context;
         mLocalAdapter = BluetoothAdapter.getDefaultAdapter();
         mProfileManager = profileManager;
-        mDevice = device;
+        initAdapterDevice(device);
         fillData();
         mGroupId = BluetoothCsipSetCoordinator.GROUP_ID_INVALID;
         initDrawableCache();
@@ -231,8 +235,7 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
             Log.d(TAG, "onProfileStateChanged: profile " + profile + ", device "
                     + mDevice.getAnonymizedAddress() + ", newProfileState " + newProfileState);
         }
-        if (mLocalAdapter.getState() == BluetoothAdapter.STATE_TURNING_OFF)
-        {
+        if (mLocalAdapter.getState() == BluetoothAdapter.STATE_TURNING_OFF) {
             if (BluetoothUtils.D) {
                 Log.d(TAG, " BT Turninig Off...Profile conn state change ignored...");
             }
@@ -369,7 +372,7 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
                 }
             }
             Log.d(TAG, "Disconnect " + this);
-            mDevice.disconnect();
+            mActiveDevice.disconnect();
         }
         // Disconnect  PBAP server in case its connected
         // This is to ensure all the profiles are disconnected as some CK/Hs do not
@@ -502,7 +505,7 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
                 return;
             }
             Log.d(TAG, "connect " + this);
-            mDevice.connect();
+            mActiveDevice.connect();
             if (getGroupId() != BluetoothCsipSetCoordinator.GROUP_ID_INVALID) {
                 for (CachedBluetoothDevice member : getMemberDevice()) {
                     Log.d(TAG, "connect the member:" + member);
@@ -548,11 +551,11 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
 
     public boolean startPairing() {
         // Pairing is unreliable while scanning, so cancel discovery
-        if (mLocalAdapter.isDiscovering()) {
-            mLocalAdapter.cancelDiscovery();
+        if (mActiveAdapter.isDiscovering()) {
+            mActiveAdapter.cancelDiscovery();
         }
 
-        if (!mDevice.createBond()) {
+        if (!mActiveDevice.createBond()) {
             return false;
         }
 
@@ -563,11 +566,11 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
         int state = getBondState();
 
         if (state == BluetoothDevice.BOND_BONDING) {
-            mDevice.cancelBondProcess();
+            mActiveDevice.cancelBondProcess();
         }
 
         if (state != BluetoothDevice.BOND_NONE) {
-            final BluetoothDevice dev = mDevice;
+            final BluetoothDevice dev = mActiveDevice;
             if (dev != null) {
                 mUnpairing = true;
                 final boolean successful = dev.removeBond();
@@ -582,6 +585,8 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
                 }
             }
         }
+
+        unpairCounterpartDevice(mActiveDevice);
     }
 
     public int getProfileConnectionState(LocalBluetoothProfile profile) {
@@ -717,6 +722,11 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
         return mDevice.getBatteryLevel();
     }
 
+    public void refreshBluetoothClass(){
+        initAdapterDevice(mDevice);
+        refresh();
+    }
+
     /**
      * Get the lowest battery level from remote device and its member devices
      * @return battery level in percentage [0-100] or
@@ -782,7 +792,12 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
     }
 
     public int getBondState() {
-        return mDevice.getBondState();
+        int bondstate = mActiveDevice.getBondState();
+        // In case device pairing is not in expected Bluetooth process
+        if (bondstate == BluetoothDevice.BOND_NONE) {
+            bondstate = mDevice.getBondState();
+        }
+        return bondstate;
     }
 
     /**
@@ -909,10 +924,10 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
     }
 
     private boolean updateProfiles() {
-        ParcelUuid[] uuids = mDevice.getUuids();
+        ParcelUuid[] uuids = mActiveDevice.getUuids();
         if (uuids == null) return false;
 
-        List<ParcelUuid> uuidsList = mLocalAdapter.getUuidsList();
+        List<ParcelUuid> uuidsList = mActiveAdapter.getUuidsList();
         ParcelUuid[] localUuids = new ParcelUuid[uuidsList.size()];
         uuidsList.toArray(localUuids);
 
@@ -996,9 +1011,9 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
             synchronized (mProfileLock) {
                 mProfiles.clear();
             }
-            mDevice.setPhonebookAccessPermission(BluetoothDevice.ACCESS_UNKNOWN);
-            mDevice.setMessageAccessPermission(BluetoothDevice.ACCESS_UNKNOWN);
-            mDevice.setSimAccessPermission(BluetoothDevice.ACCESS_UNKNOWN);
+            mActiveDevice.setPhonebookAccessPermission(BluetoothDevice.ACCESS_UNKNOWN);
+            mActiveDevice.setMessageAccessPermission(BluetoothDevice.ACCESS_UNKNOWN);
+            mActiveDevice.setSimAccessPermission(BluetoothDevice.ACCESS_UNKNOWN);
 
             mBondTimestamp = null;
         }
@@ -1008,7 +1023,7 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
         if (bondState == BluetoothDevice.BOND_BONDED) {
             mBondTimestamp = new Timestamp(System.currentTimeMillis());
 
-            if (mDevice.isBondingInitiatedLocally()) {
+            if (mActiveDevice.isBondingInitiatedLocally()) {
                 connect();
             }
 
@@ -1156,13 +1171,13 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
             return;
         }
 
-        if (mDevice.getPhonebookAccessPermission() == BluetoothDevice.ACCESS_UNKNOWN) {
+        if (mActiveDevice.getPhonebookAccessPermission() == BluetoothDevice.ACCESS_UNKNOWN) {
             int oldPermission =
                     preferences.getInt(mDevice.getAddress(), BluetoothDevice.ACCESS_UNKNOWN);
             if (oldPermission == BluetoothDevice.ACCESS_ALLOWED) {
-                mDevice.setPhonebookAccessPermission(BluetoothDevice.ACCESS_ALLOWED);
+                mActiveDevice.setPhonebookAccessPermission(BluetoothDevice.ACCESS_ALLOWED);
             } else if (oldPermission == BluetoothDevice.ACCESS_REJECTED) {
-                mDevice.setPhonebookAccessPermission(BluetoothDevice.ACCESS_REJECTED);
+                mActiveDevice.setPhonebookAccessPermission(BluetoothDevice.ACCESS_REJECTED);
             }
         }
 
@@ -1180,13 +1195,13 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
             return;
         }
 
-        if (mDevice.getMessageAccessPermission() == BluetoothDevice.ACCESS_UNKNOWN) {
+        if (mActiveDevice.getMessageAccessPermission() == BluetoothDevice.ACCESS_UNKNOWN) {
             int oldPermission =
                     preferences.getInt(mDevice.getAddress(), BluetoothDevice.ACCESS_UNKNOWN);
             if (oldPermission == BluetoothDevice.ACCESS_ALLOWED) {
-                mDevice.setMessageAccessPermission(BluetoothDevice.ACCESS_ALLOWED);
+                mActiveDevice.setMessageAccessPermission(BluetoothDevice.ACCESS_ALLOWED);
             } else if (oldPermission == BluetoothDevice.ACCESS_REJECTED) {
-                mDevice.setMessageAccessPermission(BluetoothDevice.ACCESS_REJECTED);
+                mActiveDevice.setMessageAccessPermission(BluetoothDevice.ACCESS_REJECTED);
             }
         }
 
@@ -1196,13 +1211,13 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
     }
 
     private void processPhonebookAccess() {
-        if (mDevice.getBondState() != BluetoothDevice.BOND_BONDED) return;
+        if (mActiveDevice.getBondState() != BluetoothDevice.BOND_BONDED) return;
 
         ParcelUuid[] uuids = mDevice.getUuids();
         if (BluetoothUuid.containsAnyUuid(uuids, PbapServerProfile.PBAB_CLIENT_UUIDS)) {
             // The pairing dialog now warns of phone-book access for paired devices.
             // No separate prompt is displayed after pairing.
-            mDevice.getPhonebookAccessPermission();
+            mActiveDevice.getPhonebookAccessPermission();
         }
     }
 
@@ -2007,6 +2022,12 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
         return BluetoothUtils.getBtRainbowDrawableWithDescription(mContext, this);
     }
 
+    /* Ensure Bluetooth device's property (e.g. alias name) can be retrieved
+     * after Bluetooth is re-enabled. */
+    void updateDevice() {
+        mDevice = mActiveDevice;
+    }
+
     void releaseLruCache() {
         mDrawableCache.evictAll();
     }
@@ -2018,5 +2039,103 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
     @VisibleForTesting
     void setLocalBluetoothManager(LocalBluetoothManager bluetoothManager) {
         mBluetoothManager = bluetoothManager;
+    }
+
+    /**
+     * [Dual Bluetooth] Check whether active BluetoothDevice is bonded
+     */
+    boolean isBonded() {
+        return isBonded(mActiveDevice);
+    }
+
+    /**
+     * [Dual Bluetooth] Check whether BluetoothDevice is bonded
+     */
+    private boolean isBonded(BluetoothDevice device) {
+        return (device != null) && (device.getBondState() == BluetoothDevice.BOND_BONDED);
+    }
+
+    /**
+     * [Dual Bluetooth] Init active BluetoothAdapter and BluetoothDevice
+     */
+    private void initAdapterDevice(BluetoothDevice device) {
+        if (BluetoothAdapterUtil.isDefaultAdapter(device)) {
+            boolean requireNewAdapter = isNewAdapterRequired();
+            // Profiles run in new adapter
+            BluetoothAdapter newAdapter = requireNewAdapter ?
+                    BluetoothAdapterUtil.getNewAdapter(device) :
+                    null;
+            if (newAdapter != null) {
+                mActiveAdapter = newAdapter;
+                mActiveDevice = getRemoteDevice(newAdapter, device);
+            } else {
+                mActiveAdapter = mLocalAdapter;
+                mActiveDevice = device;
+            }
+            // The mDevice index remains unchanged because all peer device information is retrieved
+            // from the default adapter.
+            mDevice = device;
+        } else {
+            // Adapter index in BluetoothDevice is new BluetoothAdapter
+            BluetoothAdapter newAdapter = BluetoothAdapterUtil.getNewAdapter();
+            if (newAdapter != null) {
+                mActiveAdapter = newAdapter;
+                mActiveDevice = device;
+            } else {
+                // Wrong, should not occur!
+                throw new IllegalArgumentException("newAdapter should not be null");
+            }
+            mDevice = isBonded(device) ? device : getRemoteDevice(mLocalAdapter, device);
+        }
+    }
+
+    /**
+     * [Dual Bluetooth] Get BluetoothDevice from adapter
+     */
+    private BluetoothDevice getRemoteDevice(BluetoothAdapter adapter, BluetoothDevice device) {
+        return adapter != null && device != null ?
+                adapter.getRemoteDevice(device.getAddress()) :
+                null;
+    }
+
+    private String getAlias() {
+        String alias = mDevice.getAlias();
+
+       return alias != null ?
+              alias :
+              getCounterpartDevice(mDevice).getAlias();
+   }
+
+    /**
+     * [Dual Bluetooth] Get counterpart BluetoothDevice
+     */
+    private BluetoothDevice getCounterpartDevice(BluetoothDevice device) {
+        return BluetoothAdapterUtil.isDefaultAdapter(device) ?
+                getRemoteDevice(BluetoothAdapterUtil.getNewAdapter(), device) :
+                getRemoteDevice(mLocalAdapter, device);
+    }
+
+    /**
+     * [Dual Bluetooth] Unpair counterpart BluetoothDevice
+     */
+    private void unpairCounterpartDevice(BluetoothDevice device) {
+        if (!BluetoothAdapterUtil.isDualBluetoothSupported()) {
+            return;
+        }
+        final BluetoothDevice dev = getCounterpartDevice(device);
+        if (dev == null) {
+            return;
+        }
+        if (dev.getBondState() != BluetoothDevice.BOND_NONE) {
+            dev.removeBond();
+        }
+    }
+
+    /**
+     * [Dual Bluetooth] Require new BluetoothAdapter or not
+     */
+    private boolean isNewAdapterRequired() {
+        // TODO: Get the flag from Settings
+        return true;
     }
 }

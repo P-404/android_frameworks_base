@@ -19,6 +19,7 @@ package com.android.settingslib.bluetooth;
 import android.bluetooth.BluetoothA2dp;
 import android.bluetooth.BluetoothA2dpSink;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothAdapterUtil;
 import android.bluetooth.BluetoothCsipSetCoordinator;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothHapClient;
@@ -137,7 +138,19 @@ public class LocalBluetoothProfileManager {
      * create profile instance according to bluetooth supported profile list
      */
     synchronized void updateLocalProfiles() {
-        List<Integer> supportedList = BluetoothAdapter.getDefaultAdapter().getSupportedProfiles();
+        updateLocalProfiles(BluetoothAdapter.getDefaultAdapter());
+        updateLocalProfiles(BluetoothAdapterUtil.getNewAdapter());
+        mEventManager.registerProfileIntentReceiver();
+    }
+
+    /**
+     * create profile instance according to bluetooth adapter
+     */
+    synchronized void updateLocalProfiles(BluetoothAdapter adapter) {
+        if (adapter == null) {
+            return;
+        }
+        List<Integer> supportedList = adapter.getSupportedProfiles();
         if (CollectionUtils.isEmpty(supportedList)) {
             if (DEBUG) Log.d(TAG, "supportedList is null");
             return;
