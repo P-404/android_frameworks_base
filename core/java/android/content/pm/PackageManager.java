@@ -5984,6 +5984,34 @@ public abstract class PackageManager {
             @ResolveInfoFlags int flags, @UserIdInt int userId);
 
     /**
+     * Same as {@link #resolveActivityAsUser(Intent, int, int)}, but resolves using the given
+     * {@code resolvedType} instead of the type obtained from the intent.
+     *
+     * @param intent An intent containing all of the desired specification
+     *            (action, data, type, category, and/or component).
+     * @param resolvedType A nullable resolved type for the intent's data.
+     *            Specified explicitly when the data type contained in the
+     *            intent cannot be trusted. If null is provided, the type will
+     *            be obtained from the intent using
+     *            {@link Intent#resolveTypeIfNeeded}.
+     * @param flags Additional option flags to modify the data returned. The
+     *            most important is {@link #MATCH_DEFAULT_ONLY}, to limit the
+     *            resolution to only those activities that support the
+     *            {@link Intent#CATEGORY_DEFAULT}.
+     * @param userId The user id.
+     * @return Returns a ResolveInfo object containing the final activity intent
+     *         that was determined to be the best action, or null if no
+     *         matching activity was found.
+     * @hide
+     */
+    @Nullable
+    public ResolveInfo resolveActivityAsUser(@NonNull Intent intent,
+            @Nullable String resolvedType, @ResolveInfoFlags int flags, @UserIdInt int userId) {
+        throw new UnsupportedOperationException(
+                "resolveActivityAsUser not implemented in subclass");
+    }
+
+    /**
      * Retrieve all activities that can be performed for the given intent.
      *
      * @param intent The desired intent as per resolveActivity().
