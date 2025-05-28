@@ -32,7 +32,7 @@ import android.system.keystore2.KeyEntryResponse;
 import android.system.keystore2.ResponseCode;
 import android.util.Log;
 
-import com.android.internal.util.KeyboxImitationHooks;
+import com.android.internal.util.p404.KeyboxImitationHooks;
 
 import java.util.Calendar;
 
