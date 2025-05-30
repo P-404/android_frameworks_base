@@ -318,7 +318,7 @@ public class NotificationShadeWindowControllerImpl implements NotificationShadeW
 
         if (QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
             mLpChanged.flags &= ~LayoutParams.FLAG_SHOW_WALLPAPER;
-	}
+        }
 
         if (state.dozing) {
             mLpChanged.privateFlags |= LayoutParams.SYSTEM_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS;
