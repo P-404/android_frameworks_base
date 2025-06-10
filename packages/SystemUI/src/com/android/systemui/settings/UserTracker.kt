@@ -52,7 +52,9 @@ interface UserTracker : UserContentResolverProvider, UserContextProvider {
     /** Is the system in the process of switching users? */
     val isUserSwitching: Boolean
 
-    /** Add a [Callback] to be notified of chances, on a particular [Executor] */
+    /**
+     * Add a [Callback] to be notified of chances, on a particular [Executor]
+     */
     fun addCallback(callback: Callback, executor: Executor)
 
     /** Remove a [Callback] previously added. */
