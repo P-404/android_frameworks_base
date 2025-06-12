@@ -88,6 +88,9 @@ class ConversationCoordinator @Inject constructor(
     val priorityPeopleSectioner =
             object : NotifSectioner("Priority People", BUCKET_PRIORITY_PEOPLE) {
                 override fun isInSection(entry: PipelineEntry): Boolean {
+                    if (BundleUtil.isClassified(entry)) {
+                        return false
+                    }
                     return getPeopleType(entry) == TYPE_IMPORTANT_PERSON
                 }
             }
@@ -95,9 +98,12 @@ class ConversationCoordinator @Inject constructor(
     // TODO(b/330193582): Rename to just "People"
     val peopleAlertingSectioner = object : NotifSectioner("People(alerting)", BUCKET_PEOPLE) {
         override fun isInSection(entry: PipelineEntry): Boolean  {
+            if (BundleUtil.isClassified(entry)) {
+                return false
+            }
             if (SortBySectionTimeFlag.isEnabled) {
-                return highPriorityProvider.isHighPriorityConversation(entry)
-                        || isConversation(entry)
+                return (highPriorityProvider.isHighPriorityConversation(entry)
+                        || isConversation(entry))
             } else {
                 return highPriorityProvider.isHighPriorityConversation(entry)
             }
@@ -111,10 +117,13 @@ class ConversationCoordinator @Inject constructor(
     }
 
     val peopleSilentSectioner = object : NotifSectioner("People(silent)", BUCKET_PEOPLE) {
-        // Because the peopleAlertingSectioner is above this one, it will claim all conversations that are alerting.
-        // All remaining conversations must be silent.
+        // Because the peopleAlertingSectioner is above this one, it will claim all conversations
+        // that are alerting. All remaining conversations must be silent.
         override fun isInSection(entry: PipelineEntry): Boolean {
             SortBySectionTimeFlag.assertInLegacyMode()
+            if (BundleUtil.isClassified(entry)) {
+                return false
+            }
             return isConversation(entry)
         }
 
