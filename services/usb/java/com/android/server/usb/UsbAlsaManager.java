@@ -176,10 +176,7 @@ public final class UsbAlsaManager {
             Slog.d(TAG, "selectAlsaDevice() " + alsaDevice);
         }
 
-        if ("true".equals(SystemProperties.get("vendor.audio.gaming.enabled", "false"))) {
-            mIsSingleMode = false;
-        }
-
+        Slog.e(TAG, " mIsSingleMode: " + mIsSingleMode);
         // FIXME Does not yet handle the case where the setting is changed
         // after device connection.  Ideally we should handle the settings change
         // in SettingsObserver. Here we should log that a USB device is connected
@@ -328,6 +325,12 @@ public final class UsbAlsaManager {
         if (DEBUG) {
             Slog.d(TAG, "hasInput: " + hasInput + " hasOutput:" + hasOutput);
         }
+
+        if ("true".equals(SystemProperties.get("vendor.audio.gaming.enabled", "false"))) {
+            Slog.e(TAG, "vendor.audio.gaming.enabled = true, enabling MULTI_MODE_USB" );
+            mIsSingleMode = false;
+        }
+
         if (hasInput || hasOutput) {
             boolean isInputHeadset = parser.isInputHeadset();
             boolean isOutputHeadset = parser.isOutputHeadset();
@@ -344,10 +347,10 @@ public final class UsbAlsaManager {
                                       isInputHeadset, isOutputHeadset, isDock);
             alsaDevice.setDeviceNameAndDescription(
                     usbDevice.getProductName(), cardRec.getCardDescription());
-            if (mIsSingleMode) {
-                deselectCurrentDevice(alsaDevice.getInputDeviceType());
-                deselectCurrentDevice(alsaDevice.getOutputDeviceType());
+            if (!mIsSingleMode) {
+                Slog.e(TAG, " usbDeviceAdded, MULTI_MODE_USB enabled ");
             } else {
+                Slog.e(TAG, " usbDeviceAdded: SINGLE_MODE USB enabled, first devicee is selected device ");
                 // At single mode, the first device is the selected device.
                 if (!mAlsaDevices.isEmpty()) {
                     deselectAlsaDevice(mAlsaDevices.get(0));
