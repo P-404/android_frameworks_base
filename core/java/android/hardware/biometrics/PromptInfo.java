@@ -160,6 +160,8 @@ public class PromptInfo implements Parcelable {
             return true;
         } else if (mRealCallerForConfirmDeviceCredentialActivity != null) {
             return true;
+        } else if (mClassNameIfItIsConfirmDeviceCredentialActivity != null) {
+            return true;
         }
         return false;
     }
