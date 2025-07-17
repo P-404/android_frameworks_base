@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package android.hardware.biometrics;
+package com.android.internal.widget.remotecompose.core.operations;
 
-// @hide
-parcelable BiometricEnrollmentStatus;
+/** Tagging interface to operations providing data within a component */
+public interface ComponentData {}
