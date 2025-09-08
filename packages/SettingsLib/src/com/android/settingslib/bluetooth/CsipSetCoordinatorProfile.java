@@ -21,6 +21,7 @@ import static android.bluetooth.BluetoothProfile.CONNECTION_POLICY_ALLOWED;
 import static android.bluetooth.BluetoothProfile.CONNECTION_POLICY_FORBIDDEN;
 
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothAdapterUtil;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothCsipSetCoordinator;
 import android.bluetooth.BluetoothDevice;
@@ -102,7 +103,7 @@ public class CsipSetCoordinatorProfile implements LocalBluetoothProfile {
         mDeviceManager = deviceManager;
         mProfileManager = profileManager;
 
-        BluetoothAdapter.getDefaultAdapter().getProfileProxy(context,
+        BluetoothAdapterUtil.getAdapter().getProfileProxy(context,
                 new CoordinatedSetServiceListener(), BluetoothProfile.CSIP_SET_COORDINATOR);
     }
 
@@ -240,7 +241,7 @@ public class CsipSetCoordinatorProfile implements LocalBluetoothProfile {
         }
         if (mService != null) {
             try {
-                BluetoothAdapter.getDefaultAdapter().closeProfileProxy(
+                BluetoothAdapterUtil.getAdapter().closeProfileProxy(
                         BluetoothProfile.CSIP_SET_COORDINATOR, mService);
                 mService = null;
             } catch (Throwable t) {
