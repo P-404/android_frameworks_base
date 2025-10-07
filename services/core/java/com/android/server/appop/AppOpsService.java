@@ -1265,6 +1265,9 @@ public class AppOpsService extends IAppOpsService.Stub {
             // Remove what may have been added during persistence parsing
             for (int uidIdx = mUidStates.size() - 1; uidIdx >= 0; uidIdx--) {
                 int uid = mUidStates.keyAt(uidIdx);
+                if (Process.isSdkSandboxUid(uid)) {
+                 continue;
+                }
                 if (knownUids.get(uid, false)) {
                     int appId = UserHandle.getAppId(uid);
                     if (appId >= Process.FIRST_APPLICATION_UID
