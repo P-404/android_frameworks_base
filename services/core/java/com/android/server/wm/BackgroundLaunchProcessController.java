@@ -21,7 +21,7 @@ import static com.android.server.wm.ActivityTaskManagerDebugConfig.TAG_ATM;
 import static com.android.server.wm.ActivityTaskManagerDebugConfig.TAG_WITH_CLASS_NAME;
 import static com.android.server.wm.ActivityTaskManagerService.ACTIVITY_BG_START_GRACE_PERIOD_MS;
 import static com.android.server.wm.ActivityTaskManagerService.APP_SWITCH_ALLOW;
-import static com.android.server.wm.ActivityTaskManagerService.APP_SWITCH_FG_ONLY;
+import static com.android.server.wm.ActivityTaskManagerService.APP_SWITCH_DISALLOW;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -75,7 +75,8 @@ class BackgroundLaunchProcessController {
 
     boolean areBackgroundActivityStartsAllowed(int pid, int uid, String packageName,
             int appSwitchState, boolean isCheckingForFgsStart,
-            boolean hasActivityInVisibleTask, boolean hasBackgroundActivityStartPrivileges,
+            boolean hasActivityInVisibleTask, boolean inPinnedWindow,
+            boolean hasBackgroundActivityStartPrivileges,
             long lastStopAppSwitchesTime, long lastActivityLaunchTime,
             long lastActivityFinishTime) {
         // If app switching is not allowed, we ignore all the start activity grace period
@@ -114,9 +115,10 @@ class BackgroundLaunchProcessController {
             }
             return true;
         }
-        // Allow if the caller has an activity in any foreground task.
-        if (hasActivityInVisibleTask
-                && (appSwitchState == APP_SWITCH_ALLOW || appSwitchState == APP_SWITCH_FG_ONLY)) {
+        // Allow if the caller has an activity in any foreground task, unless it's a pinned window
+        // and not a foreground service start.
+        if ((isCheckingForFgsStart || !inPinnedWindow)
+                && hasActivityInVisibleTask && appSwitchState != APP_SWITCH_DISALLOW) {
             if (DEBUG_ACTIVITY_STARTS) {
                 Slog.d(TAG, "[Process(" + pid
                         + ")] Activity start allowed: process has activity in foreground task");
