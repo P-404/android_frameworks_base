@@ -12,6 +12,11 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ *
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
 package com.android.settingslib.bluetooth;
@@ -37,7 +42,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
 
+import com.android.settingslib.R;
+
 /** VolumeControlProfile handles Bluetooth Volume Control Controller role */
+
 public class VolumeControlProfile implements LocalBluetoothProfile {
     private static final String TAG = "VolumeControlProfile";
     private static boolean DEBUG = true;
@@ -304,7 +312,7 @@ public class VolumeControlProfile implements LocalBluetoothProfile {
 
     @Override
     public int getNameResource(BluetoothDevice device) {
-        return 0; // VCP profile not displayed in UI
+        return R.string.summary_empty; // VCP profile not displayed in UI
     }
 
     @Override
