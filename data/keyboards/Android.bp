@@ -49,5 +49,5 @@ prebuilt_usr_idc {
     srcs: [
         "*.idc",
     ],
-    no_full_install: true,
+    vendor: true,
 }
