@@ -7556,8 +7556,9 @@ public class AudioService extends IAudioService.Stub
             if (streamState.hasValidSettingsName()) {
                 System.putIntForUser(mContentResolver,
                         streamState.getSettingNameForDevice(device),
-                        (streamState.getIndex(device) + 5)/ 10,
-                        UserHandle.USER_CURRENT);
+                        (streamState.getIndex(device) + 5) / 10,
+                        (streamState.mStreamType == AudioSystem.STREAM_MUSIC)?
+                            UserHandle.USER_SYSTEM : UserHandle.USER_CURRENT);
             }
         }
 
