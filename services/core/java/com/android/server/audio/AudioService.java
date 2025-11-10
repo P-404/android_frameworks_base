@@ -9197,7 +9197,9 @@ public class AudioService extends IAudioService.Stub
                 mSettings.putSystemIntForUser(mContentResolver,
                         streamState.getSettingNameForDevice(device),
                         (streamState.getIndex(device) + 5) / 10,
-                        UserHandle.USER_CURRENT);
+                        (streamState.mStreamType == AudioSystem.STREAM_MUSIC)?
+                            UserHandle.USER_SYSTEM : UserHandle.USER_CURRENT);
+
             }
         }
 
