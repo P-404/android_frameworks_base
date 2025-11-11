@@ -12,6 +12,11 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ *
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
 package com.android.settingslib.bluetooth;
@@ -379,7 +384,7 @@ public class BluetoothEventManager {
                 cachedDevice = mDeviceManager.addDevice(device);
                 Log.d(TAG, "DeviceFoundHandler created new CachedBluetoothDevice "
                         + cachedDevice.getDevice().getAnonymizedAddress());
-            } else if (cachedDevice.getBondState() == BluetoothDevice.BOND_BONDED
+            } else if (cachedDevice.isBonded()
                     && !cachedDevice.getDevice().isConnected()) {
                 // Dispatch device add callback to show bonded but
                 // not connected devices in discovery mode
@@ -499,7 +504,7 @@ public class BluetoothEventManager {
         public void onReceive(Context context, Intent intent, BluetoothDevice device) {
             CachedBluetoothDevice cachedDevice = mDeviceManager.findDevice(device);
             if (cachedDevice != null) {
-                cachedDevice.refresh();
+                cachedDevice.refreshBluetoothClass();
             }
         }
     }
