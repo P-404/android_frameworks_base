@@ -32,6 +32,7 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.bluetooth.BluetoothA2dp;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothAdapterUtil;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothCodecConfig;
 import android.bluetooth.BluetoothCodecStatus;
@@ -238,7 +239,7 @@ public class BtHelper {
                 AudioManager.SCO_AUDIO_STATE_DISCONNECTED);
         sendStickyBroadcastToAll(newIntent);
 
-        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        BluetoothAdapter adapter = BluetoothAdapterUtil.getAdapter();
         if (adapter != null) {
             adapter.getProfileProxy(mDeviceBroker.getContext(),
                     mBluetoothProfileServiceListener, BluetoothProfile.A2DP);
@@ -718,7 +719,7 @@ public class BtHelper {
         }
 
         // this part is only for A2DP, LE Audio unicast and Hearing aid
-        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        BluetoothAdapter adapter = BluetoothAdapterUtil.getAdapter();
         if (adapter == null) {
             Log.e(TAG, "onBtProfileConnected: Null BluetoothAdapter when connecting profile: "
                     + BluetoothProfile.getProfileName(profile));
@@ -811,7 +812,7 @@ public class BtHelper {
         // Discard timeout message
         mDeviceBroker.handleCancelFailureToConnectToBtHeadsetService();
         mBluetoothHeadset = headset;
-        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        BluetoothAdapter adapter = BluetoothAdapterUtil.getAdapter();
         if (adapter != null) {
             List<BluetoothDevice> activeDevices =
                     adapter.getActiveDevices(BluetoothProfile.HEADSET);
@@ -1223,7 +1224,7 @@ public class BtHelper {
 
     private boolean getBluetoothHeadset() {
         boolean result = false;
-        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        BluetoothAdapter adapter = BluetoothAdapterUtil.getAdapter();
         if (adapter != null) {
             result = adapter.getProfileProxy(mDeviceBroker.getContext(),
                     mBluetoothProfileServiceListener, BluetoothProfile.HEADSET);
@@ -1257,7 +1258,7 @@ public class BtHelper {
     /*package*/ synchronized List<Pair<String, String>> getLeAudioGroupAddresses(
                 int groupId, int profile) {
         List<Pair<String, String>> addresses = new ArrayList<>();
-        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        BluetoothAdapter adapter = BluetoothAdapterUtil.getAdapter();
         if (adapter == null || mLeAudio == null) {
             return addresses;
         }
@@ -1339,13 +1340,13 @@ public class BtHelper {
     }
 
     /*package */ static Bundle getPreferredAudioProfiles(String address) {
-        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        BluetoothAdapter adapter = BluetoothAdapterUtil.getAdapter();
         return adapter.getPreferredAudioProfiles(adapter.getRemoteDevice(address));
     }
 
     @Nullable
     /*package */ static BluetoothDevice getBluetoothDevice(String address) {
-        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        BluetoothAdapter adapter = BluetoothAdapterUtil.getAdapter();
         if (adapter == null || !BluetoothAdapter.checkBluetoothAddress(address)) {
             return null;
         }
@@ -1409,7 +1410,7 @@ public class BtHelper {
      * have been applied.
      */
     public static void onNotifyPreferredAudioProfileApplied(BluetoothDevice btDevice) {
-        BluetoothAdapter.getDefaultAdapter().notifyActiveDeviceChangeApplied(btDevice);
+        BluetoothAdapterUtil.getAdapter().notifyActiveDeviceChangeApplied(btDevice);
     }
 
     /**
