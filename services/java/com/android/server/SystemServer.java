@@ -333,6 +333,8 @@ import java.util.TreeSet;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 
+import com.android.qcomfeatureconfig.QcomLowRamConfig;
+
 /**
  * Entry point to {@code system_server}.
  */
@@ -1570,6 +1572,9 @@ public final class SystemServer implements Dumpable {
 // QTI_BEGIN: 2018-02-17: Wigig: frameworks/base: Add WiGig support
         boolean enableWigig = SystemProperties.getBoolean("persist.vendor.wigig.enable", false);
 // QTI_END: 2018-02-17: Wigig: frameworks/base: Add WiGig support
+        if (QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
+            enableWigig = false;
+        }
 
         boolean isDesktop = context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_PC);
 
@@ -1695,9 +1700,11 @@ public final class SystemServer implements Dumpable {
             }
 
             if (!isTv && !isDesktop) {
-                t.traceBegin("StartVibratorManagerService");
-                mSystemServiceManager.startService(VibratorManagerService.Lifecycle.class);
-                t.traceEnd();
+                if (!QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
+                    t.traceBegin("StartVibratorManagerService");
+                    mSystemServiceManager.startService(VibratorManagerService.Lifecycle.class);
+                    t.traceEnd();
+                }
             }
 
             t.traceBegin("StartDynamicSystemService");
@@ -1775,7 +1782,7 @@ public final class SystemServer implements Dumpable {
                 traceLog.traceEnd();
             }, START_HIDL_SERVICES);
 
-            if (!isWatch && enableVrService) {
+            if (!isWatch && enableVrService && !QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
                 t.traceBegin("StartVrManagerService");
                 mSystemServiceManager.startService(VrManagerService.class);
                 t.traceEnd();
@@ -1811,9 +1818,11 @@ public final class SystemServer implements Dumpable {
             mSystemServiceManager.startService(NetworkWatchlistService.Lifecycle.class);
             t.traceEnd();
 
-            t.traceBegin("PinnerService");
-            mSystemServiceManager.startService(PinnerService.class);
-            t.traceEnd();
+            if (!QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
+                t.traceBegin("PinnerService");
+                mSystemServiceManager.startService(PinnerService.class);
+                t.traceEnd();
+            }
 
 // QTI_BEGIN: 2019-11-13: Core: Add mechanism to improve consistancy of notification
             mSystemServiceManager.startService(ActivityTriggerService.class);
@@ -2032,9 +2041,11 @@ public final class SystemServer implements Dumpable {
                 t.traceEnd();
             }
 
-            t.traceBegin("StartTestHarnessMode");
-            mSystemServiceManager.startService(TestHarnessModeService.class);
-            t.traceEnd();
+            if (!QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
+                t.traceBegin("StartTestHarnessMode");
+                mSystemServiceManager.startService(TestHarnessModeService.class);
+                t.traceEnd();
+            }
 
             if (hasPdb || OemLockService.isHalPresent()) {
                 // Implementation depends on pdb or the OemLock HAL
@@ -2494,7 +2505,7 @@ public final class SystemServer implements Dumpable {
                 t.traceEnd();
             }
 
-            if (!isTv) {
+            if (!isTv && !QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
                 t.traceBegin("StartDockObserver");
                 mSystemServiceManager.startService(DockObserver.class);
                 t.traceEnd();
@@ -2512,7 +2523,7 @@ public final class SystemServer implements Dumpable {
                 t.traceEnd();
             }
 
-            if (!isWatch) {
+            if (!isWatch && !QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
                 t.traceBegin("StartWiredAccessoryManager");
                 try {
                     // Listen for wired headset changes
@@ -2524,7 +2535,7 @@ public final class SystemServer implements Dumpable {
                 t.traceEnd();
             }
 
-            if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_MIDI)) {
+            if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_MIDI) && !QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
                 // Start MIDI Manager service
                 t.traceBegin("StartMidiManager");
                 mSystemServiceManager.startService(MidiService.Lifecycle.class);
@@ -2606,9 +2617,12 @@ public final class SystemServer implements Dumpable {
             // FEATURE_VOICE_RECOGNIZERS feature is set, because it needs to take care
             // of initializing various settings.  It will internally modify its behavior
             // based on that feature.
-            t.traceBegin("StartVoiceRecognitionManager");
-            mSystemServiceManager.startService(VoiceInteractionManagerService.class);
-            t.traceEnd();
+            if(!QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM)
+            {
+                t.traceBegin("StartVoiceRecognitionManager");
+                mSystemServiceManager.startService(VoiceInteractionManagerService.class);
+                t.traceEnd();
+            }
 
             if (GestureLauncherService.isGestureLauncherEnabled(context.getResources())) {
                 t.traceBegin("StartGestureLauncher");
@@ -2687,7 +2701,7 @@ public final class SystemServer implements Dumpable {
                 t.traceEnd();
             }
 
-            if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_PRINTING)) {
+            if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_PRINTING) && !QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
                 t.traceBegin("StartPrintManager");
                 mSystemServiceManager.startService(PrintManagerService.class);
                 t.traceEnd();
@@ -2717,7 +2731,7 @@ public final class SystemServer implements Dumpable {
             mSystemServiceManager.startService(MediaSessionService.class);
             t.traceEnd();
 
-            if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_HDMI_CEC)) {
+            if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_HDMI_CEC) && !QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
                 t.traceBegin("StartHdmiControlService");
                 mSystemServiceManager.startService(HdmiControlService.class);
                 t.traceEnd();
@@ -2777,24 +2791,26 @@ public final class SystemServer implements Dumpable {
             final boolean hasFeatureFingerprint
                     = mPackageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT);
 
-            if (hasFeatureFace) {
-                t.traceBegin("StartFaceSensor");
-                final FaceService faceService =
-                        mSystemServiceManager.startService(FaceService.class);
-                t.traceEnd();
-            }
+            if (!QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
+                if (hasFeatureFace) {
+                    t.traceBegin("StartFaceSensor");
+                    final FaceService faceService =
+                            mSystemServiceManager.startService(FaceService.class);
+                    t.traceEnd();
+                }
 
-            if (hasFeatureIris) {
-                t.traceBegin("StartIrisSensor");
-                mSystemServiceManager.startService(IrisService.class);
-                t.traceEnd();
-            }
+                if (hasFeatureIris) {
+                    t.traceBegin("StartIrisSensor");
+                    mSystemServiceManager.startService(IrisService.class);
+                    t.traceEnd();
+                }
 
-            if (hasFeatureFingerprint) {
-                t.traceBegin("StartFingerprintSensor");
-                final FingerprintService fingerprintService =
-                        mSystemServiceManager.startService(FingerprintService.class);
-                t.traceEnd();
+                if (hasFeatureFingerprint) {
+                    t.traceBegin("StartFingerprintSensor");
+                    final FingerprintService fingerprintService =
+                            mSystemServiceManager.startService(FingerprintService.class);
+                    t.traceEnd();
+                }
             }
 
             // Start this service after all biometric sensor services are started.

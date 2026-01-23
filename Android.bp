@@ -442,6 +442,7 @@ java_defaults {
         "perfetto_trace_javastream_protos_jarjar",
         "libaconfig_java_proto_nano",
         "aconfig_device_paths_java",
+        "qcomFeatureConfigLib",
     ],
 }
 
