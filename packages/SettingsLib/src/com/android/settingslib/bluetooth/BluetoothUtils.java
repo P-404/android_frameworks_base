@@ -9,6 +9,7 @@ import static java.util.stream.Collectors.toSet;
 
 import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothAdapterUtil;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothCsipSetCoordinator;
 import android.bluetooth.BluetoothDevice;
@@ -724,7 +725,7 @@ public class BluetoothUtils {
 
     /** Returns if the device has le audio sharing capability */
     private static boolean isAudioSharingSupported() {
-        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        BluetoothAdapter adapter = BluetoothAdapterUtil.getAdapter();
         try {
             // b/381777424 The APIs have to return ERROR_BLUETOOTH_NOT_ENABLED when BT off based on
             // CDD definition.

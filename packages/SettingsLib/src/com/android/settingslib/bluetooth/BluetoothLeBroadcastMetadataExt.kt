@@ -17,6 +17,7 @@ package com.android.settingslib.bluetooth
 
 import android.annotation.TargetApi
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothAdapterUtil
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothLeAudioCodecConfigMetadata
 import android.bluetooth.BluetoothLeAudioContentMetadata
@@ -262,7 +263,7 @@ object BluetoothLeBroadcastMetadataExt {
                 "audioConfigQualityStandard=$audioConfigQualityStandard, " +
                 "audioConfigQualityHigh=$audioConfigQualityHigh")
 
-        val adapter = BluetoothAdapter.getDefaultAdapter()
+        val adapter = BluetoothAdapterUtil.getAdapter()
         // Check parsed elements data
         require(broadcastName != null) {
             "broadcastName($broadcastName) must present in QR code string"

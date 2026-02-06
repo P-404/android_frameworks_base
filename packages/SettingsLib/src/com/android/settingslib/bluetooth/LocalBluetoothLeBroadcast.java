@@ -27,6 +27,7 @@ import static com.android.settingslib.bluetooth.LocalBluetoothLeBroadcastAssista
 import android.annotation.CallbackExecutor;
 import android.annotation.IntDef;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothAdapterUtil;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothLeAudioContentMetadata;
@@ -483,9 +484,9 @@ public class LocalBluetoothLeBroadcast implements LocalBluetoothProfile {
         updateBroadcastInfoFromContentProvider();
 
         // Before registering callback, the constructor should finish creating the all of variables.
-        BluetoothAdapter.getDefaultAdapter()
+        BluetoothAdapterUtil.getAdapter()
                 .getProfileProxy(context, mServiceListener, BluetoothProfile.LE_AUDIO_BROADCAST);
-        BluetoothAdapter.getDefaultAdapter()
+        BluetoothAdapterUtil.getAdapter()
                 .getProfileProxy(
                         context, mServiceListener, BluetoothProfile.LE_AUDIO_BROADCAST_ASSISTANT);
         mIsWorkProfile = isWorkProfile(mContext);
@@ -1112,7 +1113,7 @@ public class LocalBluetoothLeBroadcast implements LocalBluetoothProfile {
         }
         if (mServiceBroadcast != null) {
             try {
-                BluetoothAdapter.getDefaultAdapter()
+                BluetoothAdapterUtil.getAdapter()
                         .closeProfileProxy(BluetoothProfile.LE_AUDIO_BROADCAST, mServiceBroadcast);
                 mServiceBroadcast = null;
             } catch (Throwable t) {
@@ -1124,7 +1125,7 @@ public class LocalBluetoothLeBroadcast implements LocalBluetoothProfile {
     private String getDefaultValueOfBroadcastName() {
         // set the default value;
         int postfix = ThreadLocalRandom.current().nextInt(DEFAULT_CODE_MIN, DEFAULT_CODE_MAX);
-        String name = BluetoothAdapter.getDefaultAdapter().getName();
+        String name = BluetoothAdapterUtil.getAdapter().getName();
         if (name == null || name.isEmpty()) {
             name = DEFAULT_BROADCAST_NAME_PREFIX;
         }
