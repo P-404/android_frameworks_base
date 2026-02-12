@@ -1471,7 +1471,7 @@ public class KeyguardViewMediatorTest extends SysuiTestCase {
         // Setup keyguard
         mViewMediator.onSystemReady();
         processAllMessagesAndBgExecutorMessages();
-        mViewMediator.setShowingLocked(true, "");
+        mViewMediator.setShowingLocked(true);
 
         // This will create a SHOW message, followed by a request to start the exit animation
         mViewMediator.showDismissibleKeyguard();
