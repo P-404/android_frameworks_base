@@ -13,6 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+/*
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ */
 package com.android.server.audio;
 
 import static android.media.audio.Flags.scoManagedByAudio;
@@ -2038,6 +2043,14 @@ public class AudioDeviceBroker {
                                         "MSG_L_SET_BT_ACTIVE_DEVICE");
                         synchronized (mSetModeLock) {
                             synchronized (mDeviceStateLock) {
+                                if (btInfo.mState == BluetoothProfile.STATE_CONNECTED &&
+                                    ((btInfo.mProfile == BluetoothProfile.LE_AUDIO) ||
+                                    (btInfo.mProfile == BluetoothProfile.LE_AUDIO_BROADCAST)) &&
+                                    (mAudioService.getBluetoothContextualVolumeStream()
+                                         == AudioSystem.STREAM_MUSIC)) {
+                                        Log.d(TAG, "setMusicMute for unmuting the music path");
+                                        mAudioService.setMusicMute(false);
+                                }
                                 mDeviceInventory.onSetBtActiveDevice(btInfo, codecAndChanged.first,
                                         (btInfo.mProfile != BluetoothProfile.LE_AUDIO
                                                 || btInfo.mIsLeOutput)
