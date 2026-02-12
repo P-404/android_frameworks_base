@@ -1560,6 +1560,7 @@ public final class SystemServer implements Dumpable {
         Object wigigP2pService = null;
         Object wigigService = null;
 // QTI_END: 2018-02-17: Wigig: frameworks/base: Add WiGig support
+        Object qrsService = null;
 
         boolean disableSystemTextClassifier = SystemProperties.getBoolean(
                 "config.disable_systemtextclassifier", false);
@@ -1809,6 +1810,21 @@ public final class SystemServer implements Dumpable {
                     BLUETOOTH_APEX_SERVICE_JAR_PATH);
                 t.traceEnd();
             }
+
+            t.traceBegin("StartQRSService");
+            try {
+                String myClassPath = "/system_ext/framework/qrs_service.jar";
+                PathClassLoader myClassLoader = new PathClassLoader(myClassPath, getClass().getClassLoader());
+                Class MyQrsService = myClassLoader.loadClass("com.qti.qrs.QRSService");
+                Constructor<Class> ctor = MyQrsService.getConstructor(Context.class);
+                qrsService = ctor.newInstance(context);
+                ServiceManager.addService("qrs", (IBinder) qrsService);
+                Slog.i(TAG, "Successfully loaded QRSservice");
+            } catch (Exception ex) {
+                Slog.e(TAG, "Exception qrsservice ", ex);
+
+            }
+            t.traceEnd();
 
             t.traceBegin("IpConnectivityMetrics");
             mSystemServiceManager.startService(IpConnectivityMetrics.class);
