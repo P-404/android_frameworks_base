@@ -1993,6 +1993,7 @@ class UserController implements Handler.Callback {
             boolean userSwitchUiEnabled;
             synchronized (mLock) {
                 mCurrentUserId = userId;
+                ActivityManager.invalidateGetCurrentUserIdCache();
                 userSwitchUiEnabled = mUserSwitchUiEnabled;
             }
             mInjector.updateUserConfiguration();
