@@ -26,6 +26,7 @@ import static android.app.ApplicationExitInfo.subreasonToString;
 import static android.app.privatecompute.flags.Flags.enablePccFrameworkSupport;
 import static android.content.pm.Flags.appCompatOption16kb;
 import static android.content.pm.PackageManager.MATCH_DIRECT_BOOT_AUTO;
+import static android.content.res.Flags.updateAmsServiceAppinfo;
 import static android.net.NetworkPolicyManager.isProcStateAllowedWhileIdleOrPowerSaveMode;
 import static android.net.NetworkPolicyManager.isProcStateAllowedWhileOnRestrictBackground;
 import static android.os.MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT;
@@ -171,6 +172,7 @@ import com.android.server.AppStateTracker;
 import com.android.server.LocalServices;
 import com.android.server.ServiceThread;
 import com.android.server.StorageManagerInternal;
+import com.android.server.privatecompute.PccSandboxManagerInternal;
 import com.android.server.SystemConfig;
 import com.android.server.Watchdog;
 import com.android.server.am.psc.ActiveUidsInternal;
@@ -824,6 +826,18 @@ public final class ProcessList extends ProcessListInternal
      * A runner to handle the imperceptible killings.
      */
     ImperceptibleKillRunner mImperceptibleKillRunner;
+
+    private PccSandboxManagerInternal mPccSandboxManagerInternal;
+
+    private PccSandboxManagerInternal getPccSandboxManagerInternal() {
+        synchronized (mService) {
+            if (mPccSandboxManagerInternal == null && enablePccFrameworkSupport()) {
+                mPccSandboxManagerInternal = LocalServices.getService(
+                        PccSandboxManagerInternal.class);
+            }
+            return mPccSandboxManagerInternal;
+        }
+    }
 
     ////////////////////  END FIELDS  ////////////////////
 
@@ -2113,8 +2127,8 @@ public final class ProcessList extends ProcessListInternal
         app.setPendingStart(true);
         app.setRemoved(false);
         synchronized (mProcLock) {
-            app.setKilledByAm(false);
-            app.setKilled(false);
+            mService.mProcessStateController.setKilledByAm(app, false);
+            mService.mProcessStateController.setKilled(app, false);
         }
         if (app.getStartSeq() != 0) {
             Slog.wtf(TAG, "startProcessLocked processName:" + app.processName
@@ -2424,6 +2438,9 @@ public final class ProcessList extends ProcessListInternal
             String[] packages, int uid, boolean areAllowlistedPackages) {
         Map<String, Pair<String, Long>> result = new ArrayMap<>(packages.length);
         int userId = UserHandle.getUserId(uid);
+        final boolean isPcc = enablePccFrameworkSupport()
+                && Process.isPrivateComputeCoreUid(uid)
+                && !areAllowlistedPackages;
         for (String packageName : packages) {
             final PackageStateInternal packageState = pmInt.getPackageStateInternal(packageName);
             if (packageState == null) {
@@ -2431,28 +2448,20 @@ public final class ProcessList extends ProcessListInternal
                 continue;
             }
             String volumeUuid = packageState.getVolumeUuid();
-            long inode = packageState.getUserStateOrDefault(userId).getCeDataInode();
+            final long inode;
+            final String keyName;
+            if (isPcc) {
+                inode = packageState.getUserStateOrDefault(userId).getPccCeDataInode();
+                keyName = packageName + Environment.PCC_DATA_DIRECTORY_SUFFIX;
+            } else {
+                inode = packageState.getUserStateOrDefault(userId).getCeDataInode();
+                keyName = packageName;
+            }
             if (inode <= 0) {
-                Slog.w(TAG, packageName + " inode == 0 or app uninstalled with keep-data");
+                Slog.w(TAG, keyName + " inode == 0 or app uninstalled with keep-data");
                 return null;
             }
-
-            final long finalInode;
-            final String finalPackageName;
-            // Currently, we do not anticipate PCC apps needing to start before device unlock so
-            // it's safe to pass 0 as the inode value.
-            // Also, the allowlisted apps themselves don't have PCC components so we should not add
-            // the PCC suffix to them.
-            if (enablePccFrameworkSupport()
-                    && Process.isPrivateComputeCoreUid(uid)
-                    && !areAllowlistedPackages) {
-                finalInode = 0L;
-                finalPackageName = packageName + Environment.PCC_DATA_DIRECTORY_SUFFIX;
-            } else {
-                finalInode = inode;
-                finalPackageName = packageName;
-            }
-            result.put(finalPackageName, Pair.create(volumeUuid, finalInode));
+            result.put(keyName, Pair.create(volumeUuid, inode));
         }
 
         return result;
@@ -2587,12 +2596,12 @@ public final class ProcessList extends ProcessListInternal
             if (ast != null) {
                 final boolean inBgRestricted = ast.isAppBackgroundRestricted(
                         app.info.uid, app.info.packageName);
-                if (inBgRestricted) {
-                    synchronized (mService) {
+                synchronized (mService) {
+                    if (inBgRestricted) {
                         mAppsInBackgroundRestricted.add(app);
                     }
+                    mService.mProcessStateController.setBackgroundRestricted(app, inBgRestricted);
                 }
-                app.setBackgroundRestricted(inBgRestricted);
             }
 
             final Process.ProcessStartResult startResult;
@@ -2717,6 +2726,21 @@ public final class ProcessList extends ProcessListInternal
         final long startTimeNs = SystemClock.elapsedRealtimeNanos();
         ProcessRecord app;
         final int uid = hostingRecord.isPcc() ? info.pccUid : info.uid;
+        if (enablePccFrameworkSupport() && Process.isPrivateComputeCoreUid(uid)) {
+            PccSandboxManagerInternal pccSandboxManager = getPccSandboxManagerInternal();
+            if (pccSandboxManager == null) {
+                Slog.wtf(TAG, "PccSandboxManagerInternal is null but PCC framework support"
+                        + " is enabled");
+                return null;
+            }
+            if (!pccSandboxManager.isPccAllowedPackage(info.packageName,
+                    UserHandle.getUserId(uid))) {
+                Slog.w(TAG, "Denying process start for " + info.packageName
+                        + " with PCC UID " + uid + " as it is not an allowed package");
+                return null;
+            }
+        }
+
         if (!isolated) {
             app = getProcessRecordLocked(processName, uid);
             checkSlow(startTime, "startProcess: after getProcessRecord");
@@ -2820,7 +2844,7 @@ public final class ProcessList extends ProcessListInternal
                 return null;
             }
             app.mErrorState.setCrashHandler(crashHandler);
-            app.setIsolatedEntryPoint(entryPoint);
+            mService.mProcessStateController.setIsolatedEntryPoint(app, entryPoint);
             app.setIsolatedEntryPointArgs(entryPointArgs);
             if (predecessor != null) {
                 app.mPredecessor = predecessor;
@@ -3353,8 +3377,8 @@ public final class ProcessList extends ProcessListInternal
                 if (Arrays.binarySearch(mService.mDeviceIdleTempAllowlist,
                             UserHandle.getAppId(proc.uid)) >= 0
                         || mService.mPendingTempAllowlist.indexOfKey(proc.uid) >= 0) {
-                    uidRec.setCurAllowListed(true);
-                    uidRec.setSetAllowListed(true);
+                    mService.mProcessStateController.setUidCurAllowListed(uidRec, true);
+                    mService.mProcessStateController.setUidSetAllowListed(uidRec, true);
                 }
                 uidRec.updateHasInternetPermission();
                 mActiveUids.put(proc.uid, uidRec);
@@ -3367,7 +3391,7 @@ public final class ProcessList extends ProcessListInternal
             uidRec.addProcess(proc);
 
             // Reset render thread tid if it was already set, so new process can set it again.
-            proc.setRenderThreadTid(0);
+            mService.mProcessStateController.setRenderThreadTid(proc, 0);
             mProcessNames.put(proc.processName, proc.uid, proc);
         }
         if (proc.isolated) {
@@ -3766,7 +3790,7 @@ public final class ProcessList extends ProcessListInternal
     @GuardedBy({"mService", "mProcLock"})
     private int offerLruProcessInternalLSP(ProcessRecord app, long now, String what, Object obj,
             ProcessRecord srcApp) {
-        app.setLastActivityTime(now);
+        mService.mProcessStateController.setLastActivityTime(app, now);
 
         if (app.hasActivitiesOrRecentTasks()) {
             // Don't want to touch dependent processes that are hosting activities.
@@ -4066,7 +4090,7 @@ public final class ProcessList extends ProcessListInternal
         incrementLruSeq();
         final long now = SystemClock.uptimeMillis();
         final ProcessServiceRecord psr = app.mServices;
-        app.setLastActivityTime(now);
+        mService.mProcessStateController.setLastActivityTime(app, now);
 
         // First a quick reject: if the app is already at the position we will
         // put it, then there is nothing to do.
@@ -5348,6 +5372,19 @@ public final class ProcessList extends ProcessListInternal
                                 PlatformCompatCache.getInstance()
                                         .onApplicationInfoChanged(ai);
                             }
+                            // Service fields rarely matter, but if we're restarting an app's
+                            // service when it has no running activities, we're using these cached
+                            // ones, and they have to be up to date.
+                            if (updateAmsServiceAppinfo()) {
+                                for (int j = app.mServices.numberOfRunningServices() - 1; j >= 0;
+                                        j--) {
+                                    final ServiceRecord sr = app.mServices.getRunningServiceAt(j);
+                                    if (ai.packageName.equals(sr.appInfo.packageName)) {
+                                        sr.appInfo = ai;
+                                        sr.serviceInfo.applicationInfo = ai;
+                                    }
+                                }
+                            }
                             app.getThread().scheduleApplicationInfoChanged(ai);
                             targetProcesses.add(app.getWindowProcessController());
                         }
@@ -5671,7 +5708,7 @@ public final class ProcessList extends ProcessListInternal
             final long nowElapsed = SystemClock.elapsedRealtime();
             uidRec.forEachProcess(app -> {
                 if (TextUtils.equals(app.info.packageName, packageName)) {
-                    app.setBackgroundRestricted(restricted);
+                    app.mService.mProcessStateController.setBackgroundRestricted(app, restricted);
                     if (restricted) {
                         mAppsInBackgroundRestricted.add(app);
                         final long future = killAppIfBgRestrictedAndCachedIdleLocked(

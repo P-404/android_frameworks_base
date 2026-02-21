@@ -28,6 +28,7 @@ import static android.app.AppOpsManager.MODE_ALLOWED;
 import static android.app.AppOpsManager.MODE_DEFAULT;
 import static android.app.AppOpsManager.OP_POST_PROMOTED_NOTIFICATIONS;
 import static android.app.AppOpsManager.OP_RECEIVE_SENSITIVE_NOTIFICATIONS;
+import static android.app.Flags.nmContextualDisplayLaunch;
 import static android.app.Flags.nmRemoveMustHaveFlags;
 import static android.app.Notification.BubbleMetadata.FLAG_SUPPRESS_NOTIFICATION;
 import static android.app.Notification.EXTRA_APP_SUMMARIZATION;
@@ -51,6 +52,9 @@ import static android.app.Notification.FLAG_ONGOING_EVENT;
 import static android.app.Notification.FLAG_ONLY_ALERT_ONCE;
 import static android.app.Notification.FLAG_PROMOTED_ONGOING;
 import static android.app.Notification.FLAG_USER_INITIATED_JOB;
+import static android.app.NotificationLoggingConstants.DATA_TYPE_NLS_RESTRICTED;
+import static android.app.NotificationLoggingConstants.DATA_TYPE_ZEN_CONFIG;
+import static android.app.NotificationLoggingConstants.ERROR_XML_PARSING;
 import static android.app.NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED;
 import static android.app.NotificationManager.ACTION_AUTOMATIC_ZEN_RULE_STATUS_CHANGED;
 import static android.app.NotificationManager.ACTION_CONSOLIDATED_NOTIFICATION_POLICY_CHANGED;
@@ -62,6 +66,7 @@ import static android.app.NotificationManager.ACTION_NOTIFICATION_CHANNEL_GROUP_
 import static android.app.NotificationManager.ACTION_NOTIFICATION_LISTENER_ENABLED_CHANGED;
 import static android.app.NotificationManager.ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED;
 import static android.app.NotificationManager.ACTION_NOTIFICATION_POLICY_CHANGED;
+import static android.app.NotificationManager.ALLOWED_NAS_ADJUSTMENT_KEYS_CHANGED;
 import static android.app.NotificationManager.BUBBLE_PREFERENCE_ALL;
 import static android.app.NotificationManager.DYNAMIC_BUNDLE_MODIFICATION_TYPE_ADDED;
 import static android.app.NotificationManager.DYNAMIC_BUNDLE_MODIFICATION_TYPE_REMOVED;
@@ -86,12 +91,10 @@ import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_PEEK;
 import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_SCREEN_OFF;
 import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_SCREEN_ON;
 import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_STATUS_BAR;
+import static android.app.NotificationManager.SUPPORTED_NAS_ADJUSTMENT_KEYS_CHANGED;
 import static android.app.NotificationManager.zenModeFromInterruptionFilter;
 import static android.app.StatusBarManager.ACTION_KEYGUARD_PRIVATE_NOTIFICATIONS_CHANGED;
 import static android.app.StatusBarManager.EXTRA_KM_PRIVATE_NOTIFS_ALLOWED;
-import static android.app.backup.NotificationLoggingConstants.DATA_TYPE_NLS_RESTRICTED;
-import static android.app.backup.NotificationLoggingConstants.DATA_TYPE_ZEN_CONFIG;
-import static android.app.backup.NotificationLoggingConstants.ERROR_XML_PARSING;
 import static android.content.Context.BIND_ALLOW_FREEZE;
 import static android.content.Context.BIND_ALLOW_WHITELIST_MANAGEMENT;
 import static android.content.Context.BIND_AUTO_CREATE;
@@ -116,8 +119,10 @@ import static android.os.UserHandle.USER_ALL;
 import static android.os.UserHandle.USER_NULL;
 import static android.os.UserHandle.USER_SYSTEM;
 import static android.os.UserHandle.getUserHandleForUid;
+import static android.provider.DeviceConfig.NAMESPACE_SYSTEMUI;
+import static android.provider.DeviceConfig.Properties;
 import static android.security.Flags.secureLockDevice;
-import static android.security.Flags.secureLockdown;
+import static android.service.notification.Adjustment.KEY_GROUP_KEY;
 import static android.service.notification.Adjustment.KEY_SUMMARIZATION;
 import static android.service.notification.Adjustment.KEY_TYPE;
 import static android.service.notification.Adjustment.KEY_UNCLASSIFY;
@@ -177,6 +182,7 @@ import static android.service.personalcontext.Flags.enablePersonalContextService
 import static android.view.WindowManager.LayoutParams.TYPE_TOAST;
 import static android.view.contentprotection.flags.Flags.rapidClearNotificationsByListenerAppOpEnabled;
 
+import static com.android.internal.config.sysui.SystemUiDeviceConfigFlags.NLS_COMPLETION_DURATION_MS;
 import static com.android.internal.util.FrameworkStatsLog.DND_MODE_RULE;
 import static com.android.internal.util.FrameworkStatsLog.NOTIFICATION_ADJUSTMENT_PREFERENCES;
 import static com.android.internal.util.FrameworkStatsLog.PACKAGE_NOTIFICATION_CHANNEL_GROUP_PREFERENCES;
@@ -209,6 +215,7 @@ import android.annotation.RequiresPermission;
 import android.annotation.SpecialUsers.CanBeALL;
 import android.annotation.SpecialUsers.CanBeCURRENT;
 import android.annotation.SpecialUsers.CannotBeSpecialUser;
+import android.annotation.SuppressLint;
 import android.annotation.UserIdInt;
 import android.annotation.WorkerThread;
 import android.app.ActivityManager;
@@ -236,6 +243,7 @@ import android.app.NotificationHistory;
 import android.app.NotificationHistory.HistoricalNotification;
 import android.app.NotificationManager;
 import android.app.NotificationManager.Policy;
+import android.app.NotificationRule;
 import android.app.PendingIntent;
 import android.app.Person;
 import android.app.RemoteServiceException.BadForegroundServiceNotificationException;
@@ -314,6 +322,7 @@ import android.os.UserHandle;
 import android.os.UserManager;
 import android.os.WorkSource;
 import android.permission.PermissionManager;
+import android.provider.DeviceConfig;
 import android.provider.Settings;
 import android.provider.Settings.Global;
 import android.provider.Settings.Secure;
@@ -349,6 +358,7 @@ import android.text.format.DateUtils;
 import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.AtomicFile;
+import android.util.IndentingPrintWriter;
 import android.util.IntArray;
 import android.util.Log;
 import android.util.Pair;
@@ -356,6 +366,7 @@ import android.util.Slog;
 import android.util.SparseArray;
 import android.util.SparseBooleanArray;
 import android.util.StatsEvent;
+import android.util.TimeUtils;
 import android.util.Xml;
 import android.util.proto.ProtoOutputStream;
 import android.view.Display;
@@ -417,7 +428,6 @@ import com.android.server.pm.GenericAllowlist;
 import com.android.server.pm.PackageManagerService;
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.policy.PermissionPolicyInternal;
-import com.android.server.security.authenticationpolicy.SecureLockDeviceServiceInternal;
 import com.android.server.statusbar.StatusBarManagerInternal;
 import com.android.server.uri.UriGrantsManagerInternal;
 import com.android.server.utils.Slogf;
@@ -440,7 +450,6 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -693,7 +702,6 @@ public class NotificationManagerService extends SystemService {
     private PermissionManager mPermissionManager;
     private PermissionPolicyInternal mPermissionPolicyInternal;
 
-    @Nullable private SecureLockDeviceServiceInternal mSecureLockDeviceService;
     // Can be null for wear
     @Nullable StatusBarManagerInternal mStatusBar;
     private DisplayManager mDisplayManager;
@@ -716,20 +724,24 @@ public class NotificationManagerService extends SystemService {
     private TelecomManager mTelecomManager;
     private PowerManager mPowerManager;
     private PostNotificationTrackerFactory mPostNotificationTrackerFactory;
+    private NotificationRuleManager mNotificationRuleManager;
 
     private LockPatternUtils mLockUtils;
-    private AppLockInternal mAppLockInternal;
+    // TODO(b/464052878): Make mAppLockInternal @NonNull when App Lock flags are removed.
+    @Nullable private AppLockInternal mAppLockInternal;
     final AppLockInternal.PackageLockedStateListener mPackageLockedStateListener =
             new AppLockInternal.PackageLockedStateListener() {
                 @Override
                 public void onPackageLockedStateChanged(@NonNull String packageName, int userId,
                         boolean locked) {
+                    Trace.beginSection(TAG + ".onPackageLockedStateChanged");
                     synchronized (mNotificationLock) {
                         if (locked == isPackageLockedByAppLockLocked(packageName, userId)) {
                             // Shouldn't happen, but this means it didn't change.
                             Slog.w(TAG,
                                     "onPackageLockedStateChanged called when the lock state "
                                             + "didn't change");
+                            Trace.endSection();
                             return;
                         }
                         // Cache the new value
@@ -739,6 +751,7 @@ public class NotificationManagerService extends SystemService {
                                 findAppNotificationByListLocked(mNotificationList, packageName,
                                         userId));
                     }
+                    Trace.endSection();
                 }
             };
 
@@ -806,13 +819,15 @@ public class NotificationManagerService extends SystemService {
 
     // Persistent storage for notification policy
     private AtomicFile mPolicyFile;
+    // Persistent storage for notification rules
+    private AtomicFile mRulesFile;
 
     private static final int DB_VERSION = 1;
-
 
     private static final String ADSERVICES_MODULE_PKG_NAME =
             "com.android.adservices";
 
+    static final String TAG_NOTIFICATION_RULES = "notification-rules";
     private static final String TAG_NOTIFICATION_POLICY = "notification-policy";
     private static final String ATTR_VERSION = "version";
 
@@ -865,7 +880,7 @@ public class NotificationManagerService extends SystemService {
     private NotificationChannelLogger mNotificationChannelLogger;
     private TriPredicate<String, Integer, String> mAllowedManagedServicePackages;
 
-    private final SavePolicyFileRunnable mSavePolicyFile = new SavePolicyFileRunnable();
+    private SaveFileRunnable mSavePolicyFile;
     private NotificationRecordLogger mNotificationRecordLogger;
     private InstanceIdSequence mNotificationInstanceIdSequence;
     private Set<String> mMsgPkgsAllowedAsConvos = new HashSet();
@@ -1203,16 +1218,19 @@ public class NotificationManagerService extends SystemService {
         return false;
     }
 
-    void readPolicyXml(InputStream stream, boolean forRestore, int userId,
+    void readRulesXml(TypedXmlPullParser parser, boolean forRestore, int userId,
             @Nullable BackupRestoreEventLogger logger)
             throws XmlPullParserException, NumberFormatException, IOException {
-        final TypedXmlPullParser parser;
-        if (forRestore) {
-            parser = Xml.newFastPullParser();
-            parser.setInput(stream, StandardCharsets.UTF_8.name());
-        } else {
-            parser = Xml.resolvePullParser(stream);
+        if (!nmContextualDisplayLaunch()) {
+            return;
         }
+        XmlUtils.beginDocument(parser, TAG_NOTIFICATION_RULES);
+        mNotificationRuleManager.readXml(parser, forRestore, userId, logger);
+    }
+
+    void readPolicyXml(TypedXmlPullParser parser, boolean forRestore, int userId,
+            @Nullable BackupRestoreEventLogger logger)
+            throws XmlPullParserException, NumberFormatException, IOException {
         XmlUtils.beginDocument(parser, TAG_NOTIFICATION_POLICY);
         boolean migratedManagedServices = false;
         UserInfo userInfo = mUmInternal.getUserInfo(userId);
@@ -1279,7 +1297,6 @@ public class NotificationManagerService extends SystemService {
                 mNotificationListenerStats.readXml(parser);
             }
         }
-
         if (!migratedManagedServices) {
             mListeners.migrateToXml();
             mAssistants.migrateToXml();
@@ -1310,13 +1327,37 @@ public class NotificationManagerService extends SystemService {
     }
 
     @VisibleForTesting
+    protected void loadRulesFile() {
+        if (DBG) Slog.d(TAG, "loadRulesFile");
+        synchronized (mRulesFile) {
+            InputStream infile = null;
+            try {
+                infile = mRulesFile.openRead();
+                final TypedXmlPullParser parser = Xml.resolvePullParser(infile);
+                readRulesXml(parser, false /*forRestore*/, USER_ALL, null);
+            } catch (FileNotFoundException e) {
+                // No data yet
+                // Load default rules for all current users
+                for (UserInfo userInfo : mUm.getUsers()) {
+                    mNotificationRuleManager.onUserAdded(userInfo.id);
+                }
+            } catch (IOException | NumberFormatException | XmlPullParserException e) {
+                Log.wtf(TAG, "Unable to read notification rules", e);
+            } finally {
+                IoUtils.closeQuietly(infile);
+            }
+        }
+    }
+
+    @VisibleForTesting
     protected void loadPolicyFile() {
         if (DBG) Slog.d(TAG, "loadPolicyFile");
         synchronized (mPolicyFile) {
             InputStream infile = null;
             try {
                 infile = mPolicyFile.openRead();
-                readPolicyXml(infile, false /*forRestore*/, USER_ALL, null);
+                final TypedXmlPullParser parser = Xml.resolvePullParser(infile);
+                readPolicyXml(parser, false /*forRestore*/, USER_ALL, null);
 
                 // We re-load the default dnd packages to allow the newly added and denined.
                 final boolean isWatch = mPackageManagerClient.hasSystemFeature(
@@ -1329,12 +1370,8 @@ public class NotificationManagerService extends SystemService {
                 // Load default managed services approvals
                 loadDefaultApprovedServices(USER_SYSTEM);
                 allowDefaultApprovedServices(USER_SYSTEM);
-            } catch (IOException e) {
+            } catch (IOException | NumberFormatException | XmlPullParserException e) {
                 Log.wtf(TAG, "Unable to read notification policy", e);
-            } catch (NumberFormatException e) {
-                Log.wtf(TAG, "Unable to parse notification policy", e);
-            } catch (XmlPullParserException e) {
-                Log.wtf(TAG, "Unable to parse notification policy", e);
             } finally {
                 IoUtils.closeQuietly(infile);
             }
@@ -1348,41 +1385,62 @@ public class NotificationManagerService extends SystemService {
         }
     }
 
-    private final class SavePolicyFileRunnable implements Runnable {
+    @VisibleForTesting
+    protected void handleSaveRulesFile() {
+        if (nmContextualDisplayLaunch()) {
+            IoThread.getHandler().post(
+                    new SaveFileRunnable(SaveFileRunnable.RULES_FILE, mRulesFile));
+        }
+    }
+
+    final class SaveFileRunnable implements Runnable {
+        static final int POLICY_FILE = 1;
+        static final int RULES_FILE = 2;
+        private final int mFileType;
+        private final AtomicFile mAtomicFile;
+
+        SaveFileRunnable() {
+            mFileType = POLICY_FILE;
+            mAtomicFile = mPolicyFile;
+        }
+
+        SaveFileRunnable(int fileType, AtomicFile atomicFile) {
+            mFileType = fileType;
+            mAtomicFile = atomicFile;
+        }
+
         @Override
         public void run() {
-            if (DBG) Slog.d(TAG, "handleSavePolicyFile");
-            synchronized (mPolicyFile) {
+            synchronized (mAtomicFile) {
                 final FileOutputStream stream;
                 try {
-                    stream = mPolicyFile.startWrite();
+                    stream = mAtomicFile.startWrite();
                 } catch (IOException e) {
-                    Slog.w(TAG, "Failed to save policy file", e);
+                    Slog.w(TAG, "Failed to save file", e);
                     return;
                 }
 
                 try {
-                    writePolicyXml(stream, false /*forBackup*/, USER_ALL, null);
-                    mPolicyFile.finishWrite(stream);
+                    TypedXmlSerializer out = Xml.resolveSerializer(stream);
+                    out.startDocument(null, true);
+                    if (mFileType == POLICY_FILE) {
+                        writePolicyXml(out, false /*forBackup*/, USER_ALL, null);
+                    } else if (mFileType == RULES_FILE) {
+                        writeRulesXml(out, false /*forBackup*/, USER_ALL, null);
+                    }
+                    out.endDocument();
+                    mAtomicFile.finishWrite(stream);
                 } catch (IOException e) {
-                    Slog.w(TAG, "Failed to save policy file, restoring backup", e);
-                    mPolicyFile.failWrite(stream);
+                    Slog.w(TAG, "Failed to save file, restoring backup", e);
+                    mAtomicFile.failWrite(stream);
                 }
             }
             BackupManager.dataChanged(getContext().getPackageName());
         }
     }
 
-    void writePolicyXml(OutputStream stream, boolean forBackup, int userId,
+    void writePolicyXml(TypedXmlSerializer out, boolean forBackup, int userId,
             BackupRestoreEventLogger logger)  throws IOException {
-        final TypedXmlSerializer out;
-        if (forBackup) {
-            out = Xml.newFastSerializer();
-            out.setOutput(stream, StandardCharsets.UTF_8.name());
-        } else {
-            out = Xml.resolveSerializer(stream);
-        }
-        out.startDocument(null, true);
         out.startTag(null, TAG_NOTIFICATION_POLICY);
         out.attributeInt(null, ATTR_VERSION, DB_VERSION);
         mZenModeHelper.writeXml(out, forBackup, null, userId, logger);
@@ -1398,7 +1456,11 @@ public class NotificationManagerService extends SystemService {
             mNotificationListenerStats.writeXml(out);
         }
         out.endTag(null, TAG_NOTIFICATION_POLICY);
-        out.endDocument();
+    }
+
+    void writeRulesXml(TypedXmlSerializer out, boolean forBackup, int userId,
+            BackupRestoreEventLogger logger)  throws IOException {
+        mNotificationRuleManager.writeXml(out, forBackup, userId, logger, false);
     }
 
     @VisibleForTesting
@@ -2666,6 +2728,7 @@ public class NotificationManagerService extends SystemService {
         }
     }
 
+    private final ConfigurableParameters mConfigurableParameters = new ConfigurableParameters();
     private SettingsObserver mSettingsObserver;
     protected ZenModeHelper mZenModeHelper;
 
@@ -2690,11 +2753,16 @@ public class NotificationManagerService extends SystemService {
         @Override
         public synchronized void onStrongAuthRequiredChanged(int userId) {
             boolean userInSecureLockDevice = false;
-            if (secureLockDevice() && mSecureLockDeviceService != null) {
-                userInSecureLockDevice = mSecureLockDeviceService.isSecureLockDeviceEnabled();
+            if (secureLockDevice()) {
+                userInSecureLockDevice = containsFlag(getStrongAuthForUser(userId),
+                        PRIMARY_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE)
+                        || containsFlag(getStrongAuthForUser(userId),
+                        STRONG_BIOMETRIC_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE);
             }
+
             boolean userInLockDownModeNext = containsFlag(getStrongAuthForUser(userId),
                     STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN) || userInSecureLockDevice;
+
             // Nothing happens if the lockdown mode of userId keeps the same.
             if (userInLockDownModeNext == isInLockDownMode(userId)) {
                 return;
@@ -2846,6 +2914,11 @@ public class NotificationManagerService extends SystemService {
         mTelecomManager = tm;
     }
 
+    @VisibleForTesting
+    void setNotificationRuleManager(NotificationRuleManager ruleManager) {
+        mNotificationRuleManager = ruleManager;
+    }
+
     enum NotificationPostEvent implements UiEventLogger.UiEventEnum {
         @UiEvent(doc = "An app posted a notification while cached")
         NOTIFICATION_POSTED_CACHED(2237);
@@ -2869,7 +2942,7 @@ public class NotificationManagerService extends SystemService {
             LightsManager lightsManager, NotificationListeners notificationListeners,
             NotificationAssistants notificationAssistants, ConditionProviders conditionProviders,
             ICompanionDeviceManager companionManager, SnoozeHelper snoozeHelper,
-            NotificationUsageStats usageStats, AtomicFile policyFile,
+            NotificationUsageStats usageStats, AtomicFile policyFile, AtomicFile rulesFile,
             ActivityManager activityManager, GroupHelper groupHelper, IActivityManager am,
             ActivityTaskManagerInternal atm, UsageStatsManagerInternal appUsageStats,
             DevicePolicyManagerInternal dpm, IUriGrantsManager ugm,
@@ -3021,6 +3094,10 @@ public class NotificationManagerService extends SystemService {
         mGroupHelper = groupHelper;
         mHistoryManager = historyManager;
         mTtlHelper = new TimeToLiveHelper(mNotificationManagerPrivate, getContext());
+        if (nmContextualDisplayLaunch()) {
+            mNotificationRuleManager = new NotificationRuleManager(
+                    getContext(), mNotificationManagerPrivate);
+        }
 
         // This is a ManagedServices object that keeps track of the listeners.
         mListeners = notificationListeners;
@@ -3031,7 +3108,12 @@ public class NotificationManagerService extends SystemService {
         // Needs to be set before loadPolicyFile
         mAllowedManagedServicePackages = this::canUseManagedServices;
 
+        if (nmContextualDisplayLaunch()) {
+            mRulesFile = rulesFile;
+            loadRulesFile();
+        }
         mPolicyFile = policyFile;
+        mSavePolicyFile = new SaveFileRunnable();
         loadPolicyFile();
         mStatusBar = getLocalService(StatusBarManagerInternal.class);
         if (mStatusBar != null) {
@@ -3233,7 +3315,7 @@ public class NotificationManagerService extends SystemService {
                 AppGlobals.getPackageManager(), getContext().getPackageManager(),
                 getLocalService(LightsManager.class),
                 new NotificationListeners(getContext(), mNotificationLock, mUserProfiles,
-                        AppGlobals.getPackageManager()),
+                        AppGlobals.getPackageManager(), mConfigurableParameters),
                 new NotificationAssistants(getContext(), mNotificationLock, mUserProfiles,
                         AppGlobals.getPackageManager()),
                 new ConditionProviders(getContext(), mUserProfiles, AppGlobals.getPackageManager()),
@@ -3241,6 +3323,8 @@ public class NotificationManagerService extends SystemService {
                 new NotificationUsageStats(getContext()),
                 new AtomicFile(new File(
                         systemDir, "notification_policy.xml"), "notification-policy"),
+                new AtomicFile(new File(
+                        systemDir, "notification_rules.xml"), "notification-rules"),
                 (ActivityManager) getContext().getSystemService(Context.ACTIVITY_SERVICE),
                 getGroupHelper(), ActivityManager.getService(),
                 LocalServices.getService(ActivityTaskManagerInternal.class),
@@ -3533,12 +3617,7 @@ public class NotificationManagerService extends SystemService {
 
     @VisibleForTesting
     void onBootPhase(int phase, Looper mainLooper) {
-        if (phase == SystemService.PHASE_LOCK_SETTINGS_READY) {
-            if (secureLockdown()) {
-                mSecureLockDeviceService =
-                        LocalServices.getService(SecureLockDeviceServiceInternal.class);
-            }
-        } else if (phase == SystemService.PHASE_SYSTEM_SERVICES_READY) {
+        if (phase == SystemService.PHASE_SYSTEM_SERVICES_READY) {
             mDisplayManager = getContext().getSystemService(DisplayManager.class);
             mWindowManagerInternal = LocalServices.getService(WindowManagerInternal.class);
             mVirtualDeviceManagerInternal =
@@ -3566,6 +3645,7 @@ public class NotificationManagerService extends SystemService {
             }
             mLockUtils.registerStrongAuthTracker(mStrongAuthTracker);
             mAttentionHelper.onSystemReady();
+            mConfigurableParameters.initialize(BackgroundThread.getExecutor());
         } else if (phase == SystemService.PHASE_THIRD_PARTY_APPS_CAN_START) {
             // This observer will force an update when observe is called, causing us to
             // bind to listener services.
@@ -3594,23 +3674,30 @@ public class NotificationManagerService extends SystemService {
             }
         } else if (phase == SystemService.PHASE_ACTIVITY_MANAGER_READY) {
             mSnoozeHelper.scheduleRepostsForPersistedNotifications(System.currentTimeMillis());
-            if (android.security.Flags.appLockCore()) {
+            if (android.security.Flags.appLockApis() && android.security.Flags.appLockCore()) {
+                Trace.beginSection(TAG + ".onBootPhase_AMReady_appLock");
                 // App Lock services gets registered by the ActivityManagerService, and then needs
                 // to initialize the map of App Lock locked states. Wait until it's ready.
                 mAppLockInternal = LocalServices.getService(AppLockInternal.class);
-                synchronized (mNotificationLock) {
-                    final SparseArray<Set<String>> appLockEnabledPackages =
-                            mAppLockInternal.getAppLockEnabledPackages();
-                    mAppLockLockedPackages.clear();
-                    for (int i = 0; i < appLockEnabledPackages.size(); i++) {
-                        final int userId = appLockEnabledPackages.keyAt(i);
-                        final Set<String> packages = appLockEnabledPackages.valueAt(i);
-                        if (packages != null) {
-                            mAppLockLockedPackages.put(userId, new ArraySet<>(packages));
+                if (mAppLockInternal == null) {
+                    Slog.wtf(TAG, "AppLockInternal is null");
+                } else {
+                    synchronized (mNotificationLock) {
+                        final SparseArray<Set<String>> appLockEnabledPackages =
+                                mAppLockInternal.getAppLockEnabledPackages();
+                        mAppLockLockedPackages.clear();
+                        for (int i = 0; i < appLockEnabledPackages.size(); i++) {
+                            final int userId = appLockEnabledPackages.keyAt(i);
+                            final Set<String> packages = appLockEnabledPackages.valueAt(i);
+                            if (packages != null) {
+                                mAppLockLockedPackages.put(userId, new ArraySet<>(packages));
+                            }
                         }
                     }
+                    mAppLockInternal.registerPackageLockedStateListener(
+                            mPackageLockedStateListener);
                 }
-                mAppLockInternal.registerPackageLockedStateListener(mPackageLockedStateListener);
+                Trace.endSection();
             }
         } else if (phase == SystemService.PHASE_DEVICE_SPECIFIC_SERVICES_READY) {
             mPreferencesHelper.updateFixedImportance(mUm.getUsers());
@@ -3630,6 +3717,41 @@ public class NotificationManagerService extends SystemService {
                 Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
             }
         });
+    }
+
+    /**
+     * Class used to host values that can be configured via {@link DeviceConfig}. Once aconfig
+     * functionality attains parity with device config, this class can be removed.
+     */
+    static class ConfigurableParameters implements DeviceConfig.OnPropertiesChangedListener {
+        static final long DEFAULT_NLS_COMPLETION_DURATION_MS = TimeUnit.SECONDS.toMillis(10);
+
+        volatile long mNlsCompletionDurationMs = DEFAULT_NLS_COMPLETION_DURATION_MS;
+
+        @Override
+        public void onPropertiesChanged(@androidx.annotation.NonNull Properties properties) {
+            mNlsCompletionDurationMs = properties.getLong(NLS_COMPLETION_DURATION_MS,
+                    DEFAULT_NLS_COMPLETION_DURATION_MS);
+        }
+
+        @SuppressLint("MissingPermission")
+        void initialize(Executor executor) {
+            DeviceConfig.addOnPropertiesChangedListener(NAMESPACE_SYSTEMUI, executor, this);
+            // Fetch and load previously written properties at startup.
+            onPropertiesChanged(
+                    DeviceConfig.getProperties(NAMESPACE_SYSTEMUI, NLS_COMPLETION_DURATION_MS));
+        }
+
+        void dump(IndentingPrintWriter ipw) {
+            ipw.println("Configurable parameters:");
+            ipw.increaseIndent();
+
+            ipw.print(NLS_COMPLETION_DURATION_MS,
+                    TimeUtils.formatDuration(mNlsCompletionDurationMs));
+            ipw.println();
+
+            ipw.decreaseIndent();
+        }
     }
 
     private void sendAppBlockStateChangedBroadcast(String pkg, int uid, boolean blocked) {
@@ -4181,7 +4303,9 @@ public class NotificationManagerService extends SystemService {
     }
 
     @VisibleForTesting
-    final IBinder mService = new INotificationManager.Stub() {
+    final IBinder mService = new Stub();
+
+    private final class Stub extends INotificationManager.Stub {
         // Toasts
         // ============================================================================
 
@@ -4599,7 +4723,7 @@ public class NotificationManagerService extends SystemService {
 
         @Override
         public void setBubblesAllowed(String pkg, int uid, int bubblePreference) {
-            checkCallerIsSystemOrSystemUiOrShell("Caller not system or sysui or shell");
+            assertCallerIsSystemOrSystemUiOrShell("Caller not system or sysui or shell");
             mPreferencesHelper.setBubblesAllowed(pkg, uid, bubblePreference);
             handleSavePolicyFile();
         }
@@ -4698,7 +4822,7 @@ public class NotificationManagerService extends SystemService {
 
         @Override
         public void allowAssistantAdjustment(@UserIdInt int userId, String adjustmentType) {
-            checkCallerIsSystemOrSystemUiOrShell();
+            assertCallerIsSystemOrSystemUiOrShell();
             mAssistants.allowAdjustmentType(userId, adjustmentType);
             if (KEY_TYPE.equals(adjustmentType)) {
                 // restore any existing channels if they previously existed, for user & any
@@ -4714,12 +4838,19 @@ public class NotificationManagerService extends SystemService {
                             NotificationManagerService.this::reclassifyNotificationLocked);
                 }
             }
+            Binder.withCleanCallingIdentity(() -> {
+                getContext().sendBroadcastAsUser(
+                    new Intent(ALLOWED_NAS_ADJUSTMENT_KEYS_CHANGED)
+                            .putExtra(Intent.EXTRA_USER_ID, userId)
+                            .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY_BEFORE_BOOT),
+                    UserHandle.SYSTEM, STATUS_BAR_SERVICE);
+            });
             handleSavePolicyFile();
         }
 
         @Override
         public void disallowAssistantAdjustment(@UserIdInt int userId, String adjustmentType) {
-            checkCallerIsSystemOrSystemUiOrShell();
+            assertCallerIsSystemOrSystemUiOrShell();
             mAssistants.disallowAdjustmentType(userId, adjustmentType);
             if (KEY_TYPE.equals(adjustmentType)) {
                 // mark any existing channels for all currently allowed types as deleted,
@@ -4736,12 +4867,19 @@ public class NotificationManagerService extends SystemService {
                 applyNotificationUpdateForUserProfiles(userId,
                         NotificationManagerService.this::unsummarizeNotificationLocked);
             }
+            Binder.withCleanCallingIdentity(() -> {
+                getContext().sendBroadcastAsUser(
+                    new Intent(ALLOWED_NAS_ADJUSTMENT_KEYS_CHANGED)
+                            .putExtra(Intent.EXTRA_USER_ID, userId)
+                            .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY_BEFORE_BOOT),
+                    UserHandle.SYSTEM, STATUS_BAR_SERVICE);
+            });
             handleSavePolicyFile();
         }
 
         @Override
         public void requestSystemAdjustments(List<Adjustment> adjustments) {
-            checkCallerIsSystemOrSystemUiOrShell();
+            assertCallerIsSystemOrSystemUiOrShell();
             if (enablePersonalContextService()) {
                 synchronized (mNotificationLock) {
                     requestSystemAdjustmentsLocked(adjustments);
@@ -4764,27 +4902,26 @@ public class NotificationManagerService extends SystemService {
             } finally {
                 Binder.restoreCallingIdentity(identity);
             }
-            handleSavePolicyFile();
         }
 
         @Override
         public @NonNull List<String> getUnsupportedAdjustmentTypes() {
-            checkCallerIsSystemOrSystemUiOrShell();
+            assertCallerIsSystemOrSystemUiOrShell();
             synchronized (mNotificationLock) {
-                return new ArrayList(mAssistants.getUnsupportedAdjustments(
+                return new ArrayList<>(mAssistants.getUnsupportedAdjustments(
                         UserHandle.getUserId(Binder.getCallingUid())));
             }
         }
 
         @Override
         public @NonNull int[] getAllowedClassificationTypes() {
-            checkCallerIsSystemOrSystemUiOrShell();
+            assertCallerIsSystemOrSystemUiOrShell();
             return mAssistants.getAllowedClassificationTypes(UserHandle.getCallingUserId());
         }
 
         @Override
         public void setAssistantClassificationTypeState(int type, boolean enabled) {
-            checkCallerIsSystemOrSystemUiOrShell();
+            assertCallerIsSystemOrSystemUiOrShell();
             @UserIdInt int userId = UserHandle.getCallingUserId();
             mAssistants.setAssistantClassificationTypeState(userId, type, enabled);
             // This should only be called for full users; adjustments to the full user's
@@ -4806,21 +4943,21 @@ public class NotificationManagerService extends SystemService {
 
         @Override
         public String[] getAdjustmentDeniedPackages(@UserIdInt int userId, String key) {
-            checkCallerIsSystemOrSystemUiOrShell();
+            assertCallerIsSystemOrSystemUiOrShell();
             return mAssistants.getAdjustmentDeniedPackages(userId, key);
         }
 
         @Override
         public boolean isAdjustmentSupportedForPackage(@UserIdInt int userId, String key,
                 String pkg) {
-            checkCallerIsSystemOrSystemUiOrShell();
+            assertCallerIsSystemOrSystemUiOrShell();
             return mAssistants.isAdjustmentAllowedForPackage(userId, key, pkg);
         }
 
         @Override
         public void setAdjustmentSupportedForPackage(@UserIdInt int userId,
                 @Adjustment.Keys String key, String pkg, boolean enabled) {
-            checkCallerIsSystemOrSystemUiOrShell();
+            assertCallerIsSystemOrSystemUiOrShell();
             mAssistants.setAdjustmentSupportedForPackage(userId, key, pkg, enabled);
             if (notificationRegroupOnClassification() && key.equals(KEY_TYPE)) {
                 if (enabled) {
@@ -4840,7 +4977,7 @@ public class NotificationManagerService extends SystemService {
 
         @Override
         public boolean appCanBePromoted(String pkg, int uid) {
-            checkCallerIsSystemOrSystemUiOrShell();
+            assertCallerIsSystemOrSystemUiOrShell();
             return checkPostPromotedNotificationPermission(
                     pkg, uid);
         }
@@ -4864,7 +5001,7 @@ public class NotificationManagerService extends SystemService {
         public void setCanBePromoted(
                 String pkg, int uid, boolean promote, boolean fromUser) {
             // Only the OS is allowed to change this permission
-            checkCallerIsSystemOrSystemUiOrShell();
+            assertCallerIsSystemOrSystemUiOrShell();
 
             final boolean changed;
 
@@ -5330,14 +5467,14 @@ public class NotificationManagerService extends SystemService {
         @Override
         public void updateNotificationChannelForPackage(String pkg, int uid,
                 NotificationChannel channel) {
-            checkCallerIsSystemOrSystemUiOrShell("Caller not system or sysui or shell");
+            assertCallerIsSystemOrSystemUiOrShell("Caller not system or sysui or shell");
             Objects.requireNonNull(channel);
             updateNotificationChannelInt(pkg, uid, channel, false);
         }
 
         @Override
         public void unlockNotificationChannel(String pkg, int uid, String channelId) {
-            checkCallerIsSystemOrSystemUiOrShell("Caller not system or sysui or shell");
+            assertCallerIsSystemOrSystemUiOrShell("Caller not system or sysui or shell");
             mPreferencesHelper.unlockNotificationChannelImportance(pkg, uid, channelId);
             handleSavePolicyFile();
         }
@@ -6928,8 +7065,17 @@ public class NotificationManagerService extends SystemService {
             checkCallerIsSystem();
             if (DBG) Slog.d(TAG, "getBackupPayload u=" + user);
             final ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            final TypedXmlSerializer out = Xml.newFastSerializer();
             try {
-                writePolicyXml(baos, true /*forBackup*/, user, null);
+                out.setOutput(baos, StandardCharsets.UTF_8.name());
+                out.startDocument(null, true);
+                // for backwards compatibility with pre nmContextualDisplayLaunch() releases,
+                // the notification policy block must be written first
+                writePolicyXml(out, true /*forBackup*/, user, null);
+                if (nmContextualDisplayLaunch()) {
+                    writeRulesXml(out, true /*forBackup*/, user, null);
+                }
+                out.endDocument();
                 return baos.toByteArray();
             } catch (IOException e) {
                 Slog.w(TAG, "getBackupPayload: error writing payload for user " + user, e);
@@ -6948,7 +7094,17 @@ public class NotificationManagerService extends SystemService {
             }
             final ByteArrayInputStream bais = new ByteArrayInputStream(payload);
             try {
-                readPolicyXml(bais, true /*forRestore*/, user, null);
+                // for backwards compatibility with pre nmContextualDisplayLaunch() releases,
+                // the notification policy block must be read first
+                final TypedXmlPullParser parser = Xml.newFastPullParser();
+                parser.setInput(bais, StandardCharsets.UTF_8.name());
+
+                readPolicyXml(parser, true /*forRestore*/, user, null);
+                handleSavePolicyFile();
+                if (nmContextualDisplayLaunch()) {
+                    readRulesXml(parser, true /*forRestore*/, user, null);
+                    handleSaveRulesFile();
+                }
                 handleSavePolicyFile();
             } catch (NumberFormatException | XmlPullParserException | IOException e) {
                 Slog.w(TAG, "applyRestore: error reading payload", e);
@@ -7197,7 +7353,7 @@ public class NotificationManagerService extends SystemService {
 
         @Override
         public ComponentName getAllowedNotificationAssistantForUser(int userId) {
-            checkCallerIsSystemOrSystemUiOrShell();
+            assertCallerIsSystemOrSystemUiOrShell();
             List<ComponentName> allowedComponents = mAssistants.getAllowedComponents(userId);
             if (allowedComponents.size() > 1) {
                 throw new IllegalStateException(
@@ -7336,7 +7492,7 @@ public class NotificationManagerService extends SystemService {
         @Override
         public void setNotificationAssistantAccessGrantedForUser(ComponentName assistant,
                 int userId, boolean granted) {
-            checkCallerIsSystemOrSystemUiOrShell();
+            assertCallerIsSystemOrSystemUiOrShell();
             for (UserInfo ui : mUm.getEnabledProfiles(userId)) {
                 mAssistants.setUserSet(ui.id, true);
             }
@@ -7352,7 +7508,7 @@ public class NotificationManagerService extends SystemService {
         @Override
         public List<DynamicBundle> getDynamicBundles(INotificationListener token, UserHandle user) {
             if (token == null) {
-                checkCallerIsSystemOrSystemUiOrShell();
+                assertCallerIsSystemOrSystemUiOrShell();
             } else {
                 user = Binder.getCallingUserHandle();
                 final long identity = Binder.clearCallingIdentity();
@@ -7668,7 +7824,7 @@ public class NotificationManagerService extends SystemService {
 
         @Override
         public boolean isInCall(String pkg, int uid) {
-            checkCallerIsSystemOrSystemUiOrShell();
+            assertCallerIsSystemOrSystemUiOrShell();
             return isCallNotification(pkg, uid);
         }
 
@@ -7806,7 +7962,40 @@ public class NotificationManagerService extends SystemService {
             Slog.e(TAG, "exiting pullStats: bad request");
             return 0;
         }
-    };
+
+        @Override
+        public NotificationRule addNotificationRule(@UserIdInt int userId, NotificationRule rule,
+                int pos) {
+            assertCallerIsSystemOrSystemUiOrShell();
+            Objects.requireNonNull(rule);
+
+            if (!nmContextualDisplayLaunch()) {
+                return null;
+            }
+
+            if (mNotificationRuleManager.addNotificationRule(userId, pos, rule)) {
+                handleSaveRulesFile();
+                return mNotificationRuleManager.getNotificationRule(userId, rule.getId());
+            } else {
+                return null;
+            }
+        }
+
+        @Override
+        public ParceledListSlice<NotificationRule> getNotificationRules(
+                INotificationListener token, @UserIdInt int userId) {
+            if (token == null) {
+                assertCallerIsSystemOrSystemUiOrShell();
+            } else {
+                mAssistants.checkServiceTokenLocked(token);
+            }
+            if (!nmContextualDisplayLaunch()) {
+                return new ParceledListSlice<>(new ArrayList<>());
+            }
+
+            return new ParceledListSlice<>(mNotificationRuleManager.getNotificationRules(userId));
+        }
+    }
 
     private void handleNotificationPermissionChange(String pkg, @UserIdInt int userId) {
         if (!mUmInternal.isUserInitialized(userId)) {
@@ -8425,6 +8614,11 @@ public class NotificationManagerService extends SystemService {
                 pw.println("\n  Ranking Config:");
                 mRankingHelper.dump(pw, "    ", filter);
 
+                if (nmContextualDisplayLaunch()) {
+                    pw.println("\n Notification Rules:");
+                    mNotificationRuleManager.dump(pw);
+                }
+
                 pw.println("\n Notification Preferences:");
                 mPreferencesHelper.dump(pw, "    ", filter, pkgPermissions);
 
@@ -8492,6 +8686,7 @@ public class NotificationManagerService extends SystemService {
             pw.println("\n  GroupHelper:");
             mGroupHelper.dump(pw, "    ");
         }
+        mConfigurableParameters.dump(new IndentingPrintWriter(pw, "  ", "  "));
     }
 
     /**
@@ -8503,8 +8698,17 @@ public class NotificationManagerService extends SystemService {
             checkCallerIsSystem();
             if (DBG) Slog.d(TAG, "getBackupPayload u=" + user);
             final ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            final TypedXmlSerializer out = Xml.newFastSerializer();
             try {
-                writePolicyXml(baos, true /*forBackup*/, user, logger);
+                out.setOutput(baos, StandardCharsets.UTF_8.name());
+                out.startDocument(null, true);
+                // for backwards compatibility with pre nmContextualDisplayLaunch() releases,
+                // the notification policy block must be written first
+                writePolicyXml(out, true /*forBackup*/, user, logger);
+                if (nmContextualDisplayLaunch()) {
+                    writeRulesXml(out, true /*forBackup*/, user, logger);
+                }
+                out.endDocument();
                 return baos.toByteArray();
             } catch (IOException e) {
                 Slog.w(TAG, "getBackupPayload: error writing payload for user " + user, e);
@@ -8523,8 +8727,17 @@ public class NotificationManagerService extends SystemService {
             }
             final ByteArrayInputStream bais = new ByteArrayInputStream(payload);
             try {
-                readPolicyXml(bais, true /*forRestore*/, user, logger);
+                // for backwards compatibility with pre nmContextualDisplayLaunch() releases,
+                // the notification policy block must be written first
+                final TypedXmlPullParser parser = Xml.newFastPullParser();
+                parser.setInput(bais, StandardCharsets.UTF_8.name());
+
+                readPolicyXml(parser, true /*forRestore*/, user, logger);
                 handleSavePolicyFile();
+                if (nmContextualDisplayLaunch()) {
+                    readRulesXml(parser, true /*forRestore*/, user, logger);
+                    handleSaveRulesFile();
+                }
             } catch (NumberFormatException | XmlPullParserException | IOException e) {
                 Slog.w(TAG, "applyRestore: error reading payload", e);
             }
@@ -9435,6 +9648,7 @@ public class NotificationManagerService extends SystemService {
         notification.fixSilentGroup();
 
         if (shouldOffloadBitmap(notification)) {
+            Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "offloadNotificationBitmap");
             Icon icon = Notification.BigPictureStyle.getPictureIcon(notification.extras);
 
             Uri uri = mBitmapOffloader.offloadBitmap(BITMAP_SOURCE_NOTIFICATIONS, icon.getBitmap());
@@ -9443,6 +9657,7 @@ public class NotificationManagerService extends SystemService {
                 notification.extras.putParcelable(Notification.EXTRA_PICTURE, null);
                 notification.extras.putParcelable(Notification.EXTRA_PICTURE_ICON, icon);
             }
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
         }
 
         // Ensure only allowed packages can hide status bar notification icon
@@ -10629,7 +10844,8 @@ public class NotificationManagerService extends SystemService {
                                     n.getNotification().getGroup())
                                 || oldSbn.getNotification().flags
                                 != n.getNotification().flags
-                                || !old.getChannel().getId().equals(r.getChannel().getId())) {
+                                || !old.getChannel().getId().equals(r.getChannel().getId())
+                                || old.hasAdjustment(KEY_GROUP_KEY)) {
                             synchronized (mNotificationLock) {
                                 final String autogroupName
                                         = GroupHelper.getFullAggregateGroupKey(r);
@@ -12537,11 +12753,11 @@ public class NotificationManagerService extends SystemService {
         throw new SecurityException("Disallowed call for uid " + Binder.getCallingUid());
     }
 
-    private void checkCallerIsSystemOrSystemUiOrShell() {
-        checkCallerIsSystemOrSystemUiOrShell(null);
+    private void assertCallerIsSystemOrSystemUiOrShell() {
+        assertCallerIsSystemOrSystemUiOrShell(null);
     }
 
-    private void checkCallerIsSystemOrSystemUiOrShell(String message) {
+    private void assertCallerIsSystemOrSystemUiOrShell(String message) {
         int callingUid = Binder.getCallingUid();
         if (callingUid == Process.SHELL_UID || callingUid == Process.ROOT_UID) {
             return;
@@ -13435,9 +13651,9 @@ public class NotificationManagerService extends SystemService {
                                     adjustmentKeyStrings.add(TextUtils.join(",", signals.keySet()));
                                 }
                             }
-                            EventLogTags.writeNotificationSystemAdjustmentsRequested(
+                            EventLogTags.writeNotificationSystemAdjustmentsReceived(
                                     sbnToPost.getKey(), TextUtils.join("|", adjustmentKeyStrings));
-                            assistant.onSystemAdjustmentsRequest(adjustments);
+                            assistant.onSystemAdjustmentsReceived(adjustments);
                         } catch (RemoteException ex) {
                             Slog.e(
                                     TAG,
@@ -13753,6 +13969,10 @@ public class NotificationManagerService extends SystemService {
                 disabledAdjustments.add(key);
             }
             mNasUnsupported.put(userId, disabledAdjustments);
+            mContext.sendBroadcastAsUser(
+                    new Intent(SUPPORTED_NAS_ADJUSTMENT_KEYS_CHANGED)
+                            .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY_BEFORE_BOOT),
+                    UserHandle.SYSTEM, STATUS_BAR_SERVICE);
             handleSavePolicyFile();
         }
 
@@ -14097,8 +14317,6 @@ public class NotificationManagerService extends SystemService {
     }
 
     public class NotificationListeners extends ManagedServices {
-        private static final Duration NLS_COMPLETION_GRACE_PERIOD = Duration.ofSeconds(10);
-
         static final String TAG_ENABLED_NOTIFICATION_LISTENERS = "enabled_listeners";
         static final String TAG_REQUESTED_LISTENERS = "request_listeners";
         static final String TAG_REQUESTED_LISTENER = "listener";
@@ -14134,16 +14352,20 @@ public class NotificationManagerService extends SystemService {
         private final ArrayMap<Pair<ComponentName, Integer>, NotificationListenerFilter>
                 mRequestedNotificationListeners = new ArrayMap<>();
         private final boolean mIsHeadlessSystemUserMode;
+        private final ConfigurableParameters mConfigurableParameters;
 
         public NotificationListeners(Context context, Object lock, UserProfiles userProfiles,
-                IPackageManager pm) {
-            this(context, lock, userProfiles, pm, UserManager.isHeadlessSystemUserMode());
+                IPackageManager pm, ConfigurableParameters configurableParams) {
+            this(context, lock, userProfiles, pm, UserManager.isHeadlessSystemUserMode(),
+                    configurableParams);
         }
 
         @VisibleForTesting
         public NotificationListeners(Context context, Object lock, UserProfiles userProfiles,
-                IPackageManager pm, boolean isHeadlessSystemUserMode) {
+                IPackageManager pm, boolean isHeadlessSystemUserMode,
+                ConfigurableParameters configurableParams) {
             super(context, lock, userProfiles, pm);
+            this.mConfigurableParameters = configurableParams;
             this.mIsHeadlessSystemUserMode = isHeadlessSystemUserMode;
         }
 
@@ -14297,7 +14519,7 @@ public class NotificationManagerService extends SystemService {
                             } catch (RemoteException e) {
                                 // Local call
                             }
-                        }, NLS_COMPLETION_GRACE_PERIOD.toMillis());
+                        }, mConfigurableParameters.mNlsCompletionDurationMs);
                     }
                 };
             } else {
@@ -14861,19 +15083,24 @@ public class NotificationManagerService extends SystemService {
          * @return A new, redacted {@link StatusBarNotification}.
          */
         StatusBarNotification redactSbnForAppLock(StatusBarNotification sbn) {
-            if (!android.security.Flags.appLockCore()) {
-                Slog.wtf(TAG, "redactSbnForAppLock called while flag is off");
-                return sbn;
+            Trace.beginSection(TAG + ".redactSbnForAppLock");
+            try {
+                if (!android.security.Flags.appLockCore()) {
+                    Slog.wtf(TAG, "redactSbnForAppLock called while flag is off");
+                    return sbn;
+                }
+
+                String redactedText = sbn.getNotification().isStyle(MessagingStyle.class)
+                        ? mContext.getString(R.string.app_locked_notification_message)
+                        : mContext.getString(R.string.app_locked_new_notification);
+                Notification.Builder redactedNotifBuilder = createBaseRedactedNotification(sbn,
+                        redactedText, /* isAppLocked= */ true);
+
+                Notification redacted = redactedNotifBuilder.build();
+                return sbn.cloneShallow(redacted);
+            } finally {
+                Trace.endSection();
             }
-
-            String redactedText = sbn.getNotification().isStyle(MessagingStyle.class)
-                    ? mContext.getString(R.string.app_locked_notification_message)
-                    : mContext.getString(R.string.app_locked_new_notification);
-            Notification.Builder redactedNotifBuilder = createBaseRedactedNotification(sbn,
-                    redactedText, /* isAppLocked= */ true);
-
-            Notification redacted = redactedNotifBuilder.build();
-            return sbn.cloneShallow(redacted);
         }
 
         /**

@@ -34,6 +34,8 @@ import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.PerDispla
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.chips.ui.viewmodel.OngoingActivityChipsViewModel
 import com.android.systemui.statusbar.data.repository.StatusBarConfigurationController
+import com.android.systemui.statusbar.data.repository.StatusBarModePerDisplayRepository
+import com.android.systemui.statusbar.data.repository.StatusBarModePerDisplayRepositoryImpl
 import com.android.systemui.statusbar.disableflags.data.repository.DisableFlagsRepository
 import com.android.systemui.statusbar.disableflags.data.repository.DisableFlagsRepositoryImpl
 import com.android.systemui.statusbar.disableflags.domain.interactor.DisableFlagsInteractor
@@ -50,6 +52,7 @@ import com.android.systemui.statusbar.events.domain.interactor.SystemStatusEvent
 import com.android.systemui.statusbar.gesture.SwipeStatusBarAwayGestureHandler
 import com.android.systemui.statusbar.layout.StatusBarContentInsetsProvider
 import com.android.systemui.statusbar.layout.StatusBarContentInsetsProviderImpl
+import com.android.systemui.statusbar.layout.ui.viewmodel.StatusBarContentInsetsViewModel
 import com.android.systemui.statusbar.phone.ConfigurationControllerImpl
 import com.android.systemui.statusbar.pipeline.shared.domain.interactor.HomeStatusBarInteractor
 import com.android.systemui.statusbar.quickactions.av.domain.interactor.AvControlsChipInteractor
@@ -118,6 +121,10 @@ interface PerDisplayStatusBarModule {
 
     @Binds
     @DisplayAware
+    fun contentInsetsViewModel(vm: StatusBarContentInsetsViewModel): StatusBarContentInsetsViewModel
+
+    @Binds
+    @DisplayAware
     fun swipeStatusBarAwayGestureHandler(
         impl: SwipeStatusBarAwayGestureHandler
     ): SwipeStatusBarAwayGestureHandler
@@ -129,6 +136,17 @@ interface PerDisplayStatusBarModule {
     @Binds
     @DisplayAware
     fun disableFlagsInteractor(impl: DisableFlagsInteractor): DisableFlagsInteractor
+
+    @Binds
+    @DisplayAware
+    fun modeRepo(impl: StatusBarModePerDisplayRepositoryImpl): StatusBarModePerDisplayRepository
+
+    @Binds
+    @IntoSet
+    @DisplayAware
+    fun modeRepoAsLifecycleListener(
+        impl: StatusBarModePerDisplayRepositoryImpl
+    ): SystemUIDisplaySubcomponent.LifecycleListener
 
     companion object {
 
@@ -293,14 +311,15 @@ interface PerDisplayStatusBarModule {
         @DisplayAware
         fun avControlsChipInteractor(
             avControlsChipNotSupported: Provider<NoOpAvControlsChipInteractor>,
-            defaultInteractorLazy: Lazy<AvControlsChipInteractor>,
+            @Default defaultInteractorLazy: Lazy<AvControlsChipInteractor>,
             factory: AvControlsChipInteractorImpl.Factory,
             @DisplayAware scope: CoroutineScope,
             @DisplayAware displayId: Int,
+            @DisplayAware statusBarModeRepo: StatusBarModePerDisplayRepository,
         ): AvControlsChipInteractor {
             return if (Flags.expandedPrivacyIndicatorsOnLargeScreen()) {
                 if (Flags.avControlsChipPerDisplay()) {
-                    factory.create(scope, displayId)
+                    factory.create(scope, statusBarModeRepo)
                 } else {
                     defaultInteractorLazy.get()
                 }

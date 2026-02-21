@@ -46,6 +46,7 @@
     <string name="usb_accessory_confirm_prompt" msgid="5728408382798643421">"Buksan ang <xliff:g id="APPLICATION">%1$s</xliff:g> upang pamahalaan ang <xliff:g id="USB_ACCESSORY">%2$s</xliff:g>?"</string>
     <string name="usb_accessory_uri_prompt" msgid="6756649383432542382">"Wala sa mga na-install na app ang gumagana sa USB accessory na ito. Matuto pa tungkol sa accessory na ito sa <xliff:g id="URL">%1$s</xliff:g>"</string>
     <string name="title_usb_accessory" msgid="1236358027511638648">"USB accessory"</string>
+    <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"Palaging payagan"</string>
     <string name="usb_device_dialog_allow_only_this_time_button" msgid="3653881633944232491">"Ngayon lang"</string>
     <string name="usb_device_dialog_cancel_button" msgid="9050554648474787233">"Kanselahin"</string>
     <string name="label_view" msgid="6815442985276363364">"Tingnan"</string>
@@ -57,6 +58,24 @@
     <string name="usb_debugging_allow" msgid="1722643858015321328">"Payagan"</string>
     <string name="usb_debugging_secondary_user_title" msgid="7843050591380107998">"Hindi pinapayagan ang pagde-debug sa pamamagitan ng USB"</string>
     <string name="usb_debugging_secondary_user_message" msgid="1888835696965417845">"Hindi mao-on ng user na kasalukuyang naka-sign in sa device na ito ang pag-debug ng USB. Para magamit ang feature na ito, lumipat sa admin user."</string>
+    <!-- no translation found for usb_authorization_title (3332796080113535331) -->
+    <skip />
+    <!-- no translation found for usb_authorization_title_multi (1966181648363433366) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message (1107567912094941105) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi (4867596373922923637) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_untrusted (4407977362840907960) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi_untrusted (85055448435495205) -->
+    <skip />
+    <!-- no translation found for usb_authorization_unknown_device (1107933381080189970) -->
+    <skip />
+    <!-- no translation found for usb_authorization_allow (5517449937301874244) -->
+    <skip />
+    <!-- no translation found for usb_authorization_deny (8156333001876101456) -->
+    <skip />
     <string name="hdmi_cec_set_menu_language_title" msgid="1259765420091503742">"Gusto mo bang gawing <xliff:g id="LANGUAGE">%1$s</xliff:g> ang wika ng system?"</string>
     <string name="hdmi_cec_set_menu_language_description" msgid="8176716678074126619">"Hiniling ng ibang device na palitan ang wika ng system"</string>
     <string name="hdmi_cec_set_menu_language_accept" msgid="2513689457281009578">"Palitan ang wika"</string>
@@ -102,6 +121,10 @@
     <string name="screenshot_scroll_label" msgid="2930198809899329367">"Mag-capture pa"</string>
     <string name="screenshot_dismiss_description" msgid="4702341245899508786">"I-dismiss ang screenshot"</string>
     <string name="screenshot_dismiss_work_profile" msgid="3101530842987697045">"I-dismiss ang mensahe sa profile sa trabaho"</string>
+    <!-- no translation found for screenshot_open_in_folder_label (7030308792263959983) -->
+    <skip />
+    <!-- no translation found for screenshot_open_in_folder_description (2181459418652236210) -->
+    <skip />
     <string name="screenshot_preview_description" msgid="7606510140714080474">"Preview ng screenshot"</string>
     <string name="screenshot_top_boundary_pct" msgid="2520148599096479332">"<xliff:g id="PERCENT">%1$d</xliff:g> (na) porsyento sa hangganan sa itaas"</string>
     <string name="screenshot_bottom_boundary_pct" msgid="3880821519814946478">"<xliff:g id="PERCENT">%1$d</xliff:g> (na) porsyento sa hangganan sa ibaba"</string>
@@ -137,6 +160,8 @@
     <string name="screenrecord_ongoing_screen_and_audio" msgid="5351133763125180920">"Nire-record ang screen at audio"</string>
     <string name="screenrecord_taps_label" msgid="1595690528298857649">"Ipakita ang mga pagpindot sa screen"</string>
     <string name="screenrecord_stop_label" msgid="72699670052087989">"Ihinto"</string>
+    <string name="screenrecord_stop_description" msgid="4656717003438764637">"Huminto sa pag-record"</string>
+    <string name="screenrecord_start_description" msgid="8173864933793754995">"Magsimulang mag-record"</string>
     <string name="screenrecord_share_label" msgid="5025590804030086930">"Ibahagi"</string>
     <string name="screenrecord_save_title" msgid="1886652605520893850">"Na-save ang pag-record ng screen"</string>
     <string name="screenrecord_save_text" msgid="3008973099800840163">"I-tap para tingnan"</string>
@@ -161,7 +186,7 @@
     <string name="screen_record_video_saved" msgid="1345283626390232282">"Na-save ang video"</string>
     <string name="screen_record_video_deleted" msgid="30786214839944540">"Na-delete ang video"</string>
     <string name="screen_record_undo" msgid="7942716736019800870">"I-undo"</string>
-    <string name="screen_record_take_another" msgid="8071412867905614800">"Kumuha ng isa pa"</string>
+    <string name="screen_record_take_another" msgid="5877933424208100617">"Bago"</string>
     <string name="screen_record_edit" msgid="8733014191240769309">"I-edit"</string>
     <string name="screen_record_delete" msgid="1023421937978254537">"I-delete"</string>
     <string name="screen_record_delete_dialog_title" msgid="5868561491974057044">"I-delete ang recording na ito?"</string>
@@ -178,19 +203,40 @@
     <string name="screen_capture_record_region_selection_button" msgid="3699353194755563053">"I-record ang napiling bahagi"</string>
     <string name="screen_capture_toolbar_screenshot_button" msgid="5676585348709494125">"Screenshot"</string>
     <string name="screen_capture_toolbar_record_button" msgid="7533814143351870339">"I-record"</string>
+    <string name="screen_capture_region_box_top_left_handle_description" msgid="3619310281612042126">"Handle sa kaliwang bahagi sa itaas - Gamitin ang mga arrow key para mag-resize"</string>
+    <string name="screen_capture_region_box_top_right_handle_description" msgid="7732373569053287436">"Handle sa kanang bahagi sa itaas - Gamitin ang mga arrow key para mag-resize"</string>
+    <string name="screen_capture_region_box_bottom_right_handle_description" msgid="5444943380877006881">"Handle sa kanang bahagi sa ibaba - Gamitin ang mga arrow key para mag-resize"</string>
+    <string name="screen_capture_region_box_bottom_left_handle_description" msgid="6095764656409143184">"Handle sa kaliwang bahagi sa ibaba - Gamitin ang mga arrow key para mag-resize"</string>
     <string name="screen_share_toolbar_share_button" msgid="9182050596136815833">"I-share"</string>
     <string name="screen_share_no_select_app_thumbnail" msgid="1630012401570567430">"Pumili ng app na ise-share"</string>
     <string name="screen_share_audio_sharing_text" msgid="7829391478284315787">"I-share ang audio"</string>
     <string name="screen_share_app_window_sharing_title" msgid="2063554880747318383">"I-share ang window ng app"</string>
     <string name="screen_share_tab_sharing_title" msgid="1178046793832072728">"I-share ang tab"</string>
     <string name="screen_share_entire_screen_sharing_title" msgid="9093580141248337998">"I-share ang buong screen"</string>
-    <!-- no translation found for screen_share_disclaimer_app_sharing (1839029004749224549) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_tab_sharing (3811486274577713101) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_full_screen_sharing (5173795016606926338) -->
-    <skip />
+    <string name="screen_share_disclaimer_app_sharing" msgid="1839029004749224549">"Kapag nagse-share ka ng app, makikita ng <xliff:g id="APP_NAME">%1$s</xliff:g> ang anumang ipinapakita o pine-play sa app na iyon. Kaya mag-ingat sa sensitibong impormasyon."</string>
+    <string name="screen_share_disclaimer_tab_sharing" msgid="3811486274577713101">"Kapag nagse-share ka ng tab, makikita ng <xliff:g id="APP_NAME">%1$s</xliff:g> ang anumang nasa tab. Kaya mag-ingat sa sensitibong impormasyon."</string>
+    <string name="screen_share_disclaimer_full_screen_sharing" msgid="5173795016606926338">"Kapag sine-share mo ang iyong buong screen, makikita ng <xliff:g id="APP_NAME">%1$s</xliff:g> ang kahit anong nasa screen mo. Kaya mag-ingat sa sensitibong impormasyon."</string>
     <string name="screen_share_a11y_announcement" msgid="8938007210094494367">"Piliin kung ano ang ise-share. Pumili ng tab, app, o buong screen. Pagkatapos ay pindutin ang i-share."</string>
+    <string name="screen_share_cancel_announcement" msgid="5940879227647436383">"Natapos ang pagsisimula ng pag-share ng screen. Hindi na-share ang screen sa kahit na sino."</string>
+    <string name="screen_share_a11y_sharing_app" msgid="3445421300603336524">"Kasalukuyang sine-share na app: <xliff:g id="APP_NAME">%1$s</xliff:g>. Gamitin ang indicator ng privacy para tapusin ang pag-share."</string>
+    <string name="screen_share_a11y_sharing_tab" msgid="2963542572740628746">"Kasalukuyang sine-share na tab: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. Gamitin ang indicator ng privacy para tapusin ang pag-share."</string>
+    <string name="screen_share_a11y_sharing_display" msgid="5919924998949424031">"Kasalukuyang sine-share na display: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. Gamitin ang indicator ng privacy para tapusin ang pag-share."</string>
+    <string name="screen_share_a11y_stopped_sharing_app" msgid="6928492106881188404">"Inihinto ang pag-share ng app: <xliff:g id="APP_NAME">%1$s</xliff:g>. Hindi na-share ang screen sa kahit na sino."</string>
+    <string name="screen_share_a11y_stopped_sharing_tab" msgid="5929089339684027985">"Inihinto ang pag-share ng tab: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. Hindi na-share ang screen sa kahit na sino."</string>
+    <string name="screen_share_a11y_stopped_sharing_display" msgid="121502117308433983">"Inihinto ang pag-share ng display: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. Hindi na-share ang screen sa kahit na sino."</string>
+    <string name="screen_share_a11y_close_button" msgid="8017115316741874857">"Button na Isara. Pindutin ang enter para isara ang dialog bago ang pag-share."</string>
+    <string name="screen_share_a11y_tab_button_unselected" msgid="5363622532939787310">"Button sa pag-share ng tab. Hindi napili. Pindutin ang enter para i-share ang tab."</string>
+    <string name="screen_share_a11y_tab_button_selected" msgid="4304681826101817704">"Sine-share ang tab. Mag-navigate para makita ang mga available na tab."</string>
+    <string name="screen_share_a11y_app_button_unselected" msgid="4539549394242556282">"Button ng pag-share ng app. Hindi napili. Pindutin ang enter para i-share ang app."</string>
+    <string name="screen_share_a11y_app_button_selected" msgid="6049272377472922732">"Sine-share ang app. Mag-navigate para makita ang mga available na app."</string>
+    <string name="screen_share_a11y_fullscreen_button_unselected" msgid="2492516552817892989">"Button ng fullscreen. Hindi napili. Pindutin ang enter para mag-share ng fullscreen."</string>
+    <string name="screen_share_a11y_fullscreen_button_selected" msgid="6706822615908429473">"Sine-share ang fullscreen. Mag-navigate para makita ang mga available na display."</string>
+    <string name="screen_share_a11y_share_button_off" msgid="2004866083045967602">"Button na i-share. Naka-off. Pumili ng app, tab, o display na ise-share."</string>
+    <string name="screen_share_a11y_share_button_on" msgid="1311279200212158833">"Naka-on ang pag-share. Napili ang <xliff:g id="ITEM">%1$s</xliff:g>. Pindutin ang enter para simulang mag-share."</string>
+    <string name="screen_share_a11y_item_unselected" msgid="7479321583507874795">"<xliff:g id="ITEM_NAME">%1$s</xliff:g>. Hindi napili. Pindutin ang enter para pumili."</string>
+    <string name="screen_share_a11y_item_selected" msgid="2538971376128528640">"Napili ang <xliff:g id="ITEM_NAME">%1$s</xliff:g>. Mag-navigate sa button na i-share para magsimulang mag-share."</string>
+    <string name="screen_share_a11y_tab_audio_on" msgid="7240792268381508075">"Naka-on ang audio ng tab"</string>
+    <string name="screen_share_a11y_tab_audio_off" msgid="8545238601433952854">"Naka-off ang audio ng tab"</string>
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y" msgid="1357560392667941303">"Kunan ng screenshot ang window"</string>
     <string name="screen_capture_toolbar_app_window_button_record_a11y" msgid="8984966592912823394">"I-record ang window"</string>
     <string name="screen_capture_toolbar_region_button_screenshot_a11y" msgid="2102262602357521192">"Kunan ng screenshot ang napiling bahagi"</string>
@@ -201,13 +247,15 @@
     <string name="screen_capture_post_recording_shelf_share_button_a11y" msgid="2907313384921655711">"I-share ang pag-record ng screen"</string>
     <string name="screen_capture_post_recording_shelf_folder_button_a11y" msgid="4217075254383938093">"Buksan ang pag-record ng screen sa file manager"</string>
     <string name="screen_capture_post_recording_shelf_delete_button_a11y" msgid="8519897681775354217">"I-delete ang pag-record ng screen"</string>
-    <string name="screen_capture_post_recording_shelf_thumbnail_a11y" msgid="8342622016203434332">"Buksan ang pag-record ng screen sa viewer ng video"</string>
+    <!-- no translation found for screen_capture_post_recording_shelf_thumbnail_a11y (4764732838982357845) -->
+    <skip />
     <string name="screen_capture_show_clicks_and_keys" msgid="2151690554364148717">"Ipakita ang mga click at key"</string>
     <string name="screen_capture_device_audio" msgid="1537290197773737349">"Audio ng device"</string>
     <string name="screen_capture_microphone_audio" msgid="1698835678818747741">"Mikropono"</string>
     <string name="screen_capture_front_camera" msgid="1214647538302639358">"Camera sa harap"</string>
     <string name="screen_capture_region_dimensions" msgid="2317064050253056256">"<xliff:g id="WIDTH">%1$d</xliff:g> x <xliff:g id="HEIGHT">%2$d</xliff:g>"</string>
     <string name="screen_share_privacy_indicator_stop_sharing" msgid="2297045039651417274">"Ihinto ang pag-share"</string>
+    <string name="share_screen_privacy_indicator_accessibility_label" msgid="8748931450480306816">"Naka-on ang pag-share ng screen. Gamitin ang indicator ng privacy para tapusin ang pag-share."</string>
     <string name="share_to_app_chip_accessibility_label" msgid="4210256229976947065">"Ibinabahagi ang screen"</string>
     <string name="share_to_app_chip_accessibility_label_generic" msgid="5517431657924536133">"Pagbabahagi ng content"</string>
     <string name="share_to_app_stop_dialog_title" msgid="9212915050910250438">"Ihinto ang pagshe-share ng screen?"</string>
@@ -393,6 +441,7 @@
     <string name="accessibility_notification_bell" msgid="7149451526721220526">"Mga Notification"</string>
     <string name="accessibility_status_bar_assistant_icon" msgid="1174898709836451013">"Assistant"</string>
     <string name="accessibility_status_bar_input_method_indicator" msgid="4911669064186093506">"Keyboard"</string>
+    <string name="input_method_switcher_title_large_screen" msgid="8490419050265486980">"Keyboard"</string>
     <string name="notification_group_overflow_indicator" msgid="7605120293801012648">"+ <xliff:g id="NUMBER">%s</xliff:g>"</string>
     <string name="notification_group_overflow_description" msgid="7176322877233433278">"{count,plural, =1{May # pang notification sa loob.}one{May # pang notification sa loob.}other{May # pang notification sa loob.}}"</string>
     <string name="accessibility_rotation_lock_on_landscape" msgid="936972553861524360">"Naka-lock ang screen sa pahigang oryentasyon."</string>
@@ -1792,10 +1841,11 @@
     <string name="accessibility_close_overlay_action" msgid="3581095146209387670">"bumalik"</string>
     <string name="ambient_cue_autofill_action" msgid="9213025887835308128">"autofill"</string>
     <string name="ambient_cue_expand_action" msgid="6803711089932959312">"i-expand"</string>
-    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"I-share ang eksaktong lokasyon"</string>
-    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"Gamitin ang eksaktong lokasyon"</string>
-    <string name="location_button_text_near_precise_location" msgid="3607275724182981412">"Malapit sa eksaktong lokasyon"</string>
     <string name="location_button_text_precise_location" msgid="4441259889842542799">"Eksaktong lokasyon"</string>
+    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"Gamitin ang eksaktong lokasyon"</string>
+    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"I-share ang eksaktong lokasyon"</string>
+    <string name="location_button_text_near_my_precise_location" msgid="7590342799002942963">"Malapit sa aking eksaktong lokasyon"</string>
+    <string name="location_button_text_near_your_precise_location" msgid="3792598666253599055">"Malapit sa iyong eksaktong lokasyon"</string>
     <string name="privacy_chip_use_string" msgid="979159484631969073">"Ginagamit ang <xliff:g id="SENSOR">%1$s</xliff:g>"</string>
     <string name="privacy_chip_use_string_with_app" msgid="6807216002072346877">"Ginagamit ang <xliff:g id="SENSOR">%1$s</xliff:g> ng <xliff:g id="APP">%2$s</xliff:g>"</string>
     <string name="privacy_chip_camera_and_mic_text" msgid="6254449489859255607">"Camera at mikropono"</string>
@@ -1819,10 +1869,23 @@
     <string name="av_camera_blur_light" msgid="5666055368940059418">"Maliwanag"</string>
     <string name="av_camera_blur_full" msgid="3276351992811619332">"Puno"</string>
     <string name="av_camera_improve_lighting" msgid="1540549414296669133">"Ayusin ang lighting"</string>
+    <string name="av_camera_face_retouch" msgid="45890971969486224">"Portrait touch-up"</string>
     <string name="av_camera_framing" msgid="5108462267843042492">"Pag-frame ng Camera"</string>
     <string name="av_studio_mic" msgid="2614843492629357766">"Pang-studio na Mikropono"</string>
     <string name="av_studio_look" msgid="621893522645557619">"Studio Look"</string>
     <string name="av_studio_look_effects" msgid="4105109585851068415">"%d na effect"</string>
     <string name="av_blur" msgid="405131343487260171">"I-blur"</string>
     <string name="av_live_captions" msgid="7819416886586903077">"Mga Instant Caption"</string>
+    <string name="accessibility_hearing_device_battery_level" msgid="1032601787487328432">"%s ng baterya"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level" msgid="5327672450604052979">"%1$s ng L battery    %2$s ng R battery"</string>
+    <string name="accessibility_hearing_device_left_battery_level" msgid="327961080394238636">"%1$s ng L battery"</string>
+    <string name="accessibility_hearing_device_right_battery_level" msgid="7598843215226414563">"%1$s ng R battery"</string>
+    <string name="accessibility_hearing_device_notification_channel_name" msgid="7365020777623709400">"Status ng Hearing Device"</string>
+    <string name="more_options_edit" msgid="6337988646114341329">"I-edit"</string>
+    <string name="more_options_move" msgid="2226159413422979066">"Ilipat"</string>
+    <string name="more_options_remove_all" msgid="194855000797536179">"Alisin lahat"</string>
+    <string name="floating_menu_more_options_label" msgid="7859269790323628599">"Higit pang opsyon"</string>
+    <string name="dream_setup_title" msgid="7996530071414508238">"I-set up ang screen saver"</string>
+    <string name="dream_setup_button_not_now" msgid="8028385323668620805">"Hindi ngayon"</string>
+    <string name="dream_setup_button_setup" msgid="4755361016017554826">"I-set up"</string>
 </resources>

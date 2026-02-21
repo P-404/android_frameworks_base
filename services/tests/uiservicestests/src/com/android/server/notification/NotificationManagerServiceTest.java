@@ -52,6 +52,7 @@ import static android.app.NotificationChannel.PROMOTIONS_ID;
 import static android.app.NotificationChannel.RECS_ID;
 import static android.app.NotificationChannel.SOCIAL_MEDIA_ID;
 import static android.app.NotificationChannel.USER_LOCKED_ALLOW_BUBBLE;
+import static android.app.NotificationLoggingConstants.DATA_TYPE_ZEN_CONFIG;
 import static android.app.NotificationManager.BUBBLE_PREFERENCE_ALL;
 import static android.app.NotificationManager.BUBBLE_PREFERENCE_NONE;
 import static android.app.NotificationManager.BUBBLE_PREFERENCE_SELECTED;
@@ -62,25 +63,14 @@ import static android.app.NotificationManager.IMPORTANCE_LOW;
 import static android.app.NotificationManager.IMPORTANCE_MAX;
 import static android.app.NotificationManager.IMPORTANCE_MIN;
 import static android.app.NotificationManager.IMPORTANCE_NONE;
-import static android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY;
 import static android.app.NotificationManager.Policy.PRIORITY_CATEGORY_CALLS;
 import static android.app.NotificationManager.Policy.PRIORITY_CATEGORY_CONVERSATIONS;
-import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_AMBIENT;
-import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_BADGE;
-import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_FULL_SCREEN_INTENT;
-import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_LIGHTS;
-import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_NOTIFICATION_LIST;
-import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_PEEK;
-import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_SCREEN_OFF;
-import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_SCREEN_ON;
-import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_STATUS_BAR;
 import static android.app.NotificationManager.VISIBILITY_NO_OVERRIDE;
 import static android.app.PendingIntent.FLAG_IMMUTABLE;
 import static android.app.PendingIntent.FLAG_MUTABLE;
 import static android.app.PendingIntent.FLAG_ONE_SHOT;
 import static android.app.StatusBarManager.ACTION_KEYGUARD_PRIVATE_NOTIFICATIONS_CHANGED;
 import static android.app.StatusBarManager.EXTRA_KM_PRIVATE_NOTIFS_ALLOWED;
-import static android.app.backup.NotificationLoggingConstants.DATA_TYPE_ZEN_CONFIG;
 import static android.content.pm.ActivityInfo.RESIZE_MODE_RESIZEABLE;
 import static android.content.pm.PackageManager.FEATURE_TELECOM;
 import static android.content.pm.PackageManager.FEATURE_WATCH;
@@ -88,8 +78,6 @@ import static android.content.pm.PackageManager.PERMISSION_DENIED;
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 import static android.media.AudioAttributes.USAGE_MEDIA;
 import static android.media.AudioAttributes.USAGE_NOTIFICATION;
-import static android.os.Build.VERSION_CODES.O_MR1;
-import static android.os.Build.VERSION_CODES.P;
 import static android.os.PowerManager.PARTIAL_WAKE_LOCK;
 import static android.os.PowerWhitelistManager.REASON_NOTIFICATION_SERVICE;
 import static android.os.PowerWhitelistManager.TEMPORARY_ALLOWLIST_TYPE_FOREGROUND_SERVICE_ALLOWED;
@@ -99,10 +87,9 @@ import static android.os.UserManager.USER_TYPE_FULL_SECONDARY;
 import static android.os.UserManager.USER_TYPE_FULL_SYSTEM;
 import static android.os.UserManager.USER_TYPE_PROFILE_CLONE;
 import static android.os.UserManager.USER_TYPE_PROFILE_MANAGED;
-import static android.os.UserManager.USER_TYPE_PROFILE_PRIVATE;
-import static android.provider.Settings.Global.ZEN_MODE_IMPORTANT_INTERRUPTIONS;
 import static android.security.Flags.FLAG_SECURE_LOCK_DEVICE;
 import static android.service.notification.Adjustment.KEY_CONTEXTUAL_ACTIONS;
+import static android.service.notification.Adjustment.KEY_GROUP_KEY;
 import static android.service.notification.Adjustment.KEY_IMPORTANCE;
 import static android.service.notification.Adjustment.KEY_SUMMARIZATION;
 import static android.service.notification.Adjustment.KEY_TEXT_REPLIES;
@@ -118,7 +105,6 @@ import static android.service.notification.Flags.FLAG_NOTIFICATION_CONVERSATION_
 import static android.service.notification.Flags.FLAG_NOTIFICATION_REGROUP_ON_CLASSIFICATION;
 import static android.service.notification.Flags.FLAG_NOTIFICATION_SILENT_FLAG;
 import static android.service.notification.Flags.FLAG_REDACT_SENSITIVE_NOTIFICATIONS_FROM_UNTRUSTED_LISTENERS;
-import static android.service.notification.Flags.splitSoundVibrationForNotificationBreakthrough;
 import static android.service.notification.NotificationListenerService.FLAG_FILTER_TYPE_ALERTING;
 import static android.service.notification.NotificationListenerService.FLAG_FILTER_TYPE_CONVERSATIONS;
 import static android.service.notification.NotificationListenerService.FLAG_FILTER_TYPE_ONGOING;
@@ -130,8 +116,10 @@ import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.Display.INVALID_DISPLAY;
 import static android.view.WindowManager.LayoutParams.TYPE_TOAST;
 
+import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.PRIMARY_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE;
 import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.STRONG_AUTH_NOT_REQUIRED;
 import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN;
+import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.STRONG_BIOMETRIC_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE;
 import static com.android.server.am.PendingIntentRecord.FLAG_ACTIVITY_SENDER;
 import static com.android.server.am.PendingIntentRecord.FLAG_BROADCAST_SENDER;
 import static com.android.server.am.PendingIntentRecord.FLAG_SERVICE_SENDER;
@@ -209,6 +197,7 @@ import android.app.Notification.MessagingStyle.Message;
 import android.app.NotificationChannel;
 import android.app.NotificationChannelGroup;
 import android.app.NotificationManager;
+import android.app.NotificationRule;
 import android.app.PendingIntent;
 import android.app.Person;
 import android.app.RemoteInput;
@@ -222,7 +211,6 @@ import android.app.job.JobScheduler;
 import android.app.role.RoleManager;
 import android.app.usage.UsageStatsManagerInternal;
 import android.companion.AssociationInfo;
-import android.companion.AssociationRequest;
 import android.companion.ICompanionDeviceManager;
 import android.compat.testing.PlatformCompatChangeRule;
 import android.content.BroadcastReceiver;
@@ -289,7 +277,6 @@ import android.service.notification.NotificationListenerService;
 import android.service.notification.NotificationRankingUpdate;
 import android.service.notification.NotificationStats;
 import android.service.notification.StatusBarNotification;
-import android.service.notification.ZenModeConfig;
 import android.service.personalcontext.hint.NotificationEvent;
 import android.telecom.TelecomManager;
 import android.testing.TestWithLooperRule;
@@ -346,19 +333,18 @@ import com.android.server.notification.NotificationManagerService.PostNotificati
 import com.android.server.personalcontext.PersonalContextManagerInternal;
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.policy.PermissionPolicyInternal;
-import com.android.server.security.authenticationpolicy.SecureLockDeviceServiceInternal;
 import com.android.server.statusbar.StatusBarManagerInternal;
 import com.android.server.uri.UriGrantsManagerInternal;
 import com.android.server.utils.quota.MultiRateLimiter;
 import com.android.server.wm.ActivityTaskManagerInternal;
 import com.android.server.wm.WindowManagerInternal;
 
+import libcore.junit.util.compat.CoreCompatChangeRule.DisableCompatChanges;
+import libcore.junit.util.compat.CoreCompatChangeRule.EnableCompatChanges;
+
 import com.google.android.collect.Lists;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Iterables;
-
-import libcore.junit.util.compat.CoreCompatChangeRule.DisableCompatChanges;
-import libcore.junit.util.compat.CoreCompatChangeRule.EnableCompatChanges;
 
 import org.junit.After;
 import org.junit.Assert;
@@ -375,9 +361,6 @@ import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
 
-import platform.test.runner.parameterized.ParameterizedAndroidJunit4;
-import platform.test.runner.parameterized.Parameters;
-
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
@@ -392,6 +375,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Consumer;
+
+import platform.test.runner.parameterized.ParameterizedAndroidJunit4;
+import platform.test.runner.parameterized.Parameters;
 
 @SmallTest
 @RunWithLooper
@@ -454,6 +440,8 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     @Mock private PreferencesHelper mPreferencesHelper;
     AtomicFile mPolicyFile;
     File mFile;
+    AtomicFile mRulesFile;
+    File mFile2;
     @Mock
     private NotificationUsageStats mUsageStats;
     @Mock
@@ -561,8 +549,6 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     StatsManager mStatsManager;
     @Mock
     AlarmManager mAlarmManager;
-    @Mock
-    SecureLockDeviceServiceInternal mSecureLockDeviceServiceInternal;
     @Mock JobScheduler mJobScheduler;
     @Mock
     MultiRateLimiter mToastRateLimiter;
@@ -623,7 +609,8 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
     @Parameters(name = "{0}")
     public static List<FlagsParameterization> getParams() {
-        return FlagsParameterization.allCombinationsOf();
+        return FlagsParameterization.allCombinationsOf(
+                android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH);
     }
 
     public NotificationManagerServiceTest(FlagsParameterization flags) {
@@ -670,9 +657,6 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         LocalServices.addService(PermissionPolicyInternal.class, mPermissionPolicyInternal);
         LocalServices.removeServiceForTest(ShortcutServiceInternal.class);
         LocalServices.addService(ShortcutServiceInternal.class, mShortcutServiceInternal);
-        LocalServices.removeServiceForTest(SecureLockDeviceServiceInternal.class);
-        LocalServices.addService(SecureLockDeviceServiceInternal.class,
-                mSecureLockDeviceServiceInternal);
         LocalServices.removeServiceForTest(PersonalContextManagerInternal.class);
         LocalServices.addService(PersonalContextManagerInternal.class,
                 mPersonalContextManagerInternal);
@@ -757,6 +741,9 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         FileOutputStream fos = mPolicyFile.startWrite();
         fos.write(preupgradeXml.getBytes());
         mPolicyFile.finishWrite(fos);
+        mFile2 = new File(mContext.getCacheDir(), "test2.xml");
+        mFile2.createNewFile();
+        mRulesFile = new AtomicFile(mFile2);
 
         // Setup managed services
         when(mListeners.setPackageOrComponentEnabled(any(), anyInt(), anyBoolean(), anyBoolean()))
@@ -857,11 +844,11 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         mService.init(mWorkerHandler, mRankingHandler, mBroadcastsHandler, mPackageManager,
                 mPackageManagerClient, mLightsManager, mListeners, mAssistants, mConditionProviders,
-                mCompanionMgr, mSnoozeHelper, mUsageStats, mPolicyFile, mActivityManager,
-                mGroupHelper, mAm, mAtm, mAppUsageStats, mDevicePolicyManager, mUgm, mUgmInternal,
-                mAppOpsManager, mUm, mHistoryManager, mStatsManager, mAmi, mToastRateLimiter,
-                mPermissionHelper, mock(UsageStatsManagerInternal.class), mTelecomManager, mLogger,
-                mTestFlagResolver, mPermissionManager, mPowerManager,
+                mCompanionMgr, mSnoozeHelper, mUsageStats, mPolicyFile, mRulesFile,
+                mActivityManager, mGroupHelper, mAm, mAtm, mAppUsageStats, mDevicePolicyManager,
+                mUgm, mUgmInternal, mAppOpsManager, mUm, mHistoryManager, mStatsManager, mAmi,
+                mToastRateLimiter, mPermissionHelper, mock(UsageStatsManagerInternal.class),
+                mTelecomManager, mLogger, mTestFlagResolver, mPermissionManager, mPowerManager,
                 mPostNotificationTrackerFactory, mUiEventLogger, mBitmapOffloader,
                 new NotificationListenerStats(MAX_CHANNELS_CREATED_BY_NLS_FOR_TESTING));
 
@@ -3065,6 +3052,58 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         // Check that summary has FLAG_ONGOING_EVENT
         assertThat(aggregateSummary.getSbn().isOngoing()).isTrue();
+    }
+
+    @Test
+    public void testAutogrouping_updateBeforeAdjustment_triggersGroupHelper() throws Exception {
+        // Add 2 ungrouped notifications
+        NotificationRecord nr0 = generateNotificationRecord(mTestNotificationChannel, 0, mUserId);
+        mService.addEnqueuedNotification(nr0);
+        NotificationManagerService.PostNotificationRunnable runnable =
+                mService.new PostNotificationRunnable(nr0.getKey(), nr0.getSbn().getPackageName(),
+                        nr0.getUid(), mPostNotificationTrackerFactory.newTracker(null));
+        runnable.run();
+        waitForIdle();
+        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
+
+        NotificationRecord nr1 = generateNotificationRecord(mTestNotificationChannel, 1, mUserId);
+        mService.addEnqueuedNotification(nr1);
+        runnable = mService.new PostNotificationRunnable(nr1.getKey(),
+                nr1.getSbn().getPackageName(), nr1.getUid(),
+                mPostNotificationTrackerFactory.newTracker(null));
+        runnable.run();
+        waitForIdle();
+        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
+
+        // Only apply adjustments for nr1
+        nr1.applyAdjustments();
+
+        // Check that nr0 has pending group key adjustments
+        assertThat(nr0.hasAdjustment(KEY_GROUP_KEY)).isTrue();
+
+        // Check that the aggregate group summary was created
+        final String fullAggregateGroupKey = nr1.getGroupKey();
+        NotificationRecord aggregateSummary = mService.mSummaryByGroupKey.get(
+                fullAggregateGroupKey);
+        assertThat(aggregateSummary).isNotNull();
+        assertThat(aggregateSummary.getNotification().getGroup()).isEqualTo(fullAggregateGroupKey);
+        assertThat(aggregateSummary.getNotification().getChannelId()).isEqualTo(
+                nr1.getChannel().getId());
+
+        // Update nr0 without any changes
+        final NotificationRecord updatedNotification = generateNotificationRecord(
+                mTestNotificationChannel, 0, mUserId);
+        mService.addEnqueuedNotification(updatedNotification);
+        runnable = mService.new PostNotificationRunnable(updatedNotification.getKey(),
+                updatedNotification.getSbn().getPackageName(), updatedNotification.getUid(),
+                mPostNotificationTrackerFactory.newTracker(null));
+        runnable.run();
+        waitForIdle();
+        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
+
+        // Check that GroupHelper was invoked again and that the record has group key adjustments
+        verify(mGroupHelper, times(1)).onNotificationPosted(eq(updatedNotification), eq(true));
+        assertThat(updatedNotification.getGroupKey()).isEqualTo(fullAggregateGroupKey);
     }
 
     @Test
@@ -7820,7 +7859,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    public void testReadPolicyXml_readApprovedServicesFromXml() throws Exception {
+    public void testLoadPolicyXml_readApprovedServicesFromXml() throws Exception {
         final String upgradeXml = "<notification-policy version=\"1\">"
                 + "<ranking></ranking>"
                 + "<enabled_listeners>"
@@ -7833,10 +7872,10 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 + "<service_listing approved=\"test\" user=\"0\" primary=\"true\" />"
                 + "</dnd_apps>"
                 + "</notification-policy>";
-        mService.readPolicyXml(
-                new BufferedInputStream(new ByteArrayInputStream(upgradeXml.getBytes())),
-                false,
-                UserHandle.USER_ALL, null);
+        FileOutputStream fos = mPolicyFile.startWrite();
+        fos.write(upgradeXml.getBytes());
+        mPolicyFile.finishWrite(fos);
+        mService.loadPolicyFile();
         verify(mListeners, times(1)).readXml(any(), any(), anyBoolean(), anyInt(), any());
         verify(mConditionProviders, times(1)).readXml(any(), any(), anyBoolean(), anyInt(), any());
         verify(mAssistants, times(1)).readXml(any(), any(), anyBoolean(), anyInt(), any());
@@ -7849,26 +7888,26 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    public void testReadPolicyXml_readSnoozedNotificationsFromXml() throws Exception {
+    public void testLoadPolicyXml_readSnoozedNotificationsFromXml() throws Exception {
         final String upgradeXml = "<notification-policy version=\"1\">"
                 + "<snoozed-notifications>></snoozed-notifications>"
                 + "</notification-policy>";
-        mService.readPolicyXml(
-                new BufferedInputStream(new ByteArrayInputStream(upgradeXml.getBytes())),
-                false,
-                UserHandle.USER_ALL, null);
+        FileOutputStream fos = mPolicyFile.startWrite();
+        fos.write(upgradeXml.getBytes());
+        mPolicyFile.finishWrite(fos);
+        mService.loadPolicyFile();
         verify(mSnoozeHelper, times(1)).readXml(any(TypedXmlPullParser.class), anyLong(), any());
     }
 
     @Test
-    public void testReadPolicyXml_readApprovedServicesFromSettings() throws Exception {
+    public void testLoadPolicyXml_readApprovedServicesFromSettings() throws Exception {
         final String preupgradeXml = "<notification-policy version=\"1\">"
                 + "<ranking></ranking>"
                 + "</notification-policy>";
-        mService.readPolicyXml(
-                new BufferedInputStream(new ByteArrayInputStream(preupgradeXml.getBytes())),
-                false,
-                UserHandle.USER_ALL, null);
+        FileOutputStream fos = mPolicyFile.startWrite();
+        fos.write(preupgradeXml.getBytes());
+        mPolicyFile.finishWrite(fos);
+        mService.loadPolicyFile();
         verify(mListeners, never()).readXml(any(), any(), anyBoolean(), anyInt(), any());
         verify(mConditionProviders, never()).readXml(any(), any(), anyBoolean(), anyInt(), any());
         verify(mAssistants, never()).readXml(any(), any(), anyBoolean(), anyInt(), any());
@@ -7881,7 +7920,71 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    public void testReadPolicyXml_doesNotRestoreManagedServicesForCloneUser() throws Exception {
+    @EnableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void testApplyRestore_containsPolicyAndRules() throws Exception {
+        NotificationRuleManager ruleManager = mock(NotificationRuleManager.class);
+        mService.setNotificationRuleManager(ruleManager);
+        final String policyXml =
+                "<notification-policy version=\"1\">"
+                + "<ranking></ranking>"
+                + "<enabled_listeners>"
+                + "<service_listing approved=\"test\" user=\"10\" primary=\"true\" />"
+                + "</enabled_listeners>"
+                + "<enabled_assistants>"
+                + "<service_listing approved=\"test\" user=\"10\" primary=\"true\" />"
+                + "</enabled_assistants>"
+                + "<dnd_apps>"
+                + "<service_listing approved=\"test\" user=\"10\" primary=\"true\" />"
+                + "</dnd_apps>"
+                + "</notification-policy>"
+                + "<notification-rules><rules><rules></notification-rules>";
+        UserInfo ui = new UserInfo();
+        ui.id = mUserId;
+        ui.userType = USER_TYPE_FULL_SYSTEM;
+        when(mUmInternal.getUserInfo(mUserId)).thenReturn(ui);
+        when(mUmInternal.getProfileParentId(mUserId)).thenReturn(mUserId);
+        mInternalService.applyRestore(policyXml.getBytes(), mUserId, mBrLogger);
+
+        verify(mListeners).readXml(any(), any(), eq(true), eq(mUserId), any());
+        verify(mConditionProviders).readXml(any(), any(), eq(true), eq(mUserId), any());
+        verify(mAssistants).readXml(any(), any(), eq(true), eq(mUserId), any());
+        verify(ruleManager).readXml(any(), eq(true), eq(mUserId), any());
+    }
+
+    @Test
+    @DisableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void testApplyRestore_containsPolicyAndRules_flagOff() throws Exception {
+        NotificationRuleManager ruleManager = mock(NotificationRuleManager.class);
+        mService.setNotificationRuleManager(ruleManager);
+        final String policyXml =
+                "<notification-policy version=\"1\">"
+                        + "<ranking></ranking>"
+                        + "<enabled_listeners>"
+                        + "<service_listing approved=\"test\" user=\"10\" primary=\"true\" />"
+                        + "</enabled_listeners>"
+                        + "<enabled_assistants>"
+                        + "<service_listing approved=\"test\" user=\"10\" primary=\"true\" />"
+                        + "</enabled_assistants>"
+                        + "<dnd_apps>"
+                        + "<service_listing approved=\"test\" user=\"10\" primary=\"true\" />"
+                        + "</dnd_apps>"
+                        + "</notification-policy>"
+                        + "<notification-rules><rule></rule></notification-rules>";
+        UserInfo ui = new UserInfo();
+        ui.id = mUserId;
+        ui.userType = USER_TYPE_FULL_SYSTEM;
+        when(mUmInternal.getUserInfo(mUserId)).thenReturn(ui);
+        when(mUmInternal.getProfileParentId(mUserId)).thenReturn(mUserId);
+        mInternalService.applyRestore(policyXml.getBytes(), mUserId, mBrLogger);
+
+        verify(mListeners).readXml(any(), any(), eq(true), eq(mUserId), any());
+        verify(mConditionProviders).readXml(any(), any(), eq(true), eq(mUserId), any());
+        verify(mAssistants).readXml(any(), any(), eq(true), eq(mUserId), any());
+        verify(ruleManager, never()).readXml(any(), eq(true), eq(mUserId), any());
+    }
+
+    @Test
+    public void testApplyRestore_doesNotRestoreManagedServicesForCloneUser() throws Exception {
         final String policyXml = "<notification-policy version=\"1\">"
                 + "<ranking></ranking>"
                 + "<enabled_listeners>"
@@ -7899,10 +8002,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         when(mUmInternal.getUserInfo(10)).thenReturn(ui);
         // the parent ID needs to be different from the profile ID to identify it as a profile
         when(mUmInternal.getProfileParentId(10)).thenReturn(11);
-        mService.readPolicyXml(
-                new BufferedInputStream(new ByteArrayInputStream(policyXml.getBytes())),
-                true,
-                10, mBrLogger);
+        mInternalService.applyRestore(policyXml.getBytes(), 10, mBrLogger);
 
         verify(mListeners, never()).readXml(any(), any(), eq(true), eq(10), any());
         verify(mConditionProviders, never()).readXml(any(), any(), eq(true), eq(10), any());
@@ -7910,7 +8010,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    public void testReadPolicyXml_doesNotRestoreManagedServicesForManagedUser() throws Exception {
+    public void testApplyRestore_doesNotRestoreManagedServicesForManagedUser() throws Exception {
         final String policyXml = "<notification-policy version=\"1\">"
                 + "<ranking></ranking>"
                 + "<enabled_listeners>"
@@ -7927,10 +8027,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         ui.userType = USER_TYPE_PROFILE_MANAGED;
         when(mUmInternal.getUserInfo(10)).thenReturn(ui);
         when(mUmInternal.getProfileParentId(10)).thenReturn(11);
-        mService.readPolicyXml(
-                new BufferedInputStream(new ByteArrayInputStream(policyXml.getBytes())),
-                true,
-                10, mBrLogger);
+        mInternalService.applyRestore(policyXml.getBytes(), 10, mBrLogger);
 
         verify(mListeners, never()).readXml(any(), any(), eq(true), eq(10), any());
         verify(mConditionProviders, never()).readXml(any(), any(), eq(true), eq(10), any());
@@ -7938,7 +8035,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    public void testReadPolicyXml_doesNotRestoreManagedServicesForPrivateUser() throws Exception {
+    public void testApplyRestore_doesNotRestoreManagedServicesForPrivateUser() throws Exception {
         final String policyXml = "<notification-policy version=\"1\">"
                 + "<ranking></ranking>"
                 + "<enabled_listeners>"
@@ -7951,14 +8048,11 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 + "<service_listing approved=\"test\" user=\"10\" primary=\"true\" />"
                 + "</dnd_apps>"
                 + "</notification-policy>";
-        UserInfo ui = new UserInfo(10, "Private", UserInfo.FLAG_PROFILE);
-        ui.userType = USER_TYPE_PROFILE_PRIVATE;
+        UserInfo ui = new UserInfo(10, "Work", UserInfo.FLAG_PROFILE);
+        ui.userType = USER_TYPE_PROFILE_MANAGED;
         when(mUmInternal.getUserInfo(10)).thenReturn(ui);
         when(mUmInternal.getProfileParentId(10)).thenReturn(11);
-        mService.readPolicyXml(
-                new BufferedInputStream(new ByteArrayInputStream(policyXml.getBytes())),
-                true,
-                10, mBrLogger);
+        mInternalService.applyRestore(policyXml.getBytes(), 10, mBrLogger);
 
         verify(mListeners, never()).readXml(any(), any(), eq(true), eq(10), any());
         verify(mConditionProviders, never()).readXml(any(), any(), eq(true), eq(10), any());
@@ -7967,7 +8061,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    public void testReadPolicyXml_restoresManagedServicesForNonManagedUser() throws Exception {
+    public void testApplyRestore_restoresManagedServicesForNonManagedUser() throws Exception {
         final String policyXml = "<notification-policy version=\"1\">"
                 + "<ranking></ranking>"
                 + "<enabled_listeners>"
@@ -7984,10 +8078,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         ui.id = 10;
         ui.userType = USER_TYPE_FULL_SECONDARY;
         when(mUmInternal.getUserInfo(10)).thenReturn(ui);
-        mService.readPolicyXml(
-                new BufferedInputStream(new ByteArrayInputStream(policyXml.getBytes())),
-                true,
-                10, mBrLogger);
+        mInternalService.applyRestore(policyXml.getBytes(), 10, mBrLogger);
 
         verify(mListeners, times(1)).readXml(any(), any(), eq(true), eq(10), any());
         verify(mConditionProviders, times(1)).readXml(any(), any(), eq(true), eq(10), any());
@@ -7996,7 +8087,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
     @Test
     @EnableFlags(android.app.Flags.FLAG_BACKUP_RESTORE_LOGGING)
-    public void testReadPolicyXml_backupRestoreLogging() throws Exception {
+    public void testApplyRestore_backupRestoreLogging() throws Exception {
         if (ActivityManager.getCurrentUser() != UserHandle.USER_SYSTEM) {
             // By default, the ZenModeHelper only has a configuration for the system user.
             // If the current user is not the system user, the user must be updated.
@@ -8011,12 +8102,11 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         serializer.setOutput(new BufferedOutputStream(baos), "utf-8");
         serializer.startDocument(null, true);
-        mService.writePolicyXml(baos, true, ActivityManager.getCurrentUser(), mBrLogger);
+        mService.writePolicyXml(serializer, true, ActivityManager.getCurrentUser(), mBrLogger);
         serializer.flush();
 
-        mService.readPolicyXml(
-                new BufferedInputStream(new ByteArrayInputStream(baos.toByteArray())),
-                true, ActivityManager.getCurrentUser(), mBrLogger);
+        mInternalService.applyRestore(
+                baos.toByteArray(), ActivityManager.getCurrentUser(), mBrLogger);
 
         verify(mBrLogger).logItemsBackedUp(DATA_TYPE_ZEN_CONFIG, 1);
         verify(mBrLogger, never())
@@ -14975,12 +15065,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     @Test
     public void testStrongAuthTracker_isInSecureLockDeviceMode() throws Exception {
         mService.onBootPhase(SystemService.PHASE_LOCK_SETTINGS_READY, mMainLooper);
-        mStrongAuthTracker.setGetStrongAuthForUserReturnValue(STRONG_AUTH_NOT_REQUIRED);
-        when(mSecureLockDeviceServiceInternal.isSecureLockDeviceEnabled()).thenReturn(true);
+        mStrongAuthTracker.setGetStrongAuthForUserReturnValue(
+                PRIMARY_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE
+                        | STRONG_BIOMETRIC_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE);
         mStrongAuthTracker.onStrongAuthRequiredChanged(mContext.getUserId());
         assertTrue(mStrongAuthTracker.isInLockDownMode(mContext.getUserId()));
 
-        when(mSecureLockDeviceServiceInternal.isSecureLockDeviceEnabled()).thenReturn(false);
+        mStrongAuthTracker.setGetStrongAuthForUserReturnValue(STRONG_AUTH_NOT_REQUIRED);
         mStrongAuthTracker.onStrongAuthRequiredChanged(mContext.getUserId());
         assertFalse(mStrongAuthTracker.isInLockDownMode(mContext.getUserId()));
     }
@@ -15029,8 +15120,9 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         mService.addNotification(pkgB);
 
         // when entering the lockdown mode, cancel the 2 notifications.
-        mStrongAuthTracker.setGetStrongAuthForUserReturnValue(STRONG_AUTH_NOT_REQUIRED);
-        when(mSecureLockDeviceServiceInternal.isSecureLockDeviceEnabled()).thenReturn(true);
+        mStrongAuthTracker.setGetStrongAuthForUserReturnValue(
+                PRIMARY_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE
+                        | STRONG_BIOMETRIC_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE);
         mStrongAuthTracker.onStrongAuthRequiredChanged(0);
         assertTrue(mStrongAuthTracker.isInLockDownMode(0));
 
@@ -15040,7 +15132,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         assertEquals(REASON_LOCKDOWN, captor.getValue().intValue());
 
         // exit lockdown mode.
-        when(mSecureLockDeviceServiceInternal.isSecureLockDeviceEnabled()).thenReturn(false);
+        mStrongAuthTracker.setGetStrongAuthForUserReturnValue(STRONG_AUTH_NOT_REQUIRED);
         mStrongAuthTracker.setGetStrongAuthForUserReturnValue(0);
         mStrongAuthTracker.onStrongAuthRequiredChanged(0);
         assertFalse(mStrongAuthTracker.isInLockDownMode(0));
@@ -20259,5 +20351,17 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         verify(mListeners, times(1)).onPackagesChanged(eq(false), eq(new String[]{"pkg"}),
                 eq(new int[]{123}));
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void getNotificationRules() throws Exception {
+        NotificationRule first = NotificationRuleManagerTest.createFullRule(101, "first", true);
+        NotificationRule second = NotificationRuleManagerTest.createFullRule(102, "second", false);
+
+        assertThat(mBinderService.addNotificationRule(mUserId, first, 0)).isEqualTo(first);
+        assertThat(mBinderService.addNotificationRule(mUserId, second, 0)).isEqualTo(second);
+        assertThat(mBinderService.getNotificationRules(null, mUserId).getList())
+                .containsExactly(first, second);
     }
 }

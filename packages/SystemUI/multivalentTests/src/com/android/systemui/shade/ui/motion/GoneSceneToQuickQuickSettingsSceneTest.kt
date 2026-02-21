@@ -39,6 +39,9 @@ import com.android.systemui.flags.EnableSceneContainer
 import com.android.systemui.jank.interactionJankMonitor
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.motion.createSysUiComposeMotionTestRule
+import com.android.systemui.notifications.intelligence.rules.ui.composable.notificationRulesScreen
+import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.notificationRulesScreenViewModelFactory
+import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.notificationRulesShadeStateViewModelFactory
 import com.android.systemui.qs.composefragment.dagger.usingMediaInComposeFragment
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.TileMotionTestKeys
 import com.android.systemui.scene.domain.interactor.sceneInteractor
@@ -86,7 +89,6 @@ import platform.test.motion.golden.asDataPoint
 import platform.test.screenshot.DeviceEmulationSpec
 import platform.test.screenshot.Displays.Phone
 
-@Ignore("b/467228678")
 @RunWith(AndroidJUnit4::class)
 @MotionTest
 @LargeTest
@@ -129,6 +131,11 @@ class GoneSceneToQuickQuickSettingsSceneTest : SysuiTestCase() {
             contentViewModelFactory = kosmos.shadeSceneContentViewModelFactory,
             notificationsPlaceholderViewModelFactory =
                 kosmos.notificationsPlaceholderViewModelFactory,
+            notificationRulesShadeStateViewModelFactory =
+                kosmos.notificationRulesShadeStateViewModelFactory,
+            notificationRulesScreenViewModelFactory =
+                kosmos.notificationRulesScreenViewModelFactory,
+            notificationRulesScreen = kosmos.notificationRulesScreen,
             jankMonitor = kosmos.interactionJankMonitor,
         )
 
@@ -136,9 +143,9 @@ class GoneSceneToQuickQuickSettingsSceneTest : SysuiTestCase() {
     @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     fun swipeDownFromGoneSceneToQQS_recordingQQSPanelSize() {
         motionTestRule.runTest(60.seconds) {
+            kosmos.enableSingleShade()
             kosmos.usingMediaInComposeFragment = true
             kosmos.populateQuickSettings(tileCount = 7)
-            kosmos.enableSingleShade()
             val motion =
                 recordMotion(
                     content = { GoneToShadeSceneContainer() },
@@ -177,11 +184,12 @@ class GoneSceneToQuickQuickSettingsSceneTest : SysuiTestCase() {
 
     @Test
     @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
+    @Ignore("b/480894331")
     fun swipeDownFromGoneSceneToQQS_recordingDayDatePosition() {
         motionTestRule.runTest(60.seconds) {
+            kosmos.enableSingleShade()
             kosmos.usingMediaInComposeFragment = true
             kosmos.populateQuickSettings(tileCount = 7)
-            kosmos.enableSingleShade()
             val motion =
                 recordMotion(
                     content = { GoneToShadeSceneContainer() },
@@ -222,6 +230,7 @@ class GoneSceneToQuickQuickSettingsSceneTest : SysuiTestCase() {
     @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     fun swipeDownFromGoneSceneToQQS_recordingQQSTilesSquishiness() {
         motionTestRule.runTest(60.seconds) {
+            kosmos.enableSingleShade()
             kosmos.usingMediaInComposeFragment = true
             kosmos.populateQuickSettings(tileCount = 7)
             kosmos.fakeWindowRootViewBlurRepository.isBlurSupported.value = true
@@ -258,6 +267,7 @@ class GoneSceneToQuickQuickSettingsSceneTest : SysuiTestCase() {
     @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     fun swipeDownFromGoneSceneToQQS_recordingQQSTilesHeight() {
         motionTestRule.runTest(60.seconds) {
+            kosmos.enableSingleShade()
             kosmos.usingMediaInComposeFragment = true
             kosmos.populateQuickSettings(tileCount = 7)
             kosmos.fakeWindowRootViewBlurRepository.isBlurSupported.value = true
@@ -300,6 +310,7 @@ class GoneSceneToQuickQuickSettingsSceneTest : SysuiTestCase() {
     @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     fun swipeDownFromGoneSceneToQQS_recordingShadeHeaderClockAlpha() {
         motionTestRule.runTest(60.seconds) {
+            kosmos.enableSingleShade()
             kosmos.usingMediaInComposeFragment = true
             kosmos.populateQuickSettings(tileCount = 7)
             kosmos.fakeWindowRootViewBlurRepository.isBlurSupported.value = true

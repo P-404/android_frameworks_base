@@ -70,4 +70,7 @@
     <string name="finder_active" product="tablet" msgid="8045583079989970505">"Je kunt deze tablet vinden met Vind mijn apparaat, ook als die uitstaat"</string>
     <string name="find_hub_active" product="default" msgid="8884083861904230143">"Je kunt deze telefoon vinden met Vind-plek, ook als die uitstaat"</string>
     <string name="find_hub_active" product="tablet" msgid="7422713080929515642">"Je kunt deze tablet vinden met Vind-plek, ook als die uitstaat"</string>
+    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"Een klok, foto\'s of het weer tonen als je telefoon wordt opgeladen"</string>
+    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"Een klok, foto\'s of het weer tonen als je tablet wordt opgeladen"</string>
+    <string name="dream_setup_description" product="device" msgid="3098487756905462324">"Een klok, foto\'s of het weer tonen als je apparaat wordt opgeladen"</string>
 </resources>

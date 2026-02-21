@@ -25,6 +25,8 @@ import static android.media.AudioManager.AUDIO_DEVICE_CATEGORY_RECEIVER;
 import static android.media.AudioManager.AUDIO_DEVICE_CATEGORY_SPEAKER;
 import static android.media.AudioManager.AUDIO_DEVICE_CATEGORY_UNKNOWN;
 import static android.media.AudioManager.AUDIO_DEVICE_CATEGORY_WATCH;
+import static android.media.audio.Flags.blePeripheralDevices;
+import static android.media.audio.Flags.bleHearingAidDevice;
 
 import static com.android.media.audio.Flags.optimizeBtDeviceSwitch;
 
@@ -37,13 +39,15 @@ import android.bluetooth.BluetoothCodecConfig;
 import android.bluetooth.BluetoothCodecStatus;
 import android.bluetooth.BluetoothCodecType;
 import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothHapClient;
 import android.bluetooth.BluetoothHeadset;
 import android.bluetooth.BluetoothHearingAid;
 import android.bluetooth.BluetoothLeAudio;
 import android.bluetooth.BluetoothLeAudioCodecConfig;
 import android.bluetooth.BluetoothLeAudioCodecStatus;
+import android.bluetooth.BluetoothLeAudioPeripheral;
 import android.bluetooth.BluetoothProfile;
-import android.content.Context;
+import android.content.AttributionSource;
 import android.content.Intent;
 import android.media.AudioDeviceAttributes;
 import android.media.AudioManager;
@@ -52,8 +56,10 @@ import android.media.AudioSystem;
 import android.media.BluetoothProfileConnectionInfo;
 import android.os.Binder;
 import android.os.Bundle;
+import android.os.Process;
 import android.os.UserHandle;
 import android.text.TextUtils;
+import android.util.IntArray;
 import android.util.Log;
 import android.util.Pair;
 
@@ -66,7 +72,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-
+import java.util.function.Consumer;
 /**
  * @hide
  * Class to encapsulate all communication with Bluetooth services
@@ -77,9 +83,9 @@ public class BtHelper {
 
     private final @NonNull AudioDeviceBroker mDeviceBroker;
 
-    BtHelper(@NonNull AudioDeviceBroker broker) {
-        mDeviceBroker = broker;
-    }
+    private ScoHelper mScoHelper;
+
+    private final boolean mSupportsBleHearingAids;
 
     // BluetoothHeadset API to control SCO connection
     @GuardedBy("BtHelper.this")
@@ -110,6 +116,24 @@ public class BtHelper {
     private @Nullable BluetoothCodecConfig mA2dpCodecConfig;
 
     @GuardedBy("BtHelper.this")
+    private @Nullable BluetoothLeAudioPeripheral mLeAudioPeripheral = null;
+
+    // bitmask of BLE peripheral profile stream types currently active as reported by the
+    // BLE peripheral profile proxy
+    private int mLeAudioPeripheralStreamTypes = 0;
+
+    static final int LE_PERIPHERAL_INPUT_STREAM_TYPES =
+            BluetoothLeAudioPeripheral.STREAM_TYPE_CALL
+                    | BluetoothLeAudioPeripheral.STREAM_TYPE_MEDIA
+                    | BluetoothLeAudioPeripheral.STREAM_TYPE_GAME
+                    |  BluetoothLeAudioPeripheral.STREAM_TYPE_VOICE_ASSISTANT;
+
+    static final int LE_PERIPHERAL_OUTPUT_STREAM_TYPES =
+            BluetoothLeAudioPeripheral.STREAM_TYPE_CALL
+                    |  BluetoothLeAudioPeripheral.STREAM_TYPE_RECORDING;
+
+
+    @GuardedBy("BtHelper.this")
     private @AudioSystem.AudioFormatNativeEnumForBtCodec
             int mLeAudioBroadcastCodec = AudioSystem.AUDIO_FORMAT_DEFAULT;
 
@@ -117,20 +141,160 @@ public class BtHelper {
     @GuardedBy("mDeviceBroker.mDeviceStateLock")
     private boolean mAvrcpAbsVolSupported = false;
 
+    @GuardedBy("BtHelper.this")
+    private @Nullable BluetoothHapClient mHapClient = null;
+
     interface ScoHelper {
         boolean isBluetoothScoOn();
         boolean isBluetoothScoRequestedInternally();
-        boolean startBluetoothSco(@NonNull String eventSource);
-        boolean stopBluetoothSco(@NonNull String eventSource);
+        boolean startBluetoothSco(AttributionSource client);
+        boolean stopBluetoothSco();
         void onBroadcastScoConnectionState(int state);
         void resetBluetoothSco();
 
         void dump(PrintWriter pw, String prefix);
 
         // Internal methods
-        boolean getBluetoothHeadset();
         void onProfileConnected();
         void onScoAudioStateChanged(int state);
+    }
+
+    /*
+     * This class is a bit of an inheritance crime: unlike the legacy implementation,
+     * start/stop doesn't actually start or stop SCO. Rather, it tracks whether the default
+     * communication route is set to a SCO device (for intent broadcasting for legacy
+     * clients), and it handles priming SCO for non telecom/BT clients.
+     * Most of the other no longer relevant methods just throw.
+     */
+   public static class AmScoHelper implements ScoHelper {
+        interface BluetoothHeadsetProxy {
+            boolean startScoUsingVirtualVoiceCall();
+            boolean stopScoUsingVirtualVoiceCall();
+        }
+
+        private final BluetoothHeadsetProxy mHfp;
+
+        // This state is needed to handle non telecom/bt communication clients.
+        // For these clients, we must explicitly prime the SCO stream via the virtual
+        // call API.
+        // This becomes tricky to manage with transitions. In particular, whenever an
+        // actual call is received, the BT stack clears the virtual call state. So,
+        // for a virtual -> managed -> virtual transition, we need to restart the virtual
+        // call in the latter case.
+        // This requires the BT stack holding the virtual call in a pending state.
+        enum ScoState {
+            OFF,
+            ON_VIRTUAL,
+            ON,
+        }
+
+        private ScoState mState = ScoState.OFF;
+        private final Consumer<Intent> mBroadcaster;
+
+        AmScoHelper(BluetoothHeadsetProxy hfp, Consumer<Intent> broadcaster) {
+            mHfp = Objects.requireNonNull(hfp);
+            mBroadcaster = broadcaster;
+        }
+
+        @Override
+        public boolean isBluetoothScoOn() {
+            throw new UnsupportedOperationException("Does not make sense on this code path");
+        }
+
+        @Override
+        public boolean isBluetoothScoRequestedInternally() {
+            throw new UnsupportedOperationException("Does not make sense on this code path");
+        }
+
+        @Override
+        public synchronized boolean startBluetoothSco(AttributionSource client) {
+            var next = shouldStartVirtualCall(client) ? ScoState.ON_VIRTUAL : ScoState.ON;
+            if (next == mState) {
+                return true;
+            }
+            AudioService.sDeviceLogger.enqueue(new EventLogger.StringEvent("startBluetoothSco: "
+                        + mState + "-> " + next));
+            if (next == ScoState.ON_VIRTUAL) {
+                // this returns a boolean, but we explicitly ignore it under
+                // AMSCO. We'll receive failure via callback
+                mHfp.startScoUsingVirtualVoiceCall();
+            } else if (mState == ScoState.ON_VIRTUAL) {
+                // ON_VIRTUAL -> ON
+                mHfp.stopScoUsingVirtualVoiceCall();
+            }
+
+            if (mState == ScoState.OFF) {
+                mBroadcaster.accept(makeIntent(AudioManager.SCO_AUDIO_STATE_CONNECTING));
+                mBroadcaster.accept(makeIntent(AudioManager.SCO_AUDIO_STATE_CONNECTED));
+            }
+            mState = next;
+            return true;
+        }
+
+        @Override
+        public synchronized boolean stopBluetoothSco() {
+            if (mState == ScoState.ON_VIRTUAL) {
+                mHfp.stopScoUsingVirtualVoiceCall();
+            }
+            if (mState != ScoState.OFF) {
+                mBroadcaster.accept(makeIntent(AudioManager.SCO_AUDIO_STATE_DISCONNECTED));
+            }
+            mState = ScoState.OFF;
+            return true;
+        }
+
+        @Override
+        public void onBroadcastScoConnectionState(int state) {
+            throw new UnsupportedOperationException("Does not make sense on this code path");
+        }
+
+        @Override
+        public void onScoAudioStateChanged(int state) {
+            // No-op:
+            // We don't react to BT stack SCO state changes, since those changes are downstream of
+            // us in AMSCO
+        }
+
+        @Override
+        public void onProfileConnected() {
+            // No-op:
+            // 1. We don't need to sync internal/external SCO state w/ a profile as it comes
+            // up.
+            // 2. We expect the profile to be connected in the case we have an active device
+            // set: When a profile is (dis)connected, the BT stack will notify us via
+            // onSetBtScoActiveDevice that the active device is updated
+        }
+        @Override
+        public synchronized void resetBluetoothSco() {
+            if (mState == ScoState.ON_VIRTUAL) {
+                mHfp.stopScoUsingVirtualVoiceCall();
+            }
+            if (mState != ScoState.OFF) {
+                mBroadcaster.accept(makeIntent(AudioManager.SCO_AUDIO_STATE_DISCONNECTED));
+            }
+            mState = ScoState.OFF;
+        }
+
+        @Override
+        public synchronized void dump(PrintWriter pw, String prefix) {
+            pw.println(prefix + "mScoAudioState: " + mState);
+        }
+
+        private static Intent makeIntent(int to) {
+            int from = switch (to) {
+                case AudioManager.SCO_AUDIO_STATE_CONNECTING ->
+                    AudioManager.SCO_AUDIO_STATE_DISCONNECTED;
+                case AudioManager.SCO_AUDIO_STATE_CONNECTED ->
+                    AudioManager.SCO_AUDIO_STATE_CONNECTING;
+                case AudioManager.SCO_AUDIO_STATE_DISCONNECTED ->
+                    AudioManager.SCO_AUDIO_STATE_CONNECTED;
+                default -> throw new IllegalArgumentException();
+            };
+            var i = new Intent(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED);
+            i.putExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, to);
+            i.putExtra(AudioManager.EXTRA_SCO_AUDIO_PREVIOUS_STATE, from);
+            return i;
+        }
     }
 
     public class LegacyScoHelper implements ScoHelper {
@@ -180,6 +344,7 @@ public class BtHelper {
         @Override
         public void dump(PrintWriter pw, String prefix) {
             pw.println(prefix + "mScoAudioState: " + scoAudioStateToString(mScoAudioState));
+            pw.println(prefix + "mSupportsBleHearingAids: " + mSupportsBleHearingAids);
         }
 
         /**
@@ -210,15 +375,13 @@ public class BtHelper {
 
         @GuardedBy("mDeviceBroker.mDeviceStateLock")
         @Override
-        public synchronized boolean startBluetoothSco(@NonNull String eventSource) {
-            AudioService.sDeviceLogger.enqueue(new EventLogger.StringEvent(eventSource));
+        public synchronized boolean startBluetoothSco(AttributionSource client) {
             return requestScoState(BluetoothHeadset.STATE_AUDIO_CONNECTED);
         }
 
         @GuardedBy("mDeviceBroker.mDeviceStateLock")
         @Override
-        public synchronized boolean stopBluetoothSco(@NonNull String eventSource) {
-            AudioService.sDeviceLogger.enqueue(new EventLogger.StringEvent(eventSource));
+        public synchronized boolean stopBluetoothSco() {
             return requestScoState(BluetoothHeadset.STATE_AUDIO_DISCONNECTED);
         }
 
@@ -368,7 +531,6 @@ public class BtHelper {
             }
         }
 
-        @Override
         public boolean getBluetoothHeadset() {
             boolean result = false;
             BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
@@ -437,16 +599,12 @@ public class BtHelper {
                         // broadcast intent if the connection was initated by AudioService
                         broadcast = true;
                     }
-                    if (!mDeviceBroker.isScoManagedByAudio()) {
-                        mDeviceBroker.setBluetoothScoOn(
-                                true, "BtHelper.onScoAudioStateChanged, state: " + state);
-                    }
+                    mDeviceBroker.setBluetoothScoOn(
+                            true, "BtHelper.onScoAudioStateChanged, state: " + state);
                     break;
                 case BluetoothHeadset.STATE_AUDIO_DISCONNECTED:
-                    if (!mDeviceBroker.isScoManagedByAudio()) {
-                        mDeviceBroker.setBluetoothScoOn(
-                                false, "BtHelper.onScoAudioStateChanged, state: " + state);
-                    }
+                    mDeviceBroker.setBluetoothScoOn(
+                            false, "BtHelper.onScoAudioStateChanged, state: " + state);
                     scoAudioState = AudioManager.SCO_AUDIO_STATE_DISCONNECTED;
                     // There are two cases where we want to immediately reconnect audio:
                     // 1) If a new start request was received while disconnecting: this was
@@ -484,8 +642,6 @@ public class BtHelper {
         }
     }
 
-    private ScoHelper mScoHelper = new LegacyScoHelper();
-
     private static final int BT_HEARING_AID_GAIN_MIN = -128;
     private static final int BT_LE_AUDIO_MAX_VOL = 255;
 
@@ -516,16 +672,39 @@ public class BtHelper {
         return deviceName;
     }
 
+    BtHelper(@NonNull AudioDeviceBroker broker) {
+        mDeviceBroker = broker;
+        if (!mDeviceBroker.isScoManagedByAudio()) {
+            mScoHelper = new LegacyScoHelper();
+        }
+        // BLE hearing aid devices will be identified as such only if the flag is set AND the
+        // vendor audio HAL implementation supports BLE hearing devices: this allows supporting
+        // BLE hearing aids as regular BLE headsets on older implementations.
+        if (bleHearingAidDevice()) {
+            IntArray deviceTypes = new IntArray();
+            if (AudioSystem.getSupportedDeviceTypes(AudioManager.GET_DEVICES_OUTPUTS,
+                    deviceTypes) == AudioSystem.SUCCESS) {
+                mSupportsBleHearingAids =
+                        deviceTypes.contains(AudioSystem.DEVICE_OUT_BLE_HEARING_AID);
+                return;
+            }
+        }
+        mSupportsBleHearingAids = false;
+    }
+
     //----------------------------------------------------------------------
     // Interface for AudioDeviceBroker
 
     @GuardedBy("mDeviceBroker.mDeviceStateLock")
     /*package*/ synchronized void onSystemReady() {
-        mScoHelper.resetBluetoothSco();
-        mScoHelper.getBluetoothHeadset();
+        if (mScoHelper != null) {
+            mScoHelper.resetBluetoothSco();
+        }
 
         BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
         if (adapter != null) {
+            adapter.getProfileProxy(mDeviceBroker.getContext(),
+                    mBluetoothProfileServiceListener, BluetoothProfile.HEADSET);
             adapter.getProfileProxy(mDeviceBroker.getContext(),
                     mBluetoothProfileServiceListener, BluetoothProfile.A2DP);
             adapter.getProfileProxy(mDeviceBroker.getContext(),
@@ -536,30 +715,62 @@ public class BtHelper {
                     mBluetoothProfileServiceListener, BluetoothProfile.LE_AUDIO);
             adapter.getProfileProxy(mDeviceBroker.getContext(),
                     mBluetoothProfileServiceListener, BluetoothProfile.LE_AUDIO_BROADCAST);
+            if (blePeripheralDevices()) {
+                adapter.getProfileProxy(mDeviceBroker.getContext(),
+                        mBluetoothProfileServiceListener, BluetoothProfile.LE_AUDIO_PERIPHERAL);
+            }
+            if (mSupportsBleHearingAids) {
+                adapter.getProfileProxy(mDeviceBroker.getContext(),
+                        mBluetoothProfileServiceListener, BluetoothProfile.HAP_CLIENT);
+            }
         }
     }
 
     /*package*/ boolean isBluetoothScoOn() {
-        return mScoHelper.isBluetoothScoOn();
+        if (mScoHelper != null) {
+            return mScoHelper.isBluetoothScoOn();
+        } else {
+            return false;
+        }
     }
     /*package*/ boolean isBluetoothScoRequestedInternally() {
-        return mScoHelper.isBluetoothScoRequestedInternally();
+        if (mScoHelper != null) {
+            return mScoHelper.isBluetoothScoRequestedInternally();
+        } else {
+            return false;
+        }
     }
 
-    /*package*/ boolean startBluetoothSco(@NonNull String eventSource) {
-        return mScoHelper.startBluetoothSco(eventSource);
+    /*package*/ boolean startBluetoothSco(@NonNull String eventSource, AttributionSource client) {
+        AudioService.sDeviceLogger.enqueue(new EventLogger.StringEvent(
+                    "startBluetoothSco: " + eventSource));
+        if (mScoHelper != null) {
+            return mScoHelper.startBluetoothSco(client);
+        } else {
+            return false;
+        }
     }
 
     /*package*/ boolean stopBluetoothSco(@NonNull String eventSource) {
-        return mScoHelper.stopBluetoothSco(eventSource);
+        AudioService.sDeviceLogger.enqueue(new EventLogger.StringEvent(
+                    "stopBluetoothSco: " + eventSource));
+        if (mScoHelper != null) {
+            return mScoHelper.stopBluetoothSco();
+        } else {
+            return false;
+        }
     }
 
     /*package*/ void onBroadcastScoConnectionState(int state) {
-        mScoHelper.onBroadcastScoConnectionState(state);
+        if (mScoHelper != null) {
+            mScoHelper.onBroadcastScoConnectionState(state);
+        }
     }
 
     /*package*/ void resetBluetoothSco() {
-        mScoHelper.resetBluetoothSco();
+        if (mScoHelper != null) {
+            mScoHelper.resetBluetoothSco();
+        }
     }
 
     @GuardedBy("mDeviceBroker.mDeviceStateLock")
@@ -668,6 +879,16 @@ public class BtHelper {
                 return new Pair<>(mLeAudioBroadcastCodec, changed);
             }
             default:
+                if (blePeripheralDevices() && profile == BluetoothProfile.LE_AUDIO_PERIPHERAL) {
+                    if (mLeAudioPeripheral == null) {
+                        return new Pair<>(AudioSystem.AUDIO_FORMAT_DEFAULT, false);
+                    }
+
+                    // Use LC3 for now as the codec config cannot be retrieved from the profile
+                    return new Pair<>(AudioSystem.bluetoothLeCodecToAudioFormat(
+                            BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_LC3), false);
+
+                }
                 return new Pair<>(AudioSystem.AUDIO_FORMAT_DEFAULT, false);
         }
     }
@@ -704,7 +925,7 @@ public class BtHelper {
         if (action.equals(BluetoothHeadset.ACTION_ACTIVE_DEVICE_CHANGED)) {
             BluetoothDevice btDevice = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE,
                     android.bluetooth.BluetoothDevice.class);
-            if (btDevice != null && !isProfilePoxyConnected(BluetoothProfile.HEADSET)) {
+            if (btDevice != null && !isProfileProxyConnected(BluetoothProfile.HEADSET)) {
                 AudioService.sDeviceLogger.enqueue((new EventLogger.StringEvent(
                         "onReceiveBtEvent ACTION_ACTIVE_DEVICE_CHANGED "
                                 + "received with null profile proxy for device: "
@@ -717,7 +938,9 @@ public class BtHelper {
             mDeviceBroker.onSetBtScoActiveDevice(btDevice, deviceSwitch);
         } else if (action.equals(BluetoothHeadset.ACTION_AUDIO_STATE_CHANGED)) {
             int btState = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1);
-            mScoHelper.onScoAudioStateChanged(btState);
+            if (mScoHelper != null) {
+                mScoHelper.onScoAudioStateChanged(btState);
+            }
         }
     }
 
@@ -784,6 +1007,9 @@ public class BtHelper {
         switch (profile) {
             case BluetoothProfile.HEADSET:
                 mBluetoothHeadset = null;
+                if (mDeviceBroker.isScoManagedByAudio()) {
+                    mScoHelper = null;
+                }
                 break;
             case BluetoothProfile.A2DP:
                 mA2dp = null;
@@ -810,7 +1036,24 @@ public class BtHelper {
             case BluetoothProfile.A2DP_SINK:
                 // nothing to do in BtHelper
                 break;
+            case BluetoothProfile.HAP_CLIENT:
+                if (mSupportsBleHearingAids) {
+                    mHapClient = null;
+                }
             default:
+                if (blePeripheralDevices() && profile == BluetoothProfile.LE_AUDIO_PERIPHERAL) {
+                    if (mLeAudioPeripheral != null && mLeAudioPeripheralCallback != null) {
+                        try {
+                            mLeAudioPeripheral.unregisterCallback(mLeAudioPeripheralCallback);
+                        } catch (Exception e) {
+                            Log.e(TAG, "Unregistering LE audio peripheral callback failed: ", e);
+                        }
+                    }
+                    mLeAudioPeripheral = null;
+                    mLeAudioPeripheralCallback = null;
+                    mLeAudioPeripheralStreamTypes = 0;
+                    break;
+                }
                 // Not a valid profile to disconnect
                 Log.e(TAG, "onBtProfileDisconnected: Not a valid profile to disconnect "
                         + BluetoothProfile.getProfileName(profile));
@@ -844,6 +1087,20 @@ public class BtHelper {
 
     @GuardedBy("BtHelper.this")
     MyLeAudioCallback mLeAudioCallback = null;
+
+    // BluetoothLeAudioPeripheral callback used to update the list of active use cases on
+    // an active LE Audio peripheral link.
+    class MyLeAudioPeripheralCallback implements BluetoothLeAudioPeripheral.Callback {
+        @Override
+        public void onStreamTypesChanged(
+                @NonNull BluetoothDevice device, int streamTypes) {
+            mLeAudioPeripheralStreamTypes = streamTypes;
+            //TODO b/423053144: see if anything needs to be done when the active stream
+            // types change
+        }
+    }
+
+    MyLeAudioPeripheralCallback mLeAudioPeripheralCallback = null;
 
     @GuardedBy("mDeviceBroker.mDeviceStateLock")
     /*package*/ synchronized void onBtProfileConnected(int profile, BluetoothProfile proxy) {
@@ -895,7 +1152,30 @@ public class BtHelper {
             case BluetoothProfile.LE_AUDIO_BROADCAST:
                 // nothing to do in BtHelper
                 return;
+            case BluetoothProfile.HAP_CLIENT:
+                if (mSupportsBleHearingAids) {
+                    if (((BluetoothHapClient) proxy).equals(mHapClient)) {
+                        return;
+                    }
+                    mHapClient = (BluetoothHapClient) proxy;
+                }
             default:
+                if (blePeripheralDevices() && profile == BluetoothProfile.LE_AUDIO_PERIPHERAL) {
+                    if (((BluetoothLeAudioPeripheral) proxy).equals(mLeAudioPeripheral)) {
+                        return;
+                    }
+                    mLeAudioPeripheral = (BluetoothLeAudioPeripheral) proxy;
+                    mLeAudioPeripheralCallback = new MyLeAudioPeripheralCallback();
+                    try {
+                        mLeAudioPeripheral.registerCallback(
+                                mDeviceBroker.getContext().getMainExecutor(),
+                                mLeAudioPeripheralCallback);
+                    } catch (Exception e) {
+                        mLeAudioPeripheralCallback = null;
+                        Log.e(TAG, "Exception while registering callback for LE audio", e);
+                    }
+                    break;
+                }
                 // Not a valid profile to connect
                 Log.e(TAG, "onBtProfileConnected: Not a valid profile to connect "
                         + BluetoothProfile.getProfileName(profile));
@@ -956,6 +1236,25 @@ public class BtHelper {
                 }
             } break;
             default:
+                if (blePeripheralDevices()
+                        && profile == BluetoothProfile.LE_AUDIO_PERIPHERAL) {
+                    mLeAudioPeripheralStreamTypes =
+                            mLeAudioPeripheral.getEnabledStreamTypes(device);
+
+                    if ((mLeAudioPeripheralStreamTypes & LE_PERIPHERAL_OUTPUT_STREAM_TYPES) != 0) {
+                        BluetoothProfileConnectionInfo bpci =
+                                BluetoothProfileConnectionInfo.createLeAudioPeripheralInfo(
+                                        true /*isLeOutput*/);
+                        postBluetoothActiveDevice(device, bpci);
+                    }
+                    if ((mLeAudioPeripheralStreamTypes & LE_PERIPHERAL_INPUT_STREAM_TYPES) != 0) {
+                        BluetoothProfileConnectionInfo bpci =
+                                BluetoothProfileConnectionInfo.createLeAudioPeripheralInfo(
+                                        false /*isLeOutput*/);
+                        postBluetoothActiveDevice(device, bpci);
+                    }
+                    break;
+                }
                 // Not a valid profile to connect
                 Log.wtf(TAG, "Invalid profile! onBtProfileConnected");
                 break;
@@ -971,7 +1270,7 @@ public class BtHelper {
         mDeviceBroker.postBluetoothActiveDevice(info, 0 /* delay */);
     }
 
-    /*package*/ synchronized boolean isProfilePoxyConnected(int profile) {
+    /*package*/ synchronized boolean isProfileProxyConnected(int profile) {
         switch (profile) {
             case BluetoothProfile.HEADSET:
                 return mBluetoothHeadset != null;
@@ -984,6 +1283,11 @@ public class BtHelper {
             case BluetoothProfile.A2DP_SINK:
             case BluetoothProfile.LE_AUDIO_BROADCAST:
             default:
+                if (blePeripheralDevices()
+                        && profile == BluetoothProfile.LE_AUDIO_PERIPHERAL) {
+                    return mLeAudioPeripheral != null;
+                }
+
                 // return true for profiles that are not managed by the BtHelper because
                 // the fact that the profile proxy is not connected does not affect
                 // the device connection handling.
@@ -993,6 +1297,19 @@ public class BtHelper {
 
     @GuardedBy("mDeviceBroker.mDeviceStateLock")
     private synchronized void onHeadsetProfileConnected(@NonNull BluetoothHeadset headset) {
+        if (mDeviceBroker.isScoManagedByAudio()) {
+            mScoHelper = new AmScoHelper(new AmScoHelper.BluetoothHeadsetProxy() {
+                @Override
+                public boolean startScoUsingVirtualVoiceCall() {
+                    return headset.startScoUsingVirtualVoiceCall();
+                }
+
+                @Override
+                public boolean stopScoUsingVirtualVoiceCall() {
+                    return headset.stopScoUsingVirtualVoiceCall();
+                }
+            }, this::sendStickyBroadcastToAll);
+        }
         // Discard timeout message
         mDeviceBroker.handleCancelFailureToConnectToBtHeadsetService();
         mBluetoothHeadset = headset;
@@ -1143,7 +1460,7 @@ public class BtHelper {
             // set mBluetoothHeadsetDevice to null when failing to add new device
             mBluetoothHeadsetDevice = null;
         }
-        if (mBluetoothHeadsetDevice == null) {
+        if (mBluetoothHeadsetDevice == null && mScoHelper != null) {
             mScoHelper.resetBluetoothSco();
         }
     }
@@ -1160,6 +1477,8 @@ public class BtHelper {
                         case BluetoothProfile.LE_AUDIO:
                         case BluetoothProfile.A2DP_SINK:
                         case BluetoothProfile.LE_AUDIO_BROADCAST:
+                        case BluetoothProfile.LE_AUDIO_PERIPHERAL:
+                        case BluetoothProfile.HAP_CLIENT:
                             AudioService.sDeviceLogger.enqueue(new EventLogger.StringEvent(
                                     "BT profile service: connecting "
                                     + BluetoothProfile.getProfileName(profile)
@@ -1180,6 +1499,8 @@ public class BtHelper {
                         case BluetoothProfile.LE_AUDIO:
                         case BluetoothProfile.A2DP_SINK:
                         case BluetoothProfile.LE_AUDIO_BROADCAST:
+                        case BluetoothProfile.LE_AUDIO_PERIPHERAL:
+                        case BluetoothProfile.HAP_CLIENT:
                             AudioService.sDeviceLogger.enqueue(new EventLogger.StringEvent(
                                     "BT profile service: disconnecting "
                                         + BluetoothProfile.getProfileName(profile)
@@ -1194,7 +1515,6 @@ public class BtHelper {
             };
 
     // Utilities
-
     // suppress warning due to generic Intent passed as param
     @SuppressWarnings("AndroidFrameworkRequiresPermission")
     private void sendStickyBroadcastToAll(Intent intent) {
@@ -1247,6 +1567,24 @@ public class BtHelper {
         return addresses;
     }
 
+    /**
+     * Indicates if a Bluetooth SCO activation request owner requires us to prime the HFP device for
+     * SCO or not.
+     * If true, we need to call {@code startScoUsingVirtualVoiceCall}
+     * @param attributionSource the AttributionSource of the SCO request owner app
+     * @return true iff the client requires us to prime SCO. false for telecom, bt stacks.
+     */
+    private static boolean shouldStartVirtualCall(AttributionSource attributionSource) {
+        if (attributionSource == null) {
+            return true;
+        }
+        int uid = attributionSource.getUid();
+        return !(UserHandle.isSameApp(uid, Process.BLUETOOTH_UID)
+                || UserHandle.isSameApp(uid, Process.PHONE_UID)
+                || (UserHandle.isSameApp(uid, Process.SYSTEM_UID)
+                    && "com.android.server.telecom".equals(attributionSource.getPackageName())));
+    }
+
     /*package */ static int getProfileFromType(int deviceType) {
         if (AudioSystem.isBluetoothA2dpOutDevice(deviceType)) {
             return BluetoothProfile.A2DP;
@@ -1254,11 +1592,14 @@ public class BtHelper {
             return BluetoothProfile.HEADSET;
         } else if (AudioSystem.isBluetoothLeDevice(deviceType)) {
             return BluetoothProfile.LE_AUDIO;
+        } else if (blePeripheralDevices()
+                && AudioSystem.isBluetoothLeCentralDevice(deviceType)) {
+            return BluetoothProfile.LE_AUDIO_PERIPHERAL;
         }
         return 0; // 0 is not a valid profile
     }
 
-    /*package */ static int getTypeFromProfile(
+    /*package */ int getTypeFromProfile(
             int profile, boolean isLeOutput, BluetoothDevice device) {
         switch (profile) {
             case BluetoothProfile.A2DP_SINK:
@@ -1268,16 +1609,30 @@ public class BtHelper {
             case BluetoothProfile.HEARING_AID:
                 return AudioSystem.DEVICE_OUT_HEARING_AID;
             case BluetoothProfile.LE_AUDIO:
+                boolean isHap = mSupportsBleHearingAids && mHapClient != null
+                        && mHapClient.getConnectedDevices().contains(device);
                 if (isLeOutput) {
-                    return AudioSystem.DEVICE_OUT_BLE_HEADSET;
+                    return isHap ? AudioSystem.DEVICE_OUT_BLE_HEARING_AID
+                            : AudioSystem.DEVICE_OUT_BLE_HEADSET;
                 } else {
-                    return AudioSystem.DEVICE_IN_BLE_HEADSET;
+                    return isHap ? AudioSystem.DEVICE_IN_BLE_HEARING_AID
+                            : AudioSystem.DEVICE_IN_BLE_HEADSET;
                 }
             case BluetoothProfile.LE_AUDIO_BROADCAST:
                 return AudioSystem.DEVICE_OUT_BLE_BROADCAST;
             case BluetoothProfile.HEADSET:
                 return btHeadsetDeviceToAudioDevice(device).getInternalType();
             default:
+                if (blePeripheralDevices()
+                        && profile == BluetoothProfile.LE_AUDIO_PERIPHERAL) {
+                    if (isLeOutput) {
+                        return AudioSystem.DEVICE_OUT_BLE_CENTRAL;
+                    } else {
+                        //TODO b/423053144: how do we identify the DEVICE_IN_BLE_CENTRAL_BROADCAST?
+                        // different BT profile of Profile API?
+                        return AudioSystem.DEVICE_IN_BLE_CENTRAL;
+                    }
+                }
                 throw new IllegalArgumentException("Invalid profile " + profile);
         }
     }
@@ -1414,10 +1769,16 @@ public class BtHelper {
                         + btDeviceClassToString(bluetoothClass.getDeviceClass()));
             }
         }
-        mScoHelper.dump(pw, prefix);
+        if (mScoHelper != null) {
+            mScoHelper.dump(pw, prefix);
+        }
         pw.println("\n" + prefix + "mHearingAid: " + mHearingAid);
         pw.println("\n" + prefix + "mLeAudio: " + mLeAudio);
         pw.println(prefix + "mA2dp: " + mA2dp);
+        pw.println(prefix + "mLeAudioPeripheral: " + mLeAudioPeripheral);
+        if (mSupportsBleHearingAids) {
+            pw.println(prefix + "mHapClient: " + mHapClient);
+        }
         pw.println(prefix + "mAvrcpAbsVolSupported: " + mAvrcpAbsVolSupported);
     }
 

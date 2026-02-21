@@ -38,13 +38,13 @@ import static com.android.server.companion.association.DisassociationProcessor.R
 import static com.android.server.companion.association.DisassociationProcessor.REASON_REVOKED;
 import static com.android.server.companion.utils.PackageUtils.enforceUsesCompanionDeviceFeature;
 import static com.android.server.companion.utils.PackageUtils.isRestrictedSettingsAllowed;
-import static com.android.server.companion.utils.PermissionsUtils.checkPccPermissionAndTrustedAssociations;
+import static com.android.server.companion.utils.PermissionsUtils.checkCallerCanUseSystemDataTransports;
 import static com.android.server.companion.utils.PermissionsUtils.enforceCallerCanInteractWithSystemDataSyncFlags;
 import static com.android.server.companion.utils.PermissionsUtils.enforceCallerCanManageAssociationsForPackage;
 import static com.android.server.companion.utils.PermissionsUtils.enforceCallerIsSystemOr;
 import static com.android.server.companion.utils.PermissionsUtils.enforceCallerIsSystemOrCanInteractWithUserId;
 import static com.android.server.companion.utils.PermissionsUtils.enforceMessagePermissions;
-import static com.android.server.companion.utils.PermissionsUtils.enforceRequestActionPermissions;
+import static com.android.server.companion.utils.PermissionsUtils.enforceValidServiceName;
 
 import static java.util.Objects.requireNonNull;
 
@@ -127,12 +127,13 @@ import com.android.server.companion.devicetrust.BluetoothPasskeyProvider;
 import com.android.server.companion.devicetrust.RandomKeyProvider;
 import com.android.server.companion.devicetrust.TrustedDeviceProcessor;
 import com.android.server.companion.devicetrust.TrustedDeviceStore;
+import com.android.server.companion.powerexemption.CompanionExemptionProcessor;
+import com.android.server.companion.powerexemption.CompanionExemptionStore;
 import com.android.server.companion.transport.CompanionTransportManager;
 import com.android.server.wm.ActivityTaskManagerInternal;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -164,6 +165,7 @@ public class CompanionDeviceManagerService extends SystemService {
     private final DataSyncProcessor mDataSyncProcessor;
     private final TrustedDeviceProcessor mTrustedDeviceProcessor;
     private final ActionRequestProcessor mActionRequestProcessor;
+    private final CompanionExemptionStore mCompanionExemptionStore;
     private final Object mPackageLock = new Object();
 
     public CompanionDeviceManagerService(Context context) {
@@ -191,6 +193,7 @@ public class CompanionDeviceManagerService extends SystemService {
         mObservableUuidStore = new ObservableUuidStore();
         mLocalMetadataStore = new LocalMetadataStore();
         mTrustedDeviceStore = new TrustedDeviceStore();
+        mCompanionExemptionStore = new CompanionExemptionStore();
 
         // Init processors
         mAssociationRequestsProcessor = new AssociationRequestsProcessor(context,
@@ -203,7 +206,7 @@ public class CompanionDeviceManagerService extends SystemService {
 
         mCompanionExemptionProcessor = new CompanionExemptionProcessor(context,
                 powerExemptionManager, appOpsManager, packageManagerInternal, atmInternal,
-                amInternal, mAssociationStore);
+                amInternal, mAssociationStore, mCompanionExemptionStore);
 
         mDevicePresenceProcessor = new DevicePresenceProcessor(context,
                 mCompanionAppBinder, userManager, mAssociationStore, mObservableUuidStore,
@@ -319,14 +322,16 @@ public class CompanionDeviceManagerService extends SystemService {
         for (ObservableUuid uuid : uuidsTobeObserved) {
             mObservableUuidStore.removeObservableUuid(userId, uuid.uuid(), packageName);
         }
+        mCompanionExemptionProcessor.removePackage(userId, packageName);
     }
 
     private void onPackageModifiedInternal(@UserIdInt int userId, @NonNull String packageName) {
         final List<AssociationInfo> associations =
                 mAssociationStore.getAssociationsByPackage(userId, packageName);
-        if (!associations.isEmpty()) {
+
+       if (!associations.isEmpty()) {
             mCompanionExemptionProcessor.exemptPackage(userId, packageName, false);
-        }
+       }
     }
 
     private void onPackageAddedInternal(@UserIdInt int userId, @NonNull String packageName) {
@@ -769,17 +774,14 @@ public class CompanionDeviceManagerService extends SystemService {
                 @NonNull String callingPackageName, int[] associationIds) {
             requestAction_enforcePermission();
 
-            final List<AssociationInfo> associations = new ArrayList<>();
-            for (int associationId : associationIds) {
-                AssociationInfo associationInfo = mAssociationStore.getAssociationById(
-                        associationId);
-                if (associationInfo != null) {
-                    associations.add(associationInfo);
+            // If caller doesn't have the blanket permissions to use transports,
+            // enforce that the caller can manage every association.
+            if (!checkCallerCanUseSystemDataTransports(getContext())) {
+                enforceValidServiceName(serviceName, callingPackageName);
+                for (int associationId : associationIds) {
+                    mAssociationStore.getAssociationWithCallerChecks(associationId);
                 }
             }
-
-            enforceRequestActionPermissions(
-                    getContext(), associations, serviceName, callingPackageName);
 
             android.os.Trace.asyncTraceForTrackBegin(
                     Trace.TRACE_TAG_SYSTEM_SERVER,
@@ -918,6 +920,15 @@ public class CompanionDeviceManagerService extends SystemService {
         }
 
         @Override
+        @EnforcePermission(MANAGE_COMPANION_DEVICES)
+        public boolean isDevicePresent(int associationId) {
+            isDevicePresent_enforcePermission();
+
+            mAssociationStore.getAssociationWithCallerChecks(associationId);
+            return mDevicePresenceProcessor.isDevicePresent(associationId);
+        }
+
+        @Override
         public void notifyActionResult(int associationId, @NonNull ActionResult result) {
             android.os.Trace.asyncTraceForTrackBegin(
                     Trace.TRACE_TAG_SYSTEM_SERVER,
@@ -963,17 +974,14 @@ public class CompanionDeviceManagerService extends SystemService {
                 IOnActionResultListener listener) {
             setOnActionResultListener_enforcePermission();
 
-            final List<AssociationInfo> associations = new ArrayList<>();
-            for (int associationId : associationIds) {
-                AssociationInfo associationInfo = mAssociationStore.getAssociationById(
-                        associationId);
-                if (associationInfo != null) {
-                    associations.add(associationInfo);
+            // If caller doesn't have the blanket permissions to use transports,
+            // enforce that the caller can manage every association.
+            if (!checkCallerCanUseSystemDataTransports(getContext())) {
+                enforceValidServiceName(serviceName, callingPackageName);
+                for (int associationId : associationIds) {
+                    mAssociationStore.getAssociationWithCallerChecks(associationId);
                 }
             }
-
-            enforceRequestActionPermissions(getContext(), associations,
-                    serviceName, callingPackageName);
 
             mActionRequestProcessor.setOnActionResultListener(
                     associationIds, serviceName, listener);
@@ -985,8 +993,11 @@ public class CompanionDeviceManagerService extends SystemService {
                 @NonNull String callingPackageName) {
             clearOnActionResultListener_enforcePermission();
 
-            enforceRequestActionPermissions(getContext(),
-                    new ArrayList<>(), serviceName, callingPackageName);
+            // If caller doesn't have the blanket permissions to use transports,
+            // enforce that the caller can use the serviceName.
+            if (!checkCallerCanUseSystemDataTransports(getContext())) {
+                enforceValidServiceName(serviceName, callingPackageName);
+            }
 
             mActionRequestProcessor.clearOnActionResultListener(serviceName);
         }
@@ -994,22 +1005,8 @@ public class CompanionDeviceManagerService extends SystemService {
         @Override
         @PermissionManuallyEnforced
         public boolean isSystemDataTransportAttached(int associationId) {
-            final List<AssociationInfo> associations = new ArrayList<>();
-            AssociationInfo associationInfo = mAssociationStore.getAssociationById(
-                    associationId);
-            if (associationInfo != null) {
-                associations.add(associationInfo);
-            }
-
-            if (!checkPccPermissionAndTrustedAssociations(getContext(), associations)) {
-                mAssociationStore.getAssociationWithCallerChecks(associationId);
-            }
-
-            List<AssociationInfo> associationInfos =
-                    mTransportManager.getAssociationsWithTransport();
-
-            return associationInfos.stream()
-                    .anyMatch(association -> association.getId() == associationId);
+            mAssociationStore.getAssociationWithCallerChecks(associationId);
+            return mTransportManager.getTransport(associationId) != null;
         }
 
         @Override

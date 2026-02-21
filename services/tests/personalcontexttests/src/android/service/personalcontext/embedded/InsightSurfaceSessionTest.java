@@ -22,9 +22,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import android.content.Context;
 import android.os.RemoteException;
-import android.service.personalcontext.hint.BundleHint;
-import android.service.personalcontext.hint.ContextHint;
+import android.service.personalcontext.PersonalContextManager;
 import android.view.SurfaceControlViewHost;
 
 import androidx.test.filters.SmallTest;
@@ -36,12 +36,14 @@ import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
-import java.util.Set;
-
 @SmallTest
 @RunWith(AndroidJUnit4.class)
 public class InsightSurfaceSessionTest {
     private InsightSurfaceSession mSession;
+    @Mock
+    private Context mContext;
+    @Mock
+    private PersonalContextManager mPersonalContextManager;
     @Mock
     private IInsightSurfaceSession mSessionInterface;
     @Mock
@@ -54,7 +56,9 @@ public class InsightSurfaceSessionTest {
     @Before
     public void setup() {
         MockitoAnnotations.openMocks(this);
-        mSession = new InsightSurfaceSession(mClient, mSurfacePackage, mSessionInterface);
+        mSession = new InsightSurfaceSession(mContext, mClient, mSurfacePackage, mSessionInterface);
+        when(mContext.getSystemService(PersonalContextManager.class))
+                .thenReturn(mPersonalContextManager);
     }
 
     @Test
@@ -76,15 +80,6 @@ public class InsightSurfaceSessionTest {
 
         mSession.update(mUpdate, null);
         verify(mSessionInterface).onClientUpdated(oldClientInfo, newClientInfo, null);
-    }
-
-    @Test
-    public void testPublishHints() {
-        final BundleHint hint = new BundleHint.Builder().build();
-        final Set<ContextHint> hints = Set.of(hint);
-
-        mSession.publishHints(hints);
-
-        verify(mClient).publishHints(hints);
+        verify(mPersonalContextManager).updateEmbeddedClientInfo(oldClientInfo, newClientInfo);
     }
 }

@@ -26,7 +26,6 @@ import android.Manifest.permission;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
-import android.app.admin.BooleanPolicyValue;
 import android.app.admin.DevicePolicyManager.DpcType;
 import android.app.admin.DevicePolicyManager.PolicyScope;
 import android.app.admin.PolicyIdentifier;
@@ -35,12 +34,9 @@ import android.app.admin.PolicyValueTransport;
 import android.app.admin.metadata.GeneratedPolicyMetadata;
 import android.app.admin.metadata.PolicyMetadata;
 import android.app.admin.metadata.PolicyTransportValueConvertor;
-
 import com.android.server.devicepolicy.CallerIdentity;
-import com.android.server.devicepolicy.DevicePolicyManagerService;
 import com.android.server.devicepolicy.IPermissionChecker;
 import com.android.server.devicepolicy.PolicyDefinition;
-
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -52,8 +48,7 @@ import java.util.stream.Collectors;
  * <p>This logic uses the information provided in the PolicyDefinition annotation applied to the key
  * (of type {@link PolicyIdentifier}).
  *
- * <p>To add support for a new policy, simply add it to the {@link PolicyHandler.HANDLERS} list in
- * this class:
+ * <p>To add support for a new policy, simply add it to the {@link PolicyHandlerList.HANDLERS} list:
  *
  * {@snippet :
  *     public static List<PolicyHandler<?>> HANDLERS;
@@ -100,80 +95,12 @@ import java.util.stream.Collectors;
  */
 public class PolicyHandler<T> {
 
-    /**
-     * The list of {@link PolicyHandler}s that do not need to call a private method in the {@link
-     * DevicePolicyManagerService}.
-     */
-    public static List<PolicyHandler<?>> HANDLERS = new ArrayList<>();
-
-    static {
-        HANDLERS.add(
-                new PolicyHandler<Integer>(PolicyIdentifier.SCREEN_CAPTURE, null) {
-                    @Override
-                    protected void storePolicyValue(
-                            CallerIdentity caller, int scope, Integer value) {
-                        if (value == null) {
-                            clearPolicy(caller, PolicyDefinition.SCREEN_CAPTURE_DISABLED, scope);
-                        } else {
-                            boolean isDisabled =
-                                    value == PolicyIdentifier.SCREEN_CAPTURE_DISALLOWED;
-                            storePolicy(
-                                    caller,
-                                    PolicyDefinition.SCREEN_CAPTURE_DISABLED,
-                                    scope,
-                                    new BooleanPolicyValue(isDisabled));
-                        }
-                    }
-
-                    @Override
-                    protected Integer getPolicyValue(CallerIdentity caller, int scope) {
-                        Boolean isDisabled =
-                                getPolicySetByAdmin(
-                                        caller, PolicyDefinition.SCREEN_CAPTURE_DISABLED, scope);
-
-                        return booleanToEnum(
-                                /* trueValue= */ PolicyIdentifier.SCREEN_CAPTURE_DISALLOWED,
-                                /* falseValue= */ PolicyIdentifier.SCREEN_CAPTURE_ALLOWED,
-                                isDisabled);
-                    }
-
-                    @Override
-                    protected Integer getResolvedPerUserPolicyValue(int userId) {
-                        var isDisabled =
-                                getDelegate()
-                                        .getResolvedPerUserPolicy(
-                                                userId, PolicyDefinition.SCREEN_CAPTURE_DISABLED);
-
-                        return booleanToEnum(
-                                /* trueValue= */ PolicyIdentifier.SCREEN_CAPTURE_DISALLOWED,
-                                /* falseValue= */ PolicyIdentifier.SCREEN_CAPTURE_ALLOWED,
-                                isDisabled);
-                    }
-                });
-        HANDLERS.add(
-                new PolicyHandler<Integer>(PolicyIdentifier.AUTO_TIME, PolicyDefinition.AUTO_TIME));
-        HANDLERS.add(new PolicyHandler<String>(PolicyIdentifier.LOCKSCREEN_MESSAGE,
-                PolicyDefinition.LOCKSCREEN_MESSAGE));
-    }
-
-    static Integer booleanToEnum(int trueValue, int falseValue, Boolean value) {
-        if (value == null) {
-            return null;
-        } else if (value) {
-            return trueValue;
-        } else {
-            return falseValue;
-        }
-    }
-
     private final PolicyIdentifier<T> mKey;
     private final PolicyMetadata<T> mPolicyMetadata;
+    private final PolicyDefinition<T> mPolicyDefinition;
     private final PolicyValidator<T> mValidator;
     private final PolicyValueConvertor<T> mValueConvertor;
     private final PolicyTransportValueConvertor<T> mTransportValueConvertor;
-
-    // TODO(444641755): obtain policy definition through PolicyMetadata.
-    private final PolicyDefinition<T> mPolicyDefinition;
 
     /**
      * Helper class that provides access to methods used while processing policies. Must be
@@ -181,7 +108,17 @@ public class PolicyHandler<T> {
      */
     private Delegate mDelegate = null;
 
-    public PolicyHandler(
+    /** Constructor that uses the generated {@link PolicyMetadata} and {@link PolicyDefinition}. */
+    public PolicyHandler(@NonNull PolicyIdentifier<T> key) {
+        this(key, GeneratedPolicyMetadata.getPolicyMetadata(key));
+    }
+
+    /** Constructor that uses the generated {@link PolicyDefinition}. */
+    protected PolicyHandler(@NonNull PolicyIdentifier<T> key, @NonNull PolicyMetadata<T> metadata) {
+        this(key, metadata, PolicyDefinitionFactory.build(key, metadata));
+    }
+
+    protected PolicyHandler(
             @NonNull PolicyIdentifier<T> key,
             @NonNull PolicyMetadata<T> policyMetadata,
             @Nullable PolicyDefinition<T> policyDefinition) {
@@ -191,12 +128,6 @@ public class PolicyHandler<T> {
         mValidator = PolicyValidator.getInstance(mPolicyMetadata);
         mTransportValueConvertor = PolicyTransportValueConvertor.getInstance(mPolicyMetadata);
         mValueConvertor = PolicyValueConvertor.getInstance(mPolicyMetadata);
-    }
-
-    /** Constructor that uses the generated {@link PolicyMetadata} */
-    public PolicyHandler(
-            @NonNull PolicyIdentifier<T> key, @Nullable PolicyDefinition<T> policyDefinition) {
-        this(key, GeneratedPolicyMetadata.getPolicyMetadata(key), policyDefinition);
     }
 
     /** Convenience constructor used by unittests */
@@ -211,6 +142,10 @@ public class PolicyHandler<T> {
 
     public PolicyIdentifier<T> getKey() {
         return mKey;
+    }
+
+    public final boolean hasPolicyDefinition() {
+        return (mPolicyDefinition != null);
     }
 
     @NonNull
@@ -511,12 +446,12 @@ public class PolicyHandler<T> {
      * DevicePolicyEngine.
      */
     @NonNull
-    protected final PolicyDefinition<T> getPolicyDefinition() {
+    public final PolicyDefinition<T> getPolicyDefinition() {
         if (mPolicyDefinition == null) {
             throw new IllegalStateException(
                     "getPolicyDefinition() can not be used for policy "
                             + getKey().getId()
-                            + ", since no policy definition was passed into the constructor");
+                            + ", since PolicyDefinitionFactory returned null");
         }
         return mPolicyDefinition;
     }

@@ -57,6 +57,7 @@ import static com.android.server.wm.LaunchParamsController.LaunchParamsModifier.
 import static com.android.server.wm.SizeCompatTests.rotateDisplay;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -212,6 +213,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         assertEquals(RESULT_DONE,
                 new CalculateRequestBuilder().setTask(task).setOptions(options).calculate());
         assertEquals(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode);
+        assertTrue(mResult.mIsTaskMoveDisallowed);
     }
 
     @Test
@@ -348,6 +350,7 @@ public class DesktopModeLaunchParamsModifierTests extends
 
         assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).calculate());
         assertEquals(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode);
+        assertTrue(mResult.mIsTaskMoveDisallowed);
     }
 
     @Test
@@ -384,8 +387,8 @@ public class DesktopModeLaunchParamsModifierTests extends
 
         assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).calculate());
         assertEquals(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode);
+        assertTrue(mResult.mIsTaskMoveDisallowed);
     }
-
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
@@ -2064,6 +2067,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final Rect emptyRect = new Rect();
         assertEquals(emptyRect, mResult.mBounds);
         assertEquals(emptyRect, mResult.mAppBounds);
+        assertTrue(mResult.mIsTaskMoveDisallowed);
     }
 
     @Test
@@ -2087,6 +2091,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         assertEquals(RESULT_DONE,
                 new CalculateRequestBuilder().setTask(launchingTask).calculate());
         assertEquals(WINDOWING_MODE_FREEFORM, mResult.mWindowingMode);
+        assertFalse(mResult.mIsTaskMoveDisallowed);
     }
 
     @Test
@@ -2106,6 +2111,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         assertEquals(RESULT_DONE,
                 new CalculateRequestBuilder().setTask(null).setOptions(options).calculate());
         assertEquals(WINDOWING_MODE_FREEFORM, mResult.mWindowingMode);
+        assertFalse(mResult.mIsTaskMoveDisallowed);
     }
 
     @Test
@@ -2129,6 +2135,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                         ActivityOptions.makeBasic().setLaunchDisplayId(
                                 dc.getDisplayId())).calculate());
         assertEquals(WINDOWING_MODE_FREEFORM, mResult.mWindowingMode);
+        assertFalse(mResult.mIsTaskMoveDisallowed);
     }
 
     @Test
@@ -2156,6 +2163,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                         ActivityOptions.makeBasic().setLaunchDisplayId(
                                 dc.getDisplayId())).calculate());
         assertEquals(WINDOWING_MODE_FREEFORM, mResult.mWindowingMode);
+        assertFalse(mResult.mIsTaskMoveDisallowed);
     }
 
     @Test
@@ -2175,6 +2183,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                         ActivityOptions.makeBasic().setLaunchDisplayId(
                                 dc.getDisplayId())).calculate());
         assertEquals(WINDOWING_MODE_FREEFORM, mResult.mWindowingMode);
+        assertFalse(mResult.mIsTaskMoveDisallowed);
     }
 
     @Test
@@ -2191,6 +2200,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                         ActivityOptions.makeBasic().setLaunchDisplayId(
                                 dc.getDisplayId())).calculate());
         assertEquals(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode);
+        assertTrue(mResult.mIsTaskMoveDisallowed);
     }
 
     @Test
@@ -2212,6 +2222,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         assertEquals(RESULT_DONE,
                 new CalculateRequestBuilder().setTask(launchingTask).setSource(source).calculate());
         assertEquals(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode);
+        assertTrue(mResult.mIsTaskMoveDisallowed);
     }
 
     @Test
@@ -2254,6 +2265,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         assertEquals(RESULT_DONE,
                 new CalculateRequestBuilder().setTask(null).setOptions(options).calculate());
         assertEquals(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode);
+        assertTrue(mResult.mIsTaskMoveDisallowed);
     }
 
     @Test
@@ -2277,6 +2289,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 new CalculateRequestBuilder().setTask(launchingTask).setOptions(
                         options).calculate());
         assertEquals(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode);
+        assertTrue(mResult.mIsTaskMoveDisallowed);
     }
 
     @Test
@@ -2295,6 +2308,78 @@ public class DesktopModeLaunchParamsModifierTests extends
         mCurrent.mWindowingMode = WINDOWING_MODE_FREEFORM;
 
         // The current mode should be cleared.
+        assertEquals(RESULT_CONTINUE,
+                new CalculateRequestBuilder().setTask(launchingTask).calculate());
+        assertEquals(WINDOWING_MODE_UNDEFINED, mResult.mWindowingMode);
+    }
+
+    @Test
+    @EnableFlags({Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM,
+            Flags.FLAG_ENABLE_DESKTOP_FIRST_TOP_FULLSCREEN_BUGFIX,
+            Flags.FLAG_ENABLE_DESKTOP_FIRST_MULTIPLE_LAUNCH_ROOT_BUGFIX})
+    public void testCalculate_desktopFirstPolicy_taskNull_multipleLaunchRoots_bypassesPolicy() {
+        setupDesktopModeLaunchParamsModifier();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
+                LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
+        final Task deskRoot = new TaskBuilder(mSupervisor).setActivityType(ACTIVITY_TYPE_STANDARD)
+                .setWindowingMode(WINDOWING_MODE_FREEFORM).setDisplay(dc)
+                .setCreatedByOrganizer(true).build();
+        final Task homeTask = new TaskBuilder(mSupervisor).setActivityType(
+                ACTIVITY_TYPE_HOME).setWindowingMode(WINDOWING_MODE_FULLSCREEN).setDisplay(
+                dc).build();
+        homeTask.setVisibleRequested(true);
+        // Add a second launch root for WINDOWING_MODE_UNDEFINED.
+        // This should cause the policy to be bypassed and the task to launch in UNDEFINED.
+        final Task undefinedRoot = new TaskBuilder(mSupervisor).setActivityType(
+                ACTIVITY_TYPE_STANDARD).setWindowingMode(WINDOWING_MODE_UNDEFINED).setDisplay(dc)
+                .setCreatedByOrganizer(true).build();
+
+        dc.getDefaultTaskDisplayArea().setLaunchRootTask(deskRoot,
+                new int[]{WINDOWING_MODE_FREEFORM}, new int[]{ACTIVITY_TYPE_STANDARD});
+        dc.getDefaultTaskDisplayArea().setLaunchRootTask(undefinedRoot,
+                new int[]{WINDOWING_MODE_UNDEFINED}, new int[]{ACTIVITY_TYPE_STANDARD});
+
+        assertEquals(RESULT_SKIP,
+                new CalculateRequestBuilder().setTask(null).setOptions(
+                        ActivityOptions.makeBasic().setLaunchDisplayId(
+                                dc.getDisplayId())).calculate());
+        assertEquals(WINDOWING_MODE_UNDEFINED, mResult.mWindowingMode);
+    }
+
+    @Test
+    @EnableFlags({Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM,
+            Flags.FLAG_ENABLE_DESKTOP_FIRST_TOP_FULLSCREEN_BUGFIX,
+            Flags.FLAG_ENABLE_DESKTOP_FIRST_MULTIPLE_LAUNCH_ROOT_BUGFIX})
+    public void testCalculate_desktopFirstPolicy_multipleLaunchRoots_bypassesPolicy() {
+        setupDesktopModeLaunchParamsModifier();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+
+        final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
+                LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
+        final TaskDisplayArea tda = dc.getDefaultTaskDisplayArea();
+
+        // Create a freeform launch root.
+        final Task freeformRoot = new TaskBuilder(mSupervisor)
+                .setActivityType(ACTIVITY_TYPE_STANDARD)
+                .setWindowingMode(WINDOWING_MODE_FREEFORM).setDisplay(dc)
+                .setCreatedByOrganizer(true).build();
+        tda.setLaunchRootTask(freeformRoot,
+                new int[]{WINDOWING_MODE_FREEFORM}, new int[]{ACTIVITY_TYPE_STANDARD});
+
+        // Create an undefined launch root.
+        final Task undefinedRoot = new TaskBuilder(mSupervisor)
+                .setActivityType(ACTIVITY_TYPE_STANDARD)
+                .setWindowingMode(WINDOWING_MODE_UNDEFINED).setDisplay(dc)
+                .setCreatedByOrganizer(true).build();
+        tda.setLaunchRootTask(undefinedRoot,
+                new int[]{WINDOWING_MODE_UNDEFINED}, new int[]{ACTIVITY_TYPE_STANDARD});
+
+        final Task launchingTask = new TaskBuilder(mSupervisor)
+                .setActivityType(ACTIVITY_TYPE_STANDARD)
+                .setDisplay(dc).build();
+
+        // If multiple launch roots are detected, it should return WINDOWING_MODE_UNDEFINED.
         assertEquals(RESULT_CONTINUE,
                 new CalculateRequestBuilder().setTask(launchingTask).calculate());
         assertEquals(WINDOWING_MODE_UNDEFINED, mResult.mWindowingMode);

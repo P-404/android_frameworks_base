@@ -35,7 +35,6 @@ import com.google.ux.material.libmonet.dynamiccolor.DynamicColor;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
-import java.util.stream.Collectors;
 
 /**
  * A utility class responsible for creating and applying color-based theme overlays.
@@ -48,18 +47,8 @@ import java.util.stream.Collectors;
 public class ThemeOverlayHelper {
     private static final String TAG = "ThemeOverlayHelper";
     private static final String ANDROID_PACKAGE = "android";
-    private static final String SYSUI_PACKAGE = "com.android.systemui";
 
-    private static final String OVERLAY_NAME_NEUTRAL = "neutral";
-    private static final String OVERLAY_NAME_ACCENT = "accent";
     private static final String OVERLAY_NAME_DYNAMIC = "dynamic";
-
-    // Order matters for consistency, though logically independent.
-    private static final List<String> OVERLAY_NAMES = List.of(
-            OVERLAY_NAME_NEUTRAL,
-            OVERLAY_NAME_ACCENT,
-            OVERLAY_NAME_DYNAMIC
-    );
 
     private final OverlayManagerInternal mOverlayManager;
 
@@ -76,11 +65,26 @@ public class ThemeOverlayHelper {
      */
     public void applyCurrentStateOverlays(ThemeStatePair.OverlaySnapshot snapshot,
             boolean applyToSystem, boolean shouldRegister) throws CancellationException {
-        if (shouldRegister) {
+        if (shouldRegister || areOverlaysMissing(snapshot.userId())) {
             registerAndEnableOverlays(snapshot, applyToSystem);
         } else if (applyToSystem) {
             enableOverlaysOnly(snapshot);
         }
+    }
+
+    private boolean areOverlaysMissing(int userId) {
+        final OverlayIdentifier identifier = new OverlayIdentifier(ANDROID_PACKAGE,
+                OVERLAY_NAME_DYNAMIC + "_" + userId);
+        try {
+            if (mOverlayManager.getOverlayInfo(identifier, UserHandle.of(userId)) == null) {
+                return true;
+            }
+        } catch (Exception e) {
+            Slog.w(TAG, "Failed to check if overlay exists: " + identifier, e);
+            return true;
+        }
+
+        return false;
     }
 
     /**
@@ -98,13 +102,11 @@ public class ThemeOverlayHelper {
         final OverlayManagerTransaction.Builder transaction =
                 new OverlayManagerTransaction.Builder();
 
-        for (String overlayName : OVERLAY_NAMES) {
-            final OverlayIdentifier identifier = new OverlayIdentifier(SYSUI_PACKAGE,
-                    overlayName + "_" + userId);
-            addToTransaction(transaction, identifier, userId, /* applyToSystem */ true,
-                    snapshot.profiles());
-            checkCancellation();
-        }
+        final OverlayIdentifier identifier = new OverlayIdentifier(ANDROID_PACKAGE,
+                OVERLAY_NAME_DYNAMIC + "_" + userId);
+        addToTransaction(transaction, identifier, userId, /* applyToSystem */ true,
+                snapshot.profiles());
+        checkCancellation();
 
         commitTransaction(transaction);
     }
@@ -115,23 +117,19 @@ public class ThemeOverlayHelper {
     private void registerAndEnableOverlays(ThemeStatePair.OverlaySnapshot snapshot,
             boolean applyToSystem) {
         final int userId = snapshot.userId();
-        final List<FabricatedOverlay> overlays = createOverlays(snapshot.lightScheme(),
+        final FabricatedOverlay overlay = createDynamicOverlay(snapshot.lightScheme(),
                 snapshot.darkScheme(), userId);
 
-        final List<String> overlayNames = overlays.stream().map(
-                o -> o.getIdentifier().getOverlayName()).collect(Collectors.toList());
-
-        Slog.d(TAG, "Registering and Enabling overlays " + overlayNames + " for user " + userId);
+        Slog.d(TAG, "Registering and Enabling overlay " + OVERLAY_NAME_DYNAMIC + " for user "
+                + userId);
 
         final OverlayManagerTransaction.Builder transaction =
                 new OverlayManagerTransaction.Builder();
 
-        for (FabricatedOverlay overlay : overlays) {
-            transaction.registerFabricatedOverlay(overlay);
-            addToTransaction(transaction, overlay.getIdentifier(), userId, applyToSystem,
-                    snapshot.profiles());
-            checkCancellation();
-        }
+        transaction.registerFabricatedOverlay(overlay);
+        addToTransaction(transaction, overlay.getIdentifier(), userId, applyToSystem,
+                snapshot.profiles());
+        checkCancellation();
 
         commitTransaction(transaction);
     }
@@ -157,26 +155,51 @@ public class ThemeOverlayHelper {
             mOverlayManager.commit(transaction.build());
             return true;
         } catch (SecurityException | IllegalStateException e) {
-            Slog.e(TAG, "Could not commit overlays to OverlayManager", e);
+            Slog.w(TAG, "Could not commit overlays to OverlayManager");
             return false;
         }
     }
 
-    private List<FabricatedOverlay> createOverlays(ColorScheme light, ColorScheme dark,
-            int userId) {
-        return List.of(
-                createOverlay(OVERLAY_NAME_NEUTRAL, DynamicColors.getAllNeutralPalette(), light,
-                        dark, userId),
-                createOverlay(OVERLAY_NAME_ACCENT, DynamicColors.getAllAccentPalette(), light, dark,
-                        userId),
-                createDynamicOverlay(light, dark, userId));
-    }
+    /**
+     * Cleans up legacy overlays from previous controllers.
+     * This ensures we don't have duplicate or orphaned overlays persisting.
+     *
+     * @param legacyOverlays A list of legacy overlay identifiers in the format
+     *                       "packageName:overlayName".
+     */
+    public void cleanupLegacyOverlays(List<String> legacyOverlays) {
+        if (legacyOverlays == null || legacyOverlays.isEmpty()) {
+            return;
+        }
 
-    private FabricatedOverlay createOverlay(String name, List<Pair<String, DynamicColor>> colors,
-            ColorScheme light, ColorScheme dark, int userId) {
-        FabricatedOverlay overlay = newFabricatedOverlay(name, userId);
-        assignColorsToOverlay(overlay, colors, false, light, dark);
-        return overlay;
+        final OverlayManagerTransaction.Builder transaction =
+                new OverlayManagerTransaction.Builder();
+        boolean hasRemovals = false;
+
+        for (String overlay : legacyOverlays) {
+            String[] split = overlay.split("\\|");
+            if (split.length != 2) {
+                Slog.w(TAG, "Invalid legacy overlay format: " + overlay);
+                continue;
+            }
+
+            OverlayIdentifier identifier = new OverlayIdentifier(split[0], split[1]);
+            if (mOverlayManager.getOverlayInfo(identifier, UserHandle.SYSTEM) != null) {
+                Slog.d(TAG, "Cleaning up legacy overlay: " + overlay);
+                transaction.unregisterFabricatedOverlay(identifier);
+                hasRemovals = true;
+            }
+        }
+
+        if (!hasRemovals) {
+            return;
+        }
+
+        try {
+            mOverlayManager.commit(transaction.build());
+        } catch (SecurityException | IllegalStateException e) {
+            Slog.w(TAG, "Failed to cleanup legacy overlays (this is likely harmless): " + e);
+        }
     }
 
 
@@ -190,17 +213,32 @@ public class ThemeOverlayHelper {
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     public FabricatedOverlay createDynamicOverlay(ColorScheme lightColorScheme,
             ColorScheme darkColorScheme, int userId) {
-        FabricatedOverlay overlay = newFabricatedOverlay(OVERLAY_NAME_DYNAMIC, userId);
+        FabricatedOverlay overlay = new FabricatedOverlay.Builder(ANDROID_PACKAGE,
+                OVERLAY_NAME_DYNAMIC + "_" + userId, ANDROID_PACKAGE).build();
+
+        // Neutral palette
+        assignColorsToOverlay(overlay, DynamicColors.getAllNeutralPalette(),
+                false, lightColorScheme, darkColorScheme);
+
+        // Accent palette
+        assignColorsToOverlay(overlay, DynamicColors.getAllAccentPalette(),
+                false, lightColorScheme, darkColorScheme);
 
         //Themed Colors
-        assignColorsToOverlay(overlay, DynamicColors.getAllDynamicColorsMapped(), false,
-                lightColorScheme, darkColorScheme);
+        assignColorsToOverlay(overlay, DynamicColors.getAllDynamicColorsMapped(),
+                false, lightColorScheme, darkColorScheme);
+
         // Fixed colors intentionally use only the lightscheme, hence the "fixed" in name.
-        assignColorsToOverlay(overlay, DynamicColors.getFixedColorsMapped(), true, lightColorScheme,
-                lightColorScheme);
+        // However, on Wear, legacy behavior used the dark scheme. We expect the caller to pass
+        // the dark scheme as lightColorScheme if this is desired.
+        ColorScheme fixedScheme = lightColorScheme;
+        assignColorsToOverlay(overlay, DynamicColors.getFixedColorsMapped(), true,
+                fixedScheme, fixedScheme);
+
         //Custom Colors
         assignColorsToOverlay(overlay, DynamicColors.getCustomColorsMapped(), false,
                 lightColorScheme, darkColorScheme);
+
         return overlay;
     }
 
@@ -219,11 +257,6 @@ public class ThemeOverlayHelper {
             overlay.setResourceValue(prefix + "_dark", TYPE_INT_COLOR_ARGB8,
                     p.second.getArgb(darkColorScheme.getMaterialScheme()), null);
         }
-    }
-
-    private FabricatedOverlay newFabricatedOverlay(String name, int userId) {
-        return new FabricatedOverlay.Builder(SYSUI_PACKAGE, name + "_" + userId,
-                ANDROID_PACKAGE).build();
     }
 
     private void checkCancellation() throws CancellationException {

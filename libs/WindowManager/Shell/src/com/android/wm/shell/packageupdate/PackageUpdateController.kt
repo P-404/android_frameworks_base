@@ -74,15 +74,9 @@ class PackageUpdateController(
         mainImmediateScope.launch {
             val wct = WindowContainerTransaction()
             updatingTasks.forEach { task ->
-                if (task.isVisible || task.isVisibleRequested) {
-                    ProtoLog.d(
-                        WM_SHELL_PACKAGE_UPDATE,
-                        "PackageUpdateController: task %d is visible, launching placeholder. ",
-                        task.taskId,
-                    )
-                    val icon = getIcon(task)
-                    launchPlaceholderInTask(wct, task, icon)
-                }
+                val icon = getIcon(task)
+                val name = getName(task)
+                launchPlaceholderInTask(wct, task, icon, name)
                 ProtoLog.d(
                     WM_SHELL_PACKAGE_UPDATE,
                     "PackageUpdateController: Setting continue package update for task %d.",
@@ -106,21 +100,12 @@ class PackageUpdateController(
 
         val wct = WindowContainerTransaction()
         updatedTasks.forEach { task ->
-            if (task.isVisible || task.isVisibleRequested) {
-                ProtoLog.d(
-                    WM_SHELL_PACKAGE_UPDATE,
-                    "PackageUpdateController: task %d is visible, launching the base intent and removing placeholder. ",
-                    task.taskId,
-                )
-                launchBaseIntent(wct, task)
-            } else {
-                ProtoLog.d(
-                    WM_SHELL_PACKAGE_UPDATE,
-                    "PackageUpdateController: Task is not visible, removing task %d.",
-                    task.taskId,
-                )
-                wct.removeTask(task.token, /* removeFromRecents= */ false)
-            }
+            ProtoLog.d(
+                WM_SHELL_PACKAGE_UPDATE,
+                "PackageUpdateController: task %d, launching the base intent and removing placeholder. ",
+                task.taskId,
+            )
+            launchBaseIntent(wct, task)
         }
         transitions.startTransition(TRANSIT_CHANGE, wct, packageUpdateTransitionHandler)
     }
@@ -129,11 +114,13 @@ class PackageUpdateController(
         wct: WindowContainerTransaction,
         task: ActivityManager.RunningTaskInfo,
         icon: Bitmap?,
+        name: CharSequence?,
     ) {
         val userId = task.userId
         val userHandle = UserHandle.of(userId)
         val userContext = userProfileContexts.getOrCreate(userId)
-        val intent = PackageUpdateActivity.createIntent(userContext, userId, task.taskId, icon)
+        val intent =
+            PackageUpdateActivity.createIntent(userContext, userId, task.taskId, icon, name)
 
         val options =
             ActivityOptions.makeBasic().apply {
@@ -154,6 +141,10 @@ class PackageUpdateController(
         wct.sendPendingIntent(pendingIntent, intent, options.toBundle())
     }
 
+    /**
+     * Launches the base intent of the task. The placeholder activity is removed by launching the
+     * base intent with [Intent.FLAG_ACTIVITY_CLEAR_TASK].
+     */
     private fun launchBaseIntent(
         wct: WindowContainerTransaction,
         task: ActivityManager.RunningTaskInfo,
@@ -162,7 +153,7 @@ class PackageUpdateController(
         val userHandle = UserHandle.of(userId)
         val userContext = userProfileContexts[userId]
 
-        task.baseIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        task.baseIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
 
         val options =
             ActivityOptions.makeBasic().apply {
@@ -195,6 +186,19 @@ class PackageUpdateController(
         }
         // Don't show any icon if there is no window decor
         // TODO(b/468276203) - Add icon when there is no window decor
+        return null
+    }
+
+    suspend fun getName(task: ActivityManager.RunningTaskInfo): CharSequence? {
+        // Handle when there is window decor
+        if (desktopModeWindowDecorViewModel.isPresent) {
+            val viewModel = desktopModeWindowDecorViewModel.get()
+            return if (viewModel.hasWindowDecoration(task.taskId)) {
+                taskResourceLoader.getNameAndHeaderIcon(task).first
+            } else {
+                null
+            }
+        }
         return null
     }
 

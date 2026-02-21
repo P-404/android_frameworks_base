@@ -148,6 +148,7 @@ android_library {
     ],
     static_libs: [
         "android.gui.boxshadow-java",
+        "//frameworks/base/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/user/model:bubbles-user-model",
         "//frameworks/base/packages/SystemUI/aconfig:com_android_systemui_flags_lib",
         "//frameworks/libs/systemui:com_android_systemui_shared_flags_lib",
         "//frameworks/libs/systemui:iconloader_base",
@@ -180,6 +181,7 @@ android_library {
         "lottie",
         "mechanics",
         "perfetto_trace_java_protos",
+        "dynamiccolors",
     ],
     libs: [
         // Soong fails to automatically add this dependency because all the

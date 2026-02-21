@@ -103,6 +103,14 @@ public abstract class PowerStatsCollector {
         mClock = clock;
     }
 
+    public Handler getHandler() {
+        return mHandler;
+    }
+
+    public Clock getClock() {
+        return mClock;
+    }
+
     /**
      * Adds a consumer that will receive a callback every time a snapshot of stats is collected.
      * The method is thread safe.
@@ -506,7 +514,7 @@ public abstract class PowerStatsCollector {
             }
 
             for (EnergyConsumerAttribution attribution : perUid) {
-                int uid = mUidResolver.mapUid(attribution.uid);
+                int uid = mUidResolver.getOwnerUid(attribution.uid);
                 long lastEnergy = mLastConsumerEnergyPerUid.get(uid, ENERGY_UNSPECIFIED);
                 mLastConsumerEnergyPerUid.put(uid, attribution.energyUWs);
                 if (lastEnergy == ENERGY_UNSPECIFIED) {

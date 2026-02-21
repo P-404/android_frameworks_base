@@ -18,6 +18,7 @@ package com.android.server.supervision
 
 import android.Manifest.permission.BYPASS_ROLE_QUALIFICATION
 import android.Manifest.permission.MANAGE_SUPERVISION
+import android.Manifest.permission.MANAGE_ROLE_HOLDERS
 import android.app.Activity
 import android.app.KeyguardManager
 import android.app.Notification
@@ -45,7 +46,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.PERMISSION_DENIED
 import android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -636,6 +636,7 @@ class SupervisionServiceTest {
             UserHandle.of(USER_ID),
             listOf(),
         )
+        injector.awaitServiceThreadIdle()
         assertThat(service.mInternal.isEscrowTokenRequired(USER_ID)).isFalse()
 
         injector.setRoleHoldersAsUser(
@@ -643,6 +644,7 @@ class SupervisionServiceTest {
             UserHandle.of(USER_ID),
             listOf("com.example.supervisionapp1"),
         )
+        injector.awaitServiceThreadIdle()
         assertThat(service.mInternal.isEscrowTokenRequired(USER_ID)).isTrue()
     }
 
@@ -704,67 +706,34 @@ class SupervisionServiceTest {
     }
 
     @Test
-    fun shouldAllowBypassingSupervisionRoleQualification_returnsTrue() {
-        assertThat(service.isSupervisionEnabledForUser(USER_ID)).isFalse()
-        assertThat(service.shouldAllowBypassingSupervisionRoleQualification()).isTrue()
-
-        addDefaultAndTestUsers()
-        assertThat(service.shouldAllowBypassingSupervisionRoleQualification()).isTrue()
+    fun shouldAllowBypassingSupervisionRoleQualification_noPermission_throwsException() {
+        injector.setCallingUid(1234)
+        context.permissions[MANAGE_ROLE_HOLDERS] = PERMISSION_DENIED
+        assertFailsWith<SecurityException> {
+            service.shouldAllowBypassingSupervisionRoleQualification()
+        }
     }
 
     @Test
-    fun shouldAllowBypassingSupervisionRoleQualification_returnsFalse() {
-        setSupervisionEnabledForUser(USER_ID, false)
-        assertThat(service.isSupervisionEnabledForUser(USER_ID)).isFalse()
+    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_SUPERVISION_MANAGER_POLICY_APIS)
+    fun setShouldAllowBypassingSupervisionRoleQualification_succeeds() {
+        context.permissions[MANAGE_ROLE_HOLDERS] = PERMISSION_GRANTED
+
+        service.setShouldAllowBypassingSupervisionRoleQualification(true)
         assertThat(service.shouldAllowBypassingSupervisionRoleQualification()).isTrue()
 
-        addDefaultAndTestUsers()
-        assertThat(service.shouldAllowBypassingSupervisionRoleQualification()).isTrue()
-
-        // Enabling supervision on any user will disallow bypassing
-        setSupervisionEnabledForUser(USER_ID, true)
-        assertThat(service.isSupervisionEnabledForUser(USER_ID)).isTrue()
-        assertThat(service.shouldAllowBypassingSupervisionRoleQualification()).isFalse()
-
-        // Adding non-default users should also disallow bypassing
-        addDefaultAndFullUsers()
-        assertThat(service.shouldAllowBypassingSupervisionRoleQualification()).isFalse()
-
-        // Turning off supervision with non-default users should still disallow bypassing
-        setSupervisionEnabledForUser(USER_ID, false)
+        service.setShouldAllowBypassingSupervisionRoleQualification(false)
         assertThat(service.shouldAllowBypassingSupervisionRoleQualification()).isFalse()
     }
 
     @Test
-    fun shouldAllowBypassingSupervisionRoleQualification_hsum_returnsTrue() {
-        assertThat(service.isSupervisionEnabledForUser(USER_ID)).isFalse()
-        assertThat(service.shouldAllowBypassingSupervisionRoleQualification()).isTrue()
-
-        addDefaultAndTestUsersHsum()
-        assertThat(service.shouldAllowBypassingSupervisionRoleQualification()).isTrue()
-    }
-
-    @Test
-    fun shouldAllowBypassingSupervisionRoleQualification_hsum_returnsFalse() {
-        setSupervisionEnabledForUser(USER_ID, false)
-        assertThat(service.isSupervisionEnabledForUser(USER_ID)).isFalse()
-        assertThat(service.shouldAllowBypassingSupervisionRoleQualification()).isTrue()
-
-        addDefaultAndTestUsersHsum()
-        assertThat(service.shouldAllowBypassingSupervisionRoleQualification()).isTrue()
-
-        // Enabling supervision on any user will disallow bypassing
-        setSupervisionEnabledForUser(USER_ID, true)
-        assertThat(service.isSupervisionEnabledForUser(USER_ID)).isTrue()
-        assertThat(service.shouldAllowBypassingSupervisionRoleQualification()).isFalse()
-
-        // Adding non-default users should also disallow bypassing
-        addDefaultAndFullUsers()
-        assertThat(service.shouldAllowBypassingSupervisionRoleQualification()).isFalse()
-
-        // Turning off supervision with non-default users should still disallow bypassing
-        setSupervisionEnabledForUser(USER_ID, false)
-        assertThat(service.shouldAllowBypassingSupervisionRoleQualification()).isFalse()
+    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_SUPERVISION_MANAGER_POLICY_APIS)
+    fun setShouldAllowBypassingSupervisionRoleQualification_noPermission_throwsException() {
+        injector.setCallingUid(1234)
+        context.permissions[BYPASS_ROLE_QUALIFICATION] = PERMISSION_DENIED
+        assertFailsWith<SecurityException> {
+            service.setShouldAllowBypassingSupervisionRoleQualification(true)
+        }
     }
 
     @Test
@@ -1731,20 +1700,17 @@ class SupervisionServiceTest {
     fun onBootCompleted_upgradeNeeded_performsUpgrade() {
         // Setup settings file with old version
         val settings = loadSupervisionSettings(ServicestestsR.xml.supervision_settings_v0, 0)
-
-        // Setup mocks
-        setupMocksForUpgrade()
+        val userInfo = UserInfo(USER_ID, "testuser", 0)
+        whenever(mockUserManagerInternal.getUsers(false)).thenReturn(listOf(userInfo))
 
         // Trigger boot phase
         triggerBootCompleted()
 
         // Verify upgrade happened
-        verify(mockDpm)
-            .setApplicationHidden(
-                eq(ComponentName(ROLE_HOLDER_PACKAGE, "AdminReceiver")),
-                eq(HIDDEN_PACKAGE),
-                eq(false),
-            )
+        verify(mockDpmInternal)
+            .clearHiddenApplicationsForRole(RoleManager.ROLE_SUPERVISION, USER_ID)
+        verify(mockDpmInternal)
+            .clearHiddenApplicationsForRole(RoleManager.ROLE_SYSTEM_SUPERVISION, USER_ID)
         assertThat(settings.version).isEqualTo(SupervisionSettings.VERSION)
     }
 
@@ -1821,26 +1787,6 @@ class SupervisionServiceTest {
 
     private fun getPolicyData(policy: Policy): PolicyData? {
         return service.getUserDataLocked(USER_ID).policies[policy.policyKey]
-    }
-
-    private fun setupMocksForUpgrade() {
-        val userInfo = UserInfo(USER_ID, "testuser", 0)
-        whenever(mockUserManagerInternal.getUsers(false)).thenReturn(listOf(userInfo))
-        val roleHolders = listOf(ROLE_HOLDER_PACKAGE)
-        injector.setRoleHoldersAsUser(
-            RoleManager.ROLE_SUPERVISION,
-            UserHandle.of(USER_ID),
-            roleHolders,
-        )
-        val admin = ComponentName(ROLE_HOLDER_PACKAGE, "AdminReceiver")
-        whenever(mockDpm.getActiveAdminsAsUser(USER_ID)).thenReturn(listOf(admin))
-        val packageInfo = PackageInfo()
-        packageInfo.packageName = HIDDEN_PACKAGE
-        whenever(mockPackageManager.getInstalledPackagesAsUser(any<Int>(), any<Int>()))
-            .thenReturn(listOf(packageInfo))
-        whenever(mockPackageManager.getApplicationHiddenSettingAsUser(eq(HIDDEN_PACKAGE), any()))
-            .thenReturn(true)
-        whenever(mockDpm.isApplicationHidden(admin, HIDDEN_PACKAGE)).thenReturn(true)
     }
 
     private fun loadSupervisionSettings(resId: Int, expectedVersion: Int): SupervisionSettings {

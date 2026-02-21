@@ -17,13 +17,16 @@ package com.android.server.am.psc;
 
 import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_ACTIVITY;
 import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_BACKUP;
+import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_FINISH_RECEIVER;
 import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_SERVICE_BINDER_CALL;
+import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_START_RECEIVER;
 import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_UI_VISIBILITY;
 import static android.app.ProcessMemoryState.HOSTING_COMPONENT_TYPE_BROADCAST_RECEIVER;
 
 import static com.android.server.am.ActivityManagerDebugConfig.DEBUG_OOM_ADJ;
 import static com.android.server.am.psc.Constants.SCHED_GROUP_UNDEFINED;
 
+import android.annotation.ElapsedRealtimeLong;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
@@ -43,6 +46,8 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.ServiceThread;
 import com.android.server.am.Flags;
+import com.android.server.am.psc.Constants.OomAdjust;
+import com.android.server.am.psc.Constants.SchedGroup;
 import com.android.server.am.psc.annotation.RequiresEnclosingBatchSession;
 import com.android.server.wm.WindowProcessController;
 
@@ -218,6 +223,13 @@ public class ProcessStateController {
 
     public void setFollowUpOomadjUpdateWaitDuration(long value) {
         mOomConstants.mFollowUpOomadjUpdateWaitDuration = value;
+    }
+
+    /**
+     * Sets the number of frozen processes.
+     */
+    public void setFrozenProcessCount(int count) {
+        mGlobalState.mFrozenProcessCount = count;
     }
 
     /**
@@ -405,6 +417,7 @@ public class ProcessStateController {
         private static final int NONE_DEBUG_UID = -1;
         private volatile int mDebugUid = NONE_DEBUG_UID;
         private volatile long mLastUserUnlockingUptime = 0;
+        private volatile int mFrozenProcessCount = 0;
 
         private void commitStagedState() {
             mUnlocking = mUnlockingStaged;
@@ -466,6 +479,10 @@ public class ProcessStateController {
 
         public long getLastUserUnlockingUptime() {
             return mLastUserUnlockingUptime;
+        }
+
+        public int getFrozenProcessCount() {
+            return mFrozenProcessCount;
         }
     }
 
@@ -599,12 +616,138 @@ public class ProcessStateController {
         mOomAdjuster.setUidTempAllowlistStateLSP(uid, allowList);
     }
 
+    /**
+     * Set whether the given UID is currently idle.
+     */
+    @GuardedBy({"mLock", "mProcLock"})
+    public void setUidIdle(@NonNull UidRecordInternal uidRec, boolean idle) {
+        uidRec.setIdle(idle);
+    }
+
+    /**
+     * Set whether the given UID is idle at the last round of computation.
+     */
+    @GuardedBy({"mLock", "mProcLock"})
+    public void setUidSetIdle(@NonNull UidRecordInternal uidRec, boolean idle) {
+        uidRec.setSetIdle(idle);
+    }
+
+    /**
+     * Set the last time the given UID became idle.
+     */
+    @GuardedBy({"mLock", "mProcLock"})
+    public void setUidLastIdleTime(@NonNull UidRecordInternal uidRec,
+            @ElapsedRealtimeLong long lastIdleTime) {
+        uidRec.setLastIdleTime(lastIdleTime);
+    }
+
+    /**
+     * Set the current process state for a UID.
+     */
+    @VisibleForTesting
+    @GuardedBy({"mLock", "mProcLock"})
+    public void setUidCurProcState(@NonNull UidRecordInternal uidRec, int curProcState) {
+        uidRec.setCurProcState(curProcState);
+    }
+
+    /**
+     * Set the last round's process state for a UID.
+     */
+    @VisibleForTesting
+    @GuardedBy({"mLock", "mProcLock"})
+    public void setUidSetProcState(@NonNull UidRecordInternal uidRec, int setProcState) {
+        uidRec.setSetProcState(setProcState);
+    }
+
+    /**
+     * Set the current process state sequence number for a UID.
+     */
+    @VisibleForTesting
+    @GuardedBy({"mLock", "mProcLock"})
+    public void setUidCurProcStateSeq(@NonNull UidRecordInternal uidRec, long curProcStateSeq) {
+        uidRec.setCurProcStateSeq(curProcStateSeq);
+    }
+
+    /**
+     * Set whether the given UID is currently on the allow list.
+     */
+    @GuardedBy({"mLock", "mProcLock"})
+    public void setUidCurAllowListed(@NonNull UidRecordInternal uidRec, boolean allowListed) {
+        uidRec.setCurAllowListed(allowListed);
+    }
+
+    /**
+     * Set whether the given UID is on the allow list at the last round of computation.
+     */
+    @GuardedBy({"mLock", "mProcLock"})
+    public void setUidSetAllowListed(@NonNull UidRecordInternal uidRec, boolean allowListed) {
+        uidRec.setSetAllowListed(allowListed);
+    }
+
     /*********************** Process Miscellaneous Events **********************/
+    /**
+     * Note whether the given process has been killed.
+     */
+    @GuardedBy({"mLock", "mProcLock"})
+    public void setKilled(@NonNull ProcessRecordInternal proc, boolean killed) {
+        proc.setKilled(killed);
+    }
+
+    /**
+     * Note whether the given process was killed by the activity manager.
+     */
+    @GuardedBy({"mLock", "mProcLock"})
+    public void setKilledByAm(@NonNull ProcessRecordInternal proc, boolean killedByAm) {
+        proc.setKilledByAm(killedByAm);
+    }
+
+    /**
+     * Note that the given process is waiting to be killed.
+     */
+    @GuardedBy("mLock")
+    public void setWaitingToKill(@NonNull ProcessRecordInternal proc,
+            @Nullable String waitingToKill) {
+        proc.setWaitingToKill(waitingToKill);
+    }
+
+    /**
+     * Note the render thread TID of the given process.
+     */
+    @GuardedBy({"mLock", "mProcLock"})
+    public void setRenderThreadTid(@NonNull ProcessRecordInternal proc, int tid) {
+        proc.setRenderThreadTid(tid);
+    }
+
+    /**
+     * Set the last time the given process was active.
+     */
+    @GuardedBy({"mLock", "mProcLock"})
+    public void setLastActivityTime(@NonNull ProcessRecordInternal proc, long lastActivityTime) {
+        proc.setLastActivityTime(lastActivityTime);
+    }
+
+    /**
+     * Note whether the given process is background restricted.
+     */
+    @GuardedBy("mLock")
+    public void setBackgroundRestricted(@NonNull ProcessRecordInternal proc, boolean restricted) {
+        proc.setBackgroundRestricted(restricted);
+    }
+
+    /**
+     * Sets the entry point for an isolated process.
+     */
+    @GuardedBy("mLock")
+    public void setIsolatedEntryPoint(@NonNull ProcessRecordInternal proc,
+            @Nullable String isolatedEntryPoint) {
+        proc.setIsolatedEntryPoint(isolatedEntryPoint);
+    }
+
     /**
      * Set the maximum adj score a process can be assigned.
      */
     @GuardedBy("mLock")
-    public void setMaxAdj(@NonNull ProcessRecordInternal proc, int adj) {
+    public void setMaxAdj(@NonNull ProcessRecordInternal proc, @OomAdjust int adj) {
         proc.setMaxAdj(adj);
     }
 
@@ -914,6 +1057,16 @@ public class ProcessStateController {
     }
 
     /**
+     * Updates the flags for a given connection record.
+     *
+     * @return {@code true} if the flags were changed, {@code false} otherwise.
+     */
+    @GuardedBy("mLock")
+    public boolean updateConnectionFlags(@NonNull ConnectionRecordInternal cr, long flags) {
+        return cr.updateFlags(flags);
+    }
+
+    /**
      * Note whether an executing service should be considered in the foreground or not.
      */
     @GuardedBy("mLock")
@@ -970,6 +1123,19 @@ public class ProcessStateController {
     public void setHasAboveClient(@NonNull ProcessServiceRecordInternal psr,
             boolean hasAboveClient) {
         psr.setHasAboveClient(hasAboveClient);
+    }
+
+    /** Note the last group set by a connection. */
+    @GuardedBy("mLock")
+    public void setConnectionGroup(@NonNull ProcessServiceRecordInternal psr, int connectionGroup) {
+        psr.setConnectionGroup(connectionGroup);
+    }
+
+    /** Note the last importance set by a connection. */
+    @GuardedBy("mLock")
+    public void setConnectionImportance(@NonNull ProcessServiceRecordInternal psr,
+            int connectionImportance) {
+        psr.setConnectionImportance(connectionImportance);
     }
 
     /**
@@ -1070,17 +1236,48 @@ public class ProcessStateController {
         psr.updateHasTopStartedAlmostPerceptibleServices();
     }
 
+    /**
+     * Sets whether this process has services that were started while it was in the TOP state
+     * and are considered almost perceptible to the user.
+     */
+    @GuardedBy("mLock")
+    public void setHasTopStartedAlmostPerceptibleServices(
+            @NonNull ProcessServiceRecordInternal psr, boolean value) {
+        psr.setHasTopStartedAlmostPerceptibleServices(value);
+    }
+
+    /**
+     * Sets the uptime in milliseconds when the last request to bind to an almost perceptible
+     * service was made while this process was in the TOP state.
+     */
+    @GuardedBy("mLock")
+    public void setLastTopStartedAlmostPerceptibleBindRequestUptimeMs(
+            @NonNull ProcessServiceRecordInternal psr, long value) {
+        psr.setLastTopStartedAlmostPerceptibleBindRequestUptimeMs(value);
+    }
+
     /************************ Broadcast Receiver State Events **************************/
     /**
      * Note that Broadcast delivery to a process has started and what scheduling group should be
      * used.
      */
     @GuardedBy("mLock")
-    public void noteBroadcastDeliveryStarted(@NonNull ProcessRecordInternal proc, int schedGroup) {
+    public void noteBroadcastDeliveryStarted(@NonNull ProcessRecordInternal proc,
+            @SchedGroup int schedGroup) {
+        final boolean prevReceivingState = proc.getReceivers().isReceivingBroadcast();
+        final @SchedGroup int prevSchedGroup = proc.getReceivers().getBroadcastReceiverSchedGroup();
+        if (prevReceivingState && prevSchedGroup == schedGroup) {
+            // isReceiveBroadcast is already true and the schedGroup is not changing, skip.
+            return;
+        }
         proc.getReceivers().setIsReceivingBroadcast(true);
         proc.getReceivers().setBroadcastReceiverSchedGroup(schedGroup);
 
         proc.addHostingComponentType(HOSTING_COMPONENT_TYPE_BROADCAST_RECEIVER);
+
+        if (Flags.pscAutoUpdateBroadcastState()) {
+            runUpdate(proc, OOM_ADJ_REASON_START_RECEIVER);
+        }
     }
 
     /**
@@ -1088,10 +1285,20 @@ public class ProcessStateController {
      */
     @GuardedBy("mLock")
     public void noteBroadcastDeliveryEnded(@NonNull ProcessRecordInternal proc) {
+        final boolean prevReceivingState = proc.getReceivers().isReceivingBroadcast();
+        final @SchedGroup int prevSchedGroup = proc.getReceivers().getBroadcastReceiverSchedGroup();
+        if (!prevReceivingState && prevSchedGroup == SCHED_GROUP_UNDEFINED) {
+            // isReceiveBroadcast is already false and the schedGroup is already undefined, skip.
+            return;
+        }
         proc.getReceivers().setIsReceivingBroadcast(false);
         proc.getReceivers().setBroadcastReceiverSchedGroup(SCHED_GROUP_UNDEFINED);
 
         proc.clearHostingComponentType(HOSTING_COMPONENT_TYPE_BROADCAST_RECEIVER);
+
+        if (Flags.pscAutoUpdateBroadcastState()) {
+            runUpdate(proc, OOM_ADJ_REASON_FINISH_RECEIVER);
+        }
     }
 
     /**

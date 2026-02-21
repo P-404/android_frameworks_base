@@ -46,6 +46,7 @@
     <string name="usb_accessory_confirm_prompt" msgid="5728408382798643421">"要開啟「<xliff:g id="APPLICATION">%1$s</xliff:g>」處理「<xliff:g id="USB_ACCESSORY">%2$s</xliff:g>」嗎？"</string>
     <string name="usb_accessory_uri_prompt" msgid="6756649383432542382">"已安裝的應用程式均無法存取這個 USB 配件，如要進一步瞭解這個配件，請瀏覽 <xliff:g id="URL">%1$s</xliff:g>"</string>
     <string name="title_usb_accessory" msgid="1236358027511638648">"USB 配件"</string>
+    <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"一律允許"</string>
     <string name="usb_device_dialog_allow_only_this_time_button" msgid="3653881633944232491">"僅限這次"</string>
     <string name="usb_device_dialog_cancel_button" msgid="9050554648474787233">"取消"</string>
     <string name="label_view" msgid="6815442985276363364">"觀看"</string>
@@ -57,6 +58,24 @@
     <string name="usb_debugging_allow" msgid="1722643858015321328">"允許"</string>
     <string name="usb_debugging_secondary_user_title" msgid="7843050591380107998">"不允許 USB 偵錯"</string>
     <string name="usb_debugging_secondary_user_message" msgid="1888835696965417845">"目前登入此裝置的使用者無法啟用 USB 偵錯功能。如要使用此功能，請切換至管理員使用者。"</string>
+    <!-- no translation found for usb_authorization_title (3332796080113535331) -->
+    <skip />
+    <!-- no translation found for usb_authorization_title_multi (1966181648363433366) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message (1107567912094941105) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi (4867596373922923637) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_untrusted (4407977362840907960) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi_untrusted (85055448435495205) -->
+    <skip />
+    <!-- no translation found for usb_authorization_unknown_device (1107933381080189970) -->
+    <skip />
+    <!-- no translation found for usb_authorization_allow (5517449937301874244) -->
+    <skip />
+    <!-- no translation found for usb_authorization_deny (8156333001876101456) -->
+    <skip />
     <string name="hdmi_cec_set_menu_language_title" msgid="1259765420091503742">"要將系統語言變更為<xliff:g id="LANGUAGE">%1$s</xliff:g>嗎？"</string>
     <string name="hdmi_cec_set_menu_language_description" msgid="8176716678074126619">"另一部裝置要求變更系統語言"</string>
     <string name="hdmi_cec_set_menu_language_accept" msgid="2513689457281009578">"變更語言"</string>
@@ -102,6 +121,10 @@
     <string name="screenshot_scroll_label" msgid="2930198809899329367">"擷取更大範圍的螢幕內容"</string>
     <string name="screenshot_dismiss_description" msgid="4702341245899508786">"關閉螢幕截圖"</string>
     <string name="screenshot_dismiss_work_profile" msgid="3101530842987697045">"關閉工作設定檔訊息"</string>
+    <!-- no translation found for screenshot_open_in_folder_label (7030308792263959983) -->
+    <skip />
+    <!-- no translation found for screenshot_open_in_folder_description (2181459418652236210) -->
+    <skip />
     <string name="screenshot_preview_description" msgid="7606510140714080474">"螢幕截圖預覽"</string>
     <string name="screenshot_top_boundary_pct" msgid="2520148599096479332">"上方邊界 <xliff:g id="PERCENT">%1$d</xliff:g>%%"</string>
     <string name="screenshot_bottom_boundary_pct" msgid="3880821519814946478">"下方邊界 <xliff:g id="PERCENT">%1$d</xliff:g>%%"</string>
@@ -137,6 +160,8 @@
     <string name="screenrecord_ongoing_screen_and_audio" msgid="5351133763125180920">"正在錄製螢幕畫面和音訊"</string>
     <string name="screenrecord_taps_label" msgid="1595690528298857649">"顯示輕觸螢幕的位置"</string>
     <string name="screenrecord_stop_label" msgid="72699670052087989">"停止"</string>
+    <string name="screenrecord_stop_description" msgid="4656717003438764637">"停止錄影"</string>
+    <string name="screenrecord_start_description" msgid="8173864933793754995">"開始錄影"</string>
     <string name="screenrecord_share_label" msgid="5025590804030086930">"分享"</string>
     <string name="screenrecord_save_title" msgid="1886652605520893850">"已儲存螢幕錄影內容"</string>
     <string name="screenrecord_save_text" msgid="3008973099800840163">"輕按即可查看"</string>
@@ -161,7 +186,7 @@
     <string name="screen_record_video_saved" msgid="1345283626390232282">"已儲存影片"</string>
     <string name="screen_record_video_deleted" msgid="30786214839944540">"影片已刪除"</string>
     <string name="screen_record_undo" msgid="7942716736019800870">"復原"</string>
-    <string name="screen_record_take_another" msgid="8071412867905614800">"重新錄影"</string>
+    <string name="screen_record_take_another" msgid="5877933424208100617">"新增"</string>
     <string name="screen_record_edit" msgid="8733014191240769309">"編輯"</string>
     <string name="screen_record_delete" msgid="1023421937978254537">"刪除"</string>
     <string name="screen_record_delete_dialog_title" msgid="5868561491974057044">"要刪除此錄影嗎？"</string>
@@ -178,19 +203,40 @@
     <string name="screen_capture_record_region_selection_button" msgid="3699353194755563053">"錄製所選範圍"</string>
     <string name="screen_capture_toolbar_screenshot_button" msgid="5676585348709494125">"螢幕截圖"</string>
     <string name="screen_capture_toolbar_record_button" msgid="7533814143351870339">"錄影"</string>
+    <string name="screen_capture_region_box_top_left_handle_description" msgid="3619310281612042126">"左上控點 - 用箭咀掣調整大細"</string>
+    <string name="screen_capture_region_box_top_right_handle_description" msgid="7732373569053287436">"右上控點 - 用箭咀掣調整大細"</string>
+    <string name="screen_capture_region_box_bottom_right_handle_description" msgid="5444943380877006881">"右下控點 - 用箭咀掣調整大細"</string>
+    <string name="screen_capture_region_box_bottom_left_handle_description" msgid="6095764656409143184">"左下控點 - 用箭咀掣調整大細"</string>
     <string name="screen_share_toolbar_share_button" msgid="9182050596136815833">"分享"</string>
     <string name="screen_share_no_select_app_thumbnail" msgid="1630012401570567430">"選取要分享的應用程式"</string>
     <string name="screen_share_audio_sharing_text" msgid="7829391478284315787">"分享音訊"</string>
     <string name="screen_share_app_window_sharing_title" msgid="2063554880747318383">"分享應用程式視窗"</string>
     <string name="screen_share_tab_sharing_title" msgid="1178046793832072728">"分享分頁"</string>
     <string name="screen_share_entire_screen_sharing_title" msgid="9093580141248337998">"分享整個螢幕畫面"</string>
-    <!-- no translation found for screen_share_disclaimer_app_sharing (1839029004749224549) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_tab_sharing (3811486274577713101) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_full_screen_sharing (5173795016606926338) -->
-    <skip />
+    <string name="screen_share_disclaimer_app_sharing" msgid="1839029004749224549">"當你分享應用程式時，「<xliff:g id="APP_NAME">%1$s</xliff:g>」可看到該應用程式中顯示或播放的任何內容，因此請謹慎處理敏感資料。"</string>
+    <string name="screen_share_disclaimer_tab_sharing" msgid="3811486274577713101">"當你分享分頁時，「<xliff:g id="APP_NAME">%1$s</xliff:g>」可看到該分頁中的任何內容。因此請謹慎處理敏感資料。"</string>
+    <string name="screen_share_disclaimer_full_screen_sharing" msgid="5173795016606926338">"當你分享整個螢幕畫面時，「<xliff:g id="APP_NAME">%1$s</xliff:g>」可看到你畫面上的任何內容，因此請謹慎處理敏感資料。"</string>
     <string name="screen_share_a11y_announcement" msgid="8938007210094494367">"揀要分享啲咩內容揀分頁、應用程式或者全個螢幕然後㩒 [分享]"</string>
+    <string name="screen_share_cancel_announcement" msgid="5940879227647436383">"已經結束啟動分享螢幕畫面未同任何人分享螢幕畫面"</string>
+    <string name="screen_share_a11y_sharing_app" msgid="3445421300603336524">"宜家分享緊嘅應用程式係：<xliff:g id="APP_NAME">%1$s</xliff:g>。用私隱指標就可以結束分享。"</string>
+    <string name="screen_share_a11y_sharing_tab" msgid="2963542572740628746">"宜家分享緊嘅分頁係：<xliff:g id="TAB_TITLE">%1$s</xliff:g>。用私隱指標就可以結束分享。"</string>
+    <string name="screen_share_a11y_sharing_display" msgid="5919924998949424031">"宜家分享緊嘅顯示屏係：<xliff:g id="DISPLAY_NAME">%1$s</xliff:g>。用私隱指標就可以結束分享。"</string>
+    <string name="screen_share_a11y_stopped_sharing_app" msgid="6928492106881188404">"停止咗分享應用程式：<xliff:g id="APP_NAME">%1$s</xliff:g>。未同任何人分享螢幕畫面"</string>
+    <string name="screen_share_a11y_stopped_sharing_tab" msgid="5929089339684027985">"停止咗分享分頁：<xliff:g id="TAB_TITLE">%1$s</xliff:g>。未同任何人分享螢幕畫面"</string>
+    <string name="screen_share_a11y_stopped_sharing_display" msgid="121502117308433983">"停止咗分享螢幕畫面：<xliff:g id="DISPLAY_NAME">%1$s</xliff:g>。未同任何人分享螢幕畫面"</string>
+    <string name="screen_share_a11y_close_button" msgid="8017115316741874857">"關閉掣。㩒 Enter 掣就可以閂預先分享對話框。"</string>
+    <string name="screen_share_a11y_tab_button_unselected" msgid="5363622532939787310">"分頁分享掣。未揀。㩒 Enter 掣就可以分享分頁。"</string>
+    <string name="screen_share_a11y_tab_button_selected" msgid="4304681826101817704">"分享分頁。去睇下有咩分頁可以用。"</string>
+    <string name="screen_share_a11y_app_button_unselected" msgid="4539549394242556282">"應用程式分享掣。未揀。㩒 Enter 掣就可以分享應用程式。"</string>
+    <string name="screen_share_a11y_app_button_selected" msgid="6049272377472922732">"分享應用程式。去睇下有咩應用程式可以用。"</string>
+    <string name="screen_share_a11y_fullscreen_button_unselected" msgid="2492516552817892989">"全螢幕掣。未揀。㩒 Enter 掣就可以分享全螢幕。"</string>
+    <string name="screen_share_a11y_fullscreen_button_selected" msgid="6706822615908429473">"分享全螢幕。去睇下有咩顯示屏可以用。"</string>
+    <string name="screen_share_a11y_share_button_off" msgid="2004866083045967602">"分享掣。閂咗。揀要分享嘅應用程式、分頁或者顯示屏。"</string>
+    <string name="screen_share_a11y_share_button_on" msgid="1311279200212158833">"分享功能開咗。揀咗「<xliff:g id="ITEM">%1$s</xliff:g>」。㩒 Enter 掣就可以開始分享。"</string>
+    <string name="screen_share_a11y_item_unselected" msgid="7479321583507874795">"<xliff:g id="ITEM_NAME">%1$s</xliff:g>。未揀。㩒 Enter 掣就可以揀。"</string>
+    <string name="screen_share_a11y_item_selected" msgid="2538971376128528640">"揀咗「<xliff:g id="ITEM_NAME">%1$s</xliff:g>」。去分享掣開始分享。"</string>
+    <string name="screen_share_a11y_tab_audio_on" msgid="7240792268381508075">"分頁音訊開咗"</string>
+    <string name="screen_share_a11y_tab_audio_off" msgid="8545238601433952854">"分頁音訊閂咗"</string>
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y" msgid="1357560392667941303">"擷取視窗的螢幕截圖"</string>
     <string name="screen_capture_toolbar_app_window_button_record_a11y" msgid="8984966592912823394">"錄影視窗"</string>
     <string name="screen_capture_toolbar_region_button_screenshot_a11y" msgid="2102262602357521192">"擷取所選範圍的螢幕截圖"</string>
@@ -201,13 +247,15 @@
     <string name="screen_capture_post_recording_shelf_share_button_a11y" msgid="2907313384921655711">"分享螢幕錄影"</string>
     <string name="screen_capture_post_recording_shelf_folder_button_a11y" msgid="4217075254383938093">"喺檔案管理員度開螢幕錄影"</string>
     <string name="screen_capture_post_recording_shelf_delete_button_a11y" msgid="8519897681775354217">"刪除螢幕錄影"</string>
-    <string name="screen_capture_post_recording_shelf_thumbnail_a11y" msgid="8342622016203434332">"喺影片檢視器度開螢幕錄影"</string>
+    <!-- no translation found for screen_capture_post_recording_shelf_thumbnail_a11y (4764732838982357845) -->
+    <skip />
     <string name="screen_capture_show_clicks_and_keys" msgid="2151690554364148717">"顯示點擊次數和鍵盤快速鍵"</string>
     <string name="screen_capture_device_audio" msgid="1537290197773737349">"裝置音訊"</string>
     <string name="screen_capture_microphone_audio" msgid="1698835678818747741">"麥克風"</string>
     <string name="screen_capture_front_camera" msgid="1214647538302639358">"前置鏡頭"</string>
     <string name="screen_capture_region_dimensions" msgid="2317064050253056256">"<xliff:g id="WIDTH">%1$d</xliff:g> x <xliff:g id="HEIGHT">%2$d</xliff:g>"</string>
     <string name="screen_share_privacy_indicator_stop_sharing" msgid="2297045039651417274">"停止分享"</string>
+    <string name="share_screen_privacy_indicator_accessibility_label" msgid="8748931450480306816">"分享螢幕畫面功能已開啟。使用私隱指標即可結束分享。"</string>
     <string name="share_to_app_chip_accessibility_label" msgid="4210256229976947065">"正在分享螢幕"</string>
     <string name="share_to_app_chip_accessibility_label_generic" msgid="5517431657924536133">"分享內容"</string>
     <string name="share_to_app_stop_dialog_title" msgid="9212915050910250438">"要停止分享螢幕嗎？"</string>
@@ -251,7 +299,7 @@
     <string name="accessibility_phone_button" msgid="4256353121703100427">"電話"</string>
     <string name="accessibility_voice_assist_button" msgid="6497706615649754510">"語音助手"</string>
     <string name="accessibility_wallet_button" msgid="1458258783460555507">"錢包"</string>
-    <string name="accessibility_qr_code_scanner_button" msgid="7521277927692910795">"QR 碼掃瞄器"</string>
+    <string name="accessibility_qr_code_scanner_button" msgid="7521277927692910795">"二維碼掃瞄器"</string>
     <string name="accessibility_unlock_button" msgid="3613812140816244310">"已解鎖"</string>
     <string name="accessibility_lock_icon" msgid="661492842417875775">"裝置已上鎖"</string>
     <string name="accessibility_confirm_biometric_auth_to_unlock" msgid="1600162805010332470">"確認並解鎖裝置"</string>
@@ -393,6 +441,7 @@
     <string name="accessibility_notification_bell" msgid="7149451526721220526">"通知"</string>
     <string name="accessibility_status_bar_assistant_icon" msgid="1174898709836451013">"Google 助理"</string>
     <string name="accessibility_status_bar_input_method_indicator" msgid="4911669064186093506">"鍵盤"</string>
+    <string name="input_method_switcher_title_large_screen" msgid="8490419050265486980">"鍵盤"</string>
     <string name="notification_group_overflow_indicator" msgid="7605120293801012648">"+ <xliff:g id="NUMBER">%s</xliff:g>"</string>
     <string name="notification_group_overflow_description" msgid="7176322877233433278">"{count,plural, =1{裡面還有 # 個通知。}other{裡面還有 # 個通知。}}"</string>
     <string name="accessibility_rotation_lock_on_landscape" msgid="936972553861524360">"螢幕已鎖定為橫向模式。"</string>
@@ -895,7 +944,7 @@
     <string name="wallet_secondary_label_device_locked" msgid="5175862019125370506">"解鎖即可使用"</string>
     <string name="wallet_error_generic" msgid="257704570182963611">"擷取資訊卡時發生問題，請稍後再試。"</string>
     <string name="wallet_lockscreen_settings_label" msgid="3539105300870383570">"上鎖畫面設定"</string>
-    <string name="qr_code_scanner_title" msgid="1938155688725760702">"QR 碼掃瞄器"</string>
+    <string name="qr_code_scanner_title" msgid="1938155688725760702">"二維碼掃瞄器"</string>
     <string name="qr_code_scanner_updating_secondary_label" msgid="8344598017007876352">"正在更新"</string>
     <string name="status_bar_work" msgid="5238641949837091056">"工作設定檔"</string>
     <string name="status_bar_airplane" msgid="4848702508684541009">"飛行模式"</string>
@@ -1792,10 +1841,11 @@
     <string name="accessibility_close_overlay_action" msgid="3581095146209387670">"返回"</string>
     <string name="ambient_cue_autofill_action" msgid="9213025887835308128">"自動填入"</string>
     <string name="ambient_cue_expand_action" msgid="6803711089932959312">"展開"</string>
-    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"分享精確位置"</string>
-    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"使用精確位置"</string>
-    <string name="location_button_text_near_precise_location" msgid="3607275724182981412">"精確位置附近"</string>
     <string name="location_button_text_precise_location" msgid="4441259889842542799">"精確位置"</string>
+    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"使用精確位置"</string>
+    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"分享精確位置"</string>
+    <string name="location_button_text_near_my_precise_location" msgid="7590342799002942963">"我的精確位置附近"</string>
+    <string name="location_button_text_near_your_precise_location" msgid="3792598666253599055">"你的精確位置附近"</string>
     <string name="privacy_chip_use_string" msgid="979159484631969073">"正在使用<xliff:g id="SENSOR">%1$s</xliff:g>"</string>
     <string name="privacy_chip_use_string_with_app" msgid="6807216002072346877">"「<xliff:g id="APP">%2$s</xliff:g>」正在使用<xliff:g id="SENSOR">%1$s</xliff:g>"</string>
     <string name="privacy_chip_camera_and_mic_text" msgid="6254449489859255607">"相機和麥克風"</string>
@@ -1819,10 +1869,23 @@
     <string name="av_camera_blur_light" msgid="5666055368940059418">"輕度"</string>
     <string name="av_camera_blur_full" msgid="3276351992811619332">"完全"</string>
     <string name="av_camera_improve_lighting" msgid="1540549414296669133">"改善光線"</string>
+    <string name="av_camera_face_retouch" msgid="45890971969486224">"人像修飾"</string>
     <string name="av_camera_framing" msgid="5108462267843042492">"相機取景"</string>
     <string name="av_studio_mic" msgid="2614843492629357766">"錄音室麥克風"</string>
     <string name="av_studio_look" msgid="621893522645557619">"製作室影效"</string>
     <string name="av_studio_look_effects" msgid="4105109585851068415">"%d 種效果"</string>
     <string name="av_blur" msgid="405131343487260171">"模糊處理"</string>
     <string name="av_live_captions" msgid="7819416886586903077">"即時字幕"</string>
+    <string name="accessibility_hearing_device_battery_level" msgid="1032601787487328432">"電量 %s"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level" msgid="5327672450604052979">"左側電量 %1$s    右側電量 %2$s"</string>
+    <string name="accessibility_hearing_device_left_battery_level" msgid="327961080394238636">"左側電量 %1$s"</string>
+    <string name="accessibility_hearing_device_right_battery_level" msgid="7598843215226414563">"右側電量 %1$s"</string>
+    <string name="accessibility_hearing_device_notification_channel_name" msgid="7365020777623709400">"助聽器狀態"</string>
+    <string name="more_options_edit" msgid="6337988646114341329">"編輯"</string>
+    <string name="more_options_move" msgid="2226159413422979066">"移動"</string>
+    <string name="more_options_remove_all" msgid="194855000797536179">"全部移除"</string>
+    <string name="floating_menu_more_options_label" msgid="7859269790323628599">"更多選項"</string>
+    <string name="dream_setup_title" msgid="7996530071414508238">"設定螢幕保護程式"</string>
+    <string name="dream_setup_button_not_now" msgid="8028385323668620805">"暫時不要"</string>
+    <string name="dream_setup_button_setup" msgid="4755361016017554826">"設定"</string>
 </resources>

@@ -118,7 +118,6 @@ import static android.view.WindowManagerGlobal.RELAYOUT_RES_BUFFER_SYNC;
 import static android.view.WindowManagerGlobal.RELAYOUT_RES_CANCEL_AND_REDRAW;
 import static android.view.WindowManagerGlobal.RELAYOUT_RES_FIRST_TIME;
 import static android.view.WindowManagerGlobal.RELAYOUT_RES_SURFACE_CHANGED;
-import static android.view.accessibility.Flags.a11ySequentialFocusStartingPoint;
 import static android.view.accessibility.Flags.forceInvertColor;
 import static android.view.accessibility.Flags.reduceWindowContentChangedEventThrottle;
 import static android.view.flags.Flags.atomicTraversalBarrier;
@@ -133,7 +132,6 @@ import static android.view.flags.Flags.toolkitInitialTouchBoost;
 import static android.view.flags.Flags.toolkitMetricsForFrameRateDecision;
 import static android.view.flags.Flags.toolkitSetFrameRateReadOnly;
 import static android.window.DesktopExperienceFlags.DEFER_RESUME_FOCUS_IN_NON_FOCUSED_WINDOW;
-import static android.window.DesktopModeFlags.ENABLE_CAPTION_COMPAT_INSET_FORCE_CONSUMPTION;
 
 import static com.android.graphics.surfaceflinger.flags.Flags.setClientDrawnCornerRadii;
 import static com.android.internal.annotations.VisibleForTesting.Visibility.PACKAGE;
@@ -503,6 +501,8 @@ public final class ViewRootImpl implements ViewParent,
 
     @Nullable
     private ForceInvertStateChangeListener mForceInvertStateChangeListener;
+
+    private boolean mForceInvertAllowed = true;
 
     /**
      * Callback for notifying about global configuration changes.
@@ -893,6 +893,8 @@ public final class ViewRootImpl implements ViewParent,
     // Surface can never be reassigned or cleared (use Surface.clear()).
     @UnsupportedAppUsage
     public final Surface mSurface = new Surface();
+
+    private boolean mRenderTargetIsValid = false;
     /**
      * The SurfaceControl for this window.
      * <p>Note: This instance is final to ensure that internal accesses of
@@ -936,9 +938,12 @@ public final class ViewRootImpl implements ViewParent,
      */
     private final ClientWindowFrames mTmpFrames = new ClientWindowFrames();
 
-    // These are accessed by multiple threads.
-    final Rect mWinFrame; // frame given by window manager.
-    private final Rect mLastLayoutFrame;
+    final Rect mWinFrame = new Rect();
+    private final Rect mLastLayoutFrame = new Rect();
+
+    // Used to calculate the window position in the parent container.
+    private final Rect mLastLayoutParentFrame = new Rect();
+
     Rect mOverrideInsetsFrame;
 
     private int mRelayoutSeq;
@@ -1260,6 +1265,8 @@ public final class ViewRootImpl implements ViewParent,
     private int mFrameRateCategoryLowCount = 0;
 
     private CornerRadii mCornerRadii = new CornerRadii();
+    private boolean mCornerRadiiDirty = false;
+    private RectF mLastSetClientDrawnRadiiBounds = new RectF();
 
     /*
      * the variables below are used to determine whther a dVRR feature should be enabled
@@ -1320,12 +1327,14 @@ public final class ViewRootImpl implements ViewParent,
                     }
                     // Post to main thread
                     mHandler.post(() -> {
+                        Trace.instant(TRACE_TAG_VIEW, "mCornerRadiiCallback post to main thread");
                         CornerRadii newCornerRadii = new CornerRadii();
                         newCornerRadii.topLeft = cornerRadii[0];
                         newCornerRadii.topRight = cornerRadii[1];
                         newCornerRadii.bottomLeft = cornerRadii[2];
                         newCornerRadii.bottomRight = cornerRadii[3];
                         mCornerRadii = newCornerRadii;
+                        mCornerRadiiDirty = true;
                         invalidate();
                     });
                 }
@@ -1391,8 +1400,6 @@ public final class ViewRootImpl implements ViewParent,
         mWidth = -1;
         mHeight = -1;
         mDirty = new Rect();
-        mWinFrame = new Rect();
-        mLastLayoutFrame = new Rect();
         mWindow = new W(this);
         mLeashToken = new Binder();
         mTargetSdkVersion = context.getApplicationInfo().targetSdkVersion;
@@ -1594,7 +1601,14 @@ public final class ViewRootImpl implements ViewParent,
     }
 
     private WindowConfiguration getCompatWindowConfiguration() {
-        final WindowConfiguration winConfig = getConfiguration().windowConfiguration;
+        // Use the window-level configuration to layout window if it is ever reported.
+        final WindowConfiguration candidate =
+                mLastReportedMergedConfiguration.getMergedConfiguration().windowConfiguration;
+        final WindowConfiguration winConfig =
+                (!com.android.window.flags.Flags.improveFluidResizingPerformance()
+                                || candidate.getBounds().isEmpty())
+                        ? getConfiguration().windowConfiguration
+                        : candidate;
         if (mInvCompatScale == 1f) {
             return winConfig;
         }
@@ -1780,7 +1794,11 @@ public final class ViewRootImpl implements ViewParent,
                         UNSPECIFIED_LENGTH, UNSPECIFIED_LENGTH,
                         mInsetsController.getRequestedVisibleTypes(), 1f /* compactScale */,
                         mTmpFrames);
-                setFrame(mTmpFrames.frame, true /* withinRelayout */);
+                setFrame(mTmpFrames.frame);
+                mLastLayoutFrame.set(mTmpFrames.frame);
+                mLastLayoutParentFrame.set(mTmpFrames.attachedFrame != null
+                        ? mTmpFrames.attachedFrame
+                        : getCompatWindowConfiguration().getBounds());
                 mInsetsController.onBoundsChanged(bounds);
                 registerBackCallbackOnWindow();
                 if (DEBUG_LAYOUT) Log.v(mTag, "Added window " + mWindow);
@@ -2206,7 +2224,7 @@ public final class ViewRootImpl implements ViewParent,
             // properly configured dark theme are unaffected by force invert dark theme. For
             // self-declared light theme apps HWUI then performs its own "color area"
             // calculation to determine if the app actually renders with light colors.
-            boolean shouldForceInvertDark = !isInputWindow()
+            boolean shouldForceInvertDark = mForceInvertAllowed && !isInputWindow()
                     && a.getBoolean(R.styleable.Theme_isLightTheme, false);
             return determineForceInvertDarkOverride(shouldForceInvertDark);
         } finally {
@@ -2216,6 +2234,13 @@ public final class ViewRootImpl implements ViewParent,
 
     private boolean isInputWindow() {
         return mOrigWindowType == TYPE_INPUT_METHOD || mOrigWindowType == TYPE_INPUT_METHOD_DIALOG;
+    }
+
+    /** Set whether this ViewRootImpl is allowed to enable force invert (expanded dark theme). */
+    public void setForceInvertAllowed(boolean allowed) {
+        if (android.view.accessibility.Flags.disableEdtForAutofillInlineView()) {
+            mForceInvertAllowed = allowed;
+        }
     }
 
     private @ForceDarkType.ForceDarkTypeDef int determineForceInvertDarkOverride(
@@ -2251,6 +2276,21 @@ public final class ViewRootImpl implements ViewParent,
                 invalidateWorld(mView);
             }
         }
+    }
+
+    private void recalculatePerformanceHintSessionNeeded() {
+        // For now, disable performance hint sessions for this window whenever
+        // view animations are requested to be disabled.
+        final boolean shouldDisablePerfHint = mIsDisablingViewAnimationsRequested;
+
+        if (shouldDisablePerfHint) {
+            mWindowAttributes.privateFlags |=
+                    WindowManager.LayoutParams.PRIVATE_FLAG_DISABLE_PERFORMANCE_HINT;
+        } else {
+            mWindowAttributes.privateFlags &=
+                    ~WindowManager.LayoutParams.PRIVATE_FLAG_DISABLE_PERFORMANCE_HINT;
+        }
+        updatePerformanceHintSession();
     }
 
     private void updatePerformanceHintSession() {
@@ -2515,7 +2555,7 @@ public final class ViewRootImpl implements ViewParent,
             onMovedToDisplay(displayId, mLastConfigurationFromResources);
         }
 
-        setFrame(frame, false /* withinRelayout */);
+        setFrame(frame);
         mTmpFrames.displayFrame.set(displayFrame);
         if (mTmpFrames.attachedFrame != null && attachedFrame != null) {
             mTmpFrames.attachedFrame.set(attachedFrame);
@@ -2883,7 +2923,7 @@ public final class ViewRootImpl implements ViewParent,
                     renderer.destroyHardwareResources(mView);
                 }
 
-                if (mSurface.isValid()) {
+                if (mRenderTargetIsValid) {
                     if (mSurfaceHolder != null) {
                         notifyHolderSurfaceDestroyed();
                     }
@@ -2971,7 +3011,7 @@ public final class ViewRootImpl implements ViewParent,
        return mBoundsLayer;
     }
 
-    void updateBlastSurfaceIfNeeded() {
+    void updateRenderTargetIfNeeded() {
         if (!mSurfaceControl.isValid()) {
             return;
         }
@@ -2979,7 +3019,13 @@ public final class ViewRootImpl implements ViewParent,
         if (mAttachInfo.mThreadedRenderer != null) {
             mAttachInfo.mThreadedRenderer.updateRenderTargetSize(mSurfaceSize.x, mSurfaceSize.y);
         }
+        // TODO(b/483110996): Avoid calling this when using IPC rendering.
+        updateBlastSurfaceIfNeeded();
 
+        mRenderTargetIsValid = true;
+    }
+
+    void updateBlastSurfaceIfNeeded() {
         if (mBlastBufferQueue != null && mBlastBufferQueue.isSameSurfaceControl(mSurfaceControl)) {
             mBlastBufferQueue.update(mSurfaceControl,
                 mSurfaceSize.x, mSurfaceSize.y,
@@ -3066,6 +3112,7 @@ public final class ViewRootImpl implements ViewParent,
             mBoundsLayer.release();
             mBoundsLayer = null;
         }
+        mRenderTargetIsValid = false;
         mSurface.release();
         mSurfaceControl.release();
 
@@ -3244,8 +3291,8 @@ public final class ViewRootImpl implements ViewParent,
             // the scheduled traversals have occurred unless the message is
             // specifically "asynchronous" - see Message#setAsynchronous
             postTraversalBarrier();
-            mChoreographer.postCallback(
-                    Choreographer.CALLBACK_TRAVERSAL, mTraversalRunnable, null);
+            mChoreographer.postVsyncCallback(
+                    Choreographer.CALLBACK_TRAVERSAL, mTraversalCallback);
             notifyRendererOfFramePending();
             pokeDrawLockIfNeeded();
         }
@@ -3256,16 +3303,16 @@ public final class ViewRootImpl implements ViewParent,
         if (mTraversalScheduled) {
             mTraversalScheduled = false;
             removeTraversalBarrier();
-            mChoreographer.removeCallbacks(
-                    Choreographer.CALLBACK_TRAVERSAL, mTraversalRunnable, null);
+            mChoreographer.removeVsyncCallback(
+                    Choreographer.CALLBACK_TRAVERSAL, mTraversalCallback);
         }
     }
 
-    void doTraversal() {
+    void doTraversal(long frameTimeNanos) {
         if (mTraversalScheduled) {
             mTraversalScheduled = false;
             removeTraversalBarrier();
-            performTraversals();
+            performTraversals(frameTimeNanos);
         }
     }
 
@@ -3524,11 +3571,9 @@ public final class ViewRootImpl implements ViewParent,
         } else if (!navIsHiddenByFlags && navWasHiddenByFlags) {
             typesToShow |= Type.navigationBars();
         }
-        if (captionIsHiddenByFlags && !captionWasHiddenByFlags
-                && ENABLE_CAPTION_COMPAT_INSET_FORCE_CONSUMPTION.isTrue()) {
+        if (captionIsHiddenByFlags && !captionWasHiddenByFlags) {
             typesToHide |= Type.captionBar();
-        } else if (!captionIsHiddenByFlags && captionWasHiddenByFlags
-                && ENABLE_CAPTION_COMPAT_INSET_FORCE_CONSUMPTION.isTrue()) {
+        } else if (!captionIsHiddenByFlags && captionWasHiddenByFlags) {
             typesToShow |= Type.captionBar();
         }
         if (typesToHide != 0) {
@@ -3739,7 +3784,7 @@ public final class ViewRootImpl implements ViewParent,
         return (int) (displayMetrics.density * dip + 0.5f);
     }
 
-    private void performTraversals() {
+    private void performTraversals(long frameTimeNanos) {
         mLastPerformTraversalsSkipDrawReason = null;
 
         // cache mView since it is used so much below...
@@ -4045,7 +4090,7 @@ public final class ViewRootImpl implements ViewParent,
 
             boolean hwInitialized = false;
             boolean dispatchApplyInsets = false;
-            boolean hadSurface = mSurface.isValid();
+            boolean hadSurface = mRenderTargetIsValid;
 
             try {
                 if (DEBUG_LAYOUT) {
@@ -4151,6 +4196,12 @@ public final class ViewRootImpl implements ViewParent,
                                     : null);
                     updatedConfiguration = true;
                 }
+                // Updates mLastLayoutFrame and mLastLayoutParentFrame here after the configuration
+                // is updated because mLastLayoutParentFrame might come from the window bounds.
+                mLastLayoutFrame.set(mTmpFrames.frame);
+                mLastLayoutParentFrame.set(mTmpFrames.attachedFrame != null
+                        ? mTmpFrames.attachedFrame
+                        : getCompatWindowConfiguration().getBounds());
                 final boolean updateSurfaceNeeded = mUpdateSurfaceNeeded;
                 mUpdateSurfaceNeeded = false;
 
@@ -4160,15 +4211,15 @@ public final class ViewRootImpl implements ViewParent,
                     mLastSurfaceSize.set(mSurfaceSize.x, mSurfaceSize.y);
                 }
                 updateColorModeIfNeeded(lp.getColorMode(), lp.getDesiredHdrHeadroom());
-                surfaceCreated = !hadSurface && mSurface.isValid();
-                surfaceDestroyed = hadSurface && !mSurface.isValid();
+                surfaceCreated = !hadSurface && mRenderTargetIsValid;
+                surfaceDestroyed = hadSurface && !mRenderTargetIsValid;
 
                 // When using Blast, the surface generation id may not change when there's a new
                 // SurfaceControl. In that case, we also check relayout flag
                 // RELAYOUT_RES_SURFACE_CHANGED since it should indicate that WMS created a new
                 // SurfaceControl.
                 surfaceReplaced = (surfaceGenerationId != mSurface.getGenerationId()
-                        || surfaceControlChanged) && mSurface.isValid();
+                        || surfaceControlChanged) && mRenderTargetIsValid;
                 if (surfaceReplaced) {
                     mSurfaceReplaced = true;
                     mSurfaceSequenceId++;
@@ -4229,7 +4280,7 @@ public final class ViewRootImpl implements ViewParent,
                 } else if ((surfaceReplaced || surfaceSizeChanged || updateSurfaceNeeded)
                         && mSurfaceHolder == null
                         && mAttachInfo.mThreadedRenderer != null
-                        && mSurface.isValid()) {
+                        && mRenderTargetIsValid) {
                     mFullRedrawNeeded = true;
                     try {
                         // Need to do updateSurface (which leads to CanvasContext::setSurface and
@@ -4287,7 +4338,7 @@ public final class ViewRootImpl implements ViewParent,
 
             if (mSurfaceHolder != null) {
                 // The app owns the surface; tell it about what is going on.
-                if (mSurface.isValid()) {
+                if (mRenderTargetIsValid) {
                     // XXX .copyFrom() doesn't work!
                     //mSurfaceHolder.mSurface.copyFrom(mSurface);
                     mSurfaceHolder.mSurface = mSurface;
@@ -4307,7 +4358,7 @@ public final class ViewRootImpl implements ViewParent,
                 }
 
                 if ((surfaceCreated || surfaceReplaced || surfaceSizeChanged
-                        || windowAttributesChanged) && mSurface.isValid()) {
+                        || windowAttributesChanged) && mRenderTargetIsValid) {
                     SurfaceHolder.Callback[] callbacks = mSurfaceHolder.getCallbacks();
                     if (callbacks != null) {
                         for (SurfaceHolder.Callback c : callbacks) {
@@ -4711,6 +4762,7 @@ public final class ViewRootImpl implements ViewParent,
                 }
                 mPendingTransitions.clear();
             }
+            mAttachInfo.mDrawingTime = frameTimeNanos / TimeUtils.NANOS_PER_MS;
             if (!performDraw(mActiveSurfaceSyncGroup)) {
                 handleSyncRequestWhenNoAsyncDraw(mActiveSurfaceSyncGroup, mHasPendingTransactions,
                         mPendingTransaction, mLastPerformDrawSkippedReason);
@@ -5026,13 +5078,24 @@ public final class ViewRootImpl implements ViewParent,
                 || !mSurfaceControl.isValid()) {
             return;
         }
-        applyOpacity(false);
+        Trace.instant(TRACE_TAG_VIEW, "setClientDrawnCornerRadii: radii" + mCornerRadii);
         RectF bounds = threadedRenderer.setCornerRadius(mCornerRadii);
-        applyTransactionOnDraw(mTransaction
-                .setClientDrawnCornerRadius(mSurfaceControl, mCornerRadii.topLeft,
-                                mCornerRadii.topRight, mCornerRadii.bottomLeft,
-                                mCornerRadii.bottomRight,
-                                bounds));
+        if (mCornerRadiiDirty || !mLastSetClientDrawnRadiiBounds.equals(bounds)) {
+            // Reset opacity if we are expecting clipping and surface was opaque before.
+            if (!mCornerRadii.isEmpty() && mIsSurfaceOpaque) {
+                applyOpacity(false);
+            }
+            // We should update the SurfaceControl only if the corner radii or bounds have
+            // changed. Otherwise, SurfaceFlinger will continue using the previous
+            // radii and bounds.
+            applyTransactionOnDraw(mTransaction
+                    .setClientDrawnCornerRadius(mSurfaceControl, mCornerRadii.topLeft,
+                                    mCornerRadii.topRight, mCornerRadii.bottomLeft,
+                                    mCornerRadii.bottomRight,
+                                    bounds));
+            mCornerRadiiDirty = false;
+            mLastSetClientDrawnRadiiBounds.set(bounds);
+        }
     }
 
     private void handleWindowFocusChanged() {
@@ -5117,7 +5180,7 @@ public final class ViewRootImpl implements ViewParent,
 
     private void dispatchFocusEvent(boolean hasWindowFocus, boolean fakeFocus) {
         profileRendering(hasWindowFocus);
-        if (hasWindowFocus && mAttachInfo.mThreadedRenderer != null && mSurface.isValid()) {
+        if (hasWindowFocus && mAttachInfo.mThreadedRenderer != null && mRenderTargetIsValid) {
             mFullRedrawNeeded = true;
             try {
                 final Rect surfaceInsets = mWindowAttributes.surfaceInsets;
@@ -5813,7 +5876,7 @@ public final class ViewRootImpl implements ViewParent,
                 Log.v(mTag, "FINISHED DRAWING: " + mWindowAttributes.getTitle());
             }
 
-            if (mSurfaceHolder != null && mSurface.isValid()) {
+            if (mSurfaceHolder != null && mRenderTargetIsValid) {
                 usingAsyncReport = true;
                 SurfaceCallbackHelper sch = new SurfaceCallbackHelper(() -> {
                     handleSyncRequestWhenNoAsyncDraw(surfaceSyncGroup, pendingTransaction != null,
@@ -6054,9 +6117,6 @@ public final class ViewRootImpl implements ViewParent,
             }
         }
 
-        mAttachInfo.mDrawingTime =
-                mChoreographer.getFrameTimeNanos() / TimeUtils.NANOS_PER_MS;
-
         boolean useAsyncReport = false;
         if (!dirty.isEmpty() || mIsAnimating || accessibilityFocusDirty) {
             if (isHardwareEnabled()) {
@@ -6137,7 +6197,7 @@ public final class ViewRootImpl implements ViewParent,
                 if (mAttachInfo.mThreadedRenderer != null &&
                         !mAttachInfo.mThreadedRenderer.isEnabled() &&
                         mAttachInfo.mThreadedRenderer.isRequested() &&
-                        mSurface.isValid()) {
+                        mRenderTargetIsValid) {
 
                     try {
                         mAttachInfo.mThreadedRenderer.initializeIfNeeded(
@@ -7313,7 +7373,7 @@ public final class ViewRootImpl implements ViewParent,
                         mTmpFrames.frame.right = l + w;
                         mTmpFrames.frame.top = t;
                         mTmpFrames.frame.bottom = t + h;
-                        setFrame(mTmpFrames.frame, false /* withinRelayout */);
+                        setFrame(mTmpFrames.frame);
                         maybeHandleWindowMove(mWinFrame);
                     }
                     break;
@@ -7534,6 +7594,7 @@ public final class ViewRootImpl implements ViewParent,
                     mIsDisablingViewAnimationsRequested = disabled;
                     WindowManagerGlobal.getInstance()
                             .onAnimationDisableRequestChangedForViewRoot();
+                    recalculatePerformanceHintSessionNeeded();
                     break;
                 }
             }
@@ -8396,8 +8457,7 @@ public final class ViewRootImpl implements ViewParent,
             }
             if (direction != 0) {
                 View focused = mView.findFocus();
-                if (a11ySequentialFocusStartingPoint()
-                        && focused == null
+                if (focused == null
                         && ViewRootImpl.this.mAccessibilityFocusedHost != null) {
                     focused = ViewRootImpl.this.mAccessibilityFocusedHost;
                 }
@@ -9918,6 +9978,8 @@ public final class ViewRootImpl implements ViewParent,
                     Trace.traceEnd(Trace.TRACE_TAG_VIEW);
                 } else {
                     mSurfaceControl.copyFrom(cachedSurfaceControl, "VRI-from-cache");
+                    // TODO(b/479594947): The caller is responsible for resetting it.
+                    mPendingTransaction.setBackgroundBlurRadius(mSurfaceControl, 0);
                     cachedSurfaceControl.release();
                 }
                 relayoutResult |= RELAYOUT_RES_SURFACE_CHANGED | RELAYOUT_RES_FIRST_TIME;
@@ -9931,28 +9993,74 @@ public final class ViewRootImpl implements ViewParent,
         return relayoutResult;
     }
 
+    private boolean canRelayoutAsync(StringBuilder denialReason) {
+        if (!WindowManager.useClientSurface()
+                && (mViewFrameInfo.flags & FrameInfo.FLAG_WINDOW_VISIBILITY_CHANGED) != 0) {
+            if (denialReason != null) {
+                denialReason.append("visChanged");
+            }
+            // The new surface needs to be obtained from window manager.
+            return false;
+        }
+        if (mWindowAttributes.type == TYPE_APPLICATION_STARTING) {
+            if (denialReason != null) {
+                denialReason.append("startingWin");
+            }
+            // The window configuration of the starting window won't be overridden during the fixed
+            // rotation. There is not enough information to compute the frames locally.
+            return false;
+        }
+        if (com.android.window.flags.Flags.improveFluidResizingPerformance()
+                && (mDragResizing || mPendingDragResizing)) {
+            // It is fine that the client only draws the latest state of what it acknowledges now
+            // during drag-resizing and doesn't need to obtain the latest state from window manager.
+            return true;
+        }
+        if (mSyncSeqId > mLastSyncSeqId) {
+            if (denialReason != null) {
+                denialReason.append("syncId").append(mSyncSeqId).append(">").append(mLastSyncSeqId);
+            }
+            // There is a BLAST sync resize request, and the latest state needs to be obtained from
+            // window manager.
+            return false;
+        }
+        if (NoPreloadHolder.sAlwaysSeqId && mSeqId > mLastSeqId) {
+            if (denialReason != null) {
+                denialReason.append("seqId").append(mSeqId).append(">").append(mLastSeqId);
+            }
+            // There is a resize request, and the latest state needs to be obtained from window
+            // manager.
+            return false;
+        }
+        final WindowConfiguration winConfigFromAm = getConfiguration().windowConfiguration;
+        final WindowConfiguration winConfigFromWm =
+                mLastReportedMergedConfiguration.getMergedConfiguration().windowConfiguration;
+        if (winConfigFromAm.diff(winConfigFromWm, false /* compareUndefined */) != 0) {
+            if (denialReason != null) {
+                denialReason.append("configDiff=").append(WindowConfiguration.diffToString(
+                        winConfigFromAm.diff(winConfigFromWm, false /* compareUndefined */)));
+            }
+            // The latest window configuration (winConfigFromAm or winConfigFromWm) is unknown and
+            // needed to obtained from window manager.
+            return false;
+        }
+        return true;
+    }
+
     private int relayoutWindow(WindowManager.LayoutParams params, int viewVisibility,
             boolean insetsPending) throws RemoteException {
         int relayoutResult = 0;
         if (WindowManager.useClientSurface() && !mWindowLayout.isLocallyManaged()) {
             relayoutResult = updateSurfaceControl(viewVisibility);
         }
-
-        final WindowConfiguration winConfigFromAm = getConfiguration().windowConfiguration;
-        final WindowConfiguration winConfigFromWm =
-                mLastReportedMergedConfiguration.getMergedConfiguration().windowConfiguration;
         final WindowConfiguration winConfig = getCompatWindowConfiguration();
         final int measuredWidth = mMeasuredWidth;
         final int measuredHeight = mMeasuredHeight;
-        final boolean viewVisibilityChanged =
-                (mViewFrameInfo.flags & FrameInfo.FLAG_WINDOW_VISIBILITY_CHANGED) != 0;
         final boolean relayoutAsync;
-        if ((!viewVisibilityChanged || WindowManager.useClientSurface())
-                && mWindowAttributes.type != TYPE_APPLICATION_STARTING
-                && mSyncSeqId <= mLastSyncSeqId
-                && (!NoPreloadHolder.sAlwaysSeqId
-                    || mSeqId <= mLastSeqId)
-                && winConfigFromAm.diff(winConfigFromWm, false /* compareUndefined */) == 0) {
+        final StringBuilder relayoutSyncReason = Trace.isTagEnabled(Trace.TRACE_TAG_VIEW)
+                ? new StringBuilder()
+                : null;
+        if (canRelayoutAsync(relayoutSyncReason)) {
             final InsetsState state = mInsetsController.getState();
             final Rect displayCutoutSafe = mTempRect;
             state.getDisplayCutoutSafe(displayCutoutSafe);
@@ -9965,34 +10073,43 @@ public final class ViewRootImpl implements ViewParent,
                 mTranslator.translateRectInAppWindowToScreen(mWinFrameInScreen);
             }
 
-            // If the position and the size of the frame are both changed, it will trigger a BLAST
-            // sync, and we still need to call relayout to obtain the syncSeqId. Otherwise, we just
-            // need to send attributes via relayoutAsync.
+            // If the position on the parent surface and the size of the frame are both changed, it
+            // will trigger a BLAST sync, and we still need to call relayout to obtain the
+            // syncSeqId. Otherwise, we just need to send attributes via relayoutAsync.
             final Rect oldFrame = mLastLayoutFrame;
             final Rect newFrame = mTmpFrames.frame;
-            final boolean positionChanged =
-                    newFrame.top != oldFrame.top || newFrame.left != oldFrame.left;
+            final Rect oldParentFrame = mLastLayoutParentFrame;
+            final Rect newParentFrame = mTmpFrames.attachedFrame != null
+                    ? mTmpFrames.attachedFrame : winConfig.getBounds();
+            final boolean positionChanged;
+            if (com.android.window.flags.Flags.improveFluidResizingPerformance()) {
+                positionChanged =
+                        (newFrame.top - newParentFrame.top) != (oldFrame.top - oldParentFrame.top)
+                                || (newFrame.left - newParentFrame.left)
+                                        != (oldFrame.left - oldParentFrame.left);
+            } else {
+                positionChanged = newFrame.top != oldFrame.top || newFrame.left != oldFrame.left;
+            }
             final boolean sizeChanged =
                     newFrame.width() != oldFrame.width() || newFrame.height() != oldFrame.height();
             relayoutAsync = !positionChanged || !sizeChanged;
             if (!relayoutAsync && Trace.isTagEnabled(Trace.TRACE_TAG_VIEW)) {
                 Trace.instant(Trace.TRACE_TAG_VIEW, "relayoutSync "
                         + oldFrame.width() + "x" + oldFrame.height()
-                        + "+" + oldFrame.left + "," + oldFrame.top
+                        + "+" + (!com.android.window.flags.Flags.improveFluidResizingPerformance()
+                                ? (oldFrame.left  + "," + oldFrame.top)
+                                : ((oldFrame.left - oldParentFrame.left)
+                                        + "," + (oldFrame.top - oldParentFrame.top)))
                         + "->" + newFrame.width() + "x" + newFrame.height()
-                        + "+" + newFrame.left + "," + newFrame.top);
+                        + "+" + (!com.android.window.flags.Flags.improveFluidResizingPerformance()
+                                ? (newFrame.left  + "," + newFrame.top)
+                                : ((newFrame.left - newParentFrame.left)
+                                        + "," + (newFrame.top - newParentFrame.top))));
             }
         } else {
             relayoutAsync = false;
             if (Trace.isTagEnabled(Trace.TRACE_TAG_VIEW)) {
-                Trace.instant(Trace.TRACE_TAG_VIEW, "relayoutSync visChange="
-                        + viewVisibilityChanged
-                        + " starting=" + (mWindowAttributes.type == TYPE_APPLICATION_STARTING)
-                        + " bufferId=" + mSyncSeqId + ">" + mLastSyncSeqId
-                        + " seqId=" + mSeqId + ">" + mLastSeqId
-                        + " winCfg=" + WindowConfiguration.diffToString(
-                                winConfigFromAm.diff(winConfigFromWm, false /* compareUndefined */))
-                );
+                Trace.instant(Trace.TRACE_TAG_VIEW, "relayoutSync " + relayoutSyncReason);
             }
         }
 
@@ -10028,7 +10145,8 @@ public final class ViewRootImpl implements ViewParent,
                         requestedWidth, requestedHeight, viewVisibility,
                         insetsPending ? WindowManagerGlobal.RELAYOUT_INSETS_PENDING : 0,
                         mRelayoutSeq, seqId, surfaceControl);
-                if (surfaceControl != null && viewVisibilityChanged
+                if (surfaceControl != null
+                        && (mViewFrameInfo.flags & FrameInfo.FLAG_WINDOW_VISIBILITY_CHANGED) != 0
                         && !mWindowLayout.isLocallyManaged()) {
                     relayoutResult |= RELAYOUT_RES_FIRST_TIME;
                 }
@@ -10130,7 +10248,7 @@ public final class ViewRootImpl implements ViewParent,
         }
 
         if (mSurfaceControl.isValid()) {
-            updateBlastSurfaceIfNeeded();
+            updateRenderTargetIfNeeded();
             if (mAttachInfo.mThreadedRenderer != null) {
                 mAttachInfo.mThreadedRenderer.setSurfaceControl(mSurfaceControl, mBlastBufferQueue);
             }
@@ -10149,7 +10267,7 @@ public final class ViewRootImpl implements ViewParent,
             params.restore();
         }
 
-        setFrame(mTmpFrames.frame, true /* withinRelayout */);
+        setFrame(mTmpFrames.frame);
         return relayoutResult;
     }
 
@@ -10181,26 +10299,20 @@ public final class ViewRootImpl implements ViewParent,
     private void applyOpacity(boolean opaque) {
         final ThreadedRenderer renderer = mAttachInfo.mThreadedRenderer;
         if (renderer != null && renderer.rendererOwnsSurfaceControlOpacity()) {
-            opaque = renderer.setSurfaceControlOpaque(opaque);
-        } else {
-            applyTransactionOnDraw(mTransaction.setOpaque(mSurfaceControl, opaque));
+            opaque = renderer.getSurfaceControlOpacity(opaque);
         }
-
+        mTransaction.setOpaque(mSurfaceControl, opaque);
+        applyTransactionOnDraw(mTransaction);
         mIsSurfaceOpaque = opaque;
     }
 
     /**
      * Set the mWinFrame of this window.
+     *
      * @param frame the new frame of this window.
-     * @param withinRelayout {@code true} if this setting is within the relayout, or is the initial
-     *                       setting. That will make sure in the relayout process, we always compare
-     *                       the window frame with the last processed window frame.
      */
-    private void setFrame(Rect frame, boolean withinRelayout) {
+    private void setFrame(Rect frame) {
         mWinFrame.set(frame);
-        if (withinRelayout) {
-            mLastLayoutFrame.set(frame);
-        }
 
         mInsetsController.onFrameChanged(mOverrideInsetsFrame != null ?
                 mOverrideInsetsFrame : frame);
@@ -11136,8 +11248,8 @@ public final class ViewRootImpl implements ViewParent,
         // scheduling it again.
         if (!mConsumeBatchedInputScheduled && !mConsumeBatchedInputImmediatelyScheduled) {
             mConsumeBatchedInputScheduled = true;
-            mChoreographer.postCallback(Choreographer.CALLBACK_INPUT,
-                    mConsumedBatchedInputRunnable, null);
+            mChoreographer.postVsyncCallback(Choreographer.CALLBACK_INPUT,
+                    mConsumedBatchedInputCallback);
             if (mAttachInfo.mThreadedRenderer != null) {
                 mAttachInfo.mThreadedRenderer.notifyCallbackPending();
             }
@@ -11147,8 +11259,8 @@ public final class ViewRootImpl implements ViewParent,
     void unscheduleConsumeBatchedInput() {
         if (mConsumeBatchedInputScheduled) {
             mConsumeBatchedInputScheduled = false;
-            mChoreographer.removeCallbacks(Choreographer.CALLBACK_INPUT,
-                    mConsumedBatchedInputRunnable, null);
+            mChoreographer.removeVsyncCallback(Choreographer.CALLBACK_INPUT,
+                    mConsumedBatchedInputCallback);
         }
     }
 
@@ -11171,13 +11283,13 @@ public final class ViewRootImpl implements ViewParent,
         return consumedBatches;
     }
 
-    final class TraversalRunnable implements Runnable {
+    final class TraversalCallback implements Choreographer.VsyncCallback {
         @Override
-        public void run() {
-            doTraversal();
+        public void onVsync(Choreographer.FrameData frameData) {
+            doTraversal(frameData.getFrameTimeNanos());
         }
     }
-    final TraversalRunnable mTraversalRunnable = new TraversalRunnable();
+    final TraversalCallback mTraversalCallback = new TraversalCallback();
 
     final class WindowInputEventReceiver extends InputEventReceiver {
         private final HardwareRenderer mRenderer;
@@ -11251,13 +11363,13 @@ public final class ViewRootImpl implements ViewParent,
 
     HardwareRendererObserver mHardwareRendererObserver;
 
-    final class ConsumeBatchedInputRunnable implements Runnable {
+    final class ConsumeBatchedInputCallback implements Choreographer.VsyncCallback {
         @Override
-        public void run() {
+        public void onVsync(Choreographer.FrameData frameData) {
             Trace.traceBegin(TRACE_TAG_VIEW, mTag);
             try {
                 mConsumeBatchedInputScheduled = false;
-                if (doConsumeBatchedInput(mChoreographer.getFrameTimeNanos())) {
+                if (doConsumeBatchedInput(frameData.getFrameTimeNanos())) {
                     // If we consumed a batch here, we want to go ahead and schedule the
                     // consumption of batched input events on the next frame. Otherwise, we would
                     // wait until we have more input events pending and might get starved by other
@@ -11269,8 +11381,8 @@ public final class ViewRootImpl implements ViewParent,
             }
         }
     }
-    final ConsumeBatchedInputRunnable mConsumedBatchedInputRunnable =
-            new ConsumeBatchedInputRunnable();
+    final ConsumeBatchedInputCallback mConsumedBatchedInputCallback =
+            new ConsumeBatchedInputCallback();
     boolean mConsumeBatchedInputScheduled;
 
     final class ConsumeBatchedInputImmediatelyRunnable implements Runnable {
@@ -12659,6 +12771,29 @@ public final class ViewRootImpl implements ViewParent,
                         /* arg1 */ disabled ? 1 : 0, /* arg2 */ 0).sendToTarget();
             }
         }
+
+        @Override
+        public void dispatchScrollToTop(int x) {
+            final ViewRootImpl viewAncestor = mViewAncestor.get();
+            if (viewAncestor != null) {
+                viewAncestor.dispatchScrollToTop(x);
+            }
+        }
+    }
+
+    /**
+     * Dispatches a command to scroll the main content to the top.
+     *
+     * @param x The x-coordinate of the scroll-to-top command, in the coordinate space of this
+     *          window. This coordinate can be used by the view hierarchy to determine the most
+     *          relevant scrollable container.
+     */
+    public void dispatchScrollToTop(int x) {
+        mHandler.post(() -> {
+            if (mView != null) {
+                mView.dispatchScrollToTop(x);
+            }
+        });
     }
 
     public static final class CalledFromWrongThreadException extends AndroidRuntimeException {
@@ -14052,14 +14187,14 @@ public final class ViewRootImpl implements ViewParent,
     private boolean shouldSetFrameRateCategory() {
         // We only want to call setFrameRateCategory when it supports ARR.
         if (sToolkitDisableCategoryOnMrrFlagValue) {
-            return shouldEnableDvrr() && mSurface.isValid() && mDisplay.hasArrSupport();
+            return shouldEnableDvrr() && mRenderTargetIsValid && mDisplay.hasArrSupport();
         }
-        return shouldEnableDvrr() && mSurface.isValid();
+        return shouldEnableDvrr() && mRenderTargetIsValid;
     }
 
     private boolean shouldSetFrameRate() {
         // use toolkitSetFrameRate flag to gate the change
-        return shouldEnableDvrr() && mSurface.isValid() && mPreferredFrameRate >= 0
+        return shouldEnableDvrr() && mRenderTargetIsValid && mPreferredFrameRate >= 0
                 && !mIsFrameRateConflicted;
     }
 

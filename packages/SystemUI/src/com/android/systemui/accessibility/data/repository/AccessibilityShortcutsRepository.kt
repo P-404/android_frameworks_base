@@ -22,13 +22,14 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Resources
-import android.database.ContentObserver
 import android.hardware.input.KeyGestureEvent
 import android.os.Handler
+import android.provider.Settings
 import android.text.BidiFormatter
 import android.text.TextUtils
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityManager
+import com.android.internal.R as RI
 import com.android.internal.accessibility.common.ShortcutConstants.UserShortcutType
 import com.android.internal.accessibility.dialog.AccessibilityServiceTarget
 import com.android.internal.accessibility.dialog.AccessibilityTarget
@@ -46,15 +47,18 @@ import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.keyboard.shortcut.data.repository.ShortcutHelperKeys
 import com.android.systemui.res.R
 import com.android.systemui.settings.UserTracker
-import com.android.systemui.util.settings.SecureSettings
+import com.android.systemui.shared.settings.data.repository.SecureSettingsRepository
+import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.combineTransform
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapMerge
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.withContext
 
 /** Provides data for enabling and triggering accessibility feature shortcuts. */
@@ -147,6 +151,31 @@ interface AccessibilityShortcutsRepository {
      *   otherwise.
      */
     fun getAccessibilityServiceInfo(target: AccessibilityTargetModel): AccessibilityServiceInfo?
+
+    /**
+     * The list of accessibility targets that are excluded from showing up in the accessibility
+     * shortcut chooser dialog when the current user is the Headless System User.
+     */
+    val hsuExcludedTargets: List<String>
+
+    /**
+     * Setting specifying the accessibility service or feature to be toggled via the accessibility
+     * button in the navigation bar. This is either a flattened [ComponentName] or the class name of
+     * a system class implementing a supported accessibility feature.
+     *
+     * See: [Settings.Secure.ACCESSIBILITY_BUTTON_TARGET_COMPONENT]
+     *
+     * Value is null if nothing is selected.
+     */
+    val accessibilityButtonTargetComponent: Flow<String?>
+
+    /**
+     * Sets the accessibility service or feature to be toggled via the accessibility button in the
+     * navigation bar.
+     *
+     * @param target The flattened [ComponentName] of the target.
+     */
+    suspend fun setAccessibilityButtonTargetComponent(target: String)
 }
 
 @SysUISingleton
@@ -157,7 +186,7 @@ constructor(
     private val accessibilityManager: AccessibilityManager,
     private val packageManager: PackageManager,
     private val userTracker: UserTracker,
-    private val secureSettings: SecureSettings,
+    private val secureSettingsRepository: SecureSettingsRepository,
     @param:Main private val resources: Resources,
     @param:Background private val backgroundDispatcher: CoroutineDispatcher,
     @param:Main private val handler: Handler,
@@ -351,47 +380,43 @@ constructor(
     private fun getTargetsAsFlow(
         @UserShortcutType shortcutType: Int,
         getTargetsBlock: (Int) -> List<AccessibilityTargetModel>,
-    ): Flow<List<AccessibilityTargetModel>> =
-        callbackFlow {
-                val sendTargets = { trySend(getTargetsBlock(shortcutType)) }
+    ): Flow<List<AccessibilityTargetModel>> {
+        val servicesStateChanged = conflatedCallbackFlow {
+            val listener =
+                AccessibilityManager.AccessibilityServicesStateChangeListener { trySend(Unit) }
+            accessibilityManager.addAccessibilityServicesStateChangeListener(listener)
 
-                // Listen for state changes from AccessibilityServices.
-                val listener =
-                    AccessibilityManager.AccessibilityServicesStateChangeListener { sendTargets() }
-                accessibilityManager.addAccessibilityServicesStateChangeListener(listener)
+            trySend(Unit)
 
-                // Listen for enabled state changes from system accessibility features.
-                val observer =
-                    object : ContentObserver(handler) {
-                        override fun onChange(selfChange: Boolean) {
-                            sendTargets()
-                        }
-                    }
-                AccessibilityTargetHelper.getInstalledTargets(context, shortcutType)
-                    .filter { it.isToggleable && it.key != null }
-                    .map { it.key }
-                    .toMutableSet()
-                    // This observes targets being assigned/unassigned to the shortcut.
-                    .apply { add(ShortcutUtils.convertToKey(shortcutType)) }
-                    .map { key ->
-                        secureSettings.registerContentObserverForUserAsync(
-                            key,
-                            observer,
-                            userTracker.userId,
-                        )
-                    }
-                    .joinAll()
-
-                // Emits the initial state of the list of accessibility targets.
-                sendTargets()
-
-                awaitClose {
-                    accessibilityManager.removeAccessibilityServicesStateChangeListener(listener)
-                    secureSettings.unregisterContentObserverAsync(observer)
-                }
+            awaitClose {
+                accessibilityManager.removeAccessibilityServicesStateChangeListener(listener)
             }
-            .conflate()
+        }
+        val secureSettingsChanged =
+            AccessibilityTargetHelper.getInstalledTargets(context, shortcutType)
+                .filter { it.isToggleable && it.key != null }
+                .asFlow()
+                .flatMapMerge {
+                    secureSettingsRepository.boolSetting(
+                        it.key,
+                        defaultValue = secureSettingsRepository.getInt(it.key) != 0,
+                    )
+                }
+                .conflate()
+        val assignedTargetsChanged =
+            secureSettingsRepository
+                .stringSetting(ShortcutUtils.convertToKey(shortcutType))
+                .conflate()
+        return combineTransform(
+                servicesStateChanged,
+                secureSettingsChanged,
+                assignedTargetsChanged,
+            ) {
+                emit(getTargetsBlock(shortcutType))
+            }
+            .distinctUntilChanged()
             .flowOn(backgroundDispatcher)
+    }
 
     override fun isServiceWarningRequired(target: AccessibilityTargetModel) =
         getAccessibilityServiceInfo(target)?.let {
@@ -404,6 +429,23 @@ constructor(
         AccessibilityTargetHelper.getInstalledTargets(context, target.shortcutType)
             .find { it.id == target.targetName }
             ?.let { (it as? AccessibilityServiceTarget)?.accessibilityServiceInfo }
+
+    override val hsuExcludedTargets: List<String> by lazy {
+        resources.getStringArray(RI.array.hsu_accessibility_targets_blocklist).toList()
+    }
+
+    override val accessibilityButtonTargetComponent =
+        secureSettingsRepository.stringSetting(
+            Settings.Secure.ACCESSIBILITY_BUTTON_TARGET_COMPONENT,
+            defaultValue = null,
+        )
+
+    override suspend fun setAccessibilityButtonTargetComponent(target: String) {
+        secureSettingsRepository.setString(
+            Settings.Secure.ACCESSIBILITY_BUTTON_TARGET_COMPONENT,
+            target,
+        )
+    }
 
     private fun AccessibilityTarget.toAccessibilityTargetModel() =
         AccessibilityTargetModel(

@@ -70,4 +70,7 @@
     <string name="finder_active" product="tablet" msgid="8045583079989970505">"پاور آف ہونے پر بھی آپ میرا آلہ ڈھونڈیں کے ساتھ اس ٹیبلیٹ کو تلاش کر سکتے ہیں"</string>
     <string name="find_hub_active" product="default" msgid="8884083861904230143">"‏پاور آف ہونے پر بھی آپ Find Hub کے ساتھ اس فون کو تلاش کر سکتے ہیں"</string>
     <string name="find_hub_active" product="tablet" msgid="7422713080929515642">"‏پاور آف ہونے پر بھی آپ Find Hub کے ساتھ اس ٹیبلیٹ کو تلاش کر سکتے ہیں"</string>
+    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"جب آپ کا فون چارج ہو رہا ہو تو گھڑی، تصاویر یا موسم دکھائیں"</string>
+    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"جب آپ کا ٹیبلیٹ چارج ہو رہا ہو تو گھڑی، تصاویر یا موسم دکھائیں"</string>
+    <string name="dream_setup_description" product="device" msgid="3098487756905462324">"جب آپ کا آلہ چارج ہو رہا ہو تو گھڑی، تصاویر یا موسم دکھائیں"</string>
 </resources>

@@ -22,10 +22,12 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.timeout;
@@ -33,9 +35,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import android.app.Activity;
+import android.app.AppInteractionAttribution;
 import android.app.AppOpsManager;
 import android.app.IApplicationThread;
 import android.app.KeyguardManager;
+import android.app.admin.DevicePolicyManager;
 import android.app.admin.DevicePolicyManagerInternal;
 import android.companion.virtual.VirtualDeviceManager.VirtualDevice;
 import android.companion.virtual.audio.AudioCapture;
@@ -46,26 +50,36 @@ import android.companion.virtual.computercontrol.ComputerControlSessionParams;
 import android.companion.virtual.computercontrol.IComputerControlSession;
 import android.companion.virtual.computercontrol.IComputerControlSessionCallback;
 import android.content.AttributionSource;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
+import android.content.pm.UserInfo;
 import android.hardware.display.VirtualDisplay;
 import android.os.Binder;
+import android.os.RemoteException;
 import android.os.ResultReceiver;
 import android.os.UserHandle;
+import android.os.UserManager;
+import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
+import android.platform.test.flag.junit.SetFlagsRule;
+import android.util.ArraySet;
 import android.view.Display;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.android.server.LocalServices;
+import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
 import com.android.server.input.InputManagerInternal;
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.wm.WindowManagerInternal;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
@@ -74,6 +88,7 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
 import java.util.List;
+import java.util.Set;
 
 @Presubmit
 @RunWith(AndroidJUnit4.class)
@@ -83,16 +98,24 @@ public class ComputerControlSessionProcessorTest {
     private static final String TARGET_PACKAGE = "com.android.foo";
     private static final String ANOTHER_TARGET_PACKAGE = "com.android.bar";
     private static final int CALLING_USER_ID = UserHandle.USER_SYSTEM;
+    private static final int NON_DEFAULT_DEVICE_ID = 7;
     private static final int VIRTUAL_DISPLAY_ID = 123;
     private static final int DEVICE_ID = 42;
     private static final String OWNER_PACKAGE_NAME = "com.package";
     private static final AttributionSource ATTRIBUTION_SOURCE = new AttributionSource(
             UserHandle.getUid(CALLING_USER_ID, 0), OWNER_PACKAGE_NAME, "tag");
+    private static final AppInteractionAttribution APP_INTERACTION_ATTRIBUTION =
+            new AppInteractionAttribution.Builder(
+                    AppInteractionAttribution.INTERACTION_TYPE_USER_QUERY).build();
     private static final ComputerControlSessionParams PARAMS =
             new ComputerControlSessionParams.Builder()
                     .setName(ComputerControlSessionImplTest.class.getSimpleName())
                     .setTargetPackageNames(List.of(TARGET_PACKAGE))
+                    .setAppInteractionAttribution(APP_INTERACTION_ATTRIBUTION)
                     .build();
+
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     @Mock
     private IApplicationThread mAppThread;
@@ -105,7 +128,13 @@ public class ComputerControlSessionProcessorTest {
     @Mock
     private UserManagerInternal mUserManagerInternal;
     @Mock
+    private UserManager mUserManager;
+    @Mock
     private DevicePolicyManagerInternal mDevicePolicyManagerInternal;
+    @Mock
+    private DevicePolicyManager mDevicePolicyManager;
+    @Mock
+    private VirtualDeviceManagerInternal mVirtualDeviceManagerInternal;
     @Mock
     private InputManagerInternal mInputManagerInternal;
     @Mock
@@ -159,7 +188,15 @@ public class ComputerControlSessionProcessorTest {
 
         when(context.getSystemService(Context.KEYGUARD_SERVICE)).thenReturn(mKeyguardManager);
         when(context.getSystemService(Context.APP_OPS_SERVICE)).thenReturn(mAppOpsManager);
+        when(context.getSystemService(DevicePolicyManager.class)).thenReturn(mDevicePolicyManager);
+        when(context.getSystemService(UserManager.class)).thenReturn(mUserManager);
 
+        when(mUserManager.getUserInfo(anyInt())).thenReturn(
+                new UserInfo(CALLING_USER_ID, "name", 0));
+        when(mUserManager.isManagedProfile(anyInt())).thenReturn(false);
+
+        when(mDevicePolicyManager.isOrganizationOwnedDeviceWithManagedProfile()).thenReturn(false);
+        when(mDevicePolicyManagerInternal.getDeviceOwnerComponent(anyBoolean())).thenReturn(null);
         when(mDevicePolicyManagerInternal.isUserOrganizationManaged(CALLING_USER_ID))
                 .thenReturn(false);
 
@@ -187,7 +224,8 @@ public class ComputerControlSessionProcessorTest {
                 eq(TARGET_PACKAGE), eq(OWNER_PACKAGE_NAME), any())).thenReturn(true);
 
         mProcessor = new ComputerControlSessionProcessor(
-                context, mVirtualDeviceFactory, mPendingIntentFactory, mAllowlistController);
+                context, mVirtualDeviceManagerInternal, mVirtualDeviceFactory,
+                mPendingIntentFactory, mAllowlistController);
     }
 
     @After
@@ -203,14 +241,46 @@ public class ComputerControlSessionProcessorTest {
     }
 
     @Test
-    public void keyguardLocked_sessionNotCreated() throws Exception {
-        when(mKeyguardManager.isDeviceLocked(anyInt())).thenReturn(true);
+    public void defaultDevice_keyguardLocked_sessionNotCreated() throws Exception {
+        when(mKeyguardManager.isDeviceLocked(CALLING_USER_ID, Context.DEVICE_ID_DEFAULT))
+                .thenReturn(true);
 
         mProcessor.processNewSessionRequest(
                 mAppThread, ATTRIBUTION_SOURCE, PARAMS, mComputerControlSessionCallback);
 
         verify(mComputerControlSessionCallback, timeout(CALLBACK_TIMEOUT_MS))
                 .onSessionCreationFailed(ComputerControlSession.ERROR_DEVICE_LOCKED);
+    }
+
+    @Test
+    public void nonDefaultDevice_uidNotSeenOnDevice_fallbackToDefaultDevice() throws Exception {
+        when(mVirtualDeviceManagerInternal.getDeviceIdsForUid(ATTRIBUTION_SOURCE.getUid()))
+                .thenReturn(new ArraySet<>(Set.of(Context.DEVICE_ID_DEFAULT)));
+        when(mKeyguardManager.isDeviceLocked(CALLING_USER_ID, Context.DEVICE_ID_DEFAULT))
+                .thenReturn(true);
+
+        mProcessor.processNewSessionRequest(
+                mAppThread, ATTRIBUTION_SOURCE.withDeviceId(NON_DEFAULT_DEVICE_ID), PARAMS,
+                mComputerControlSessionCallback);
+
+        verify(mComputerControlSessionCallback, timeout(CALLBACK_TIMEOUT_MS))
+                .onSessionCreationFailed(ComputerControlSession.ERROR_DEVICE_LOCKED);
+    }
+
+    @Test
+    public void nonDefaultDevice_uidSeenOnDevice_sessionCreated() throws Exception {
+        when(mVirtualDeviceManagerInternal.getDeviceIdsForUid(ATTRIBUTION_SOURCE.getUid()))
+                .thenReturn(
+                        new ArraySet<>(Set.of(Context.DEVICE_ID_DEFAULT, NON_DEFAULT_DEVICE_ID)));
+        when(mKeyguardManager.isDeviceLocked(CALLING_USER_ID, NON_DEFAULT_DEVICE_ID))
+                .thenReturn(false);
+
+        mProcessor.processNewSessionRequest(
+                mAppThread, ATTRIBUTION_SOURCE.withDeviceId(NON_DEFAULT_DEVICE_ID), PARAMS,
+                mComputerControlSessionCallback);
+
+        verify(mComputerControlSessionCallback, timeout(CALLBACK_TIMEOUT_MS).times(1))
+                .onSessionCreated(anyInt(), any());
     }
 
     @Test
@@ -257,6 +327,7 @@ public class ComputerControlSessionProcessorTest {
         ComputerControlSessionParams params = new ComputerControlSessionParams.Builder()
                 .setName(ComputerControlSessionImplTest.class.getSimpleName())
                 .setTargetPackageNames(List.of(TARGET_PACKAGE, ANOTHER_TARGET_PACKAGE))
+                .setAppInteractionAttribution(APP_INTERACTION_ATTRIBUTION)
                 .build();
         mProcessor.processNewSessionRequest(
                 mAppThread, ATTRIBUTION_SOURCE, params, mComputerControlSessionCallback);
@@ -354,7 +425,82 @@ public class ComputerControlSessionProcessorTest {
     }
 
     @Test
-    public void validateParams_userManaged_throwsSecurityException() {
+    @EnableFlags(android.companion.virtualdevice.flags.Flags.FLAG_COMPUTER_CONTROL_MANAGED_PROFILES)
+    public void validateParams_flagEnabled_deviceOwner_policyAllowed_sessionCreated()
+            throws RemoteException {
+        when(mDevicePolicyManagerInternal.getDeviceOwnerComponent(anyBoolean()))
+                .thenReturn(new ComponentName("com.test.admin", "DeviceOwner"));
+        when(mDevicePolicyManager.getNearbyAppStreamingPolicy(anyInt()))
+                .thenReturn(DevicePolicyManager.NEARBY_STREAMING_ENABLED);
+
+        mProcessor.processNewSessionRequest(
+                mAppThread, ATTRIBUTION_SOURCE, PARAMS, mComputerControlSessionCallback);
+
+        verify(mComputerControlSessionCallback, timeout(CALLBACK_TIMEOUT_MS))
+                .onSessionCreated(anyInt(), any());
+    }
+
+    @Test
+    @EnableFlags(android.companion.virtualdevice.flags.Flags.FLAG_COMPUTER_CONTROL_MANAGED_PROFILES)
+    public void validateParams_flagEnabled_deviceOwner_policyDisallowed_throwsSecurityException() {
+        when(mDevicePolicyManagerInternal.getDeviceOwnerComponent(anyBoolean()))
+                .thenReturn(new ComponentName("com.test.admin", "DeviceOwner"));
+        when(mDevicePolicyManager.getNearbyAppStreamingPolicy(anyInt()))
+                .thenReturn(DevicePolicyManager.NEARBY_STREAMING_DISABLED);
+
+        assertThrows(SecurityException.class, () ->
+                mProcessor.processNewSessionRequest(
+                        mAppThread, ATTRIBUTION_SOURCE, PARAMS, mComputerControlSessionCallback));
+    }
+
+    @Test
+    @EnableFlags(android.companion.virtualdevice.flags.Flags.FLAG_COMPUTER_CONTROL_MANAGED_PROFILES)
+    public void validateParams_flagEnabled_managedProfile_throwsSecurityException() {
+        when(mUserManager.isManagedProfile(CALLING_USER_ID)).thenReturn(true);
+
+        assertThrows(SecurityException.class, () ->
+                mProcessor.processNewSessionRequest(
+                        mAppThread, ATTRIBUTION_SOURCE, PARAMS, mComputerControlSessionCallback));
+    }
+
+    @Test
+    @EnableFlags(android.companion.virtualdevice.flags.Flags.FLAG_COMPUTER_CONTROL_MANAGED_PROFILES)
+    public void validateParams_flagEnabled_copeDevice_policyAllowed_sessionCreated()
+            throws RemoteException {
+        when(mDevicePolicyManager.isOrganizationOwnedDeviceWithManagedProfile()).thenReturn(true);
+        UserInfo userInfo = new UserInfo(CALLING_USER_ID, "name", UserInfo.FLAG_MANAGED_PROFILE);
+        when(mUserManager.getUserInfo(CALLING_USER_ID)).thenReturn(userInfo);
+        DevicePolicyManager parentDpm = mock(DevicePolicyManager.class);
+        when(mDevicePolicyManager.getParentProfileInstance(userInfo)).thenReturn(parentDpm);
+        when(parentDpm.getNearbyAppStreamingPolicy())
+                .thenReturn(DevicePolicyManager.NEARBY_STREAMING_ENABLED);
+
+        mProcessor.processNewSessionRequest(
+                mAppThread, ATTRIBUTION_SOURCE, PARAMS, mComputerControlSessionCallback);
+
+        verify(mComputerControlSessionCallback, timeout(CALLBACK_TIMEOUT_MS))
+                .onSessionCreated(anyInt(), any());
+    }
+
+    @Test
+    @EnableFlags(android.companion.virtualdevice.flags.Flags.FLAG_COMPUTER_CONTROL_MANAGED_PROFILES)
+    public void validateParams_flagEnabled_copeDevice_policyDisallowed_throwsSecurityException() {
+        when(mDevicePolicyManager.isOrganizationOwnedDeviceWithManagedProfile()).thenReturn(true);
+        UserInfo userInfo = new UserInfo(CALLING_USER_ID, "name", UserInfo.FLAG_MANAGED_PROFILE);
+        when(mUserManager.getUserInfo(CALLING_USER_ID)).thenReturn(userInfo);
+        DevicePolicyManager parentDpm = mock(DevicePolicyManager.class);
+        when(mDevicePolicyManager.getParentProfileInstance(userInfo)).thenReturn(parentDpm);
+        when(parentDpm.getNearbyAppStreamingPolicy())
+                .thenReturn(DevicePolicyManager.NEARBY_STREAMING_DISABLED);
+
+        assertThrows(SecurityException.class, () ->
+                mProcessor.processNewSessionRequest(
+                        mAppThread, ATTRIBUTION_SOURCE, PARAMS, mComputerControlSessionCallback));
+    }
+
+    @Test
+    @DisableFlags(android.companion.virtualdevice.flags.Flags.FLAG_COMPUTER_CONTROL_MANAGED_PROFILES)
+    public void validateParams_flagDisabled_userManaged_throwsSecurityException() {
         when(mDevicePolicyManagerInternal.isUserOrganizationManaged(CALLING_USER_ID))
                 .thenReturn(true);
 
@@ -470,10 +616,25 @@ public class ComputerControlSessionProcessorTest {
         verify(mVirtualDevice, never()).close();
     }
 
+    @Test
+    public void appInterActionAttribution_notProvided_notEnforced() throws Exception {
+        ComputerControlSessionParams params = new ComputerControlSessionParams.Builder()
+                .setName(PARAMS.getName())
+                .setTargetPackageNames(PARAMS.getTargetPackageNames())
+                .build();
+
+        mProcessor.processNewSessionRequest(
+                mAppThread, ATTRIBUTION_SOURCE, params, mComputerControlSessionCallback);
+
+        verify(mComputerControlSessionCallback, timeout(CALLBACK_TIMEOUT_MS))
+                .onSessionCreated(anyInt(), any());
+    }
+
     private ComputerControlSessionParams generateUniqueParams(int index) {
         return new ComputerControlSessionParams.Builder()
                 .setName(PARAMS.getName() + index)
                 .setTargetPackageNames(PARAMS.getTargetPackageNames())
+                .setAppInteractionAttribution(PARAMS.getAppInteractionAttribution())
                 .build();
     }
 }

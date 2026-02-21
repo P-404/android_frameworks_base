@@ -70,4 +70,7 @@
     <string name="finder_active" product="tablet" msgid="8045583079989970505">"即使這台平板電腦關機，還是可以透過「尋找我的裝置」找出所在位置"</string>
     <string name="find_hub_active" product="default" msgid="8884083861904230143">"即使這支手機關機，還是可以透過「尋找中心」找出所在位置"</string>
     <string name="find_hub_active" product="tablet" msgid="7422713080929515642">"即使這部平板電腦關機，還是可以透過「尋找中心」找出所在位置"</string>
+    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"在手機充電時顯示時鐘、相片或天氣資訊"</string>
+    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"在平板電腦充電時顯示時鐘、相片或天氣資訊"</string>
+    <string name="dream_setup_description" product="device" msgid="3098487756905462324">"在裝置充電時顯示時鐘、相片或天氣資訊"</string>
 </resources>

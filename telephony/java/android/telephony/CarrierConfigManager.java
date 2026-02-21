@@ -359,7 +359,11 @@ public class CarrierConfigManager {
 
     /**
      * Flag indicating whether or not sending emergency SMS messages over IMS
-     * is supported when in LTE/limited LTE (Emergency only) service mode..
+     * is supported when in LTE/limited LTE (Emergency only) service mode.
+     *
+     * <p>Use {@code ImsSms#KEY_EMERGENCY_SMS_OVER_EMERGENCY_PDN_INT_ARRAY} instead to specify
+     * the network registration status (Home or Roaming) where the device should use Emergency PDN
+     * for Emergency SMS.
      */
     public static final String KEY_SUPPORT_EMERGENCY_SMS_OVER_IMS_BOOL =
             "support_emergency_sms_over_ims_bool";
@@ -4101,6 +4105,15 @@ public class CarrierConfigManager {
             "nr_timers_reset_on_plmn_change_bool";
 
     /**
+     * Whether device resets all of NR timers when device transits from ENDC to NR SA.
+     * The default value is false;
+     *
+     * @hide
+     */
+    public static final String KEY_NR_TIMERS_RESET_ON_ENDC_TO_SA_TRANSIT_BOOL =
+            "nr_timers_reset_on_endc_to_sa_transit_bool";
+
+    /**
      * A list of additional NR advanced band would map to
      * {@link TelephonyDisplayInfo#OVERRIDE_NETWORK_TYPE_NR_ADVANCED} when the device is on that
      * band.
@@ -4859,6 +4872,33 @@ public class CarrierConfigManager {
      */
     public static final String KEY_DATA_STALL_RECOVERY_TIMERS_LONG_ARRAY =
             "data_stall_recovery_timers_long_array";
+
+    /**
+     * A long type timer array specifying the max milliseconds to add as a random offset to
+     * each corresponding timer in {@link #KEY_DATA_STALL_RECOVERY_TIMERS_LONG_ARRAY}.
+     *
+     * <p>The array has a fixed size of 4. Each index corresponds to a specific data stall
+     * recovery action stage defined by {@link #KEY_DATA_STALL_RECOVERY_TIMERS_LONG_ARRAY}:
+     *
+     * <ul>
+     *     <li>Index 0: Max random offset for timer between RECOVERY_ACTION GET_DATA_CALL_LIST
+     *     and CLEANUP.</li>
+     *     <li>Index 1: Max random offset for timer between RECOVERY_ACTION CLEANUP and
+     *     RE-REGISTER.</li>
+     *     <li>Index 2: Max random offset for timer between RECOVERY_ACTION RE-REGISTER and
+     *     RADIO_RESTART.</li>
+     *     <li>Index 3: Max random offset for timer between RECOVERY_ACTION RADIO_RESTART
+     *     and RESET_MODEM.</li>
+     * </ul>
+     *
+     * <p>The size of this array MUST match {@link #KEY_DATA_STALL_RECOVERY_TIMERS_LONG_ARRAY}.
+     * If a value is 0, no randomization is added for that step.
+     * @see #KEY_DATA_STALL_RECOVERY_TIMERS_LONG_ARRAY
+     *
+     * @hide
+     */
+    public static final String KEY_DATA_STALL_RECOVERY_TIMERS_RANDOMIZATION_MILLIS_LONG_ARRAY =
+            "data_stall_recovery_timers_randomization_millis_long_array";
 
     /**
      * The data stall recovery action boolean array, we use this array to determine if the
@@ -6159,6 +6199,21 @@ public class CarrierConfigManager {
         public static final String KEY_NR_SA_DISABLE_POLICY_INT =
                 KEY_PREFIX + "sa_disable_policy_int";
 
+        /**
+         * Specifies the policy for disabling NR SA mode for emergency.
+         * Default value is {@link #SA_DISABLE_POLICY_NONE}.
+         * The value set as below:
+         * <ul>
+         * <li>0: {@link #SA_DISABLE_POLICY_NONE }</li>
+         * <li>1: {@link #SA_DISABLE_POLICY_WFC_ESTABLISHED }</li>
+         * <li>2: {@link #SA_DISABLE_POLICY_WFC_ESTABLISHED_WHEN_VONR_DISABLED  }</li>
+         * <li>3: {@link #SA_DISABLE_POLICY_VOWIFI_REGISTERED  }</li>
+         * </ul>
+         * @hide
+         */
+        public static final String KEY_NR_SA_DISABLE_POLICY_FOR_EMERGENCY_INT =
+                KEY_PREFIX + "sa_disable_policy_for_emergency_int";
+
         /** @hide */
         @IntDef({
                 NR_SA_DISABLE_POLICY_NONE,
@@ -6284,6 +6339,7 @@ public class CarrierConfigManager {
             defaults.putInt(KEY_REGISTRATION_RETRY_MAX_TIMER_MILLIS_INT, 1800000);
             defaults.putInt(KEY_REGISTRATION_SUBSCRIBE_EXPIRY_TIMER_SEC_INT, 600000);
             defaults.putInt(KEY_NR_SA_DISABLE_POLICY_INT, NR_SA_DISABLE_POLICY_NONE);
+            defaults.putInt(KEY_NR_SA_DISABLE_POLICY_FOR_EMERGENCY_INT, NR_SA_DISABLE_POLICY_NONE);
 
             defaults.putIntArray(
                     KEY_IPSEC_AUTHENTICATION_ALGORITHMS_INT_ARRAY,
@@ -7582,6 +7638,21 @@ public class CarrierConfigManager {
         public static final String KEY_SMS_RP_CAUSE_VALUES_TO_FALLBACK_INT_ARRAY =
                 KEY_PREFIX + "sms_rp_cause_values_to_fallback_int_array";
 
+        /**
+         * Specify the network registration status (Home or Roaming) where
+         * the device should use Emergency PDN for Emergency SMS transmission.
+         *
+         * <p>Possible values are,
+         * {@link Ims#NETWORK_TYPE_HOME},
+         * {@link Ims#NETWORK_TYPE_ROAMING},
+         * An empty array indicates Emergency PDN should never be used.
+         * In this case, the device will always use the existing IMS PDN for E-SMS,
+         * regardless of the network registration status (Home or Roaming).
+         * @hide
+         */
+        public static final String KEY_EMERGENCY_SMS_OVER_EMERGENCY_PDN_INT_ARRAY =
+                KEY_PREFIX + "emergency_sms_over_emergency_pdn_int_array";
+
         private static PersistableBundle getDefaults() {
             PersistableBundle defaults = new PersistableBundle();
             defaults.putBoolean(KEY_SMS_OVER_IMS_SUPPORTED_BOOL, true);
@@ -7634,6 +7705,9 @@ public class CarrierConfigManager {
                         AccessNetworkType.EUTRAN,
                         AccessNetworkType.IWLAN
                     });
+
+            defaults.putIntArray(
+                    KEY_EMERGENCY_SMS_OVER_EMERGENCY_PDN_INT_ARRAY, new int[] {});
 
             return defaults;
         }
@@ -10011,7 +10085,9 @@ public class CarrierConfigManager {
      * A PLMN supporting DTC technology must be distinct from terrestrial networks;
      * therefore, it will be classified as an NTN.
      * </ul>
+     * @hide
      */
+    @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_26Q2_APIS)
     public static final String KEY_SATELLITE_TECHNOLOGY_INT_ARRAY =
             "satellite_technology_type_int_array";
@@ -10442,6 +10518,60 @@ public class CarrierConfigManager {
             "emergency_messaging_supported_bool";
 
     /**
+     * A persistable bundle that contains a list of key-value pairs, where the keys are MCC and
+     * the values are integers that indicate supported emergency messaging provider type in
+     * that country.
+     *
+     * <p>The values are:
+     *
+     * <ul>
+     *   <li>0 = {@link
+     *       SatelliteManager#CARRIER_ROAMING_SATELLITE_EMERGENCY_MESSAGING_PROVIDER_UNKNOWN}
+     *   <li>1 = {@link
+     *       SatelliteManager#CARRIER_ROAMING_SATELLITE_EMERGENCY_MESSAGING_PROVIDER_UNSUPPORTED}
+     *   <li>2 = {@link
+     *       SatelliteManager#CARRIER_ROAMING_SATELLITE_EMERGENCY_MESSAGING_PROVIDER_LOCAL_PSAP}
+     *   <li>3 = {@link
+     *       SatelliteManager#CARRIER_ROAMING_SATELLITE_EMERGENCY_MESSAGING_PROVIDER_CONCIERGE}
+     * </ul>
+     *
+     * <p>An example config for two countries "us" and "ca":
+     *
+     * <pre>{@code
+     * <carrier_config>
+     *   <pbundle_as_map
+     *      name="carrier_roaming_satellite_emergency_messaging_provider_per_country_bundle">
+     *     <int name="310" value="2"/>
+     *     <int name="302" value="3"/>
+     *   </pbundle_as_map>
+     * </carrier_config>
+     * }</pre>
+     *
+     * <p>This config is empty by default.
+     * @hide
+     */
+    public static final String
+            KEY_CARRIER_ROAMING_SATELLITE_EMERGENCY_MESSAGING_PROVIDER_PER_COUNTRY_BUNDLE =
+                    "carrier_roaming_satellite_emergency_messaging_provider_per_country_bundle";
+
+    /**
+     * A string containing the concierge number configured by the carrier. This number will be used
+     * for emergency messaging when the device is roaming on a satellite network.
+     *
+     * <p>A user places an emergency call and if the call did not connect within timeout, T911
+     * button will be displayed to the user if the device is connected or was connected within
+     * hysteresis time to satellite network. Upon clicking T911 button, user will be redirected to
+     * text with the concierge number if this key is set otherwise user will be redirected to text
+     * with the dialed emergency number.
+     *
+     * <p>The default value is empty.
+     * @hide
+     */
+    public static final String
+            KEY_CARRIER_ROAMING_SATELLITE_EMERGENCY_MESSAGING_REDIRECTION_DESTINATION_STRING =
+                    "carrier_roaming_satellite_emergency_messaging_redirection_destination_string";
+
+    /**
      * An integer key holds the timeout duration in milliseconds used to determine whether to hand
      * over an emergency call to satellite T911.
      *
@@ -10621,11 +10751,18 @@ public class CarrierConfigManager {
     /** @hide */
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({
+            CARRIER_ROAMING_NTN_CONNECT_UNKNOWN,
             CARRIER_ROAMING_NTN_CONNECT_AUTOMATIC,
             CARRIER_ROAMING_NTN_CONNECT_MANUAL,
-            CARRIER_ROAMING_NTN_CONNECT_HYBRID
+            CARRIER_ROAMING_NTN_CONNECT_HYBRID,
     })
     public @interface CARRIER_ROAMING_NTN_CONNECT_TYPE {}
+
+    /**
+     * Carrier roaming ntn connect type is unknown.
+     * @hide
+     */
+    public static final int CARRIER_ROAMING_NTN_CONNECT_UNKNOWN = -1;
 
     /**
      * Device can connect to carrier roaming non-terrestrial network automatically.
@@ -12070,6 +12207,7 @@ public class CarrierConfigManager {
         sDefaults.putBoolean(KEY_NR_TIMERS_RESET_IF_NON_ENDC_AND_RRC_IDLE_BOOL, false);
         sDefaults.putBoolean(KEY_NR_TIMERS_RESET_ON_VOICE_QOS_BOOL, false);
         sDefaults.putBoolean(KEY_NR_TIMERS_RESET_ON_PLMN_CHANGE_BOOL, false);
+        sDefaults.putBoolean(KEY_NR_TIMERS_RESET_ON_ENDC_TO_SA_TRANSIT_BOOL, false);
         /* Default value is 1 hour. */
         sDefaults.putLong(KEY_5G_WATCHDOG_TIME_MS_LONG, 3600000);
         sDefaults.putIntArray(KEY_ADDITIONAL_NR_ADVANCED_BANDS_INT_ARRAY, new int[0]);
@@ -12295,6 +12433,12 @@ public class CarrierConfigManager {
                 "com.google.android.apps.messaging"});
         sDefaults.putBoolean(KEY_DISABLE_DUN_APN_WHILE_ROAMING_WITH_PRESET_APN_BOOL, false);
         sDefaults.putBoolean(KEY_EMERGENCY_MESSAGING_SUPPORTED_BOOL, false);
+        sDefaults.putPersistableBundle(
+                KEY_CARRIER_ROAMING_SATELLITE_EMERGENCY_MESSAGING_PROVIDER_PER_COUNTRY_BUNDLE,
+                PersistableBundle.EMPTY);
+        sDefaults.putString(
+                KEY_CARRIER_ROAMING_SATELLITE_EMERGENCY_MESSAGING_REDIRECTION_DESTINATION_STRING,
+            "");
         sDefaults.putInt(KEY_EMERGENCY_CALL_TO_SATELLITE_T911_HANDOVER_TIMEOUT_MILLIS_INT,
                 (int) TimeUnit.SECONDS.toMillis(30));
         sDefaults.putString(KEY_SATELLITE_DISPLAY_NAME_STRING, "");
@@ -12414,6 +12558,9 @@ public class CarrierConfigManager {
         // Default data stall recovery configurations.
         sDefaults.putLongArray(KEY_DATA_STALL_RECOVERY_TIMERS_LONG_ARRAY,
                 new long[] {180000, 180000, 180000, 180000});
+        // Default data stall recovery randomization.
+        sDefaults.putLongArray(KEY_DATA_STALL_RECOVERY_TIMERS_RANDOMIZATION_MILLIS_LONG_ARRAY,
+                new long[] {0, 0, 0, 0});
         sDefaults.putBooleanArray(KEY_DATA_STALL_RECOVERY_SHOULD_SKIP_BOOL_ARRAY,
                 new boolean[] {false, false, true, false, false});
         sDefaults.putStringArray(KEY_CARRIER_SERVICE_NAME_STRING_ARRAY, new String[0]);

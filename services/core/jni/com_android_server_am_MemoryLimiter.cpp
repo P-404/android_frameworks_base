@@ -17,11 +17,8 @@
 #define ATRACE_TAG ATRACE_TAG_ACTIVITY_MANAGER
 #define LOG_TAG "MemoryLimiter"
 
-// LINT.IfChange(traceTrack)
-#define TRACE_TRACK "MemoryLimiter"
-// LINT.ThenChange(/services/core/java/com/android/server/am/MemoryLimiter.java:traceTrack)
-
 #include <android-base/file.h>
+#include <android-base/stringprintf.h>
 #include <android-base/unique_fd.h>
 #include <core_jni_helpers.h>
 #include <cutils/misc.h>
@@ -30,6 +27,7 @@
 #include <jni.h>
 #include <nativehelper/JNIHelp.h>
 #include <nativehelper/ScopedUtfChars.h>
+#include <private/android_filesystem_config.h>
 #include <processgroup/processgroup.h>
 #include <pthread.h>
 #include <string.h>
@@ -37,19 +35,25 @@
 #include <sys/eventfd.h>
 #include <sys/inotify.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
-#include <sys/sysinfo.h>
 #include <unistd.h>
 #include <utils/Log.h>
-#include <utils/Trace.h>
 
 #include <map>
+#include <mutex>
 #include <optional>
+#include <queue>
 #include <string>
 
 namespace android {
 
 namespace {
+
+// Enable debug messages.  Do not commit a true value.
+const bool DEBUG = false;
+
+// The timeout for the process scrub poll.  It is elevated to this point in the file because we
+// like to see constants near the top.  Units are milliseconds.  The value is 5 minutes.
+const int POLL_PERIOD_MS = 5 * 60 * 1000;
 
 /**
  * The different limits that this process monitors.
@@ -64,6 +68,9 @@ enum class MonitoredLimit {
 // A convenience type declaration.
 using wdmap_t = std::unordered_map<int, pid_t>;
 
+// Enable the short form of StringPrintf.
+using ::android::base::StringPrintf;
+
 /**
  * A wrapper that throws a message constructed from a printf string.
  */
@@ -77,6 +84,37 @@ void throwRuntime(JNIEnv* env, char const* fmt, ...) {
 }
 
 /**
+ * Statistics for the limiter.  All counts are int64_t to be compatible with Java long.
+ */
+struct Statistics {
+    // The number of times start() was called.
+    std::atomic<uint64_t> mStarted;
+
+    // The number of times watch() was called and succeeded.
+    std::atomic<uint64_t> mWatched;
+
+    // The number of times watch() was called and failed.
+    std::atomic<uint64_t> mWatchFailed;
+
+    // The number of events that were generated.
+    std::atomic<uint64_t> mEvents;
+
+    // The current number of processes being watched.
+    std::atomic<uint64_t> mProcesses;
+
+    // The high watch mark for processes.  A process record exists only once watch() succeeds.
+    std::atomic<uint64_t> mProcessesHwm;
+
+    std::string toString() const {
+        const char* fmt = "started=%" PRIu64 " watched=%" PRIu64 " watch-failed=%" PRIu64
+                          " events=%" PRIu64 "\n"
+                          "processes=%" PRIu64 " process-hwm=%" PRIu64 "\n";
+        return StringPrintf(fmt, mStarted.load(), mWatched.load(), mWatchFailed.load(),
+                            mEvents.load(), mProcesses.load(), mProcessesHwm.load());
+    }
+};
+
+/**
  * A monitored process.
  */
 class Process {
@@ -84,10 +122,8 @@ public:
     // The pid and uid being monitored.  These are const, and therefore may be public.
     const pid_t mPid;
     const uid_t mUid;
-    const std::optional<std::string> mPkg;
 
-    Process(pid_t pid, uid_t uid, std::optional<std::string>& pkg)
-          : mPid(pid), mUid(uid), mPkg(pkg) {}
+    Process(pid_t pid, uid_t uid) : mPid(pid), mUid(uid) {}
 
     // There is no copy constructor.
     Process(Process const&) = delete;
@@ -95,57 +131,34 @@ public:
     // The move constructor takes ownership of the pid fd for this process.  The watch
     // descriptor is not owned by the Process, but it is copied over and then reset on the
     // right-hand side.
-    Process(Process&& r) noexcept
-          : mPid(r.mPid),
-            mUid(r.mUid),
-            mPkg(r.mPkg),
-            mPidFd(std::move(r.mPidFd)),
-            mMemoryWd(r.mMemoryWd) {
+    Process(Process&& r) noexcept : mPid(r.mPid), mUid(r.mUid), mMemoryWd(r.mMemoryWd) {
         r.mMemoryWd = UNSET;
     }
 
     // File descriptors are closed in the destructor if they are open.
     ~Process() {}
 
-    // Connect the pidfd file descriptor.  Return false on failure.  This does not create the
-    // watch descriptors because there seems to be a delay between process creation and cgroup
-    // file creation.
-    bool init() {
-        int pfd = syscall(SYS_pidfd_open, mPid, 0);
-        if (pfd < 0) {
-            ALOGE_IF(errno != ESRCH, "pidfd_open(%d) failed: %s", mPid, strerror(errno));
-            return false;
-        }
-        mPidFd.reset(pfd);
-        return true;
-    }
-
     // Watch the events files.  This cannot be called immediately after a process starts because
     // the threads that move the process into its cgroup may take tens of microseconds to
-    // complete.
-    bool watch(int inotify_fd, wdmap_t& wdmap) {
+    // complete.  Once the call succeeds, further calls quietly do nothing.
+    void watch(int inotify_fd, wdmap_t& wdmap, Statistics& stats) {
         // If the process has been initialized, do nothing.
-        if (mInitialized) return true;
-
-        constexpr char const* fmt = "/sys/fs/cgroup/%s/uid_%d/pid_%d/%s";
-        char const* category = (mUid >= FIRST_APPLICATION_UID) ? "apps" : "system";
+        if (mInitialized) return;
 
         char path[PATH_MAX];
-        struct stat sbuff;
-        snprintf(path, sizeof(path), fmt, category, mUid, mPid, "memory.events");
-        if (stat(path, &sbuff) != 0) {
-            ALOGE("path %s not found: %s", path, strerror(errno));
-            return false;
-        }
+        watchPath(path, sizeof(path));
         mMemoryWd = inotify_add_watch(inotify_fd, path, IN_MODIFY);
         if (mMemoryWd < 0) {
-            ALOGE("add_watch(%s) failed: %s", path, strerror(errno));
-            return false;
+            // Only report the failure if the error is not path-not-found.  The path will
+            // not be found if the process has already exited or if the process has not been
+            // moved into its cgroup yet.
+            ALOGE_IF(errno != ENOENT, "add_watch(%s) failed: %s", path, strerror(errno));
+            stats.mWatchFailed++;
+            return;
         }
         wdmap[mMemoryWd] = mPid;
-
+        stats.mWatched++;
         mInitialized = true;
-        return true;
     }
 
     // Stop watching.  This does not change the initialized flag but it does remove the watch
@@ -158,8 +171,23 @@ public:
         mMemoryWd = UNSET;
     }
 
-    base::borrowed_fd getPidFd() const {
-        return mPidFd;
+    // Return a string that identifies this process.
+    std::string toString() const {
+        return android::base::StringPrintf("pid=%d uid=%d wd=%d", mPid, mUid, mMemoryWd);
+    }
+
+    // Return true if the process is alive.  If the process is privileged (meaning, it's
+    // system_server, use the kill() strategy because it is very fast.  Otherwise, test the
+    // cgroup path. This is (relatively) expensive but it only occurs in test code.  It is also
+    // definitive, since if the cgroup path cannot be seen then watching cannot occur.
+    bool isAlive(bool privileged) const {
+        if (privileged) {
+            return kill(mPid, 0) == 0;
+        } else {
+            char path[PATH_MAX];
+            struct stat sbuff;
+            return stat(watchPath(path, sizeof(path)), &sbuff) == 0;
+        }
     }
 
     // Return the limit type that corresponds to the watch descriptor.
@@ -180,13 +208,18 @@ private:
     // attempts to configure the process.
     bool mInitialized = false;
 
-    // The pidfd used to detect process exits.
-    base::unique_fd mPidFd;
-
     // The memory event watch descriptor.  This is remembered by Process but is not managed
     // autonmously by the Process.  It is created inside the watch() method and is destroyed
     // inside the unwatch() method.
     int mMemoryWd = UNSET;
+
+    // Construct the watch path.  Return a pointer to the path.
+    char* watchPath(char* buffer, size_t length) const {
+        constexpr char const* fmt = "/sys/fs/cgroup/%s/uid_%d/pid_%d/%s";
+        char const* category = (mUid >= FIRST_APPLICATION_UID) ? "apps" : "system";
+        snprintf(buffer, length, fmt, category, mUid, mPid, "memory.events");
+        return buffer;
+    }
 };
 
 // The JVM information that supports callback notifications.  This class is valid in a single
@@ -204,15 +237,16 @@ public:
             throwRuntime(env, "Callback: GetJavaVM() failed");
             return;
         }
-        char const* class_name = "com/android/server/am/MemoryLimiter$Controller";
+        char const* class_name = "com/android/server/am/MemoryLimiter$ControllerEnabled";
         jclass service = env->FindClass(class_name);
         if (service == nullptr) {
-            throwRuntime(env, "failed to find Controller class");
+            // Throws ClassFormatError, ClassCircularityError, NoClassDefFoundError,
+            // OutOfMemoryError
             return;
         }
-        mFunc = env->GetMethodID(service, "onLimitExceeded", "(IIIJLjava/lang/String;)V");
+        mFunc = env->GetMethodID(service, "onLimitExceeded", "(IIIJ)V");
         if (mFunc == nullptr) {
-            throwRuntime(env, "failed to find limiter callback");
+            // Throws NoSuchMethodError, ExceptionInInitializerError, or OutOfMemoryError
             return;
         }
         mLimiter = env->NewGlobalRef(jlimiter);
@@ -238,15 +272,10 @@ public:
         }
     }
 
-    void operator()(int pid, int uid, MonitoredLimit type, int64_t limit,
-                    std::optional<std::string>& pkg) {
+    void operator()(int pid, int uid, MonitoredLimit type, int64_t limit) {
         JNIEnv* env;
         if (mVm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK) {
-            jstring jpkg = nullptr;
-            if (pkg.has_value()) {
-                jpkg = env->NewStringUTF(pkg.value().c_str());
-            }
-            env->CallVoidMethod(mLimiter, mFunc, pid, uid, type, limit, jpkg);
+            env->CallVoidMethod(mLimiter, mFunc, pid, uid, type, limit);
         } else {
             ALOGE("GetEnv() failed");
         }
@@ -255,7 +284,7 @@ public:
 
 class Monitor {
     // A mutex to guard access to targets.
-    mutable Mutex mLock;
+    mutable std::mutex mLock;
 
     // The callback
     Callback mCallback;
@@ -281,15 +310,26 @@ class Monitor {
     // The map from watch descriptors to pids.
     wdmap_t mWdMap;
 
+    // Performance statistics.
+    Statistics mStatistics;
+
     // Event FD commands.
     enum class Cmd {
+        Error = 0,
         Stop = 1,
     };
 
 public:
-    Monitor(JNIEnv* env, jobject jlimiter) : mLock(0), mCallback(env, jlimiter) {
+    Monitor(JNIEnv* env, jobject jlimiter, bool privileged, bool monitor, bool testMode)
+          : mCallback(env, jlimiter), mSystem(privileged), mMonitor(monitor), mTestMode(testMode) {
         if (env->ExceptionCheck()) {
             // The callback has probably failed in its constructor.  Exit immediately.
+            return;
+        }
+
+        if (!monitor) {
+            // This is not an error.  The monitoring feature has been disabled, so do not create
+            // the inotify object, epoll object, or monitoring thread.
             return;
         }
 
@@ -345,10 +385,12 @@ public:
     Monitor(Monitor const&) = delete;
 
     ~Monitor() {
-        if (sendCommand(Cmd::Stop)) {
-            pthread_join(mPoller, nullptr);
-        } else {
-            ALOGE("failed to send stop command: %s", strerror(errno));
+        if (mMonitor) {
+            if (sendCommand(Cmd::Stop)) {
+                pthread_join(mPoller, nullptr);
+            } else {
+                ALOGE("failed to send stop command: %s", strerror(errno));
+            }
         }
     }
 
@@ -361,50 +403,57 @@ public:
         }
     }
 
-    // Add a process to the list of monitored processes.  The process and its file descriptors
-    // is owned by the monitor.
-    bool start(int pid, int uid, std::optional<std::string>& pkg) {
-        Process p(pid, uid, pkg);
-        if (!p.init()) return false;
-        base::borrowed_fd pfd = p.getPidFd();
-
-        AutoMutex _l(mLock);
-        if (auto [it, inserted] = mTargets.try_emplace(pid, std::move(p)); !inserted) {
-            mTargets.erase(pid);
-            mTargets.emplace(pid, std::move(p));
-        }
-        struct epoll_event p_event = {.events = EPOLLIN, .data.u64 = static_cast<uint64_t>(pid)};
-        if (epoll_ctl(mEpollFd, EPOLL_CTL_ADD, pfd.get(), &p_event) != 0) {
-            ALOGE("epoll add(pid) failed pid=%d uid=%d: %s", pid, uid, strerror(errno));
-        }
-        return true;
+    // Prepare to watch a process.
+    void start(int pid) {
+        if (!mMonitor) return;
+        forget(pid);
+        mStatistics.mStarted++;
     }
 
     // Ensure the process is being watched.
-    bool watch(int pid, int uid) {
-        AutoMutex _l(mLock);
+    void watch(int pid, int uid) {
+        if (!mMonitor) return;
+        std::lock_guard _l(mLock);
         auto i = mTargets.find(pid);
-        if (i != mTargets.end()) {
-            return i->second.watch(mInotifyFd, mWdMap);
+        if (i == mTargets.end()) {
+            Process p(pid, uid);
+            if (auto [j, inserted] = mTargets.emplace(pid, std::move(p)); !inserted) {
+                return;
+            } else {
+                i = j;
+                mStatistics.mProcesses = mTargets.size();
+                mStatistics.mProcessesHwm.store(
+                        std::max(mStatistics.mProcessesHwm, mStatistics.mProcesses));
+            }
         }
-        return false;
+        i->second.watch(mInotifyFd, mWdMap, mStatistics);
     }
 
-    // Forget about a monitored process.
+    // Forget about a monitored process, if it exists.
     void forget(pid_t pid) {
-        AutoMutex _l(mLock);
+        if (!mMonitor) return;
+        std::lock_guard _l(mLock);
         auto i = mTargets.find(pid);
         if (i != mTargets.end()) {
-            base::borrowed_fd pfd = i->second.getPidFd();
-            if (epoll_ctl(mEpollFd, EPOLL_CTL_DEL, pfd.get(), nullptr) < 0) {
-                ALOGE("epoll del(pid) failed: %s", strerror(errno));
-            }
-            i->second.unwatch(mInotifyFd, mWdMap);
-            mTargets.erase(i);
+            forgetLocked(i);
         }
+    }
+
+    // Return the statistics as a string.
+    std::string getStatistics() const {
+        std::lock_guard _l(mLock);
+        return mStatistics.toString();
     }
 
 private:
+    std::unordered_map<pid_t, Process>::iterator forgetLocked(
+            std::unordered_map<pid_t, Process>::iterator p) {
+        p->second.unwatch(mInotifyFd, mWdMap);
+        p = mTargets.erase(p);
+        mStatistics.mProcesses = mTargets.size();
+        return p;
+    }
+
     static void* startMonitoring(void* arg) {
         return reinterpret_cast<Monitor*>(arg)->run();
     }
@@ -424,18 +473,39 @@ private:
         struct epoll_event events[event_size];
         memset(events, 0, sizeof(events));
 
-        // For testing, set this to a positive value.  Setting it to -1 means "wait forever".
-        static const int timeout = -1;
+        // The timeout governs how frequently the thread will scrub non-existent processes.  The
+        // units are milliseconds.  The scrub occurs every minute in normal operation.  If
+        // running in test mode, the timeout occurs every second.
+        static const int timeout = (mTestMode) ? 1000 : POLL_PERIOD_MS;
 
         int ready;
         while ((ready = epoll_wait(mEpollFd, events, event_size, timeout)) >= 0) {
-            if (!handle_poll(events, ready)) {
+            if (ready == 0) {
+                handle_timeout();
+            } else if (!handle_poll(events, ready)) {
                 break;
             }
         }
         mVm->DetachCurrentThread();
         ALOGI("end monitoring");
         return nullptr;
+    }
+
+    // Handle a poll timeout.  This scrubs non-existent processes from the target list.
+    void handle_timeout() {
+        const std::lock_guard _l(mLock);
+        int count = 0;
+        for (auto i = mTargets.begin(); i != mTargets.end();) {
+            Process& p = i->second;
+            if (!p.isAlive(mSystem)) {
+                ALOGI_IF(DEBUG, "scrubbing %s", p.toString().c_str());
+                i = forgetLocked(i);
+                count++;
+            } else {
+                ++i;
+            }
+        }
+        ALOGI_IF(DEBUG && count > 0, "scrubbed %d processes", count);
     }
 
     // Handle a single poll event.  Return true if the enclosing loop should continue and false
@@ -454,40 +524,57 @@ private:
                     handle_inotify();
                     break;
                 default:
-                    handle_pidfd(static_cast<pid_t>(datum));
+                    ALOGE("unexpected poll datum: %" PRIu64, datum);
                     break;
             }
         }
         return true;
     }
 
-    // This class defines the data sent and received through the event fd.  Event fd takes 8
-    // bytes (uint64_t).  Thus, the size of EventData must be 8.  The u64 field is just for
-    // logging.
-    union EventData {
-        char raw[8];
-        uint64_t u64;
-        struct {
-            Cmd cmd;
-        };
-    };
-    static_assert(sizeof(EventData) == 8, "EventData must be 8 bytes");
+    // A thread-safe FIFO queue of commands.
+    class CmdQueue {
+        mutable std::mutex mLock;
+        std::queue<Cmd> mCmd;
 
-    // Send a command the thread via eventfd.
+    public:
+        void push(Cmd cmd) {
+            std::lock_guard _l(mLock);
+            mCmd.push(cmd);
+        }
+        Cmd pop() {
+            std::lock_guard _l(mLock);
+            if (mCmd.empty()) return Cmd::Error;
+            Cmd cmd = mCmd.front();
+            mCmd.pop();
+            return cmd;
+        }
+    };
+    CmdQueue mCmd;
+
+    // Push the command on the queue and notify the poller that a command is ready.  The
+    // operations must proceed in that order, to ensure that the poller does not try to read
+    // the queue before a command has been placed in it.
     bool sendCommand(Cmd cmd) {
-        EventData data = {.cmd = cmd};
+        mCmd.push(cmd);
+        uint64_t data = 1;
         return ::write(mEventFd, &data, sizeof(data)) == sizeof(data);
     }
 
     // Handle an event that is sent to the loop from the upper layers.  The function returns
     // false if the thread should terminate.
     bool handle_event() {
-        EventData data;
+        uint64_t data;
         if (read(mEventFd, &data, sizeof(data)) == 8) {
-            if (data.cmd == Cmd::Stop) {
-                return false;
+            while (data-- > 0) {
+                Cmd cmd = mCmd.pop();
+                switch (cmd) {
+                    case Cmd::Stop:
+                        return false;
+                    default:
+                        ALOGE("read(event) unknown cmd %d", cmd);
+                        break;
+                }
             }
-            ALOGI("read(event) returns 0x%" PRIx64, data.u64);
         } else {
             ALOGE("read(event) failed: %s", strerror(errno));
         }
@@ -504,20 +591,19 @@ private:
             // inotify events often arrive when a process is deleted and its cgroup files go
             // away.  In that case, lookup() will return null, and the event should be ignored.
             int wd = data.event.wd;
+            uint32_t mask = data.event.mask;
             pid_t pid = 0;
             uid_t uid = 0;
             MonitoredLimit type = MonitoredLimit::kUnknown;
-            std::optional<std::string> pkg;
-            {
-                AutoMutex _l(mLock);
+            if ((mask & IN_MODIFY) != 0) {
+                std::lock_guard _l(mLock);
                 pid = lookup(wd);
                 auto i = mTargets.find(pid);
                 if (i != mTargets.end()) {
-                    Process* p = &i->second;
-                    uid = p->mUid;
-                    type = p->getLimitType(wd);
-                    pkg = p->mPkg;
-                    p->unwatch(mInotifyFd, mWdMap);
+                    Process& p = i->second;
+                    uid = p.mUid;
+                    type = p.getLimitType(wd);
+                    p.unwatch(mInotifyFd, mWdMap);
                 }
             }
             if (pid != 0) {
@@ -535,18 +621,24 @@ private:
                         sscanf(value.c_str(), "%" SCNd64, &limit);
                     }
                 }
-                mCallback(pid, uid, type, limit, pkg);
+                mCallback(pid, uid, type, limit);
+                mStatistics.mEvents++;
             }
         } else {
             ALOGE("read(inotify) failed: %s", strerror(errno));
         }
     }
 
-    // A pidfd event means a process has exited.
-    void handle_pidfd(pid_t pid) {
-        // Find the process and delete it from the targets
-        forget(pid);
-    }
+    // True if this is system_server, which is a privileged process.  If this is not
+    // system_server then it is most likely a test process.
+    const bool mSystem;
+
+    // True if monitoring is enabled.
+    const bool mMonitor;
+
+    // True if running in test mode.  This primarily affects the poller, which is busier (less
+    // efficient) in test mode.
+    const bool mTestMode;
 };
 
 // Convert a long from the java layer into a Monitor*.
@@ -555,8 +647,9 @@ Monitor* getMonitor(jlong service) {
 }
 
 // Create a new Monitor object and returns its address.
-jlong initLimiter(JNIEnv* env, jclass, jobject jlimiter) {
-    std::unique_ptr<Monitor> m(new Monitor(env, jlimiter));
+jlong initLimiter(JNIEnv* env, jclass, jobject jlimiter, jboolean monitor, jboolean testMode) {
+    const bool system = (getuid() == AID_SYSTEM);
+    std::unique_ptr<Monitor> m(new Monitor(env, jlimiter, system, monitor, testMode));
     if (env->ExceptionCheck()) {
         return 0;
     }
@@ -569,29 +662,12 @@ void closeLimiter(JNIEnv* env, jclass, jlong service) {
     delete m;
 }
 
-// A process has started.
-jboolean startProcess(JNIEnv* env, jclass, jlong service, jint pid, jint uid, jstring jpkg) {
+// A process has started.  This call just ensures that the process list does not contain a
+// stale references to the pid.
+void startProcess(JNIEnv* env, jclass, jlong service, jint pid, jint /* uid */) {
     Monitor* m = getMonitor(service);
-    ATRACE_CALL();
-    std::optional<std::string> pkg;
-    if (jpkg != nullptr) {
-        ScopedUtfChars name(env, jpkg);
-        pkg = std::string(name.c_str());
-    }
-    return m->start(pid, uid, pkg);
+    m->start(pid);
 }
-
-// A tiny class that emits a trace in its destructor.
-class EndTracer {
-    char const* track;
-    const int tag;
-
-public:
-    EndTracer(char const* track, int tag) : track(track), tag(tag) {}
-    ~EndTracer() {
-        ATRACE_ASYNC_FOR_TRACK_END(track, tag);
-    }
-};
 
 // A small wrapper to make lines shorter.  The compiler will inline this.
 bool writeString(std::string text, std::string& path) {
@@ -599,32 +675,41 @@ bool writeString(std::string text, std::string& path) {
 }
 
 // A process is being configured with a memory.high limit.  A negative limit means "max".
-jboolean configureLimit(JNIEnv*, jclass, jlong service, jint pid, jint uid, jlong limit) {
+void configureLimit(JNIEnv*, jclass, jlong service, jint pid, jint uid, jlong limit) {
     Monitor* m = getMonitor(service);
 
-    // The Java layer started a slice.  Ensure it is terminated, regardless of how this method
-    // exits.
-    EndTracer _tracer(TRACE_TRACK, pid);
+    // Start watching for over-limit events, if possible.  The call is idempotent.  Once it
+    // succeeds further invocations do nothing.
+    m->watch(pid, uid);
 
-    if (!m->watch(pid, uid)) return false;
     std::string name = "MemHigh";
     std::string path;
     if (!CgroupGetAttributePathForProcess(name, uid, pid, path)) {
-        ALOGE("failed to get memory.high path for pid=%d uid=%d", pid, uid);
-        return false;
+        return;
     }
     if (!writeString((limit < 0) ? "max" : std::to_string(limit), path)) {
-        ALOGE("failed to write memory.high (pid=%d uid=%d): %s", pid, uid, strerror(errno));
-        return false;
+        // Only report the failure if the error is not path-not-found.  The path will
+        // not be found if the process has already exited or if the process has not been
+        // moved into its cgroup yet.
+        ALOGE_IF(errno != ENOENT, "failed to write memory.high (%s): %s", path.c_str(),
+                 strerror(errno));
     }
-    return true;
+}
+
+// Return the statistics for the memory limiter.  If the limiter is invalid, null is returned.
+jstring getStatistics(JNIEnv* env, jclass, jlong service) {
+    Monitor* m = getMonitor(service);
+    std::string stats = m->getStatistics();
+    return env->NewStringUTF(stats.c_str());
 }
 
 const JNINativeMethod sMethods[] = {
+        {"initLimiter", "(Lcom/android/server/am/MemoryLimiter$Controller;ZZ)J",
+         (void*)initLimiter},
         {"closeLimiter", "(J)V", (void*)closeLimiter},
-        {"onProcessStarted", "(JIILjava/lang/String;)Z", (void*)startProcess},
-        {"configureLimit", "(JIIJ)Z", (void*)configureLimit},
-        {"initLimiter", "(Lcom/android/server/am/MemoryLimiter$Controller;)J", (void*)initLimiter},
+        {"onProcessStarted", "(JII)V", (void*)startProcess},
+        {"configureLimit", "(JIIJ)V", (void*)configureLimit},
+        {"getStatistics", "(J)Ljava/lang/String;", (void*)getStatistics},
 };
 
 } // namespace

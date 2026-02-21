@@ -43,13 +43,12 @@ import static android.security.advancedprotection.AdvancedProtectionManager.ADVA
 import static android.view.Display.INVALID_DISPLAY;
 import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_GESTURAL;
 import static android.view.accessibility.AccessibilityManager.FlashNotificationReason;
+import static android.view.accessibility.Flags.allowA11yButtonOnLargeScreen;
 import static android.view.accessibility.Flags.enableA11yTopRowShortcut;
 
 import static com.android.hardware.input.Flags.enableColorInversionKeyGestures;
 import static com.android.hardware.input.Flags.enableSelectToSpeakKeyGestures;
-import static com.android.hardware.input.Flags.enableTalkbackAndMagnifierKeyGestures;
 import static com.android.hardware.input.Flags.enableTalkbackKeyGestures;
-import static com.android.hardware.input.Flags.enableVoiceAccessKeyGestures;
 import static com.android.internal.accessibility.AccessibilityShortcutController.ACCESSIBILITY_HEARING_AIDS_COMPONENT_NAME;
 import static com.android.internal.accessibility.AccessibilityShortcutController.COLOR_INVERSION_COMPONENT_NAME;
 import static com.android.internal.accessibility.AccessibilityShortcutController.MAGNIFICATION_COMPONENT_NAME;
@@ -529,6 +528,11 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
             return mService.getPermittedAccessibilityServicePackages(adminPermittedServices,
                     userId);
         }
+
+        @Override
+        public AccessibilityFeatureRestrictedCounts getA11yFeatureRestrictedCounts(int userId) {
+            return mService.getA11yFeatureRestrictedCounts(userId);
+        }
     }
 
     public static final class Lifecycle extends SystemService {
@@ -697,15 +701,11 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
         if (enableSelectToSpeakKeyGestures()) {
             supportedGestures.add(KeyGestureEvent.KEY_GESTURE_TYPE_ACTIVATE_SELECT_TO_SPEAK);
         }
-        if (enableTalkbackAndMagnifierKeyGestures()) {
-            supportedGestures.add(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MAGNIFICATION);
-        }
+        supportedGestures.add(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MAGNIFICATION);
         if (enableTalkbackKeyGestures()) {
             supportedGestures.add(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_SCREEN_READER);
         }
-        if (enableVoiceAccessKeyGestures()) {
-            supportedGestures.add(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_VOICE_ACCESS);
-        }
+        supportedGestures.add(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_VOICE_ACCESS);
         if (enableA11yTopRowShortcut()) {
             supportedGestures.add(
                     KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_TOP_ROW_ACCESSIBILITY_KEY);
@@ -1016,11 +1016,11 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
             setNonA11yToolNotificationToMatchSafetyCenter();
         }
 
-        if (android.security.Flags.extendAapmToA11yServices()) {
-            if (phase == SystemService.PHASE_BOOT_COMPLETED) {
+        if (phase == SystemService.PHASE_BOOT_COMPLETED) {
+            mDevicePolicyManager = mContext.getSystemService(DevicePolicyManager.class);
+            if (android.security.Flags.extendAapmToA11yServices()) {
                 mAdvancedProtectionManager =
                         mContext.getSystemService(AdvancedProtectionManager.class);
-                mDevicePolicyManager = mContext.getSystemService(DevicePolicyManager.class);
                 if (mAdvancedProtectionManager != null) {
                     mAdvancedProtectionManager.registerAdvancedProtectionCallback(
                             new HandlerExecutor(BackgroundThread.getHandler()),
@@ -1307,6 +1307,98 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
                 safetyCenterReceiver, UserHandle.ALL, safetyCenterFilter, null, mMainHandler,
                 Context.RECEIVER_EXPORTED);
         mRegisteredBroadcaseReveivers.add(safetyCenterReceiver);
+
+        final IntentFilter dpmFilter = new IntentFilter();
+        dpmFilter.addAction(DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED);
+        final BroadcastReceiver dpmReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                final int currentUserId;
+                synchronized (mLock) {
+                    currentUserId = mCurrentUserId;
+                }
+                scheduleUpdatePermittedServices(currentUserId);
+            }
+        };
+        // This receiver is required to keep the mPermittedAccessibilityServices cache in sync
+        // with all Device Policy changes. While mAdvancedProtectionManager callback handles
+        // APM toggles, other admins (e.g. Enterprise) can also change permitted services,
+        // which triggers this broadcast but not the APM callback.
+        mContext.registerReceiverAsUser(
+                dpmReceiver, UserHandle.ALL, dpmFilter, null, mMainHandler,
+                Context.RECEIVER_EXPORTED);
+        mRegisteredBroadcaseReveivers.add(dpmReceiver);
+    }
+
+    @Nullable
+    private Set<String> getPermittedAccessibilityServices(int userId) {
+        if (mDevicePolicyManager == null) {
+            return null;
+        }
+        final List<String> permittedList = Binder.withCleanCallingIdentity(() ->
+                mDevicePolicyManager.getPermittedAccessibilityServices(userId));
+        return permittedList != null ? new HashSet<>(permittedList) : null;
+    }
+
+    private void scheduleUpdatePermittedServices(int userId) {
+        mMainHandler.post(() -> {
+            final Set<String> permittedServices = getPermittedAccessibilityServices(userId);
+            synchronized (mLock) {
+                final AccessibilityUserState userState = getUserStateLocked(userId);
+                userState.setPermittedAccessibilityServicesLocked(permittedServices);
+                if (userId == mCurrentUserId) {
+                    onUserStateChangedLocked(userState);
+                }
+            }
+        });
+    }
+
+    /**
+     * These counts are logged by AdvancedProtectionService before APM is actually enabled.
+     * At the time of logging any A11yServices that will be shut down are still enabled;
+     * those services will be shut down when we receive the signal that APM is actually enabled.
+     */
+    @VisibleForTesting
+    AccessibilityManagerInternal.AccessibilityFeatureRestrictedCounts
+            getA11yFeatureRestrictedCounts(int userId) {
+        final Set<String> currentPermittedSet = getPermittedAccessibilityServices(userId);
+        final List<String> currentPermittedList = currentPermittedSet != null
+                ? new ArrayList<>(currentPermittedSet) : null;
+
+        synchronized (mLock) {
+            final AccessibilityUserState userState = getUserStateLocked(userId);
+            final Set<String> finalAllowedPackages = getPermittedServicesStrictApm(
+                    currentPermittedList, userId);
+
+            return new AccessibilityManagerInternal.AccessibilityFeatureRestrictedCounts(
+                    getServicesDisabledByDevicePolicyCountLocked(userState, finalAllowedPackages),
+                    getShortcutsDisabledByDevicePolicyCountLocked(userState, finalAllowedPackages));
+        }
+    }
+
+    @GuardedBy("mLock")
+    private int getServicesDisabledByDevicePolicyCountLocked(AccessibilityUserState userState,
+            Set<String> finalAllowedPackages) {
+        int count = 0;
+        for (ComponentName component : userState.mEnabledServices) {
+            if (!finalAllowedPackages.contains(component.getPackageName())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    @GuardedBy("mLock")
+    private int getShortcutsDisabledByDevicePolicyCountLocked(AccessibilityUserState userState,
+            Set<String> finalAllowedPackages) {
+        int count = 0;
+        final Set<String> targets = userState.getShortcutTargetsLocked(ALL);
+        for (String target : targets) {
+            if (!userState.isShortcutTargetPermittedLocked(target, finalAllowedPackages)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /**
@@ -1319,7 +1411,15 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
             // if this happen, we need to check the timing when registering the call back to APM
             return;
         }
-        if (!apmOn) {
+        if (apmOn) {
+            mDevicePolicyManager.addUserRestrictionGlobally(ADVANCED_PROTECTION_SYSTEM_ENTITY,
+                    UserManager.DISALLOW_NON_TOOL_ACCESSIBILITY_SERVICE);
+            if (DEBUG) {
+                Slog.v(LOG_TAG,
+                        "Added user restriction: UserManager"
+                                + ".DISALLOW_NON_TOOL_ACCESSIBILITY_SERVICE_GLOBALLY");
+            }
+        } else {
             mDevicePolicyManager.clearUserRestrictionGlobally(ADVANCED_PROTECTION_SYSTEM_ENTITY,
                     UserManager.DISALLOW_NON_TOOL_ACCESSIBILITY_SERVICE);
             if (DEBUG) {
@@ -1327,19 +1427,12 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
                         "Cleared user restriction: UserManager"
                                 + ".DISALLOW_NON_TOOL_ACCESSIBILITY_SERVICE_GLOBALLY");
             }
-            return;
         }
-        mDevicePolicyManager.addUserRestrictionGlobally(ADVANCED_PROTECTION_SYSTEM_ENTITY,
-                UserManager.DISALLOW_NON_TOOL_ACCESSIBILITY_SERVICE);
-        if (DEBUG) {
-            Slog.v(LOG_TAG,
-                    "Added user restriction: UserManager"
-                            + ".DISALLOW_NON_TOOL_ACCESSIBILITY_SERVICE_GLOBALLY");
-        }
-
+        final int currentUserId;
         synchronized (mLock) {
-            onUserStateChangedLocked(getUserStateLocked(mCurrentUserId));
+            currentUserId = mCurrentUserId;
         }
+        scheduleUpdatePermittedServices(currentUserId);
     }
 
     /**
@@ -1430,47 +1523,47 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
             // device.
             final int deviceId = mProxyManager.getFirstDeviceIdForUidLocked(
                     Binder.getCallingUid());
+            final boolean isProxyedClient = mProxyManager.isProxyedDeviceId(deviceId);
             Client client = new Client(callback, Binder.getCallingUid(), userState, deviceId);
+            final int state;
+            if (isProxyedClient) {
+                state = mProxyManager.getStateLocked(deviceId);
+            } else if (resolvedUserId == mCurrentUserId) {
+                state = getClientStateLocked(userState);
+            } else {
+                // If this client is not for the current user we do not return a state since it is
+                // not for the foreground user. We will send the state to the client on a user
+                // switch.
+                state = 0;
+            }
+            final boolean global;
             // If the client is from a process that runs across users such as
             // the system UI or the system we add it to the global state that
             // is shared across users.
             if (mSecurityPolicy.isCallerInteractingAcrossUsers(userId)) {
-                if (mProxyManager.isProxyedDeviceId(deviceId)) {
-                    if (DEBUG) {
-                        Slog.v(LOG_TAG, "Added global client for proxy-ed pid: "
-                                + Binder.getCallingPid() + " for device id " + deviceId
-                                + " with package names " + Arrays.toString(client.mPackageNames));
-                    }
-                    return IntPair.of(mProxyManager.getStateLocked(deviceId),
-                            client.mLastSentRelevantEventTypes);
-                }
-                mGlobalClients.register(callback, client);
-                if (DEBUG) {
-                    Slog.i(LOG_TAG, "Added global client for pid:" + Binder.getCallingPid());
+                global = true;
+                if (!isProxyedClient || Flags.trackProxyedClientsInA11yUserState()) {
+                    mGlobalClients.register(callback, client);
                 }
             } else {
-                // If the display belongs to a proxy connections
-                if (mProxyManager.isProxyedDeviceId(deviceId)) {
-                    if (DEBUG) {
-                        Slog.v(LOG_TAG, "Added user client for proxy-ed pid: "
-                                + Binder.getCallingPid() + " for device id " + deviceId
-                                + " with package names " + Arrays.toString(client.mPackageNames));
-                    }
-                    return IntPair.of(mProxyManager.getStateLocked(deviceId),
-                            client.mLastSentRelevantEventTypes);
-                }
-                userState.mUserClients.register(callback, client);
-                // If this client is not for the current user we do not
-                // return a state since it is not for the foreground user.
-                // We will send the state to the client on a user switch.
-                if (DEBUG) {
-                    Slog.i(LOG_TAG, "Added user client for pid:" + Binder.getCallingPid()
-                            + " and userId:" + mCurrentUserId);
+                global = false;
+                if (!isProxyedClient || Flags.trackProxyedClientsInA11yUserState()) {
+                    userState.mUserClients.register(callback, client);
                 }
             }
-            return IntPair.of(
-                    (resolvedUserId == mCurrentUserId) ? getClientStateLocked(userState) : 0,
-                    client.mLastSentRelevantEventTypes);
+            if (DEBUG) {
+                if (isProxyedClient) {
+                    Slog.v(LOG_TAG,
+                            "Added " + (global ? "global" : "user") + " client for proxy-ed pid: "
+                                    + Binder.getCallingPid() + " for device id " + deviceId
+                                    + " with package names " + Arrays.toString(
+                                    client.mPackageNames));
+                } else {
+                    Slog.i(LOG_TAG, "Added " + (global ? "global" : "user") + " client for pid:"
+                            + Binder.getCallingPid());
+                }
+            }
+            return IntPair.of(state, client.mLastSentRelevantEventTypes);
         }
     }
 
@@ -2399,6 +2492,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
         // parse outside of a lock, but after verifying userId
         parsedAccessibilityServiceInfos = parseAccessibilityServiceInfos(userId);
         parsedAccessibilityShortcutInfos = parseAccessibilityShortcutInfos(userId);
+        final Set<String> permittedServices = getPermittedAccessibilityServices(userId);
         Set<ComponentName> validA11yTileServices = AccessibilityTileUtils.getValidA11yTileServices(
                 mContext,
                 LocalServices.getService(PackageManagerInternal.class),
@@ -2422,6 +2516,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
             // The user changed.
             mCurrentUserId = userId;
             AccessibilityUserState userState = getCurrentUserStateLocked();
+            userState.setPermittedAccessibilityServicesLocked(permittedServices);
 
             readConfigurationForUserStateLocked(userState,
                     parsedAccessibilityServiceInfos, parsedAccessibilityShortcutInfos,
@@ -2670,7 +2765,15 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
                     gestureTargets.addAll(softwareTargets);
                     softwareTargets.clear();
                 }
-                buttonMode = ACCESSIBILITY_BUTTON_MODE_FLOATING_MENU;
+
+                // Conditions to force floating menu mode:
+                // 1. Flag is off (original behavior): Always use floating menu in gestural nav.
+                // 2. Flag is on: Only use floating menu if nav bar can move (i.e. not persistent).
+                final boolean navBarCanMove = mContext.getResources().getBoolean(
+                        com.android.internal.R.bool.config_navBarCanMove);
+                if (!allowA11yButtonOnLargeScreen() || navBarCanMove) {
+                    buttonMode = ACCESSIBILITY_BUTTON_MODE_FLOATING_MENU;
+                }
             } else {
                 // Only change the current button mode if there are gesture targets
                 // (indicating the user came from gesture mode or is migrating)
@@ -4172,7 +4275,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
                 name -> !userState.isShortcutTargetInstalledLocked(name));
         if (android.security.Flags.extendAapmToA11yServices()) {
             currentTargets.removeIf(
-                    name -> !userState.isShortcutTargetPermittedLocked(name, mCurrentUserId));
+                    name -> !userState.isShortcutTargetPermittedLocked(name));
         }
         if (shortcutType == QUICK_SETTINGS) {
             // Add the target if the a11y service is enabled and the tile exist in QS panel
@@ -4717,14 +4820,6 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
                                 + "disabled by feature flag");
                 return;
             }
-            if (!enableTalkbackAndMagnifierKeyGestures()
-                    && shortcutTargets.contains(getTargetNameFromKeyGestureType(
-                    KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MAGNIFICATION))) {
-                Slog.w(LOG_TAG,
-                        "KEY_GESTURE type magnification shortcuts are disabled by feature "
-                                + "flag");
-                return;
-            }
             if (!enableSelectToSpeakKeyGestures() && shortcutTargets.contains(
                     getTargetNameFromKeyGestureType(
                             KeyGestureEvent.KEY_GESTURE_TYPE_ACTIVATE_SELECT_TO_SPEAK
@@ -4739,14 +4834,6 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
                             KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_SCREEN_READER))) {
                 Slog.w(LOG_TAG,
                         "KEY_GESTURE type TalkBack shortcuts are disabled by feature flag");
-                return;
-            }
-            if (!enableVoiceAccessKeyGestures() && shortcutTargets.contains(
-                    getTargetNameFromKeyGestureType(
-                        KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_VOICE_ACCESS))) {
-                Slog.w(LOG_TAG,
-                        "KEY_GESTURE type voice access shortcuts are "
-                                + "disabled by feature flag");
                 return;
             }
         }
@@ -7026,6 +7113,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
                             parsedAccessibilityShortcutInfos,
                             userId
                     );
+            mManagerService.scheduleUpdatePermittedServices(userId);
             synchronized (mManagerService.getLock()) {
                 // Only the profile parent can install accessibility services.
                 // Therefore we ignore packages from linked profiles.
@@ -7071,6 +7159,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
                             parsedAccessibilityShortcutInfos,
                             userId
                     );
+            mManagerService.scheduleUpdatePermittedServices(userId);
             synchronized (mManagerService.getLock()) {
                 if (userId != mManagerService.getCurrentUserIdLocked()) {
                     return;
@@ -7110,8 +7199,9 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
                         "packageName=" + packageName + ";uid=" + uid);
             }
 
+            final int userId = getChangingUserId();
+            mManagerService.scheduleUpdatePermittedServices(userId);
             synchronized (mManagerService.getLock()) {
-                final int userId = getChangingUserId();
                 // Only the profile parent can install accessibility services.
                 // Therefore we ignore packages from linked profiles.
                 if (userId != mManagerService.getCurrentUserIdLocked()) {

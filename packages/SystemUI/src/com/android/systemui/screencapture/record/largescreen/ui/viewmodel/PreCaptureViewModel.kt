@@ -16,7 +16,7 @@
 
 package com.android.systemui.screencapture.record.largescreen.ui.viewmodel
 
-import android.app.ActivityManager
+import android.app.ActivityManager.RunningTaskInfo
 import android.app.ActivityOptions.LaunchCookie
 import android.graphics.Point
 import android.graphics.Rect
@@ -80,12 +80,12 @@ constructor(
             .hydratedStateOf("PreCaptureViewModel#recordingIsStarted")
 
     private val captureTypeSource = MutableStateFlow(ScreenCaptureType.SCREENSHOT)
-    private val captureRegionSource = MutableStateFlow(ScreenCaptureRegion.FULLSCREEN)
+    private val captureRegionSource = MutableStateFlow(ScreenCaptureRegion.PARTIAL)
 
     private val regionBoxSource = MutableStateFlow<Rect?>(null)
 
-    private var runningTasks: List<ActivityManager.RunningTaskInfo> = emptyList()
-    private val topTaskSource = MutableStateFlow<ActivityManager.RunningTaskInfo?>(null)
+    var runningTasks: List<RunningTaskInfo> = emptyList()
+    private val topTaskSource = MutableStateFlow<RunningTaskInfo?>(null)
     private val appWindowSelectionSource = MutableStateFlow<AppWindowModel?>(null)
     val appWindowSelection: AppWindowModel? by appWindowSelectionSource.hydratedStateOf()
 
@@ -97,7 +97,7 @@ constructor(
 
     val captureRegion: ScreenCaptureRegion by captureRegionSource.hydratedStateOf()
 
-    val topTask: ActivityManager.RunningTaskInfo? by topTaskSource.hydratedStateOf()
+    val topTask: RunningTaskInfo? by topTaskSource.hydratedStateOf()
 
     val regionBox: Rect? by regionBoxSource.hydratedStateOf()
 
@@ -197,9 +197,19 @@ constructor(
         }
     }
 
-    private fun calculateVisibleArea(
-        selectedTask: ActivityManager.RunningTaskInfo
-    ): AppWindowModel {
+    fun focusTask(task: RunningTaskInfo) {
+        topTaskSource.value = task
+        appWindowSelectionSource.value = calculateVisibleArea(task)
+    }
+
+    fun unfocusTask(task: RunningTaskInfo) {
+        if (topTaskSource.value == task) {
+            topTaskSource.value = null
+            appWindowSelectionSource.value = null
+        }
+    }
+
+    private fun calculateVisibleArea(selectedTask: RunningTaskInfo): AppWindowModel {
         val selectedTaskIndex = runningTasks.indexOf(selectedTask)
         val selectedTaskBounds = selectedTask.configuration.windowConfiguration.bounds
         val overlappingBounds = mutableListOf<Rect>()
@@ -313,7 +323,7 @@ constructor(
     private fun startFullscreenRecording() {
         require(captureTypeSource.value == ScreenCaptureType.RECORDING)
         require(captureRegionSource.value == ScreenCaptureRegion.FULLSCREEN)
-
+        uiEventLogger.log(ScreenCaptureEvent.SCREEN_CAPTURE_LARGE_SCREEN_TOOK_FULLSCREEN_RECORDING)
         beginRecording(recordingTarget = null)
     }
 
@@ -321,6 +331,7 @@ constructor(
         require(captureTypeSource.value == ScreenCaptureType.RECORDING)
         require(captureRegionSource.value == ScreenCaptureRegion.APP_WINDOW)
 
+        uiEventLogger.log(ScreenCaptureEvent.SCREEN_CAPTURE_LARGE_SCREEN_TOOK_APP_WINDOW_RECORDING)
         beginRecording(
             recordingTarget =
                 MediaProjectionCaptureTarget(LaunchCookie("media_projection_launch_token"), taskId)
@@ -379,12 +390,12 @@ constructor(
                         )
                     }
                 }
+                if (captureRegion == ScreenCaptureRegion.APP_WINDOW) {
+                    runningTasks = appWindowInteractor.getAppWindowTasks(displayId)
+                }
             }
             launch { toolbarViewModel.activate() }
             launch { initializeRegionBox() }
-            if (captureRegion == ScreenCaptureRegion.APP_WINDOW) {
-                launch { runningTasks = appWindowInteractor.getAppWindowTasks(displayId) }
-            }
         }
     }
 

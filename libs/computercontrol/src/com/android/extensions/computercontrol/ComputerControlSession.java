@@ -20,7 +20,9 @@ import android.annotation.CallbackExecutor;
 import android.annotation.DurationMillisLong;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
+import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AppInteractionAttribution;
 import android.app.Notification;
 import android.app.PendingIntent;
 import android.companion.virtual.computercontrol.InteractiveMirror;
@@ -178,12 +180,22 @@ public final class ComputerControlSession implements AutoCloseable {
             android.companion.virtual.computercontrol.ComputerControlSession
                     .BLOCK_REASON_DISALLOWED_ACTIVITY_LAUNCH;
 
+    /**
+     * Reason indicating that the session was blocked due to a {@link #notifyBlocked()} request from
+     * the caller.
+     */
+    public static final int BLOCK_REASON_CALLER_INITIATED =
+            android.companion.virtual.computercontrol.ComputerControlSession
+                    .BLOCK_REASON_CALLER_INITIATED;
+
     /** @hide */
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "BLOCK_REASON_", value = {
             BLOCK_REASON_UNKNOWN,
             BLOCK_REASON_SECURE_CONTENT,
-            BLOCK_REASON_DISALLOWED_ACTIVITY_LAUNCH})
+            BLOCK_REASON_DISALLOWED_ACTIVITY_LAUNCH,
+            BLOCK_REASON_CALLER_INITIATED,
+    })
     @Target({ElementType.TYPE_PARAMETER, ElementType.TYPE_USE})
     public @interface SessionBlockReason {
     }
@@ -360,6 +372,7 @@ public final class ComputerControlSession implements AutoCloseable {
      *
      * @see ScreenshotException
      */
+    @SuppressLint("SamShouldBeLast")
     public void requestScreenshot(@NonNull @CallbackExecutor Executor executor,
             @NonNull OutcomeReceiver<Image, ScreenshotException> receiver,
             @Nullable CancellationSignal cancellationSignal) {
@@ -439,6 +452,8 @@ public final class ComputerControlSession implements AutoCloseable {
 
     /**
      * Returns an {@link InteractiveMirror} which mirrors this {@link ComputerControlSession}.
+     *
+     * @hide
      */
     public InteractiveMirror createInteractiveMirror() {
         return mSession.createInteractiveMirror();
@@ -572,6 +587,29 @@ public final class ComputerControlSession implements AutoCloseable {
     }
 
     /**
+     * Notifies the system that the caller is blocked and unable to perform any further
+     * interactions in the session, and needs user intervention to unblock the session. If the
+     * request is successful, the session will enter the blocked lifecycle state
+     * ({@link LifecycleCallback#onBlocked(int, String)}), with
+     * {@link #BLOCK_REASON_CALLER_INITIATED}.
+     */
+    public void notifyBlocked() {
+        mSession.notifyBlocked();
+    }
+
+    /**
+     * Attempts to exit the blocked state when the session is blocked for any reason. This should
+     * be called when the user explicitly chooses to end their control of the session.
+     * @hide
+     */
+    // TODO: b/479510954 - Determine if we want to commit this as an API to allow the client to
+    //  exit the Blocked state, or if we want to expose this functionality through platform-driven
+    //  UI in the MirrorView.
+    public void requestUnblock() {
+        mSession.requestUnblock();
+    }
+
+    /**
      * Closes the ComputerControl session and release resources. The session can no longer be used
      * after calling this method.
      */
@@ -587,15 +625,24 @@ public final class ComputerControlSession implements AutoCloseable {
     public static class Params {
         @NonNull private final Context mContext;
         @NonNull private final String mName;
+        private final int mTargetExtensionVersion;
         @NonNull private final List<String> mTargetPackageNames;
         @Nullable private final PendingIntent mPreviewIntent;
+        @Nullable private final AppInteractionAttribution mAppInteractionAttribution;
 
-        private Params(@NonNull Context context, @NonNull String name,
-                @NonNull List<String> targetPackageNames, @Nullable PendingIntent previewIntent) {
+        private Params(
+                @NonNull Context context,
+                @NonNull String name,
+                int targetExtensionVersion,
+                @NonNull List<String> targetPackageNames,
+                @Nullable PendingIntent previewIntent,
+                @Nullable AppInteractionAttribution appInteractionAttribution) {
             mContext = context;
             mName = name;
+            mTargetExtensionVersion = targetExtensionVersion;
             mTargetPackageNames = targetPackageNames;
             mPreviewIntent = previewIntent;
+            mAppInteractionAttribution = appInteractionAttribution;
         }
 
         /**
@@ -616,6 +663,13 @@ public final class ComputerControlSession implements AutoCloseable {
         }
 
         /**
+         * Returns the target extension version of the computer control session.
+         */
+        public int getTargetExtensionVersion() {
+            return mTargetExtensionVersion;
+        }
+
+        /**
          * Returns the package names of the applications that may be automated during this session.
          *
          * @see Builder#setTargetPackageNames(List)
@@ -630,10 +684,22 @@ public final class ComputerControlSession implements AutoCloseable {
          * none is set.
          *
          * @see Builder#setPreviewIntent(PendingIntent)
+         * @hide
          */
         @Nullable
         public PendingIntent getPreviewIntent() {
             return mPreviewIntent;
+        }
+
+        /**
+         * Returns the attribution for the app interaction that triggered the creation of this
+         * session.
+         *
+         * @see Builder#setAppInteractionAttribution(AppInteractionAttribution)
+         */
+        @Nullable
+        public AppInteractionAttribution getAppInteractionAttribution() {
+            return mAppInteractionAttribution;
         }
 
         /**
@@ -642,8 +708,10 @@ public final class ComputerControlSession implements AutoCloseable {
         public static class Builder {
             @NonNull private final Context mContext;
             private String mName;
+            private int mTargetExtensionVersion = 0;
             private List<String> mTargetPackageNames = Collections.emptyList();
             private PendingIntent mPreviewIntent;
+            private AppInteractionAttribution mAppInteractionAttribution;
 
             /**
              * Create a new Builder.
@@ -658,6 +726,15 @@ public final class ComputerControlSession implements AutoCloseable {
             @NonNull
             public Builder setName(@NonNull String name) {
                 mName = name;
+                return this;
+            }
+
+            /**
+             * Set the target extension version of the computer control session.
+             */
+            @NonNull
+            public Builder setTargetExtensionVersion(int targetExtensionVersion) {
+                mTargetExtensionVersion = targetExtensionVersion;
                 return this;
             }
 
@@ -687,11 +764,26 @@ public final class ComputerControlSession implements AutoCloseable {
             }
 
             /**
-             * Build a computer control session.
+             * Sets the attribution for the app interaction that triggered the creation of this
+             * session.
              */
             @NonNull
+            public Builder setAppInteractionAttribution(
+                    @Nullable AppInteractionAttribution appInteractionAttribution) {
+                mAppInteractionAttribution = appInteractionAttribution;
+                return this;
+            }
+
+            /** Build a computer control session. */
+            @NonNull
             public Params build() {
-                return new Params(mContext, mName, mTargetPackageNames, mPreviewIntent);
+                return new Params(
+                        mContext,
+                        mName,
+                        mTargetExtensionVersion,
+                        mTargetPackageNames,
+                        mPreviewIntent,
+                        mAppInteractionAttribution);
             }
         }
     }

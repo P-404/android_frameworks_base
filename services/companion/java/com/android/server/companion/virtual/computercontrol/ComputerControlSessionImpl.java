@@ -196,7 +196,11 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
 
         fout.print("ComupterControlSession {");
         fout.print(" mDeviceId=" + mVirtualDeviceId);
+        fout.print(" mName=" + mParams.getName());
+        fout.print(" mTargetExtensionVersion=" + mParams.getTargetExtensionVersion());
         fout.print(" mOwnerPackageName=" + mOwnerPackageName);
+        fout.print(" mTargetPackageNames=" + mParams.getTargetPackageNames());
+        fout.print(" mAppInteractionAttribution=" + mParams.getAppInteractionAttribution());
         fout.print("}");
         fout.print("\n");
     }
@@ -230,14 +234,15 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
             new ComputerControlSession.LifecycleCallback() {
                 @Override
                 public void onActive() {
+                    updatePowerState();
                     mStatsController.onSessionActive();
                 }
 
                 @Override
                 public void onBlocked(@ComputerControlSession.SessionBlockReason int reason,
                         @Nullable String blockingPackage) {
-                    cancelOngoingKeyGestures();
-                    cancelOngoingTouchGestures();
+                    cancelOngoingInteractions();
+                    updatePowerState();
                     mStatsController.onSessionBlocked(reason);
                 }
 
@@ -265,6 +270,8 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
     // A list of active interactive mirrors. The presence of mirrors indicates foreground
     // automation, which enables touch visualization.
     private final List<InteractiveMirrorImpl> mInteractiveMirrors = new ArrayList<>();
+    @GuardedBy("mInteractiveMirrors")
+    private boolean mIsVirtualDeviceAsleep = false;
 
     @Nullable
     private ScheduledFuture<?> mSwipeFuture;
@@ -382,7 +389,7 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
             mWindowManagerInternal.setAnimationsDisabledForDisplay(
                     mVirtualDisplay.getDisplay().getDisplayId(), true);
             mVirtualDisplayId = mVirtualDisplay.getDisplay().getDisplayId();
-            mWindowManagerInternal.disableSystemPerformanceHinter(mVirtualDisplayId);
+            mWindowManagerInternal.enablePowerOptimizations(mVirtualDisplayId, /* enable = */ true);
             mWindowManagerInternal.enableClientRenderingLimitationsOnDisplay(
                     mVirtualDisplayId, /* enable = */true);
 
@@ -456,6 +463,7 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
                 name, displayWidth, displayHeight,
                 mainDisplayInfo.logicalDensityDpi)
                 .setFlags(displayFlags)
+                .setIgnoreActivitySizeRestrictions(true)
                 .build();
     }
 
@@ -525,6 +533,7 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
             Slog.e(TAG, "Cannot launch application: Agent interaction is not available");
             return;
         }
+        cancelOngoingInteractions();
         synchronized (mAllowlistedPackages) {
             mAllowlistedPackages.add(packageName);
         }
@@ -551,7 +560,7 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
         if (shouldDisallowInteractions("tap")) {
             return;
         }
-        cancelOngoingTouchGestures();
+        cancelOngoingInteractions();
         mVirtualTouchscreen.sendTouchEvent(createTouchEvent(x, y, VirtualTouchEvent.ACTION_DOWN));
         mVirtualTouchscreen.sendTouchEvent(createTouchEvent(x, y, VirtualTouchEvent.ACTION_UP));
         mStatsController.onTap();
@@ -564,7 +573,7 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
         if (shouldDisallowInteractions("swipe")) {
             return;
         }
-        cancelOngoingTouchGestures();
+        cancelOngoingInteractions();
         mVirtualTouchscreen.sendTouchEvent(
                 createTouchEvent(fromX, fromY, VirtualTouchEvent.ACTION_DOWN));
         performSwipeStep(fromX, fromY, toX, toY, /* step= */ 0, SWIPE_STEPS);
@@ -577,7 +586,7 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
         if (shouldDisallowInteractions("longPress")) {
             return;
         }
-        cancelOngoingTouchGestures();
+        cancelOngoingInteractions();
         mVirtualTouchscreen.sendTouchEvent(
                 createTouchEvent(x, y, VirtualTouchEvent.ACTION_DOWN));
         int longPressStepCount =
@@ -594,6 +603,7 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
         if (shouldDisallowInteractions("performAction")) {
             return;
         }
+        cancelOngoingInteractions();
         if (actionCode == ComputerControlSession.ACTION_GO_BACK) {
             mVirtualDpad.sendKeyEvent(
                     createKeyEvent(KeyEvent.KEYCODE_BACK, VirtualKeyEvent.ACTION_DOWN));
@@ -616,18 +626,21 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
         final boolean foregroundMirroringStarted;
         synchronized (mInteractiveMirrors) {
             foregroundMirroringStarted = mInteractiveMirrors.isEmpty();
+            mInteractiveMirrors.add(mirror);
             if (foregroundMirroringStarted) {
+                updatePowerState();
                 // Automation is no longer running in the background. Show touches.
                 mInputManagerInternal.setForceShowTouchesOnDisplay(mVirtualDisplayId,
                         true /* enabled */);
                 // Automation is happening in the foreground, so enable rendering.
                 mWindowManagerInternal.enableClientRenderingLimitationsOnDisplay(
                         mVirtualDisplayId, /* enable = */false);
+                mWindowManagerInternal.enablePowerOptimizations(
+                        mVirtualDisplayId, /* enable = */false);
                 mWindowManagerInternal.requestHardwareRendererOutputEnabled(mVirtualDisplayId,
                         0 /* timeoutMs */, (success) -> {
                         }, mScheduler);
             }
-            mInteractiveMirrors.add(mirror);
         }
         outMirrorSurface.copyFrom(mirror.getMirrorLeash(),
                 "ComputerControlSessionImpl#createInteractiveMirrorDisplay");
@@ -684,12 +697,15 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
             }
             foregroundMirroringStopped = mInteractiveMirrors.isEmpty();
             if (foregroundMirroringStopped) {
+                updatePowerState();
                 // Automation is fully running in the background. No need to show touches.
                 mInputManagerInternal.setForceShowTouchesOnDisplay(mVirtualDisplayId,
                         false /* enabled */);
                 // Disable rendering during background automation, where windows will only draw
                 // when the client requests a screenshot.
                 mWindowManagerInternal.enableClientRenderingLimitationsOnDisplay(
+                        mVirtualDisplayId, /* enable = */true);
+                mWindowManagerInternal.enablePowerOptimizations(
                         mVirtualDisplayId, /* enable = */true);
                 synchronized (mWindowDrawLock) {
                     if (!mIsWaitingForWindowDraw) {
@@ -727,13 +743,34 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
         }
     }
 
+    private void updatePowerState() {
+        synchronized (mInteractiveMirrors) {
+            final var state = mLifecycle.getCurrentState();
+            if (state instanceof LifecycleState.Closed) {
+                return;
+            }
+            final boolean shouldSleep =
+                    state instanceof LifecycleState.Blocked && mInteractiveMirrors.isEmpty();
+            if (mIsVirtualDeviceAsleep == shouldSleep) {
+                return;
+            }
+            mIsVirtualDeviceAsleep = shouldSleep;
+            Slog.i(TAG, "updatePowerState: " + (shouldSleep ? "sleeping" : "waking up"));
+            if (shouldSleep) {
+                mVirtualDevice.goToSleep();
+            } else {
+                mVirtualDevice.wakeUp();
+            }
+        }
+    }
+
     @SuppressLint("WrongConstant")
     @Override
     public void insertText(@NonNull String text, boolean replaceExisting, boolean commit) {
         if (shouldDisallowInteractions("insertText")) {
             return;
         }
-        cancelOngoingKeyGestures();
+        cancelOngoingInteractions();
 
         InputMethodManagerInternal.ComputerControlInputConnectionData data = getInputConnectionData(
                 mVirtualDisplayId);
@@ -847,6 +884,18 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
     }
 
     @Override
+    public void notifyBlocked() {
+        mLifecycle.updateLifecycleState((config) -> {
+            config.mCallerInitiatedBlock = true;
+        });
+    }
+
+    @Override
+    public void requestUnblock() {
+        mLifecycle.exitBlockedState();
+    }
+
+    @Override
     public void close() throws RemoteException {
         close(CLOSE_REASON_CALLER_INITIATED);
     }
@@ -870,8 +919,7 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
     }
 
     private void releaseResources() {
-        cancelOngoingKeyGestures();
-        cancelOngoingTouchGestures();
+        cancelOngoingInteractions();
         cancelPendingCloseSession();
         mAudioInjector.stopAudioInjection();
         mAudioCapture.stopAudioCapture();
@@ -924,14 +972,11 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
         return false;
     }
 
-    private void cancelOngoingKeyGestures() {
+    private void cancelOngoingInteractions() {
         if (mInsertTextFuture != null) {
             mInsertTextFuture.cancel(false);
             mInsertTextFuture = null;
         }
-    }
-
-    private void cancelOngoingTouchGestures() {
         if (mSwipeFuture != null && mSwipeFuture.cancel(false)) {
             mVirtualTouchscreen.sendTouchEvent(
                     createTouchEvent(0, 0, VirtualTouchEvent.ACTION_CANCEL));
@@ -1127,7 +1172,7 @@ final class ComputerControlSessionImpl extends IComputerControlSession.Stub
                             mAppInteractionService.noteAppInteraction(
                                     mOwnerPackageName,
                                     componentName.getPackageName(),
-                                    null, // TODO(b/454891648): get attribution from agent
+                                    mParams.getAppInteractionAttribution(),
                                     now,
                                     userId);
                         });

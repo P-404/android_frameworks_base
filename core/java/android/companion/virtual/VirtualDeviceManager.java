@@ -78,6 +78,7 @@ import android.hardware.input.VirtualTouchscreenConfig;
 import android.media.AudioManager;
 import android.os.Binder;
 import android.os.Build;
+import android.os.IBinder;
 import android.os.Looper;
 import android.os.RemoteException;
 import android.os.UserHandle;
@@ -131,6 +132,9 @@ import java.util.function.IntConsumer;
 public final class VirtualDeviceManager {
 
     private static final String TAG = "VirtualDeviceManager";
+
+    /** @hide */
+    public static final int COMPUTER_CONTROL_VERSION = 5;
 
     /** @hide */
     @Retention(RetentionPolicy.SOURCE)
@@ -693,6 +697,26 @@ public final class VirtualDeviceManager {
     }
 
     /**
+     * Returns the audio focus environment IBinder token for a virtual device or null if there is
+     * no separate audio focus environment for the device.
+     *
+     * @param deviceId - id of the virtual audio device
+     *
+     * @hide
+     */
+    @Nullable
+    public IBinder getAudioFocusEnvironment(int deviceId) {
+        if (mService == null) {
+            return null;
+        }
+        try {
+            return mService.getAudioFocusEnvironment(deviceId);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
      * Returns whether the given display is an auto-mirror display owned by a virtual device.
      *
      * @hide
@@ -796,7 +820,6 @@ public final class VirtualDeviceManager {
          * @see DisplayManager#VIRTUAL_DISPLAY_FLAG_TRUSTED
          * @see DisplayManager#VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
          */
-        @FlaggedApi(Flags.FLAG_DEVICE_AWARE_DISPLAY_POWER)
         public void goToSleep() {
             mVirtualDeviceInternal.goToSleep();
         }
@@ -814,7 +837,6 @@ public final class VirtualDeviceManager {
          * @see DisplayManager#VIRTUAL_DISPLAY_FLAG_TRUSTED
          * @see DisplayManager#VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
          */
-        @FlaggedApi(Flags.FLAG_DEVICE_AWARE_DISPLAY_POWER)
         public void wakeUp() {
             mVirtualDeviceInternal.wakeUp();
         }

@@ -81,9 +81,15 @@ message PolicyMetadata {
 message TypeSpecificPolicyMetadata {
   message BooleanPolicyMetadata {}
 
-  message IntegerPolicyMetadata {}
+  message IntegerPolicyMetadata {
+    optional int32 min_value = 1;
+    optional int32 max_value = 2;
+  }
 
-  message LongPolicyMetadata {}
+  message LongPolicyMetadata {
+    optional int64 min_value = 1;
+    optional int64 max_value = 2;
+  }
 
   message EnumPolicyMetadata {
     int32 default_value = 1;

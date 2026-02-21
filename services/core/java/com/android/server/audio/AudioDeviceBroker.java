@@ -39,7 +39,13 @@ import static android.media.AudioSystem.isBluetoothScoOutDevice;
 import static com.android.media.audio.Flags.equalScoHaVcIndexRange;
 import static com.android.media.audio.Flags.equalScoLeaVcIndexRange;
 import static com.android.media.audio.Flags.optimizeBtDeviceSwitch;
+import static com.android.media.audio.metrics.AudioAtomsLog.HFP_AUDIO_DISCONNECT_REPORTED__REASON__HFP_AUDIO_DISCONNECT_REASON_CODEC_NEGOTIATION_FAILED;
+import static com.android.media.audio.metrics.AudioAtomsLog.HFP_AUDIO_DISCONNECT_REPORTED__REASON__HFP_AUDIO_DISCONNECT_REASON_INTERNAL_ERROR;
+import static com.android.media.audio.metrics.AudioAtomsLog.HFP_AUDIO_DISCONNECT_REPORTED__REASON__HFP_AUDIO_DISCONNECT_REASON_PRECONDITION_FAILED;
+import static com.android.media.audio.metrics.AudioAtomsLog.HFP_AUDIO_DISCONNECT_REPORTED__REASON__HFP_AUDIO_DISCONNECT_REASON_REMOTE_INITIATED;
+import static com.android.media.audio.metrics.AudioAtomsLog.HFP_AUDIO_DISCONNECT_REPORTED__REASON__HFP_AUDIO_DISCONNECT_REASON_UNKNOWN;
 import static com.android.server.audio.AudioService.BT_COMM_DEVICE_ACTIVE_BLE_HEADSET;
+import static com.android.server.audio.AudioService.BT_COMM_DEVICE_ACTIVE_BLE_HEARING_AID;
 import static com.android.server.audio.AudioService.BT_COMM_DEVICE_ACTIVE_BLE_SPEAKER;
 import static com.android.server.audio.AudioService.BT_COMM_DEVICE_ACTIVE_HA;
 import static com.android.server.audio.AudioService.BT_COMM_DEVICE_ACTIVE_SCO;
@@ -58,7 +64,6 @@ import android.content.AttributionSource;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceAttributes;
 import android.media.AudioDeviceInfo;
@@ -94,6 +99,7 @@ import android.util.PrintWriterPrinter;
 import android.util.Slog;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.media.audio.metrics.AudioAtomsLog;
 import com.android.server.audio.AudioService.BtCommDeviceActiveType;
 import com.android.server.utils.EventLogger;
 
@@ -436,23 +442,6 @@ public class AudioDeviceBroker {
                 device, deviceInfo.mIsPrivileged, deviceInfo.mEventSource);
     }
 
-    /**
-     * Indicates if a Bluetooth SCO activation request owner is controlling
-     * the SCO audio state itself or not.
-     * @param attributionSource the AttributionSource of the SCO request owner app
-     * @return true if we should control SCO audio state, false otherwise
-     */
-    private boolean shouldStartScoForAttributionSource(AttributionSource attributionSource) {
-        if (attributionSource == null) {
-            return true;
-        }
-        int uid = attributionSource.getUid();
-        return !(UserHandle.isSameApp(uid, Process.BLUETOOTH_UID)
-                || UserHandle.isSameApp(uid, Process.PHONE_UID)
-                || (UserHandle.isSameApp(uid, Process.SYSTEM_UID)
-                    && "com.android.server.telecom".equals(attributionSource.getPackageName())));
-    }
-
     @GuardedBy("mDeviceStateLock")
     /*package*/ void setCommunicationRouteForClient(
             IBinder cb, @NonNull AttributionSource attributionSource, AudioDeviceAttributes device,
@@ -467,8 +456,8 @@ public class AudioDeviceBroker {
                                         + " device: " + device + " isPrivileged: " + isPrivileged
                                         + " from API: " + eventSource)).printLog(TAG));
 
-        final AttributionSource previousBtScoRequesterAS =
-                bluetoothScoRequestOwnerAttributionSource();
+        final boolean wasBtScoRequested = isBluetoothScoRequested();
+
         RouteClient client;
 
         // Save previous client route in case of failure to start BT SCO audio
@@ -492,44 +481,21 @@ public class AudioDeviceBroker {
         if (client == null) {
             return;
         }
-        final AttributionSource btScoRequesterAS = bluetoothScoRequestOwnerAttributionSource();
-        final boolean isBtScoRequested = btScoRequesterAS != null;
-        final boolean wasBtScoRequested = previousBtScoRequesterAS != null;
+
+        final boolean isBtScoRequested = isBluetoothScoRequested();
 
         if (mScoManagedByAudio) {
-            if (isBtScoRequested && (!wasBtScoRequested || !isBluetoothScoActive()
-                    || !mBtHelper.isBluetoothScoRequestedInternally())) {
-                boolean scoStarted = false;
-                if (shouldStartScoForAttributionSource(btScoRequesterAS)) {
-                    scoStarted = mBtHelper.startBluetoothSco(eventSource);
-                    if (!scoStarted) {
-                        Log.w(TAG, "setCommunicationRouteForClient: "
-                                + "failure to start BT SCO for uid: " + attributionSource.getUid());
-                        // clean up or restore previous client selection
-                        if (prevClientDevice != null) {
-                            addCommunicationRouteClient(cb, attributionSource,
-                                    prevClientDevice, prevPrivileged);
-                        } else {
-                            removeCommunicationRouteClient(cb, true);
-                        }
-                        postBroadcastScoConnectionState(AudioManager.SCO_AUDIO_STATE_DISCONNECTED);
-                    }
-                } else {
-                    scoStarted = true;
-                }
-                if (scoStarted) {
-                    setBluetoothScoOn(true, "setCommunicationRouteForClient");
-                }
-            } else if (!isBtScoRequested && wasBtScoRequested) {
-                if (shouldStartScoForAttributionSource(previousBtScoRequesterAS)) {
-                    mBtHelper.stopBluetoothSco(eventSource);
-                }
-                setBluetoothScoOn(false, "setCommunicationRouteForClient");
+            if (isBtScoRequested) {
+                mBtHelper.startBluetoothSco(eventSource, client.getAttributionSource());
+                sendIMsg(MSG_I_MUTE_CALL, SENDMSG_REPLACE,
+                        0 /*unmute*/, 0);
+            } else if (!isBtScoRequested) {
+                mBtHelper.stopBluetoothSco(eventSource);
             }
         } else {
             if (isBtScoRequested && (!wasBtScoRequested || !isBluetoothScoActive()
                     || !mBtHelper.isBluetoothScoRequestedInternally())) {
-                if (!mBtHelper.startBluetoothSco(eventSource)) {
+                if (!mBtHelper.startBluetoothSco(eventSource, client.getAttributionSource())) {
                     Log.w(TAG, "setCommunicationRouteForClient: failure to start BT SCO for uid: "
                             + attributionSource.getUid());
                     // clean up or restore previous client selection
@@ -564,7 +530,8 @@ public class AudioDeviceBroker {
             AudioDeviceInfo.TYPE_LINE_ANALOG,
             AudioDeviceInfo.TYPE_HDMI,
             AudioDeviceInfo.TYPE_AUX_LINE,
-            AudioDeviceInfo.TYPE_BUS
+            AudioDeviceInfo.TYPE_BUS,
+            AudioDeviceInfo.TYPE_BLE_HEARING_AID
     };
 
     /*package */ static boolean isValidCommunicationDevice(@NonNull AudioDeviceInfo device) {
@@ -785,7 +752,8 @@ public class AudioDeviceBroker {
      */
     /*package*/ boolean isBluetoothLeAudioRequested() {
         return isDeviceRequestedForCommunication(AudioDeviceInfo.TYPE_BLE_HEADSET)
-                || isDeviceRequestedForCommunication(AudioDeviceInfo.TYPE_BLE_SPEAKER);
+                || isDeviceRequestedForCommunication(AudioDeviceInfo.TYPE_BLE_SPEAKER)
+                || isDeviceRequestedForCommunication(AudioDeviceInfo.TYPE_BLE_HEARING_AID);
     }
 
     /**
@@ -806,6 +774,10 @@ public class AudioDeviceBroker {
 
     private boolean isBluetoothBleSpeakerActive() {
         return isDeviceActiveForCommunication(AudioDeviceInfo.TYPE_BLE_SPEAKER);
+    }
+
+    private boolean isBluetoothBleHearingAidActive() {
+        return isDeviceActiveForCommunication(AudioDeviceInfo.TYPE_BLE_HEARING_AID);
     }
 
     private boolean isBluetoothHaActive() {
@@ -968,15 +940,15 @@ public class AudioDeviceBroker {
                             + " volume=" + mVolume
                             + " isLeOutput=" + mIsLeOutput
                             + " eventSource=" + mEventSource
-                            + " audioSystemDevice=" + mAudioSystemDevice
+                            + " audioSystemDevice=" + AudioSystem.getDeviceName(mAudioSystemDevice)
                             + " musicDevice=" + mMusicDevice
                             + " isDeviceSwitch=" + mIsDeviceSwitch;
         }
     }
 
-    /*package*/ static BtDeviceInfo createBtDeviceInfo(@NonNull BtDeviceChangedData d,
+    /*package*/ BtDeviceInfo createBtDeviceInfo(@NonNull BtDeviceChangedData d,
             @NonNull BluetoothDevice device, int state) {
-        int audioDevice = BtHelper.getTypeFromProfile(
+        int audioDevice = mBtHelper.getTypeFromProfile(
                 d.mInfo.getProfile(), d.mInfo.isLeOutput(), device);
         return new BtDeviceInfo(d, device, state, audioDevice, AudioSystem.AUDIO_FORMAT_DEFAULT);
     }
@@ -1152,21 +1124,12 @@ public class AudioDeviceBroker {
     @GuardedBy("mDeviceStateLock")
     /*package*/ void setBluetoothScoOn(boolean on, String eventSource) {
         synchronized (mBluetoothAudioStateLock) {
-            AttributionSource btScoRequesterAS = bluetoothScoRequestOwnerAttributionSource();
             Log.i(TAG, "setBluetoothScoOn: " + on + ", mBluetoothScoOn: "
-                    + mBluetoothScoOn + ", btScoRequesterUId: "
-                    + safeUidFromAttributionSource(btScoRequesterAS)
-                    + ", from: " + eventSource);
-            // TODO: b/460593503 - Temporary workaround for certain AHAL implementations to still
-            // receive KVP under AMSCO
-            if (!mScoManagedByAudio
-                    || getContext().getPackageManager().hasSystemFeature(
-                            PackageManager.FEATURE_PC)) {
+                    + mBluetoothScoOn + ", from: " + eventSource);
+            if (!mScoManagedByAudio) {
                 mBluetoothScoOn = on;
                 updateAudioHalBluetoothState();
-            }
-            if (!mScoManagedByAudio) {
-                postUpdateCommunicationRouteClient(btScoRequesterAS, eventSource);
+                postUpdateCommunicationRouteClient(eventSource);
             }
             if (on) {
                 sendIMsg(MSG_I_MUTE_CALL, SENDMSG_REPLACE,
@@ -1408,7 +1371,9 @@ public class AudioDeviceBroker {
                 btCommDeviceActiveType = BT_COMM_DEVICE_ACTIVE_BLE_HEADSET;
             } else if (isBluetoothBleSpeakerActive()) {
                 btCommDeviceActiveType = BT_COMM_DEVICE_ACTIVE_BLE_SPEAKER;
-            } else if (equalScoHaVcIndexRange() && isBluetoothHaActive()) {
+            } else if (isBluetoothBleHearingAidActive()) {
+                btCommDeviceActiveType = BT_COMM_DEVICE_ACTIVE_BLE_HEARING_AID;
+            }  else if (equalScoHaVcIndexRange() && isBluetoothHaActive()) {
                 btCommDeviceActiveType = BT_COMM_DEVICE_ACTIVE_HA;
             }
             mAudioService.updateBtCommDeviceActive(btCommDeviceActiveType);
@@ -1532,21 +1497,8 @@ public class AudioDeviceBroker {
         sendLMsgNoDelay(MSG_L_COMMUNICATION_ROUTE_CLIENT_DIED, SENDMSG_QUEUE, client);
     }
 
-    private static final class UpdateCommRouteClientInfo {
-        @NonNull public final AttributionSource attributionSource;
-        @NonNull public final String eventSource;
-
-        UpdateCommRouteClientInfo(@NonNull AttributionSource attributionSource,
-                @NonNull String eventSource) {
-            this.attributionSource = attributionSource;
-            this.eventSource = eventSource;
-        }
-    }
-
-    /*package*/ void postUpdateCommunicationRouteClient(
-            AttributionSource attributionSource, String eventSource) {
-        sendLMsgNoDelay(MSG_L_UPDATE_COMMUNICATION_ROUTE_CLIENT, SENDMSG_QUEUE,
-            new UpdateCommRouteClientInfo(attributionSource, eventSource));
+    /*package*/ void postUpdateCommunicationRouteClient(String eventSource) {
+        sendLMsgNoDelay(MSG_L_UPDATE_COMMUNICATION_ROUTE_CLIENT, SENDMSG_QUEUE, eventSource);
     }
 
     /*package*/ void postUpdateActiveUids(int[] activeUids) {
@@ -1643,9 +1595,7 @@ public class AudioDeviceBroker {
                 mCommunicationStack.applyDeviceRestrictions(
                         AudioDeviceBroker.this::checkRouteClientDevice);
                 if (connect || !deviceSwitch) {
-                    onUpdateCommunicationRouteClient(
-                            bluetoothScoRequestOwnerAttributionSource(),
-                            "handleDeviceConnection");
+                    onUpdateCommunicationRouteClient("handleDeviceConnection");
                 }
             }
             return status;
@@ -1875,7 +1825,9 @@ public class AudioDeviceBroker {
                     break;
                 case MSG_I_BROADCAST_BT_CONNECTION_STATE:
                     synchronized (mDeviceStateLock) {
-                        mBtHelper.onBroadcastScoConnectionState(msg.arg1);
+                        if (!mScoManagedByAudio) {
+                            mBtHelper.onBroadcastScoConnectionState(msg.arg1);
+                        }
                     }
                     break;
                 case MSG_IIL_SET_FORCE_USE: // intended fall-through
@@ -1896,7 +1848,7 @@ public class AudioDeviceBroker {
                 case MSG_L_SET_BT_ACTIVE_DEVICE: {
                     final BtDeviceInfo btInfo = (BtDeviceInfo) msg.obj;
                     if (btInfo.mState == BluetoothProfile.STATE_CONNECTED
-                            && !mBtHelper.isProfilePoxyConnected(btInfo.mProfile)) {
+                            && !mBtHelper.isProfileProxyConnected(btInfo.mProfile)) {
                         AudioService.sDeviceLogger.enqueue((new EventLogger.StringEvent(
                                 "msg: MSG_L_SET_BT_ACTIVE_DEVICE "
                                         + "received with null profile proxy: "
@@ -1920,12 +1872,10 @@ public class AudioDeviceBroker {
                                     mCommunicationStack.applyDeviceRestrictions(
                                             AudioDeviceBroker.this::checkRouteClientDevice);
 
-
                                     if (btInfo.mState == BluetoothProfile.STATE_CONNECTED
                                             || !btInfo.mIsDeviceSwitch) {
                                         onUpdateCommunicationRouteClient(
-                                            bluetoothScoRequestOwnerAttributionSource(),
-                                            "setBluetoothActiveDevice");
+                                                "setBluetoothActiveDevice");
                                     }
                                 }
                             }
@@ -2005,9 +1955,7 @@ public class AudioDeviceBroker {
                             mAudioModeOwner = (AudioModeInfo) msg.obj;
                             mCommunicationStack.setModeOwnerToken(mAudioModeOwner.mToken());
                             if (mAudioModeOwner.mMode != AudioSystem.MODE_RINGTONE) {
-                                onUpdateCommunicationRouteClient(
-                                        bluetoothScoRequestOwnerAttributionSource(),
-                                        "setNewModeOwner");
+                                onUpdateCommunicationRouteClient("setNewModeOwner");
                             }
                         }
                     }
@@ -2037,9 +1985,7 @@ public class AudioDeviceBroker {
                 case MSG_L_UPDATE_COMMUNICATION_ROUTE_CLIENT:
                     synchronized (mSetModeLock) {
                         synchronized (mDeviceStateLock) {
-                            UpdateCommRouteClientInfo info = (UpdateCommRouteClientInfo) msg.obj;
-                            onUpdateCommunicationRouteClient(
-                                    info.attributionSource, info.eventSource);
+                            onUpdateCommunicationRouteClient((String) msg.obj);
                         }
                     }
                     break;
@@ -2599,25 +2545,15 @@ public class AudioDeviceBroker {
      */
     // @GuardedBy("mSetModeLock")
     @GuardedBy("mDeviceStateLock")
-    private void onUpdateCommunicationRouteClient(
-            @Nullable AttributionSource previousBtScoRequesterAS, String eventSource) {
-
+    private void onUpdateCommunicationRouteClient(String eventSource) {
         RouteClient crc = mCommunicationStack.topClient().orElse(null);
         if (crc != null) {
+            // Force reset the top client to the same state to trigger update logic
             setCommunicationRouteForClient(crc.getToken(), crc.getAttributionSource(),
                     crc.getDevice().orElse(null), crc.isPrivileged(), eventSource);
         } else {
-            boolean wasScoRequested = previousBtScoRequesterAS != null;
-            if (!isBluetoothScoRequested() && wasScoRequested) {
-                if (mScoManagedByAudio) {
-                    if (shouldStartScoForAttributionSource(previousBtScoRequesterAS)) {
-                        mBtHelper.stopBluetoothSco(eventSource);
-                    }
-                    setBluetoothScoOn(false, eventSource);
-                } else {
-                    mBtHelper.stopBluetoothSco(eventSource);
-                }
-            }
+            // No longer any communication route, stop SCO, if it is started.
+            mBtHelper.stopBluetoothSco(eventSource);
             updateCommunicationRoute(eventSource);
         }
     }
@@ -2676,7 +2612,7 @@ public class AudioDeviceBroker {
         return mAudioModeOwner.mMode == AudioSystem.MODE_IN_COMMUNICATION
                 && !(CompatChanges.isChangeEnabled(
                         USE_SET_COMMUNICATION_DEVICE, mAudioModeOwner.mUid)
-                     || mAudioModeOwner.mUid == android.os.Process.SYSTEM_UID);
+                     || mAudioModeOwner.mUid == Process.SYSTEM_UID);
     }
 
     @GuardedBy("mDeviceStateLock")
@@ -2686,7 +2622,7 @@ public class AudioDeviceBroker {
     // backwards compatibility
     private boolean communnicationDeviceHaCompatOn() {
         return mAudioModeOwner.mMode == AudioSystem.MODE_IN_COMMUNICATION
-                && !(mAudioModeOwner.mUid == android.os.Process.SYSTEM_UID);
+                && !(mAudioModeOwner.mUid == Process.SYSTEM_UID);
     }
 
     @GuardedBy("mDeviceStateLock")
@@ -2713,24 +2649,34 @@ public class AudioDeviceBroker {
     private void updateCommunicationClientActivity(int uid, boolean active) {
         boolean changed = mCommunicationStack.updateActiveForUid(uid, active);
         if (changed) {
-            var client = mCommunicationStack.getClientForUid(uid);
-            var prevAttrSource = !active ? client.getAttributionSource() : null;
-            onUpdateCommunicationRouteClient(prevAttrSource, "updateCommunicationClientActivity");
+            onUpdateCommunicationRouteClient("updateCommunicationClientActivity");
         }
     }
 
     @GuardedBy("mDeviceStateLock")
     private void onHfpAudioDisconnected(BluetoothDevice device, int reason) {
-        // TODO: reason metrics
+        int protoReason = switch (reason) {
+            case AudioManager.HFP_AUDIO_DISCONNECT_REMOTE_INITIATED ->
+                HFP_AUDIO_DISCONNECT_REPORTED__REASON__HFP_AUDIO_DISCONNECT_REASON_REMOTE_INITIATED;
+            case AudioManager.HFP_AUDIO_DISCONNECT_CODEC_NEGOTIATION_FAILED ->
+                HFP_AUDIO_DISCONNECT_REPORTED__REASON__HFP_AUDIO_DISCONNECT_REASON_CODEC_NEGOTIATION_FAILED;
+            case AudioManager.HFP_AUDIO_DISCONNECT_PRECONDITION_FAILED ->
+                HFP_AUDIO_DISCONNECT_REPORTED__REASON__HFP_AUDIO_DISCONNECT_REASON_PRECONDITION_FAILED;
+            case AudioManager.HFP_AUDIO_DISCONNECT_INTERNAL_ERROR ->
+                HFP_AUDIO_DISCONNECT_REPORTED__REASON__HFP_AUDIO_DISCONNECT_REASON_INTERNAL_ERROR;
+            default -> HFP_AUDIO_DISCONNECT_REPORTED__REASON__HFP_AUDIO_DISCONNECT_REASON_UNKNOWN;
+        };
+
+        AudioAtomsLog.write(AudioAtomsLog.HFP_AUDIO_DISCONNECT_REPORTED,
+                safeUidFromAttributionSource(bluetoothScoRequestOwnerAttributionSource()),
+                protoReason,
+                isBluetoothScoRequested());
         // Since we currently operate on device types within the stack for BT,
         // unconditionally remove any preference for a SCO device
-        final AttributionSource previousBtScoRequesterAS =
-                bluetoothScoRequestOwnerAttributionSource();
 
         mCommunicationStack.removeClientPreference(
                 x -> x.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO);
-        onUpdateCommunicationRouteClient(
-                bluetoothScoRequestOwnerAttributionSource(), "onBluetoothHfpAudioDisconnected");
+        onUpdateCommunicationRouteClient("onBluetoothHfpAudioDisconnected(" + reason + ")");
     }
 
     List<String> getDeviceIdentityAddresses(AudioDeviceAttributes device) {

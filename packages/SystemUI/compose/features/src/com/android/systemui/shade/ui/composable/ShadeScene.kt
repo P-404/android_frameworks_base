@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -78,6 +77,7 @@ import com.android.compose.gesture.effect.rememberOffsetOverscrollEffect
 import com.android.compose.gesture.gesturesDisabled
 import com.android.compose.lifecycle.LaunchedEffectWithLifecycle
 import com.android.compose.modifiers.animateContentSizeNoClip
+import com.android.compose.modifiers.height
 import com.android.compose.modifiers.padding
 import com.android.compose.modifiers.thenIf
 import com.android.internal.jank.InteractionJankMonitor
@@ -89,6 +89,10 @@ import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.media.remedia.ui.compose.Media
 import com.android.systemui.media.remedia.ui.compose.MediaPresentationStyle
+import com.android.systemui.notifications.intelligence.rules.shared.NmContextualDisplayLaunch
+import com.android.systemui.notifications.intelligence.rules.ui.composable.NotificationRulesScreen
+import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.NotificationRulesScreenViewModel
+import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.NotificationRulesShadeStateViewModel
 import com.android.systemui.notifications.ui.composable.NestedScrollingNotificationPanel
 import com.android.systemui.notifications.ui.composable.ScrollingNotificationPanel
 import com.android.systemui.qs.composefragment.ui.GridAnchor
@@ -120,6 +124,7 @@ import kotlinx.coroutines.flow.Flow
 object Shade {
     object Elements {
         val ShadeElement = ElementKey("ShadeElement")
+        val ShadeHeader = ElementKey("ShadeHeader")
         val BackgroundScrim =
             ElementKey("ShadeBackgroundScrim", contentPicker = LowestZIndexContentPicker)
     }
@@ -139,6 +144,10 @@ constructor(
     private val actionsViewModelFactory: ShadeUserActionsViewModel.Factory,
     private val contentViewModelFactory: ShadeSceneContentViewModel.Factory,
     private val notificationsPlaceholderViewModelFactory: NotificationsPlaceholderViewModel.Factory,
+    private val notificationRulesShadeStateViewModelFactory:
+        NotificationRulesShadeStateViewModel.Factory,
+    private val notificationRulesScreenViewModelFactory: NotificationRulesScreenViewModel.Factory,
+    private val notificationRulesScreen: NotificationRulesScreen,
     private val jankMonitor: InteractionJankMonitor,
 ) : ExclusiveActivatable(), Scene {
 
@@ -168,6 +177,15 @@ constructor(
             rememberViewModel("ShadeScene-notifPlaceholderViewModel") {
                 notificationsPlaceholderViewModelFactory.create(Scenes.Shade)
             }
+        val notificationRulesShadeStateViewModel =
+            if (NmContextualDisplayLaunch.isEnabled) {
+                rememberViewModel("ShadeScene-notifRulesShadeStateViewModel") {
+                    notificationRulesShadeStateViewModelFactory.create()
+                }
+            } else {
+                null
+            }
+
         val targetBlur by
             remember(layoutState) {
                 derivedStateOf { viewModel.calculateBlur(layoutState.transitionState) }
@@ -180,6 +198,9 @@ constructor(
             viewModel = viewModel,
             headerViewModel = headerViewModel,
             notificationsPlaceholderViewModel = notificationsPlaceholderViewModel,
+            notificationRulesShadeStateViewModel = notificationRulesShadeStateViewModel,
+            notificationRulesScreenViewModelFactory = notificationRulesScreenViewModelFactory,
+            notificationRulesScreen = notificationRulesScreen,
             jankMonitor = jankMonitor,
             modifier = modifier.blur(with(LocalDensity.current) { animatedBlurRadiusPx.toDp() }),
             shadeSession = shadeSession,
@@ -210,10 +231,29 @@ private fun ContentScope.ShadeScene(
     viewModel: ShadeSceneContentViewModel,
     headerViewModel: ShadeHeaderViewModel,
     notificationsPlaceholderViewModel: NotificationsPlaceholderViewModel,
+    notificationRulesShadeStateViewModel: NotificationRulesShadeStateViewModel?,
+    notificationRulesScreenViewModelFactory: NotificationRulesScreenViewModel.Factory,
+    notificationRulesScreen: NotificationRulesScreen,
     jankMonitor: InteractionJankMonitor,
     modifier: Modifier = Modifier,
     shadeSession: SaveableSession,
 ) {
+    if (notificationRulesShadeStateViewModel?.isShowing == true) {
+        Column {
+            CollapsedShadeHeader(
+                viewModel = headerViewModel,
+                isSplitShade = viewModel.shadeMode is ShadeMode.Split,
+            )
+            notificationRulesScreen.Content(
+                viewModelFactory = notificationRulesScreenViewModelFactory,
+                dismissRulesScreen = { notificationRulesShadeStateViewModel.setShowing(false) },
+                modifier = Modifier,
+            )
+        }
+
+        // TODO: b/478225883 - Reset `NotificationRulesViewModel.isShowing` when shade closes.
+        return
+    }
     if (viewModel.shadeMode is ShadeMode.Split) {
         SplitShade(
             tag = "ShadeScene",
@@ -221,6 +261,7 @@ private fun ContentScope.ShadeScene(
             viewModel = viewModel,
             headerViewModel = headerViewModel,
             notificationsPlaceholderViewModel = notificationsPlaceholderViewModel,
+            notificationRulesShadeStateViewModel = notificationRulesShadeStateViewModel,
             modifier = modifier,
             shadeSession = shadeSession,
             jankMonitor = jankMonitor,
@@ -234,6 +275,7 @@ private fun ContentScope.ShadeScene(
             viewModel = viewModel,
             headerViewModel = headerViewModel,
             notificationsPlaceholderViewModel = notificationsPlaceholderViewModel,
+            notificationRulesShadeStateViewModel = notificationRulesShadeStateViewModel,
             modifier = modifier,
             shadeSession = shadeSession,
             jankMonitor = jankMonitor,
@@ -248,6 +290,7 @@ private fun ContentScope.SingleShade(
     viewModel: ShadeSceneContentViewModel,
     headerViewModel: ShadeHeaderViewModel,
     notificationsPlaceholderViewModel: NotificationsPlaceholderViewModel,
+    notificationRulesShadeStateViewModel: NotificationRulesShadeStateViewModel?,
     jankMonitor: InteractionJankMonitor,
     modifier: Modifier = Modifier,
     shadeSession: SaveableSession,
@@ -269,10 +312,12 @@ private fun ContentScope.SingleShade(
 
     val onlyPunchHolesInThisScene =
         layoutState.isTransitioningBetween(Scenes.Gone, Scenes.Shade) ||
-            layoutState.isTransitioning(from = Scenes.Lockscreen, to = Scenes.Shade)
+            layoutState.isTransitioningBetween(Scenes.Lockscreen, Scenes.Shade)
     val mediaInRow = viewModel.showMediaInRow
     val notificationStackPadding = dimensionResource(id = R.dimen.notification_side_paddings)
-    val navBarHeight = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
+
+    val systemBarsPadding = WindowInsets.systemBars.asPaddingValues()
+    val navBarHeight = { systemBarsPadding.calculateBottomPadding() }
 
     val shadeHorizontalPadding =
         dimensionResource(id = R.dimen.notification_panel_margin_horizontal)
@@ -281,8 +326,8 @@ private fun ContentScope.SingleShade(
         modifier =
             modifier.thenIf(onlyPunchHolesInThisScene) {
                 // Render the scene to an offscreen buffer so that BlendMode.DstOut only clears this
-                // scene (and not the one under it). It is used to saves the LS content from being
-                // cut out during the LS -> Shade transition.
+                // scene (and not the one under it). It saves the LS content (e.g. the clock) from
+                // being cut out during the LS -> Shade transition.
                 Modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
             }
     ) {
@@ -323,7 +368,11 @@ private fun ContentScope.SingleShade(
             shortContentOverscrollEffect = shortContentOverscrollEffect,
             jankMonitor = jankMonitor,
             statusBarHeader = {
-                CollapsedShadeHeader(viewModel = headerViewModel, isSplitShade = false)
+                CollapsedShadeHeader(
+                    viewModel = headerViewModel,
+                    isSplitShade = false,
+                    modifier = Modifier.element(Shade.Elements.ShadeHeader),
+                )
             },
             mediaAndQqsHeader = {
                 val qqsLayoutPaddingBottom = 16.dp
@@ -397,6 +446,7 @@ private fun ContentScope.SingleShade(
                     shadeSession = shadeSession,
                     stackScrollView = notificationStackScrollView,
                     viewModel = notificationsPlaceholderViewModel,
+                    notificationRulesShadeStateViewModel = notificationRulesShadeStateViewModel,
                     shouldPunchHoleBehindScrim = true,
                     shouldContentFillMaxSize = true,
                     shouldScrimBackgroundFillMaxHeight = true,
@@ -423,7 +473,7 @@ private fun ContentScope.SingleShade(
         Box(
             modifier =
                 Modifier.align(Alignment.BottomCenter)
-                    .height(navBarHeight)
+                    .height { navBarHeight().roundToPx() }
                     // Intercepts touches, prevents the scrollable container behind from scrolling.
                     .clickable(interactionSource = null, indication = null) { /* do nothing */ }
         )
@@ -464,6 +514,7 @@ private fun ContentScope.SplitShade(
     viewModel: ShadeSceneContentViewModel,
     headerViewModel: ShadeHeaderViewModel,
     notificationsPlaceholderViewModel: NotificationsPlaceholderViewModel,
+    notificationRulesShadeStateViewModel: NotificationRulesShadeStateViewModel?,
     modifier: Modifier = Modifier,
     shadeSession: SaveableSession,
     jankMonitor: InteractionJankMonitor,
@@ -517,16 +568,18 @@ private fun ContentScope.SplitShade(
                 modifier =
                     // unfoldTranslationXForStartSide may be updated every frame, so only read value
                     // in the layout phase by using lambda.
-                    Modifier.padding(
-                        horizontal = { viewModel.unfoldTranslationXForStartSide.roundToInt() }
-                    ),
+                    Modifier.element(Shade.Elements.ShadeHeader)
+                        .padding(
+                            horizontal = { viewModel.unfoldTranslationXForStartSide.roundToInt() }
+                        ),
             )
 
-            Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            Row(
+                modifier = Modifier.overscroll(verticalOverscrollEffect).fillMaxWidth().weight(1f)
+            ) {
                 Box(
                     modifier =
                         Modifier.element(SplitShadeQuickSettings)
-                            .overscroll(verticalOverscrollEffect)
                             .weight(1f)
                             // unfoldTranslationXForStartSide may be updated every frame, so only
                             // read value in the draw phase.
@@ -624,11 +677,13 @@ private fun ContentScope.SplitShade(
                     shadeSession = shadeSession,
                     stackScrollView = notificationStackScrollView,
                     viewModel = notificationsPlaceholderViewModel,
+                    notificationRulesShadeStateViewModel = notificationRulesShadeStateViewModel,
                     jankMonitor = jankMonitor,
                     stackTopPadding = notificationStackPadding,
-                    stackBottomPadding = notificationStackPadding,
+                    stackBottomPadding = { notificationStackPadding },
                     shouldFillMaxHeight = true,
                     shouldPunchHoleBehindScrim = false,
+                    useVerticalOverscrollEffect = false,
                     isTransparencyEnabled = viewModel.isTransparencyEnabled,
                     onEmptySpaceClick =
                         viewModel::onEmptySpaceClicked.takeIf { viewModel.isEmptySpaceClickable },

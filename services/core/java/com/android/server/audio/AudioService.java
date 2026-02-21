@@ -56,6 +56,8 @@ import static android.media.AudioManager.STREAM_SYSTEM;
 import static android.media.audio.Flags.assistantVolumeControl;
 import static android.media.audio.Flags.audioFocusDesktop;
 import static android.media.audio.Flags.autoPublicVolumeApiHardening;
+import static android.media.audio.Flags.bleHearingAidDevice;
+import static android.media.audio.Flags.blePeripheralDevices;
 import static android.media.audio.Flags.concurrentAudioRecordBypassPermission;
 import static android.media.audio.Flags.dapInjectionStarveManagement;
 import static android.media.audio.Flags.deviceVolumeApis;
@@ -78,7 +80,6 @@ import static android.provider.Settings.Secure.VOLUME_HUSH_OFF;
 import static android.provider.Settings.Secure.VOLUME_HUSH_VIBRATE;
 
 import static com.android.internal.annotations.VisibleForTesting.Visibility.PACKAGE;
-import static com.android.media.audio.Flags.absVolumePrioritizesAbsDevice;
 import static com.android.media.audio.Flags.absVolumeStreamAlwaysMax;
 import static com.android.media.audio.Flags.alarmMinVolumeZero;
 import static com.android.media.audio.Flags.audioStreamBtScoCleanup;
@@ -851,6 +852,15 @@ public class AudioService extends IAudioService.Stub
                     AudioSystem.DEVICE_OUT_BLE_HEARING_AID, AudioSystem.STREAM_MUSIC
             ));
 
+    private final Object mInModeAssistantVolumeLock = new Object();
+    // Contains for all the device types AudioSystem.DEVICE_OUT_* which support absolute volume
+    // the current assistant stream volume while it was driving the external volume controller
+    @GuardedBy("mInModeAssistantVolumeLock")
+    private final SparseIntArray mInModeAssistantVolume = new SparseIntArray();
+    // Used to track whether the cached Assistant value outside of MODE_ASSISTANT_CONVERSATION
+    // needs to be applied when the mode is reset
+    private final AtomicBoolean mModeSwitchedToAssistantConversation = new AtomicBoolean();
+
     /**
     * Default stream type used for volume control in the absence of playback
     * e.g. user on homescreen, no app playing anything, presses hardware volume buttons, this
@@ -920,9 +930,12 @@ public class AudioService extends IAudioService.Stub
     /*package*/ static final int BT_COMM_DEVICE_ACTIVE_BLE_SPEAKER = 1 << 2;
     /** The active bluetooth device type used for communication is hearing aid. */
     /*package*/ static final int BT_COMM_DEVICE_ACTIVE_HA = 1 << 3;
+    /** The active bluetooth device type used for communication is ble hearing aid. */
+    /*package*/ static final int BT_COMM_DEVICE_ACTIVE_BLE_HEARING_AID = 1 << 4;
     @IntDef({
             BT_COMM_DEVICE_ACTIVE_SCO, BT_COMM_DEVICE_ACTIVE_BLE_HEADSET,
-            BT_COMM_DEVICE_ACTIVE_BLE_SPEAKER, BT_COMM_DEVICE_ACTIVE_HA
+            BT_COMM_DEVICE_ACTIVE_BLE_SPEAKER, BT_COMM_DEVICE_ACTIVE_HA,
+            BT_COMM_DEVICE_ACTIVE_BLE_HEARING_AID
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface BtCommDeviceActiveType {
@@ -1265,7 +1278,31 @@ public class AudioService extends IAudioService.Stub
 
     private PowerManager.WakeLock mAudioEventWakeLock;
 
+    // The main default MediaFocusControl. Associated to the null focus environment token.
     private final MediaFocusControl mMediaFocusControl;
+
+    // Lock for synchronizing access to the focus environments map
+    private final Object mFocusEnvironmentsLock = new Object();
+
+    // A map of additional MediaFocusControl objects, each controlling focus on a separate
+    // environment independently of the main media focus control and keyed by an audio focus
+    // environment IBinder token
+    @GuardedBy("mFocusEnvironmentsLock")
+    private final ArrayMap<IBinder, MediaFocusControl> mFocusEnvironmentsMap = new ArrayMap<>();
+
+    // DeathRecipient for all owners of audio focus environments
+    private final IBinder.DeathRecipient mFocusEnvironmentDeathRecipient =
+            new IBinder.DeathRecipient() {
+                @Override
+                public void binderDied(IBinder who) {
+                    destroyAudioFocusEnvironmentInternal(who);
+                }
+
+                @Override
+                public void binderDied() {
+                    // binderDied(IBinder) is preferred.
+                }
+            };
 
     // Pre-scale for Bluetooth Absolute Volume
     private float[] mPrescaleAbsoluteVolume = new float[] {
@@ -1746,21 +1783,9 @@ public class AudioService extends IAudioService.Stub
                         device -> onMuteAwaitConnectionTimeout(device),
                         stream -> isStreamMute(stream));
 
-        final ContentResolver cr = mContext.getContentResolver();
-        boolean multiAudioFocusEnabledDefault =
-                audioFocusDesktop()
-                        && mContext.getResources()
-                                .getBoolean(
-                                        com.android.internal.R.bool
-                                                .config_multi_audio_focus_enabled_default);
-        boolean isMultiFocus = Settings.System.getIntForUser(cr,
-                Settings.System.MULTI_AUDIO_FOCUS_ENABLED,
-                multiAudioFocusEnabledDefault ? 1 : 0, cr.getUserId()) != 0;
+        mPlaybackMonitor.registerPlaybackCallback(mPlaybackActivityMonitor, true);
 
-
-       mPlaybackMonitor.registerPlaybackCallback(mPlaybackActivityMonitor, true);
-
-        mMediaFocusControl = new MediaFocusControl( mPlaybackMonitor, isMultiFocus);
+        mMediaFocusControl = new MediaFocusControl(mPlaybackMonitor, isMultiFocus());
 
         readAndSetLowRamDevice();
 
@@ -1810,6 +1835,15 @@ public class AudioService extends IAudioService.Stub
                 mAppOps,
                 context.getPackageManager(),
                 mHardeningLogger);
+    }
+
+    private boolean isMultiFocus() {
+        ContentResolver cr = mContext.getContentResolver();
+        boolean multiAudioFocusEnabledDefault =
+                audioFocusDesktop() && mContext.getResources().getBoolean(
+                        com.android.internal.R.bool.config_multi_audio_focus_enabled_default);
+        return Settings.System.getIntForUser(cr, Settings.System.MULTI_AUDIO_FOCUS_ENABLED,
+                multiAudioFocusEnabledDefault ? 1 : 0, cr.getUserId()) != 0;
     }
 
     private void initVolumeStreamStates() {
@@ -3518,6 +3552,10 @@ public class AudioService extends IAudioService.Stub
         mMuteAffectedStreams = mSettings.getSystemIntForUser(cr,
                 System.MUTE_STREAMS_AFFECTED, AudioSystem.DEFAULT_MUTE_STREAMS_AFFECTED,
                 UserHandle.USER_CURRENT);
+        if (streamAssistantNotAliasedToMusic()) {
+            // When flag is rolled out add to AudioSyste.DEFAULT_MUTE_STREAMS_AFFECTED
+            mMuteAffectedStreams |= (1 << AudioSystem.STREAM_ASSISTANT);
+        }
         updateUserMutableStreams();
 
         updateMasterMono(cr);
@@ -4565,7 +4603,8 @@ public class AudioService extends IAudioService.Stub
                 final VolumeStreamState vss = getVssForStreamOrDefault(streamDrivesAbs);
                 final int oldDriveIndex = vss.getIndex(deviceType);
                 if (driveIndex > oldDriveIndex) {
-                    vss.setIndex(driveIndex, deviceType, "updateToAbsoluteVolumeDrivingStreams",
+                    vss.setIndex(driveIndex, deviceType,
+                            "updateToAbsoluteVolumeDrivingStreams(raiseAbs)",
                             hasModifyAudioSettings);
                     sendMsg(mAudioHandler,
                             MSG_SET_DEVICE_VOLUME,
@@ -4591,7 +4630,8 @@ public class AudioService extends IAudioService.Stub
                 final int oldAssistIndex = vss.getIndex(deviceType);
                 if (oldAssistIndex > assistIndex) {
                     vss.setIndex(assistIndex, deviceType,
-                            "updateToAbsoluteVolumeDrivingStreams", hasModifyAudioSettings);
+                            "updateToAbsoluteVolumeDrivingStreams(lowerAbs)",
+                            hasModifyAudioSettings);
                     sendMsg(mAudioHandler,
                             MSG_SET_DEVICE_VOLUME,
                             SENDMSG_QUEUE,
@@ -4601,12 +4641,60 @@ public class AudioService extends IAudioService.Stub
                             0);
                 }
             }
+            if (streamType == AudioSystem.STREAM_ASSISTANT
+                    && mMode.get() == MODE_ASSISTANT_CONVERSATION
+                    && streamType == streamDrivesAbs
+                    && streamTypeAlias == streamType
+                    && mModeSwitchedToAssistantConversation.getAndSet(false)) {
+                final VolumeStreamState vss = getVssForStreamOrDefault(
+                        AudioSystem.STREAM_ASSISTANT);
+                int cachedIdx = -1;
+                synchronized (mInModeAssistantVolumeLock) {
+                    if (mInModeAssistantVolume.indexOfKey(deviceType) >= 0) {
+                        cachedIdx = mInModeAssistantVolume.get(deviceType);
+                    }
+                }
+                if (cachedIdx >= 0) {
+                    vss.setIndex(cachedIdx, deviceType,
+                            "updateToAbsoluteVolumeDrivingStreams(cache)",
+                            hasModifyAudioSettings);
+                    sendMsg(mAudioHandler,
+                            MSG_SET_DEVICE_VOLUME,
+                            SENDMSG_QUEUE,
+                            deviceType,
+                            0,
+                            vss,
+                            0);
+                }
+            } else if (streamType == AudioSystem.STREAM_ASSISTANT
+                    && streamTypeAlias == streamType
+                    && mMode.get() != MODE_ASSISTANT_CONVERSATION
+                    && !mModeSwitchedToAssistantConversation.get()) {
+                // STREAM_ASSISTANT is set outside of conversation mode, reset the cached values
+                synchronized (mInModeAssistantVolumeLock) {
+                    mInModeAssistantVolume.delete(deviceType);
+                    if (AudioSystem.DEVICE_OUT_ALL_SCO_SET.contains(deviceType)
+                            || AudioSystem.DEVICE_OUT_ALL_A2DP_SET.contains(deviceType)) {
+                        for (Integer device : AudioSystem.DEVICE_OUT_ALL_SCO_SET) {
+                            mInModeAssistantVolume.delete(device);
+                        }
+                        for (Integer device : AudioSystem.DEVICE_OUT_ALL_A2DP_SET) {
+                            mInModeAssistantVolume.delete(device);
+                        }
+                    }
+                }
+            }
         }
     }
 
     private boolean handleAbsoluteVolume(int streamType, int streamTypeAlias,
             @NonNull AudioDeviceAttributes ada, int newIndex, boolean muted, int flags,
             boolean hasModifyAudioSettings) {
+        if (DEBUG_VOL) {
+            Slog.d(TAG,
+                    "handleAbsoluteVolume(): streamType=" + streamType + " alias=" + streamTypeAlias
+                            + " ada=" + ada + " newIndex=" + newIndex + " muted=" + muted);
+        }
         final int streamDrivesAbs = mCachedAbsVolDrivingStreams.getOrDefault(ada.getInternalType(),
                 AudioSystem.STREAM_DEFAULT);
         if (streamDrivesAbs != AudioSystem.STREAM_DEFAULT) {
@@ -4632,7 +4720,8 @@ public class AudioService extends IAudioService.Stub
             }
             if (info != null) {
                 if (streamTypeAlias == btContextualStreamAlias) {
-                    dispatchAbsoluteVolumeChanged(streamTypeAlias, info, newIndex, muted);
+                    dispatchAbsoluteVolumeChanged(streamType, info,
+                            rescaleIndex(newIndex, streamTypeAlias, streamType), muted);
                 }
                 registeredAsAbsoluteVolume = true;
                 volumeHandled = true;
@@ -5701,8 +5790,6 @@ public class AudioService extends IAudioService.Stub
                 + roForegroundAudioControl());
         pw.println("\tandroid.media.audio.scoManagedByAudio:"
                 + scoManagedByAudio());
-        pw.println("\tcom.android.media.audio.absVolumePrioritizesAbsDevice:"
-                + absVolumePrioritizesAbsDevice());
         pw.println("\tcom.android.media.audio.absVolumeStreamAlwaysMax:"
                 + absVolumeStreamAlwaysMax());
         pw.println("\tcom.android.media.audio.audioStreamBtScoCleanup:"
@@ -5730,7 +5817,10 @@ public class AudioService extends IAudioService.Stub
                 + multiZoneAudio());
         pw.println("\tcom.android.media.audio.Flags.stereoSpatializationBinauralTransaural:"
                 + stereoSpatializationBinauralTransaural());
-        pw.println();
+        pw.println("\tandroid.media.audio.Flags.bleHearingAidDevice:"
+                + bleHearingAidDevice());
+        pw.println("\tandroid.media.audio.Flags.blePeripheralDevices:"
+                + blePeripheralDevices());
     }
 
     private void dumpAudioMode(PrintWriter pw) {
@@ -5753,6 +5843,19 @@ public class AudioService extends IAudioService.Stub
             }
         }
         pw.println();
+    }
+
+    private void dumpAdditionalFocusEnvironments(PrintWriter pw) {
+        synchronized (mFocusEnvironmentsLock) {
+            if (mFocusEnvironmentsMap.isEmpty()) {
+                pw.println("\nNo additional audio focus environments.");
+            } else {
+                pw.println("\nAdditional audio focus environments:");
+                for (int i = 0; i < mFocusEnvironmentsMap.size(); i++) {
+                    mFocusEnvironmentsMap.valueAt(i).dump(pw);
+                }
+            }
+        }
     }
 
 
@@ -6033,6 +6136,12 @@ public class AudioService extends IAudioService.Stub
         if (mContext.checkCallingOrSelfPermission(MODIFY_PHONE_STATE)
                 != PackageManager.PERMISSION_GRANTED) {
             return;
+        }
+
+        if (mMode.get() == MODE_ASSISTANT_CONVERSATION && streamType == AudioSystem.STREAM_MUSIC
+                && sStreamVolumeAlias.get(AudioSystem.STREAM_ASSISTANT) == streamType) {
+            Slog.i(TAG, "Force assistant stream in assistant conversation mode");
+            streamType = AudioSystem.STREAM_ASSISTANT;
         }
 
         streamType = replaceBtScoStreamWithVoiceCall(streamType, "forceVolumeControlStream");
@@ -7038,7 +7147,8 @@ public class AudioService extends IAudioService.Stub
                 && mBtCommDeviceActive.get() == BT_COMM_DEVICE_ACTIVE_SCO;
         final boolean shouldRingBle =  ringerMode == AudioManager.RINGER_MODE_VIBRATE
                 && (mBtCommDeviceActive.get() == BT_COMM_DEVICE_ACTIVE_BLE_HEADSET
-                || mBtCommDeviceActive.get() == BT_COMM_DEVICE_ACTIVE_BLE_SPEAKER);
+                || mBtCommDeviceActive.get() == BT_COMM_DEVICE_ACTIVE_BLE_SPEAKER
+                || mBtCommDeviceActive.get() == BT_COMM_DEVICE_ACTIVE_BLE_HEARING_AID);
         // Ask audio policy engine to force use Bluetooth SCO/BLE channel if needed
         final String eventSource =
                 "updateStreamMuteFromRingerMode() from u/pid:" + Binder.getCallingUid()
@@ -7563,6 +7673,9 @@ public class AudioService extends IAudioService.Stub
                         requesterPackage, true /*hasModifyAudioSettings*/);
 
                 updateStreamVolumeAlias(true /*updateVolumes*/, requesterPackage);
+
+                mModeSwitchedToAssistantConversation.set(
+                        mode == AudioSystem.MODE_ASSISTANT_CONVERSATION);
 
                 // change of mode may require volume to be re-applied on some devices
                 onUpdateContextualVolumes();
@@ -8959,7 +9072,7 @@ public class AudioService extends IAudioService.Stub
             // selection if not the speaker.
             //  - HDMI-CEC system audio mode only output: give priority to available item in order.
             Optional<AudioDeviceAttributes> ada;
-            if (absVolumePrioritizesAbsDevice() && selectAbsoluteDevices) {
+            if (selectAbsoluteDevices) {
                 ada = deviceSet.stream().filter(
                         device -> isA2dpAbsoluteVolumeDevice(device.getInternalType())
                                 || AudioSystem.isBluetoothLeOutDevice(
@@ -9477,6 +9590,8 @@ public class AudioService extends IAudioService.Stub
             BluetoothProfile.A2DP_SINK,
             BluetoothProfile.LE_AUDIO,
             BluetoothProfile.LE_AUDIO_BROADCAST,
+            BluetoothProfile.LE_AUDIO_PERIPHERAL,
+            BluetoothProfile.HAP_CLIENT,
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface BtProfile {}
@@ -9498,7 +9613,8 @@ public class AudioService extends IAudioService.Stub
                 && profile != BluetoothProfile.LE_AUDIO
                 && profile != BluetoothProfile.LE_AUDIO_BROADCAST
                 && profile != BluetoothProfile.HEARING_AID
-                && !(mDeviceBroker.isScoManagedByAudio() && profile == BluetoothProfile.HEADSET)) {
+                && !(mDeviceBroker.isScoManagedByAudio() && profile == BluetoothProfile.HEADSET)
+                && !(blePeripheralDevices() && profile == BluetoothProfile.LE_AUDIO_PERIPHERAL)) {
             throw new IllegalArgumentException("Illegal BluetoothProfile profile for device "
                     + previousDevice + " -> " + newDevice + ". Got: " + profile);
         }
@@ -10626,7 +10742,9 @@ public class AudioService extends IAudioService.Stub
                                 equalScoLeaVcIndexRange() && (btCommActiveDevice
                                         == BT_COMM_DEVICE_ACTIVE_BLE_HEADSET
                                         || btCommActiveDevice
-                                        == BT_COMM_DEVICE_ACTIVE_BLE_SPEAKER))) {
+                                        == BT_COMM_DEVICE_ACTIVE_BLE_SPEAKER
+                                        || btCommActiveDevice
+                                        == BT_COMM_DEVICE_ACTIVE_BLE_HEARING_AID))) {
                             mIndexMin = MIN_STREAM_VOLUME[mStreamType] * 10;
                             indexMaxVolCurve = MAX_STREAM_VOLUME[AudioSystem.STREAM_BLUETOOTH_SCO];
                             mIndexStepFactor = 1.f;
@@ -11011,16 +11129,20 @@ public class AudioService extends IAudioService.Stub
                             mIndexMap.put(AudioSystem.DEVICE_OUT_BLE_HEADSET, index);
                         }
 
-                        // Mirror STREAM_ASSISTANT on A2DP and SCO
-                        if (mStreamType == AudioSystem.STREAM_ASSISTANT) {
+                        if (mStreamType == AudioSystem.STREAM_ASSISTANT && sStreamVolumeAlias.get(
+                                mStreamType) == mStreamType) {
+                            updateAssistantStreamDrivingVolume(device, index);
+                            // Mirror STREAM_ASSISTANT on A2DP and SCO
                             for (int i = 0; i < mIndexMap.size(); i++) {
                                 int otherDevice = mIndexMap.keyAt(i);
-                                if ((AudioSystem.DEVICE_OUT_ALL_SCO_SET.contains(otherDevice)
-                                        && AudioSystem.DEVICE_OUT_ALL_A2DP_SET.contains(device))
-                                        || (AudioSystem.DEVICE_OUT_ALL_A2DP_SET.contains(
-                                        otherDevice) && AudioSystem.DEVICE_OUT_ALL_SCO_SET.contains(
-                                        device))) {
+                                if (otherDevice != device && (
+                                        AudioSystem.DEVICE_OUT_ALL_SCO_SET.contains(otherDevice)
+                                                || AudioSystem.DEVICE_OUT_ALL_A2DP_SET.contains(
+                                                otherDevice))
+                                        && (AudioSystem.DEVICE_OUT_ALL_SCO_SET.contains(device)
+                                        || AudioSystem.DEVICE_OUT_ALL_A2DP_SET.contains(device))) {
                                     mIndexMap.put(otherDevice, index);
+                                    updateAssistantStreamDrivingVolume(otherDevice, index);
                                 }
                             }
                         }
@@ -11094,6 +11216,16 @@ public class AudioService extends IAudioService.Stub
                         }
                     }
                     return changed;
+                }
+            }
+        }
+
+        private void updateAssistantStreamDrivingVolume(int device, int index) {
+            synchronized (mInModeAssistantVolumeLock) {
+                if (AudioSystem.isBluetoothOutDevice(device)) {
+                    if (mMode.get() == AudioSystem.MODE_ASSISTANT_CONVERSATION) {
+                        mInModeAssistantVolume.put(device, index);
+                    }
                 }
             }
         }
@@ -11425,6 +11557,21 @@ public class AudioService extends IAudioService.Stub
             pw.println();
             pw.print("   Volume Group: ");
             pw.println(mVolumeGroupState != null ? mVolumeGroupState.name() : "n/a");
+            if (mStreamType == AudioSystem.STREAM_ASSISTANT) {
+                pw.print("   Cached [device, index] when driving absolute volume: ");
+                synchronized (mInModeAssistantVolumeLock) {
+                    for (int i = 0; i < mInModeAssistantVolume.size(); ++i) {
+                        if (i != 0) {
+                            pw.print(", ");
+                        }
+                        pw.print(Integer.toHexString(mInModeAssistantVolume.keyAt(i)));
+                        pw.print(": ");
+                        final int index = (mInModeAssistantVolume.valueAt(i) + 5) / 10;
+                        pw.print(index);
+                    }
+                }
+            }
+            pw.println();
         }
     }
 
@@ -12122,6 +12269,18 @@ public class AudioService extends IAudioService.Stub
         }
     }
 
+    @Override
+    @android.annotation.EnforcePermission(android.Manifest.permission.MODIFY_PHONE_STATE)
+    public android.media.audio.IAudioModeSession createAudioModeSession(
+            android.media.audio.AudioModeSessionRequest request,
+            android.media.audio.IAudioModeSessionCallback callback) {
+        super.createAudioModeSession_enforcePermission();
+        Objects.requireNonNull(request);
+        Objects.requireNonNull(callback);
+
+        return new AudioModeSession(this, request, callback);
+    }
+
     /** only public for mocking/spying, do not call outside of AudioService */
     @VisibleForTesting
     public void checkMusicActive(int deviceType, String caller) {
@@ -12542,7 +12701,8 @@ public class AudioService extends IAudioService.Stub
 
     public int requestAudioFocus(AudioAttributes aa, int focusReqType, IBinder cb,
             IAudioFocusDispatcher fd, String clientId, String callingPackageName,
-            String attributionTag, int flags, IAudioPolicyCallback pcb, int sdk) {
+            String attributionTag, int flags, IAudioPolicyCallback pcb, int sdk,
+            @Nullable IBinder focusEnvToken) {
         if ((flags & AudioManager.AUDIOFOCUS_FLAG_TEST) != 0) {
             throw new IllegalArgumentException("Invalid test flag");
         }
@@ -12629,8 +12789,8 @@ public class AudioService extends IAudioService.Stub
         }
 
         mmi.record();
-        return mMediaFocusControl.requestAudioFocus(uid, aa, focusReqType, cb, fd,
-                clientId, callingPackageName, flags, sdk,
+        return getMediaFocusControlForEnvironment(focusEnvToken).requestAudioFocus(uid, aa,
+                focusReqType, cb, fd, clientId, callingPackageName, flags, sdk,
                 forceFocusDuckingForAccessibility(aa, focusReqType, uid), -1 /*testUid, ignored*/,
                 permissionOverridesCheck);
     }
@@ -12638,7 +12798,7 @@ public class AudioService extends IAudioService.Stub
     /** see {@link AudioManager#requestAudioFocusForTest(AudioFocusRequest, String, int, int)} */
     public int requestAudioFocusForTest(AudioAttributes aa, int focusReqType, IBinder cb,
             IAudioFocusDispatcher fd, String clientId, String callingPackageName,
-            int flags, int fakeUid, int sdk) {
+            int flags, int fakeUid, int sdk, @Nullable IBinder focusEnvToken) {
         if (!enforceQueryAudioStateForTest("focus request")) {
             return AudioManager.AUDIOFOCUS_REQUEST_FAILED;
         }
@@ -12647,14 +12807,14 @@ public class AudioService extends IAudioService.Stub
             Log.e(TAG, reason);
             return AudioManager.AUDIOFOCUS_REQUEST_FAILED;
         }
-        return mMediaFocusControl.requestAudioFocus(Binder.getCallingUid(),
-                aa, focusReqType, cb, fd,
-                clientId, callingPackageName, flags,
-                sdk, false /*forceDuck*/, fakeUid, true /*permissionOverridesCheck*/);
+        return getMediaFocusControlForEnvironment(focusEnvToken)
+                .requestAudioFocus(Binder.getCallingUid(), aa, focusReqType, cb, fd, clientId,
+                        callingPackageName, flags, sdk, false /*forceDuck*/, fakeUid,
+                        true /*permissionOverridesCheck*/);
     }
 
     public int abandonAudioFocus(IAudioFocusDispatcher fd, String clientId, AudioAttributes aa,
-            String callingPackageName) {
+            String callingPackageName, @Nullable IBinder focusEnvToken) {
         MediaMetrics.Item mmi = new MediaMetrics.Item(mMetricsId + "focus")
                 .set(MediaMetrics.Property.CALLING_PACKAGE, callingPackageName)
                 .set(MediaMetrics.Property.CLIENT_NAME, clientId)
@@ -12700,7 +12860,40 @@ public class AudioService extends IAudioService.Stub
                 }
             }
         }
-        return mMediaFocusControl.abandonAudioFocus(fd, clientId, aa, callingPackageName);
+
+        return getMediaFocusControlForEnvironment(focusEnvToken)
+                .abandonAudioFocus(fd, clientId, aa, callingPackageName);
+    }
+
+    /**
+     * Only used for internal testing, not exposed to clients.
+     * Gets the MediaFocusControl for the passed token from the existing environments map if it
+     * exists.
+     * @param focusEnvToken the token for the focus environment
+     * @return the MediaFocusControl for the focus token, null otherwise
+     */
+    @VisibleForTesting(visibility = PACKAGE)
+    public @Nullable MediaFocusControl getMediaFocusControlForEnvironmentFromMap(
+            @NonNull IBinder focusEnvToken) {
+        synchronized (mFocusEnvironmentsLock) {
+            return mFocusEnvironmentsMap.get(focusEnvToken);
+        }
+    }
+
+    private @NonNull MediaFocusControl getMediaFocusControlForEnvironment(
+            @Nullable IBinder focusEnvToken) {
+        if (focusEnvToken == null) {
+            return mMediaFocusControl;
+        }
+
+        MediaFocusControl mediaFocusControl =
+                getMediaFocusControlForEnvironmentFromMap(focusEnvToken);
+        if (mediaFocusControl == null) {
+            // focus requests on non-existent environments fallback to the default one
+            return mMediaFocusControl;
+        }
+
+        return mediaFocusControl;
     }
 
     /** synchronization between setMode(NORMAL) and abandonAudioFocus() from Telecom */
@@ -12731,11 +12924,93 @@ public class AudioService extends IAudioService.Stub
 
     /** see {@link AudioManager#abandonAudioFocusForTest(AudioFocusRequest, String)} */
     public int abandonAudioFocusForTest(IAudioFocusDispatcher fd, String clientId,
-            AudioAttributes aa, String callingPackageName) {
+            AudioAttributes aa, String callingPackageName, @Nullable IBinder focusEnvToken) {
         if (!enforceQueryAudioStateForTest("focus abandon")) {
             return AudioManager.AUDIOFOCUS_REQUEST_FAILED;
         }
-        return mMediaFocusControl.abandonAudioFocus(fd, clientId, aa, callingPackageName);
+        return getMediaFocusControlForEnvironment(focusEnvToken)
+                .abandonAudioFocus(fd, clientId, aa, callingPackageName);
+    }
+
+    /**
+     * Creates a new, isolated audio focus environment for the passed IBinder token that will
+     * identify it.
+     * <p>
+     * This method requires either the MODIFY_AUDIO_ROUTING or MODIFY_AUDIO_SETTINGS_PRIVILEGED
+     * permission.
+     * The caller is responsible for the lifecycle of this environment and should call
+     * destroyFocusEnvironment when it's no longer needed.
+     *
+     * @param focusEnvToken the non-null IBinder token to identify the new audio focus environment.
+     *                     It is also used to clean up the focus environment when the client dies.
+     * @return true if the separate audio focus environment was created successfully, false if it
+     * already exists.
+     */
+    @EnforcePermission(anyOf = { MODIFY_AUDIO_ROUTING, MODIFY_AUDIO_SETTINGS_PRIVILEGED })
+    public boolean createFocusEnvironment(@NonNull IBinder focusEnvToken) {
+        super.createFocusEnvironment_enforcePermission();
+        Objects.requireNonNull(focusEnvToken, "Focus Environment token must not be null");
+
+        synchronized (mFocusEnvironmentsLock) {
+            if (mFocusEnvironmentsMap.containsKey(focusEnvToken)) {
+                Log.w(TAG, "Audio focus environment already exists for token: " + focusEnvToken);
+                return false;
+            }
+            MediaFocusControl mfc = new MediaFocusControl(mPlaybackMonitor, isMultiFocus());
+            mFocusEnvironmentsMap.put(focusEnvToken, mfc);
+            try {
+                focusEnvToken.linkToDeath(mFocusEnvironmentDeathRecipient, 0);
+            } catch (RemoteException e) {
+                // The process is already gone, so clean up immediately.
+                mFocusEnvironmentsMap.remove(focusEnvToken);
+                return false;
+            }
+        }
+
+        if (DEBUG_AP) {
+            Log.d(TAG, "createFocusEnvironment for focusEnvToken: " + focusEnvToken + " success.");
+        }
+        return true;
+    }
+
+    /**
+     * Destroys an audio focus environment, abandoning all active focus requests within it
+     * <p>
+     * This method requires either the MODIFY_AUDIO_ROUTING or MODIFY_AUDIO_SETTINGS_PRIVILEGED
+     * permission.
+     *
+     * @param focusEnvToken the IBinder token to identify the audio focus environment to be
+     *                     destroyed.
+     * @return true if the audio focus environment was successfully destroyed, false otherwise.
+     */
+    @EnforcePermission(anyOf = { MODIFY_AUDIO_ROUTING, MODIFY_AUDIO_SETTINGS_PRIVILEGED })
+    public boolean destroyFocusEnvironment(@NonNull IBinder focusEnvToken) {
+        super.destroyFocusEnvironment_enforcePermission();
+        Objects.requireNonNull(focusEnvToken, "Focus Environment token must not be null");
+        return destroyAudioFocusEnvironmentInternal(focusEnvToken);
+    }
+
+    /** Internal helper to prevent deadlock and handle cleanup logic. */
+    private boolean destroyAudioFocusEnvironmentInternal(@NonNull IBinder focusEnvToken) {
+        if (DEBUG_AP) {
+            Log.d(TAG, "destroyFocusEnvironment with token: " + focusEnvToken);
+        }
+
+        focusEnvToken.unlinkToDeath(mFocusEnvironmentDeathRecipient, 0);
+
+        MediaFocusControl mfc;
+        synchronized (mFocusEnvironmentsLock) {
+            mfc = mFocusEnvironmentsMap.remove(focusEnvToken);
+        }
+
+        if (mfc != null) {
+            // Discard the entire focus stack and release associated resources.
+            mfc.maybeDiscardAudioFocusOwner();
+            return true;
+        }
+
+        Log.w(TAG, "Focus environment with token: " + focusEnvToken + " not found to destroy!");
+        return false;
     }
 
     /** see {@link AudioManager#enterFocusIsolation(int)} */
@@ -12774,8 +13049,13 @@ public class AudioService extends IAudioService.Stub
         mMediaFocusControl.unregisterAudioFocusClient(clientId);
     }
 
-    public int getCurrentAudioFocus() {
-        return mMediaFocusControl.getCurrentAudioFocus();
+    /**
+     * Gets the AudioFocus on the specified audio focus environment.
+     * @param focusEnvToken the audio focus environment token
+     * @return the current AudioFocus
+     */
+    public int getCurrentAudioFocus(@Nullable IBinder focusEnvToken) {
+        return getMediaFocusControlForEnvironment(focusEnvToken).getCurrentAudioFocus();
     }
 
     public int getFocusRampTimeMs(int focusGain, AudioAttributes attr) {
@@ -14149,8 +14429,11 @@ public class AudioService extends IAudioService.Stub
         pw.println("\n# Stream activity");
         mPlaybackMonitor.dump(pw);
         mRecordMonitor.dump(pw);
-        mHardeningLogger.dump(pw); pw.println();
+        pw.println("  mHardeningOverride=" + mHardeningOverride.get());
+        mHardeningLogger.dump(pw);
+        pw.println();
         mMediaFocusControl.dump(pw);
+        dumpAdditionalFocusEnvironments(pw);
 
         pw.println("\n# Routing");
         pw.println("## AudioDeviceBroker");
@@ -14160,7 +14443,6 @@ public class AudioService extends IAudioService.Stub
         mModeLogger.dump(pw); pw.println();
         sDeviceLogger.dump(pw); pw.println();
         sForceUseLogger.dump(pw); pw.println();
-
 
         pw.println("\n# Volume state");
         dumpStreamStates(pw);
@@ -15327,7 +15609,23 @@ public class AudioService extends IAudioService.Stub
     public boolean hasAudioFocus(String packageName) {
         super.hasAudioFocus_enforcePermission();
 
-        return mMediaFocusControl.hasAudioFocus(packageName);
+        return mMediaFocusControl.hasAudioFocus(packageName)
+                || hasFocusOnAnyEnvironment(packageName);
+    }
+
+    /** Checks for audio focus on any focus environment */
+    private boolean hasFocusOnAnyEnvironment(String packageName) {
+        synchronized (mFocusEnvironmentsLock) {
+            if (mFocusEnvironmentsMap.isEmpty()) {
+                return false;
+            }
+            for (int i = 0; i < mFocusEnvironmentsMap.size(); i++) {
+                if (mFocusEnvironmentsMap.valueAt(i).hasAudioFocus(packageName)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -16411,14 +16709,13 @@ public class AudioService extends IAudioService.Stub
     }
 
     /**
-     * @see AudioManager#setEnableHardening(boolean)
+     * @see AudioManager#setHardeningOverride(int)
      */
     @android.annotation.EnforcePermission(MODIFY_AUDIO_SETTINGS_PRIVILEGED)
-    public void setEnableHardening(boolean shouldHarden) {
-        super.setEnableHardening_enforcePermission();
-        int hardeningOverride = shouldHarden ? HardeningOverride.ENABLE : HardeningOverride.DISABLE;
-        mHardeningOverride.set(hardeningOverride);
-        mAudioPolicy.setHardeningOverride((byte) hardeningOverride);
+    public void setHardeningOverride(int hardeningMode) {
+        super.setHardeningOverride_enforcePermission();
+        mHardeningOverride.set(hardeningMode);
+        mAudioPolicy.setHardeningOverride((byte) hardeningMode);
     }
 
     //======================
@@ -16866,11 +17163,19 @@ public class AudioService extends IAudioService.Stub
      * Returns the input device which uses absolute volume behavior, including its variants,
      * or {@code null} if there is no mapping for the AudioDeviceAttributes.
      *
-     * @param device the simplified attributes continaing onlye address and type
+     * @param device the simplified attributes containing only address and type
      */
     @Nullable
     private AbsoluteVolumeDeviceInfo getAbsoluteVolumeDeviceInfo(AudioDeviceAttributes device) {
-        final AudioDeviceAttributes ada = device.createFromTypeAndAddress();
+        AudioDeviceAttributes ada;
+        // HeadsetService registers all SCO devices as AudioSystem.DEVICE_OUT_BLUETOOTH_SCO
+        // makes sure to use this internal type for matching with the absolute volume device map
+        if (AudioSystem.isBluetoothScoOutDevice(device.getInternalType())) {
+            ada = new AudioDeviceAttributes(AudioSystem.DEVICE_OUT_BLUETOOTH_SCO,
+                    device.getAddress());
+        } else {
+            ada = device.createFromTypeAndAddress();
+        }
         synchronized (mAbsoluteVolumeDeviceInfoMapLock) {
             return mAbsoluteVolumeDeviceInfoMap.get(ada);
         }
@@ -16896,7 +17201,7 @@ public class AudioService extends IAudioService.Stub
                     || isA2dpAbsoluteVolumeDevice(deviceType)
                     || AudioSystem.isBluetoothLeOutDevice(deviceType)
                     || deviceType == AudioSystem.DEVICE_OUT_HEARING_AID
-                    || deviceType == AudioSystem.DEVICE_OUT_BLUETOOTH_SCO;
+                    || AudioSystem.isBluetoothScoOutDevice(deviceType);
         }
     }
 
@@ -16917,7 +17222,7 @@ public class AudioService extends IAudioService.Stub
                     || isA2dpAbsoluteVolumeDevice(ada.getInternalType())
                     || AudioSystem.isBluetoothLeOutDevice(ada.getInternalType())
                     || ada.getInternalType() == AudioSystem.DEVICE_OUT_HEARING_AID
-                    || ada.getInternalType() == AudioSystem.DEVICE_OUT_BLUETOOTH_SCO;
+                    || AudioSystem.isBluetoothScoOutDevice(ada.getInternalType());
         }
     }
 

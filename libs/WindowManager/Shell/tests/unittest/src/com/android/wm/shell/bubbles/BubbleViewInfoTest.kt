@@ -30,9 +30,11 @@ import androidx.test.filters.SmallTest
 import com.android.internal.R
 import com.android.internal.statusbar.IStatusBarService
 import com.android.launcher3.icons.BubbleIconFactory
+import com.android.users.UserType
 import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.TestShellExecutor
+import com.android.wm.shell.bubbles.appinfo.BubbleAppInfoProvider
 import com.android.wm.shell.bubbles.appinfo.PackageManagerBubbleAppInfoProvider
 import com.android.wm.shell.bubbles.bar.BubbleBarLayerView
 import com.android.wm.shell.bubbles.logging.BubbleLogger
@@ -48,7 +50,7 @@ import com.android.wm.shell.common.HomeIntentProvider
 import com.android.wm.shell.common.ShellExecutor
 import com.android.wm.shell.common.SyncTransactionQueue
 import com.android.wm.shell.common.TaskStackListenerImpl
-import com.android.wm.shell.shared.bubbles.UserType
+import com.android.wm.shell.shared.bubbles.FakeBubbleFeatureConfig
 import com.android.wm.shell.sysui.ShellCommandHandler
 import com.android.wm.shell.sysui.ShellController
 import com.android.wm.shell.sysui.ShellInit
@@ -82,8 +84,9 @@ class BubbleViewInfoTest : ShellTestCase() {
     private lateinit var bubbleStackView: BubbleStackView
     private lateinit var bubbleBarLayerView: BubbleBarLayerView
     private lateinit var bubblePositioner: BubblePositioner
-    private lateinit var bubbleAppInfoProvider: PackageManagerBubbleAppInfoProvider
+    private lateinit var bubbleAppInfoProvider: BubbleAppInfoProvider
     private lateinit var userResolver: BubbleUserResolver
+    private val featureConfig: FakeBubbleFeatureConfig = FakeBubbleFeatureConfig()
 
     private val bubbleTaskViewFactory = BubbleTaskViewFactory {
         BubbleTaskView(mock<TaskView>(), mock<Executor>(), bubbleController)
@@ -119,17 +122,18 @@ class BubbleViewInfoTest : ShellTestCase() {
             )
         bubblePositioner = BubblePositioner(context, windowManager)
         val bubbleLogger = mock<BubbleLogger>()
+        bubbleAppInfoProvider = PackageManagerBubbleAppInfoProvider()
         val bubbleData =
             BubbleData(
                 context,
                 bubbleLogger,
                 bubblePositioner,
                 BubbleEducationController(context),
+                bubbleAppInfoProvider,
                 mainExecutor,
                 bgExecutor,
             )
         val surfaceSynchronizer = { obj: Runnable -> obj.run() }
-        bubbleAppInfoProvider = PackageManagerBubbleAppInfoProvider()
         userResolver = BubbleUserResolver { userId -> BubbleUserInfo(userId, userType) }
 
         val bubbleSessionTracker = mock<BubbleSessionTracker>()
@@ -172,6 +176,7 @@ class BubbleViewInfoTest : ShellTestCase() {
                 bubbleSessionTracker,
                 mock<BubbleViewInfoTask.Factory>(),
                 mock<BubbleHelper>(),
+                featureConfig,
             )
 
         val bubbleStackViewManager = BubbleStackViewManager.fromBubbleController(bubbleController)
@@ -188,7 +193,14 @@ class BubbleViewInfoTest : ShellTestCase() {
                 bubbleSessionTracker,
             )
         bubbleBarLayerView =
-            BubbleBarLayerView(context, bubbleController, bubbleData, bubbleLogger, mainExecutor)
+            BubbleBarLayerView(
+                context,
+                bubbleController,
+                bubbleData,
+                featureConfig,
+                bubbleLogger,
+                mainExecutor,
+            )
     }
 
     @Test

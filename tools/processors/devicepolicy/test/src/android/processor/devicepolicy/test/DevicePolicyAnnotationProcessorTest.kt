@@ -24,12 +24,11 @@ import com.google.testing.compile.CompilationSubject.assertThat
 import com.google.testing.compile.Compiler
 import com.google.testing.compile.JavaFileObjects
 import java.io.IOException
+import javax.tools.JavaFileObject
 import javax.tools.StandardLocation.SOURCE_OUTPUT
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.fail
-
 import org.junit.Test
-import javax.tools.JavaFileObject
 
 class DevicePolicyAnnotationProcessorTest {
     private val mCompilerWithoutProcessor = Compiler.javac()
@@ -41,10 +40,10 @@ class DevicePolicyAnnotationProcessorTest {
         const val POLICY_IDENTIFIER_JAVA = "$RESOURCE_ROOT/TestPolicyIdentifier.java"
         const val POLICY_IDENTIFIER_LOCATION = "android/app/admin/PolicyIdentifier"
         const val POLICY_IDENTIFIER_TEXTPROTO = "$RESOURCE_ROOT/ExpectedPolicyIdentifier.textproto"
-        const val POLICY_METADATA_CODEGEN = "$RESOURCE_ROOT/ExpectedPolicies.java"
 
         // Can be used by tests that do not care about the allowedDpcTypes field.
-        const val ALLOWED_DPC_TYPES_SNIPPET = """
+        const val ALLOWED_DPC_TYPES_SNIPPET =
+            """
             allowedDpcTypes = @AllowedDpcTypes(
                     deviceOwner = DISALLOWED,
                     financedDeviceOwner = DISALLOWED,
@@ -55,34 +54,24 @@ class DevicePolicyAnnotationProcessorTest {
                     affiliatedFullUserProfileOwner = DISALLOWED)
         """
 
-        val METADATA_FILES_JAVA = setOf(
-            "PolicyMetadata",
-            "BooleanPolicyMetadata",
-            "IntegerPolicyMetadata",
-            "LongPolicyMetadata",
-            "EnumPolicyMetadata",
-            "StringPolicyMetadata",
-            "ListPolicyMetadata",
-        )
-            .map {
-                "android/app/admin/metadata/$it.java"
-            }
-            .toSet()
+        val METADATA_FILES_JAVA =
+            setOf(
+                    "PolicyMetadata",
+                    "BooleanPolicyMetadata",
+                    "IntegerPolicyMetadata",
+                    "LongPolicyMetadata",
+                    "EnumPolicyMetadata",
+                    "StringPolicyMetadata",
+                    "ListPolicyMetadata",
+                )
+                .map { "android/app/admin/metadata/$it.java" }
+                .toSet()
 
-        /**
-         * Comes from the actual IntDef.java in the source, located in a different folder.
-         */
+        /** Comes from the actual IntDef.java in the source, located in a different folder. */
         const val INT_DEF_JAVA = "android/annotation/IntDef.java"
 
-        /**
-         * Build path for the output.
-         */
+        /** Build path for the output. */
         const val POLICIES_TEXTPROTO_LOCATION = "android/processor/devicepolicy/policies.textproto"
-
-        /**
-         * Build path for the generated metadata.
-         */
-        const val POLICY_METADATA_CODEGEN_LOCATION = "android/app/admin/metadata/Policies.java"
 
         fun loadTextResource(path: String): String {
             try {
@@ -95,9 +84,10 @@ class DevicePolicyAnnotationProcessorTest {
             }
         }
 
-        fun buildPolicyIdentifier(policies: String): JavaFileObject = JavaFileObjects.forSourceLines(
-            "android.app.admin.PolicyIdentifier",
-            """
+        fun buildPolicyIdentifier(policies: String): JavaFileObject =
+            JavaFileObjects.forSourceLines(
+                "android.app.admin.PolicyIdentifier",
+                """
                 package android.app.admin;
 
                 import static android.processor.devicepolicy.AllowedDpcTypes.ALLOWED;
@@ -131,40 +121,41 @@ class DevicePolicyAnnotationProcessorTest {
 
                     $policies
                 }
-            """.trimIndent())
+            """
+                    .trimIndent(),
+            )
     }
 
     @Test
     fun test_policyIdentifierFake_generates() {
         val expectedOutput = loadTextResource(POLICY_IDENTIFIER_TEXTPROTO)
-        val expectedMetadata = loadTextResource(POLICY_METADATA_CODEGEN)
 
-        val metadataSources = METADATA_FILES_JAVA.map {
-            JavaFileObjects.forResource(it)
-        }.toTypedArray()
+        val metadataSources =
+            METADATA_FILES_JAVA.map { JavaFileObjects.forResource(it) }.toTypedArray()
 
         val compilation: Compilation =
             mCompiler.compile(
                 JavaFileObjects.forSourceString(
                     POLICY_IDENTIFIER_LOCATION,
-                    loadTextResource(POLICY_IDENTIFIER_JAVA)
+                    loadTextResource(POLICY_IDENTIFIER_JAVA),
                 ),
                 JavaFileObjects.forResource(INT_DEF_JAVA),
-                *metadataSources
+                *metadataSources,
             )
 
         assertThat(compilation).succeeded()
-        assertThat(compilation).generatedFile(SOURCE_OUTPUT,
-            POLICIES_TEXTPROTO_LOCATION).contentsAsUtf8String().isEqualTo(expectedOutput)
-        assertThat(compilation).generatedFile(SOURCE_OUTPUT,
-            POLICY_METADATA_CODEGEN_LOCATION).contentsAsUtf8String().isEqualTo(expectedMetadata)
+        assertThat(compilation)
+            .generatedFile(SOURCE_OUTPUT, POLICIES_TEXTPROTO_LOCATION)
+            .contentsAsUtf8String()
+            .isEqualTo(expectedOutput)
     }
 
     @Test
     fun test_other_class_failsToCompile() {
-        val otherClass = JavaFileObjects.forSourceLines(
-            "android.app.admin.OtherClass",
-            """
+        val otherClass =
+            JavaFileObjects.forSourceLines(
+                "android.app.admin.OtherClass",
+                """
                 package android.app.admin;
 
                 import static android.processor.devicepolicy.AllowedDpcTypes.ALLOWED;
@@ -190,23 +181,30 @@ class DevicePolicyAnnotationProcessorTest {
                     public static final PolicyIdentifier<Boolean> LOST_POLICY =
                         new PolicyIdentifier<>("LOST_POLICY");
                 }
-            """.trimIndent())
-        val policyIdentifier = JavaFileObjects.forSourceString(
-            POLICY_IDENTIFIER_LOCATION,
-            loadTextResource(POLICY_IDENTIFIER_JAVA)
-        )
+            """
+                    .trimIndent(),
+            )
+        val policyIdentifier =
+            JavaFileObjects.forSourceString(
+                POLICY_IDENTIFIER_LOCATION,
+                loadTextResource(POLICY_IDENTIFIER_JAVA),
+            )
 
         val compilation: Compilation = mCompiler.compile(otherClass, policyIdentifier)
 
         assertThat(mCompilerWithoutProcessor.compile(otherClass, policyIdentifier)).succeeded()
         assertThat(compilation).failed()
-        assertThat(compilation).hadErrorContaining("@PolicyDefinition can only be applied to fields in android.app.admin.PolicyIdentifier")
+        assertThat(compilation)
+            .hadErrorContaining(
+                "@PolicyDefinition can only be applied to fields in android.app.admin.PolicyIdentifier"
+            )
     }
 
     @Test
     fun test_invalidType_failsToCompile() {
-        val policyIdentifier = buildPolicyIdentifier(
-        """
+        val policyIdentifier =
+            buildPolicyIdentifier(
+                """
             /**
              * Type of metadata and identifier must match.
              */
@@ -219,20 +217,25 @@ class DevicePolicyAnnotationProcessorTest {
             )
             public static final PolicyIdentifier<Integer> INVALID_TYPE =
                 new PolicyIdentifier<>("INVALID_TYPE");
-            """.trimIndent()
-        )
+            """
+                    .trimIndent()
+            )
 
         val compilation: Compilation = mCompiler.compile(policyIdentifier)
 
         assertThat(mCompilerWithoutProcessor.compile(policyIdentifier)).succeeded()
         assertThat(compilation).failed()
-        assertThat(compilation).hadErrorContaining("booleanValue in @PolicyDefinition can only be applied to policies of type java.lang.Boolean")
+        assertThat(compilation)
+            .hadErrorContaining(
+                "booleanValue in @PolicyDefinition can only be applied to policies of type java.lang.Boolean"
+            )
     }
 
     @Test
     fun test_directPolicyDefinition_failsToCompile() {
-        val policyIdentifier = buildPolicyIdentifier(
-            """
+        val policyIdentifier =
+            buildPolicyIdentifier(
+                """
             /**
              * Don't use @PolicyDefinition
              */
@@ -243,20 +246,25 @@ class DevicePolicyAnnotationProcessorTest {
             )
             public static final PolicyIdentifier<Boolean> INVALID_ANNOTATION =
                 new PolicyIdentifier<>("INVALID_ANNOTATION");
-            """.trimIndent()
-        )
+            """
+                    .trimIndent()
+            )
 
         val compilation: Compilation = mCompiler.compile(policyIdentifier)
 
         assertThat(mCompilerWithoutProcessor.compile(policyIdentifier)).succeeded()
         assertThat(compilation).failed()
-        assertThat(compilation).hadErrorContaining("@PolicyDefinition can not be applied to any element, use a type-specific annotation such as @EnumPolicyDefinition instead")
+        assertThat(compilation)
+            .hadErrorContaining(
+                "@PolicyDefinition can not be applied to any element, use a type-specific annotation such as @EnumPolicyDefinition instead"
+            )
     }
 
     @Test
     fun test_missingDocumentation_failsToCompile() {
-        val policyIdentifier = buildPolicyIdentifier(
-            """
+        val policyIdentifier =
+            buildPolicyIdentifier(
+                """
             @BooleanPolicyDefinition(
                     base = @PolicyDefinition(
                             allowedScopes = { POLICY_SCOPE_DEVICE },
@@ -266,8 +274,9 @@ class DevicePolicyAnnotationProcessorTest {
             )
             public static final PolicyIdentifier<Boolean> MISSING_DOCS =
                 new PolicyIdentifier<>("MISSING_DOCS");
-            """.trimIndent()
-        )
+            """
+                    .trimIndent()
+            )
 
         val compilation: Compilation = mCompiler.compile(policyIdentifier)
 
@@ -278,8 +287,9 @@ class DevicePolicyAnnotationProcessorTest {
 
     @Test
     fun test_emptyScope_failsToCompile() {
-        val policyIdentifier = buildPolicyIdentifier(
-            """
+        val policyIdentifier =
+            buildPolicyIdentifier(
+                """
             /**
              * Empty allowedScopes should fail.
              */
@@ -292,8 +302,9 @@ class DevicePolicyAnnotationProcessorTest {
             )
             public static final PolicyIdentifier<Boolean> EMPTY_SCOPE_POLICY =
                 new PolicyIdentifier<>("EMPTY_SCOPE");
-            """.trimIndent()
-        )
+            """
+                    .trimIndent()
+            )
 
         val compilation: Compilation = mCompiler.compile(policyIdentifier)
 
@@ -304,8 +315,9 @@ class DevicePolicyAnnotationProcessorTest {
 
     @Test
     fun test_invalidScopeValue_failsToCompile() {
-        val policyIdentifier = buildPolicyIdentifier(
-            """
+        val policyIdentifier =
+            buildPolicyIdentifier(
+                """
             /**
              * Invalid scope should fail.
              */
@@ -318,8 +330,9 @@ class DevicePolicyAnnotationProcessorTest {
             )
             public static final PolicyIdentifier<Boolean> EMPTY_SCOPE_POLICY =
                 new PolicyIdentifier<>("INVALID_SCOPE");
-            """.trimIndent()
-        )
+            """
+                    .trimIndent()
+            )
 
         val compilation: Compilation = mCompiler.compile(policyIdentifier)
 
@@ -330,8 +343,9 @@ class DevicePolicyAnnotationProcessorTest {
 
     @Test
     fun test_undefinedScope_failsToCompile() {
-        val policyIdentifier = buildPolicyIdentifier(
-            """
+        val policyIdentifier =
+            buildPolicyIdentifier(
+                """
             /**
              * Unspecified (0) scope should fail.
              */
@@ -344,8 +358,9 @@ class DevicePolicyAnnotationProcessorTest {
             )
             public static final PolicyIdentifier<Boolean> UNDEFINED_SCOPE =
                 new PolicyIdentifier<>("UNDEFINED_SCOPE");
-            """.trimIndent()
-        )
+            """
+                    .trimIndent()
+            )
 
         val compilation: Compilation = mCompiler.compile(policyIdentifier)
 
@@ -356,8 +371,9 @@ class DevicePolicyAnnotationProcessorTest {
 
     @Test
     fun test_invalidAffectedResource_failsToCompile() {
-        val policyIdentifier = buildPolicyIdentifier(
-            """
+        val policyIdentifier =
+            buildPolicyIdentifier(
+                """
             /**
              * Invalid resource should fail.
              */
@@ -370,8 +386,9 @@ class DevicePolicyAnnotationProcessorTest {
             )
             public static final PolicyIdentifier<Boolean> INVALID_AFFECTED_RESOURCE_POLICY =
                 new PolicyIdentifier<>("INVALID_AFFECTED_RESOURCE");
-            """.trimIndent()
-        )
+            """
+                    .trimIndent()
+            )
 
         val compilation: Compilation = mCompiler.compile(policyIdentifier)
 
@@ -382,8 +399,9 @@ class DevicePolicyAnnotationProcessorTest {
 
     @Test
     fun test_undefinedAffectedResource_failsToCompile() {
-        val policyIdentifier = buildPolicyIdentifier(
-            """
+        val policyIdentifier =
+            buildPolicyIdentifier(
+                """
             /**
              * Unspecified (0) resource should fail.
              */
@@ -396,8 +414,9 @@ class DevicePolicyAnnotationProcessorTest {
             )
             public static final PolicyIdentifier<Boolean> UNSPECIFIED_AFFECTED_RESOURCE_POLICY =
                 new PolicyIdentifier<>("UNSPECIFIED_AFFECTED_RESOURCE");
-            """.trimIndent()
-        )
+            """
+                    .trimIndent()
+            )
 
         val compilation: Compilation = mCompiler.compile(policyIdentifier)
 
@@ -408,8 +427,9 @@ class DevicePolicyAnnotationProcessorTest {
 
     @Test
     fun test_invalidCrossUserPermission_failsToCompile() {
-        val policyIdentifier = buildPolicyIdentifier(
-            """
+        val policyIdentifier =
+            buildPolicyIdentifier(
+                """
             /**
              * requiredCrossUserPermission only allows one of the 3 permissions.
              */
@@ -423,8 +443,9 @@ class DevicePolicyAnnotationProcessorTest {
             )
             public static final PolicyIdentifier<Boolean> INVALID_PERMISSION =
                 new PolicyIdentifier<>("INVALID_PERMISSION");
-            """.trimIndent()
-        )
+            """
+                    .trimIndent()
+            )
 
         val compilation: Compilation = mCompiler.compile(policyIdentifier)
 
@@ -435,8 +456,9 @@ class DevicePolicyAnnotationProcessorTest {
 
     @Test
     fun test_missingModifiers_failsToCompile() {
-        val policyIdentifier = buildPolicyIdentifier(
-            """
+        val policyIdentifier =
+            buildPolicyIdentifier(
+                """
             /**
              * field must be public, static and final.
              */
@@ -449,8 +471,9 @@ class DevicePolicyAnnotationProcessorTest {
             )
             private PolicyIdentifier<Boolean> MISSING_MODIFIERS =
                 new PolicyIdentifier<>("MISSING_MODIFIERS");
-            """.trimIndent()
-        )
+            """
+                    .trimIndent()
+            )
 
         val compilation: Compilation = mCompiler.compile(policyIdentifier)
 
@@ -463,8 +486,9 @@ class DevicePolicyAnnotationProcessorTest {
 
     @Test
     fun test_invalidInitializer_failsToCompile() {
-        val policyIdentifier = buildPolicyIdentifier(
-            """
+        val policyIdentifier =
+            buildPolicyIdentifier(
+                """
             private static final String INVALID_INITIALIZER_KEY = "INVALID_INITIALIZER";
             /**
              * Initializer must use a literal String.
@@ -478,20 +502,23 @@ class DevicePolicyAnnotationProcessorTest {
             )
             public static final PolicyIdentifier<Boolean> INVALID_INITIALIZER =
                 new PolicyIdentifier<>(INVALID_INITIALIZER_KEY);
-            """.trimIndent()
-        )
+            """
+                    .trimIndent()
+            )
 
         val compilation: Compilation = mCompiler.compile(policyIdentifier)
 
         assertThat(mCompilerWithoutProcessor.compile(policyIdentifier)).succeeded()
         assertThat(compilation).failed()
-        assertThat(compilation).hadErrorContaining("the argument to the constructor is not a literal")
+        assertThat(compilation)
+            .hadErrorContaining("the argument to the constructor is not a literal")
     }
 
     @Test
     fun test_wrongKey_failsToCompile() {
-        val policyIdentifier = buildPolicyIdentifier(
-            """
+        val policyIdentifier =
+            buildPolicyIdentifier(
+                """
             /**
              * Initializer and keys must match .
              */
@@ -504,13 +531,15 @@ class DevicePolicyAnnotationProcessorTest {
             )
             public static final PolicyIdentifier<Boolean> INVALID_KEY_POLICY =
                 new PolicyIdentifier<>("WRONG_KEY_POLICY");
-            """.trimIndent()
-        )
+            """
+                    .trimIndent()
+            )
 
         val compilation: Compilation = mCompiler.compile(policyIdentifier)
 
         assertThat(mCompilerWithoutProcessor.compile(policyIdentifier)).succeeded()
         assertThat(compilation).failed()
-        assertThat(compilation).hadErrorContaining("the argument to the constructor should be \"INVALID_KEY_POLICY\"")
+        assertThat(compilation)
+            .hadErrorContaining("the argument to the constructor should be \"INVALID_KEY_POLICY\"")
     }
 }

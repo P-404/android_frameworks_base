@@ -69,6 +69,7 @@ import com.android.wm.shell.desktopmode.WindowDecorCaptionRepository
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController
 import com.android.wm.shell.shared.annotations.ShellBackgroundThread
 import com.android.wm.shell.shared.annotations.ShellMainThread
+import com.android.wm.shell.shared.annotations.ShellMainThreadImmediate
 import com.android.wm.shell.shared.desktopmode.DesktopConfig
 import com.android.wm.shell.shared.desktopmode.DesktopState
 import com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_BOTTOM_OR_RIGHT
@@ -121,6 +122,7 @@ constructor(
     @ShellMainThread private val mainExecutor: ShellExecutor,
     @ShellMainThread private val mainDispatcher: MainCoroutineDispatcher,
     @ShellMainThread private val mainScope: CoroutineScope,
+    @ShellMainThreadImmediate private val mainImmediateScope: CoroutineScope,
     @ShellBackgroundThread private val bgExecutor: ShellExecutor,
     @ShellBackgroundThread private val bgScope: CoroutineScope,
     private val transitions: Transitions,
@@ -204,8 +206,8 @@ constructor(
     private val captionType
         get() = captionController?.captionType ?: CaptionController.CaptionType.NO_CAPTION
 
-    val maximizeMenuController: MaximizeMenuController?
-        get() = captionController?.maximizeMenuController
+    val layoutMenuController: LayoutMenuController?
+        get() = captionController?.layoutMenuController
 
     val handleMenuController: HandleMenuController?
         get() = captionController?.handleMenuController
@@ -225,9 +227,9 @@ constructor(
     var isDragging = false
         set(value) {
             field = value
-            // If we are dragging, close the maximize menu if it's open
+            // If we are dragging, close the layout menu if it's open
             if (value) {
-                maximizeMenuController?.closeMaximizeMenu()
+                layoutMenuController?.closeLayoutMenu()
             }
         }
 
@@ -501,7 +503,7 @@ constructor(
                 // through and dismiss the modal, even when the caption touchable region is not
                 // being limited.
                 inputFeatures = inputFeatures or WindowManager.LayoutParams.INPUT_FEATURE_SPY
-            } else if (DesktopModeFlags.ENABLE_CAPTION_COMPAT_INSET_FORCE_CONSUMPTION.isTrue) {
+            } else {
                 if (shouldExcludeCaptionFromAppBounds) {
                     shouldSetAppBounds = true
                 } else {
@@ -521,9 +523,7 @@ constructor(
             }
             inputFeatures =
                 inputFeatures or WindowManager.LayoutParams.INPUT_FEATURE_DISPLAY_TOPOLOGY_AWARE
-        } else if (
-            isAppHandle && DesktopExperienceFlags.ENABLE_REMOVE_STATUS_BAR_INPUT_LAYER.isTrue
-        ) {
+        } else if (isAppHandle) {
             // Add input feature spy flag if caption is an app handle so that input is not stolen
             // when motion event exits caption view.
             inputFeatures = inputFeatures or INPUT_FEATURE_SPY
@@ -878,7 +878,7 @@ constructor(
                     displayController = displayController,
                     taskResourceLoader = taskResourceLoader,
                     mainDispatcher = mainDispatcher,
-                    mainScope = mainScope,
+                    mainImmediateScope = mainImmediateScope,
                     parentSurface = taskSurface,
                     surfaceControlTransactionSupplier = surfaceControlTransactionSupplier,
                     taskInfo = taskInfo,
@@ -1106,6 +1106,7 @@ constructor(
                     onTouchListener = onTouchListener,
                     onGenericMotionEventListener = onGenericMotionListener,
                     windowDecorationActions,
+                    taskResourceLoader,
                     taskOrganizer,
                     bgScope,
                 )

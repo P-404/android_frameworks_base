@@ -375,6 +375,7 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
     private static final String ATTR_SPLASH_SCREEN_THEME = "splash-screen-theme";
     private static final String ATTR_MIN_ASPECT_RATIO = "min-aspect-ratio";
     private static final String ATTR_VIRTUAL_GAMEPAD_USER_OPTION = "virtual-gamepad-user-option";
+    private static final String ATTR_PERSONAL_CONTEXT_MODE = "personal-context-mode";
 
     private static final String ATTR_PACKAGE_NAME = "packageName";
     private static final String ATTR_BUILD_FINGERPRINT = "buildFingerprint";
@@ -1208,7 +1209,8 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
                                 PackageManager.USER_MIN_ASPECT_RATIO_UNSET,
                                 null /*archiveState*/,
                                 false /*appLockEnabled*/,
-                                PackageManager.VIRTUAL_GAMEPAD_USER_OPTION_UNSET
+                                PackageManager.VIRTUAL_GAMEPAD_USER_OPTION_UNSET,
+                                PackageManager.PERSONAL_CONTEXT_MODE_UNSET
                         );
                     }
                 }
@@ -1952,7 +1954,8 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
                                     PackageManager.USER_MIN_ASPECT_RATIO_UNSET,
                                     null /*archiveState*/,
                                     false /*appLockEnabled*/,
-                                    PackageManager.VIRTUAL_GAMEPAD_USER_OPTION_UNSET
+                                    PackageManager.VIRTUAL_GAMEPAD_USER_OPTION_UNSET,
+                                    PackageManager.PERSONAL_CONTEXT_MODE_UNSET
                             );
                         }
                         return;
@@ -2061,6 +2064,9 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
                         final int virtualGamepadUserOption = parser.getAttributeInt(null,
                                 ATTR_VIRTUAL_GAMEPAD_USER_OPTION,
                                 PackageManager.VIRTUAL_GAMEPAD_USER_OPTION_UNSET);
+                        final int personalContextMode = parser.getAttributeInt(null,
+                                ATTR_PERSONAL_CONTEXT_MODE,
+                                PackageManager.PERSONAL_CONTEXT_MODE_UNSET);
 
                         ArraySet<String> enabledComponents = null;
                         ArraySet<String> disabledComponents = null;
@@ -2144,7 +2150,7 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
                                 firstInstallTime != 0 ? firstInstallTime
                                         : origFirstInstallTimes.getOrDefault(name, 0L),
                                 minAspectRatio, archiveState, appLockEnabled,
-                                virtualGamepadUserOption);
+                                virtualGamepadUserOption, personalContextMode);
                         mDomainVerificationManager.setLegacyUserState(name, userId, verifState);
                     } else if (tagName.equals("preferred-activities")) {
                         readPreferredActivitiesLPw(parser, userId);
@@ -2579,6 +2585,11 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
                             serializer.attributeInt(null, ATTR_VIRTUAL_GAMEPAD_USER_OPTION,
                                     ustate.getVirtualGamepadUserOption());
                         }
+                        if (ustate.getPersonalContextMode()
+                                != PackageManager.PERSONAL_CONTEXT_MODE_UNSET) {
+                            serializer.attributeInt(null, ATTR_PERSONAL_CONTEXT_MODE,
+                                    ustate.getPersonalContextMode());
+                        }
                         if (ustate.isSuspended()) {
                             for (int i = 0; i < ustate.getSuspendParams().size(); i++) {
                                 final UserPackage suspendingPackage =
@@ -2923,13 +2934,7 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
         }
     }
 
-    /** only for test */
     void writeLPr(@NonNull Computer computer, boolean sync) {
-        final List<UserInfo> activeUsers = getActiveUsers(UserManagerService.getInstance());
-        writeLPr(computer, activeUsers, sync);
-    }
-
-    void writeLPr(@NonNull Computer computer, List<UserInfo> users, boolean sync) {
         //Debug.startMethodTracing("/data/system/packageprof", 8 * 1024 * 1024);
 
         final long startTime = SystemClock.uptimeMillis();
@@ -3031,7 +3036,7 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
                 atomicFile.finishWrite(str);
 
                 writeKernelMappingLPr();
-                writePackageListLPr(users);
+                writePackageListLPr();
                 writeAllUsersPackageRestrictionsLPr(sync);
                 writeAllRuntimePermissionsLPr();
                 com.android.internal.logging.EventLogTags.writeCommitSysConfigFile(
@@ -3148,11 +3153,11 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
         }
     }
 
-    void writePackageListLPr(List<UserInfo> users) {
-        writePackageListLPr(users, -1);
+    void writePackageListLPr() {
+        writePackageListLPr(-1);
     }
 
-    void writePackageListLPr(List<UserInfo> users, int creatingUserId) {
+    void writePackageListLPr(int creatingUserId) {
         String filename = mPackageListFilename.getAbsolutePath();
         String ctx = SELinux.fileSelabelLookup(filename);
         if (ctx == null) {
@@ -3164,14 +3169,15 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
             Slog.wtf(TAG, "Failed to set packages.list SELinux context");
         }
         try {
-            writePackageListLPrInternal(users, creatingUserId);
+            writePackageListLPrInternal(creatingUserId);
         } finally {
             SELinux.setFSCreateContext(null);
         }
     }
 
-    private void writePackageListLPrInternal(List<UserInfo> users, int creatingUserId) {
+    private void writePackageListLPrInternal(int creatingUserId) {
         // Only derive GIDs for active users (not dying)
+        final List<UserInfo> users = getActiveUsers(UserManagerService.getInstance());
         int[] userIds = new int[users.size()];
         for (int i = 0; i < userIds.length; i++) {
             userIds[i] = users.get(i).id;
@@ -4965,13 +4971,7 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
         t.traceEnd(); // createNewUser
     }
 
-    /** only for test */
     void removeUserLPw(int userId) {
-        final List<UserInfo> activeUsers = getActiveUsers(UserManagerService.getInstance());
-        removeUserLPw(activeUsers, userId);
-    }
-
-    void removeUserLPw(List<UserInfo> users, int userId) {
         Set<Entry<String, PackageSetting>> entries = mPackages.entrySet();
         for (Entry<String, PackageSetting> entry : entries) {
             entry.getValue().removeUser(userId);
@@ -4988,7 +4988,7 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
         mRuntimePermissionsPersistence.onUserRemoved(userId);
         mDomainVerificationManager.clearUser(userId);
 
-        writePackageListLPr(users);
+        writePackageListLPr();
 
         // Inform kernel that the user was removed, so that packages are marked uninstalled
         // for sdcardfs
@@ -5023,12 +5023,11 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
         }
     }
 
-    public VerifierDeviceIdentity getVerifierDeviceIdentityLPw(@NonNull Computer computer,
-            List<UserInfo> users) {
+    public VerifierDeviceIdentity getVerifierDeviceIdentityLPw(@NonNull Computer computer) {
         if (mVerifierDeviceIdentity == null) {
             mVerifierDeviceIdentity = VerifierDeviceIdentity.generate();
 
-            writeLPr(computer, users, /*sync=*/false);
+            writeLPr(computer, /*sync=*/false);
         }
 
         return mVerifierDeviceIdentity;

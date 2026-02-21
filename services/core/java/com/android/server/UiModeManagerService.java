@@ -69,6 +69,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.content.pm.UserInfo;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.database.ContentObserver;
@@ -90,6 +91,7 @@ import android.os.ShellCallback;
 import android.os.ShellCommand;
 import android.os.SystemProperties;
 import android.os.UserHandle;
+import android.os.UserManager;
 import android.provider.Settings;
 import android.provider.Settings.Secure;
 import android.service.dreams.DreamManagerInternal;
@@ -1547,37 +1549,18 @@ final class UiModeManagerService extends SystemService {
         }
     }
 
-    /** Legacy method, TODO(b/362682063) remove */
-    @GuardedBy("mLock")
-    @ForceInvertType
-    private int getForceInvertStateLocked() {
-        if (mForceInvertStates.indexOfKey(mCurrentUser) < 0 && mSystemReady) {
-            updateForceInvertStateLocked();
-        }
-        return mForceInvertStates.get(mCurrentUser, FORCE_INVERT_TYPE_OFF);
-    }
-
     /**
      * Return the force invert for the current user. If not cached, fetch it from the settings.
      */
     @GuardedBy("mLock")
     @ForceInvertType
     private int getForceInvertStateLocked(int userId) {
-        if (mForceInvertStates.indexOfKey(userId) < 0 && mSystemReady) {
+        int resolvedUserId = com.android.server.accessibility.Flags.fixEdtMultiuserManagement()
+                ? resolveUserId(userId) : userId;
+        if (mForceInvertStates.indexOfKey(resolvedUserId) < 0 && mSystemReady) {
             updateForceInvertStateLocked(userId);
         }
-        return mForceInvertStates.get(userId, FORCE_INVERT_TYPE_OFF);
-    }
-
-    /** Legacy method, TODO(b/362682063) remove */
-    @GuardedBy("mLock")
-    private boolean updateForceInvertStateLocked() {
-        int forceInvertState = getForceInvertStateInternal();
-        if (mForceInvertStates.get(mCurrentUser, Integer.MIN_VALUE) != forceInvertState) {
-            mForceInvertStates.put(mCurrentUser, forceInvertState);
-            return true;
-        }
-        return false;
+        return mForceInvertStates.get(resolvedUserId, FORCE_INVERT_TYPE_OFF);
     }
 
     /**
@@ -1586,30 +1569,30 @@ final class UiModeManagerService extends SystemService {
      */
     @GuardedBy("mLock")
     private boolean updateForceInvertStateLocked(int userId) {
-        int forceInvertState = getForceInvertStateInternal(userId);
-        if (mForceInvertStates.get(userId, Integer.MIN_VALUE) != forceInvertState) {
-            mForceInvertStates.put(userId, forceInvertState);
+        int resolvedUserId = com.android.server.accessibility.Flags.fixEdtMultiuserManagement()
+                ? resolveUserId(userId) : userId;
+        int forceInvertState = getForceInvertStateInternal(resolvedUserId);
+        if (mForceInvertStates.get(resolvedUserId, Integer.MIN_VALUE) != forceInvertState) {
+            mForceInvertStates.put(resolvedUserId, forceInvertState);
             return true;
         }
         return false;
     }
 
-    /** Legacy method, TODO(b/362682063) remove */
-    @VisibleForTesting
-    int getForceInvertStateInternal() {
-        if (!android.view.accessibility.Flags.forceInvertColor()) {
-            return FORCE_INVERT_TYPE_OFF;
+    private int resolveUserId(int userId) {
+        UserManager userManager = getContext().getSystemService(UserManager.class);
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            if (userManager != null && userManager.isManagedProfile(userId)) {
+                UserInfo parent = userManager.getProfileParent(userId);
+                if (parent != null) {
+                    userId = parent.id;
+                }
+            }
+        } finally {
+            Binder.restoreCallingIdentity(identity);
         }
-
-        if (!mComputedNightMode) {
-            return FORCE_INVERT_TYPE_OFF;
-        }
-
-        if (!isForceInvert()) {
-            return FORCE_INVERT_TYPE_OFF;
-        }
-
-        return FORCE_INVERT_TYPE_DARK;
+        return userId;
     }
 
     /**
@@ -1641,14 +1624,6 @@ final class UiModeManagerService extends SystemService {
         }
 
         return FORCE_INVERT_TYPE_DARK;
-    }
-
-    /** Legacy method, TODO(b/362682063) remove */
-    private boolean isForceInvert() {
-        return Settings.Secure.getIntForUser(
-                getContext().getContentResolver(),
-                Settings.Secure.ACCESSIBILITY_FORCE_INVERT_COLOR_ENABLED,
-                /* def= */ 0, mCurrentUser) == 1;
     }
 
     private boolean isForceInvert(int userId) {
@@ -1700,13 +1675,6 @@ final class UiModeManagerService extends SystemService {
         }
     }
 
-    /** Legacy method, TODO(b/362682063) remove */
-    @GuardedBy("mLock")
-    private float getContrastLocked() {
-        if (!mContrasts.contains(mCurrentUser)) updateContrastLocked();
-        return mContrasts.get(mCurrentUser);
-    }
-
     /**
      * Return the contrast for the current user. If not cached, fetch it from the settings.
      */
@@ -1714,18 +1682,6 @@ final class UiModeManagerService extends SystemService {
     private float getContrastLocked(int userId) {
         if (!mContrasts.contains(userId)) updateContrastLocked(userId);
         return mContrasts.get(userId);
-    }
-
-    /** Legacy method, TODO(b/362682063) remove */
-    @GuardedBy("mLock")
-    private boolean updateContrastLocked() {
-        float contrast = Settings.Secure.getFloatForUser(getContext().getContentResolver(),
-                CONTRAST_LEVEL, CONTRAST_DEFAULT_VALUE, mCurrentUser);
-        if (Math.abs(mContrasts.get(mCurrentUser, Float.MAX_VALUE) - contrast) >= 1e-10) {
-            mContrasts.put(mCurrentUser, contrast);
-            return true;
-        }
-        return false;
     }
 
     /**

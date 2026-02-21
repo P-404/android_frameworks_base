@@ -26,6 +26,7 @@ import com.android.systemui.keyguard.shared.model.CameraLaunchSourceModel
 import com.android.systemui.keyguard.shared.model.DismissAction
 import com.android.systemui.keyguard.shared.model.DozeTransitionModel
 import com.android.systemui.keyguard.shared.model.KeyguardDone
+import com.android.systemui.keyguard.shared.model.LockAfterScreenTimeoutTimerState
 import com.android.systemui.keyguard.shared.model.StatusBarState
 import dagger.Binds
 import dagger.Module
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 
 /** Fake implementation of [KeyguardRepository] */
 @SysUISingleton
@@ -132,6 +134,11 @@ class FakeKeyguardRepository @Inject constructor() : KeyguardRepository {
 
     override val onCameraLaunchDetected = MutableStateFlow(CameraLaunchSourceModel())
 
+    override val lockAfterScreenTimeoutState =
+        MutableStateFlow<LockAfterScreenTimeoutTimerState>(
+            LockAfterScreenTimeoutTimerState.INACTIVE
+        )
+
     private var _isSignOutButtonOnStatusBarEnabledInConfig: Boolean = false
     override val isSignOutButtonOnStatusBarEnabledInConfig: Boolean
         get() = _isSignOutButtonOnStatusBarEnabledInConfig
@@ -180,8 +187,8 @@ class FakeKeyguardRepository @Inject constructor() : KeyguardRepository {
         _dozeTimeTick.value = _dozeTimeTick.value + 1
     }
 
-    override fun setDismissAction(dismissAction: DismissAction) {
-        _dismissAction.value = dismissAction
+    override fun setDismissAction(dismissAction: DismissAction): DismissAction {
+        return _dismissAction.getAndUpdate { dismissAction }
     }
 
     override suspend fun setKeyguardDone(timing: KeyguardDone) {

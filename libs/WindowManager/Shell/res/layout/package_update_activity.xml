@@ -15,7 +15,6 @@
   ~ limitations under the License
   -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:androidprv="http://schemas.android.com/apk/prv/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -41,6 +40,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:indeterminate="true"
+            android:importantForAccessibility="no"
             app:wavelength="20dp"
             app:indicatorSize="120dp" />
     </FrameLayout>
@@ -50,8 +50,9 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="24dp"
-        android:textColor="@androidprv:color/materialColorOnSurface"
+        android:textColor="@color/materialColorOnSurface"
         android:textSize="16sp"
         android:lineSpacingExtra="8sp"
-        android:text="@string/package_update_text" />
+        android:text="@string/package_update_text"
+        android:accessibilityHeading="true" />
 </LinearLayout>

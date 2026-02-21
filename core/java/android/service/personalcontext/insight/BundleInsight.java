@@ -21,13 +21,12 @@ import static java.util.Objects.requireNonNull;
 import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.annotation.SystemApi;
 import android.os.Bundle;
-import android.service.personalcontext.ComponentIdProvider;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.Token;
 import android.service.personalcontext.hint.ContextHint;
 import android.service.personalcontext.hint.ContextHintWithSignature;
+import android.service.personalcontext.insight.interaction.AttributionDetails;
 
 /**
  * An insight that stores arbitrary data in a {@link Bundle}. Should only be used if there is no
@@ -59,8 +58,8 @@ public final class BundleInsight extends ContextInsight {
             @NonNull Bundle data,
             @NonNull String insightTypeName) {
         super(baseParams);
-        mDataBundle = data;
-        mInsightTypeName = insightTypeName;
+        mDataBundle = requireNonNull(data);
+        mInsightTypeName = requireNonNull(insightTypeName);
     }
 
     /** @hide */
@@ -133,13 +132,16 @@ public final class BundleInsight extends ContextInsight {
         }
 
         /**
-         * Adds an origin {@link ContextHint} to the resulting {@link BundleInsight}.
+         * Adds an origin {@link ContextHint} to the resulting {@link BundleInsight}. This hint
+         * will be used in determining how the insight should be delivered based on present
+         * {@link android.service.personalcontext.RenderToken}. It can also be potentially used
+         * to determine how the insight was formulated (attribution).
          *
          * @param hint the origin {@link ContextHint} to add
          */
         @NonNull
         public Builder addOriginHint(@NonNull ContextHintWithSignature hint) {
-            mBaseBuilder.addOriginHint(hint);
+            mBaseBuilder.addOriginHint(requireNonNull(hint));
             return this;
         }
 
@@ -150,23 +152,19 @@ public final class BundleInsight extends ContextInsight {
          */
         @NonNull
         public Builder addToken(@NonNull Token token) {
-            mBaseBuilder.addToken(token);
+            mBaseBuilder.addToken(requireNonNull(token));
             return this;
         }
 
         /**
-         * Sets the originating component in the resulting {@link ContextInsight}, allowing events
-         * to be routed back to the understander that created this {@link ContextInsight}.
+         * Sets the attribution details that can be shown to the user.
          *
-         * @param originatingComponent the component that is creating this insight
-         *
-         * @hide
+         * @param attributionDetails Details to show user when they ask for how this insight was
+         *                           generated.
          */
-        @SystemApi
         @NonNull
-        public Builder setOriginatingComponentId(
-                @Nullable ComponentIdProvider originatingComponent) {
-            mBaseBuilder.setOriginatingComponentId(originatingComponent);
+        Builder setAttributionDetails(@Nullable AttributionDetails attributionDetails) {
+            mBaseBuilder.setAttributionDetails(attributionDetails);
             return this;
         }
 
@@ -178,6 +176,7 @@ public final class BundleInsight extends ContextInsight {
          */
         @NonNull
         public Builder setDataBundle(@NonNull Bundle dataBundle) {
+            requireNonNull(dataBundle);
             mDataBundle.clear();
             mDataBundle.putAll(dataBundle);
             return this;

@@ -70,4 +70,7 @@
     <string name="finder_active" product="tablet" msgid="8045583079989970505">"तुम्ही हा टॅबलेट बंद असतानादेखील Find My Device वापरून तो शोधू शकता"</string>
     <string name="find_hub_active" product="default" msgid="8884083861904230143">"तुम्ही हा फोन बंद असतानादेखील Find Hub वापरून तो शोधू शकता"</string>
     <string name="find_hub_active" product="tablet" msgid="7422713080929515642">"तुम्ही हा टॅबलेट बंद असतानादेखील Find Hub वापरून तो शोधू शकता"</string>
+    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"तुमचा फोन चार्ज होत असताना घड्याळ, फोटो किंवा हवामान दाखवा"</string>
+    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"तुमचा टॅबलेट चार्ज होत असताना घड्याळ, फोटो किंवा हवामान दाखवा"</string>
+    <string name="dream_setup_description" product="device" msgid="3098487756905462324">"तुमचे डिव्हाइस चार्ज होत असताना घड्याळ, फोटो किंवा हवामान दाखवा"</string>
 </resources>

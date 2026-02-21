@@ -16,6 +16,7 @@
 
 package android.media;
 
+import static android.annotation.SystemApi.Client.MODULE_LIBRARIES;
 import static android.companion.virtual.VirtualDeviceParams.DEVICE_POLICY_CUSTOM;
 import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_AUDIO;
 import static android.content.Context.DEVICE_ID_DEFAULT;
@@ -29,6 +30,7 @@ import static android.media.audio.Flags.FLAG_FOCUS_FREEZE_TEST_API;
 import static android.media.audio.Flags.FLAG_REGISTER_VOLUME_CALLBACK_API_HARDENING;
 import static android.media.audio.Flags.FLAG_AMSCO_AVAILABLE_API;
 import static android.media.audio.Flags.FLAG_BT_DEVICE_CATEGORY_API;
+import static android.media.audio.Flags.FLAG_FUSED_TELECOM_ROUTE_API;
 import static android.media.audio.Flags.FLAG_STREAM_ASSISTANT_PUBLIC;
 import static android.media.audio.Flags.FLAG_SUPPORTED_DEVICE_TYPES_API;
 import static android.media.audio.Flags.FLAG_UNIFY_ABSOLUTE_VOLUME_MANAGEMENT;
@@ -60,6 +62,7 @@ import android.bluetooth.BluetoothCodecConfig;
 import android.bluetooth.BluetoothCodecType;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothLeAudioCodecConfig;
+import android.companion.virtual.VirtualDevice;
 import android.companion.virtual.VirtualDeviceManager;
 import android.compat.annotation.ChangeId;
 import android.compat.annotation.EnabledSince;
@@ -72,6 +75,9 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes.AttributeSystemUsage;
 import android.media.CallbackUtil.ListenerInfo;
+import android.media.audio.AudioModeSessionRequest;
+import android.media.audio.IAudioModeSession;
+import android.media.audio.IAudioModeSessionCallback;
 import android.media.audiopolicy.AudioPolicy;
 import android.media.audiopolicy.AudioPolicy.AudioPolicyFocusListener;
 import android.media.audiopolicy.AudioProductStrategy;
@@ -127,7 +133,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
 
 /**
  * AudioManager provides access to volume and ringer mode control.
@@ -3990,7 +3995,8 @@ public class AudioManager {
     public boolean isAudioFocusExclusive() {
         final IAudioService service = getService();
         try {
-            return service.getCurrentAudioFocus() == AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE;
+            return service.getCurrentAudioFocus(getDeviceFocusEnvironmentToken())
+                    == AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE;
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -5081,7 +5087,8 @@ public class AudioManager {
                         mAudioFocusDispatcher,
                         clientFakeId, "com.android.test.fakeclient",
                         afr.getFlags() | AudioManager.AUDIOFOCUS_FLAG_TEST,
-                        clientFakeUid, clientTargetSdk);
+                        clientFakeUid, clientTargetSdk,
+                        getDeviceFocusEnvironmentToken());
             } catch (RemoteException e) {
                 throw e.rethrowFromSystemServer();
             }
@@ -5094,6 +5101,51 @@ public class AudioManager {
         }
 
         return handleExternalAudioPolicyWaitIfNeeded(clientFakeId, focusReceiver, afr);
+    }
+
+    /**
+     * @hide
+     * Create a separate audio focus environment.
+     * @param focusEnvToken the IBinder token that can be used to identify the requested focus
+     *                     environment.
+     */
+    @RequiresPermission(anyOf = {
+            Manifest.permission.MODIFY_AUDIO_ROUTING,
+            Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED
+    })
+    public boolean createFocusEnvironment(@NonNull IBinder focusEnvToken) {
+        if (!android.companion.virtualdevice.flags.Flags.audioFocusEnvironments()) {
+            throw new UnsupportedOperationException("Audio Focus Environments flag is not enabled");
+        }
+        Objects.requireNonNull(focusEnvToken);
+        try {
+            return getService().createFocusEnvironment(focusEnvToken);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * @hide
+     * Destroy an audio focus environment identified by its IBinder token.
+     * @param focusEnvToken the IBinder token that can be used to identify the focus environment
+     *                     to be destroyed.
+     * @return true if the focus environment was destroyed, false otherwise
+     */
+    @RequiresPermission(anyOf = {
+            Manifest.permission.MODIFY_AUDIO_ROUTING,
+            Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED
+    })
+    public boolean destroyFocusEnvironment(@NonNull IBinder focusEnvToken) {
+        if (!android.companion.virtualdevice.flags.Flags.audioFocusEnvironments()) {
+            throw new UnsupportedOperationException("Audio Focus Environments flag is not enabled");
+        }
+        Objects.requireNonNull(focusEnvToken);
+        try {
+            return getService().destroyFocusEnvironment(focusEnvToken);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
     }
 
     /**
@@ -5113,7 +5165,8 @@ public class AudioManager {
         Objects.requireNonNull(clientFakeId);
         try {
             return getService().abandonAudioFocusForTest(mAudioFocusDispatcher,
-                    clientFakeId, afr.getAudioAttributes(), "com.android.test.fakeclient");
+                    clientFakeId, afr.getAudioAttributes(), "com.android.test.fakeclient",
+                    getDeviceFocusEnvironmentToken());
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -5382,13 +5435,24 @@ public class AudioManager {
                     "Illegal null audio policy when locking audio focus");
         }
 
-        if (hasCustomPolicyVirtualDeviceContext()) {
-            // If the focus request was made within context associated with VirtualDevice
-            // configured with custom device policy for audio, bypass audio service focus handling.
-            // The custom device policy for audio means that audio associated with this device
-            // is likely rerouted to VirtualAudioDevice and playback on the VirtualAudioDevice
-            // shouldn't affect non-virtual audio tracks (and vice versa).
-            return AUDIOFOCUS_REQUEST_GRANTED;
+        // keep legacy behavior until full adoption of the audio_focus_environments flag
+        if (!android.companion.virtualdevice.flags.Flags.audioFocusEnvironments()) {
+            if (hasCustomPolicyVirtualDeviceContext()) {
+                // If the focus request was made within context associated with VirtualDevice
+                // configured with custom device policy for audio, bypass audio service focus
+                // handling.
+                // The custom device policy for audio means that audio associated with this device
+                // is likely rerouted to VirtualAudioDevice and playback on the VirtualAudioDevice
+                // shouldn't affect non-virtual audio tracks (and vice versa).
+                return AUDIOFOCUS_REQUEST_GRANTED;
+            }
+        } else {
+            if (hasCustomPolicyVirtualDeviceContext() && getDeviceFocusEnvironmentToken() == null) {
+                // Also keep the behavior of automatically granting the audio focus on virtual
+                // devices with a custom audio policy that couldn't create a separate audio focus
+                // environment
+                return AUDIOFOCUS_REQUEST_GRANTED;
+            }
         }
 
         registerAudioFocusRequest(afr);
@@ -5416,7 +5480,7 @@ public class AudioManager {
                         getContext().getAttributionTag(),
                         afr.getFlags(),
                         ap != null ? ap.cb() : null,
-                        sdk);
+                        sdk, getDeviceFocusEnvironmentToken());
             } catch (RemoteException e) {
                 throw e.rethrowFromSystemServer();
             }
@@ -5547,7 +5611,9 @@ public class AudioManager {
                     getContext().getOpPackageName(),
                     getContext().getAttributionTag(),
                     AUDIOFOCUS_FLAG_LOCK,
-                    null /* policy token */, 0 /* sdk n/a here*/);
+                    null /* policy token */,
+                    0 /* sdk n/a here*/,
+                    getDeviceFocusEnvironmentToken());
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -5710,7 +5776,8 @@ public class AudioManager {
         final IAudioService service = getService();
         try {
             service.abandonAudioFocus(null, AudioSystem.IN_VOICE_COMM_FOCUS_ID,
-                    null /*AudioAttributes, legacy behavior*/, getContext().getOpPackageName());
+                    null /*AudioAttributes, legacy behavior*/, getContext().getOpPackageName(),
+                    getDeviceFocusEnvironmentToken());
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -5738,19 +5805,53 @@ public class AudioManager {
     @SuppressLint("RequiresPermission") // no permission enforcement, but only "undoes" what would
     // have been done by a matching requestAudioFocus
     public int abandonAudioFocus(OnAudioFocusChangeListener l, AudioAttributes aa) {
-        if (hasCustomPolicyVirtualDeviceContext()) {
-            // If this AudioManager instance is running within VirtualDevice context configured
-            // with custom device policy for audio, the audio focus handling is bypassed.
-            return AUDIOFOCUS_REQUEST_GRANTED;
+        if (!android.companion.virtualdevice.flags.Flags.audioFocusEnvironments()) {
+            if (hasCustomPolicyVirtualDeviceContext()) {
+                // If this AudioManager instance is running within VirtualDevice context configured
+                // with custom device policy for audio, the audio focus handling is bypassed.
+                return AUDIOFOCUS_REQUEST_GRANTED;
+            }
+        } else {
+            if (hasCustomPolicyVirtualDeviceContext() && getDeviceFocusEnvironmentToken() == null) {
+                // Also keep the behavior of automatically bypassing the audio focus on virtual
+                // devices with a custom audio policy that couldn't create a separate audio focus
+                // environment
+                return AUDIOFOCUS_REQUEST_GRANTED;
+            }
         }
+
         unregisterAudioFocusRequest(l);
         final IAudioService service = getService();
         try {
             return service.abandonAudioFocus(mAudioFocusDispatcher,
-                    getIdForAudioFocusListener(l), aa, getContext().getOpPackageName());
+                    getIdForAudioFocusListener(l), aa, getContext().getOpPackageName(),
+                    getDeviceFocusEnvironmentToken());
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
+    }
+
+    /**
+     * Returns the focus environment token associated with a virtual device. It is the token
+     * returned by AudioService#createFocusEnvironment() when creating the virtual device with
+     * separate audio focus environment.
+     */
+    @Nullable
+    private IBinder getDeviceFocusEnvironmentToken() {
+        if (!android.companion.virtualdevice.flags.Flags.audioFocusEnvironments()) {
+            return null;
+        }
+
+        if (mOriginalContextDeviceId == DEVICE_ID_DEFAULT) {
+            return null;
+        }
+
+        VirtualDeviceManager vdm = getVirtualDeviceManager();
+        if (vdm == null) {
+            return null;
+        }
+
+        return vdm.getAudioFocusEnvironment(mOriginalContextDeviceId);
     }
 
     //====================================================================
@@ -9633,6 +9734,92 @@ public class AudioManager {
     }
 
     /**
+     * Creates and initializes a new {@link AudioModeSession}.
+     *
+     * This session allows a client to manage global routing/volume control (as-if via {@link
+     * setMode}) and control routing preference overrides.
+     *
+     * The caller must provide a callback to receive updates on route availability and changes. The
+     * session is active upon successful creation.
+     *
+     * @param request The initial configuration for the session.
+     * @param executor The {@link Executor} on which the callback methods will be invoked.
+     * @param callback The {@link AudioModeSession.Callback} to receive session events.
+     * @return A new {@link AudioModeSession} instance. The caller is responsible for
+     *         calling {@link AudioModeSession#close()} to clean up the audio stack state
+     *         state when their use-case is completed.
+     * @throws IllegalArgumentException if any of the initial values in the request are
+     * malformed.
+     * @throws SecurityException if the caller does not have the required permissions.
+     * @hide
+     */
+    @NonNull
+    @SystemApi(client = MODULE_LIBRARIES)
+    @RequiresPermission(Manifest.permission.MODIFY_PHONE_STATE)
+    @FlaggedApi(FLAG_FUSED_TELECOM_ROUTE_API)
+    public AudioModeSession createAudioModeSession(
+            @NonNull AudioModeSession.Request request,
+            @NonNull @CallbackExecutor Executor executor,
+            @NonNull AudioModeSession.Callback callback) {
+        Objects.requireNonNull(executor);
+        Objects.requireNonNull(callback);
+
+        AudioModeSessionRequest parcelable = request.getParcelable();
+        parcelable.attributionSource = getContext().getAttributionSource().asState();
+
+        IAudioModeSessionCallback cb = new IAudioModeSessionCallback.Stub() {
+            @Override
+            public void onAvailableRoutesChanged(List<IAudioModeSession.Route> availableRoutes) {
+                executor.execute(() -> callback.onAvailableRoutesChanged(
+                    availableRoutes.stream()
+                        .map(AudioModeSession.AudioRoute::new)
+                        .toList()
+                ));
+            }
+
+            @Override
+            public void onExternalRequestedRouteChanged(
+                    IAudioModeSession.Route newRoute, int requestId) {
+                var audioRoute = newRoute == null ? null
+                                               : new AudioModeSession.AudioRoute(newRoute);
+                executor.execute(() ->
+                        callback.onExternalRequestedRouteChanged(audioRoute, requestId));
+            }
+
+            @Override
+            public void onPaused() {
+                executor.execute(() -> callback.onPaused());
+            }
+
+            @Override
+            public void onResumed(int requestId) {
+                executor.execute(() -> callback.onResumed(requestId));
+            }
+
+            @Override
+            public void onClosed() {
+                executor.execute(() -> callback.onClosed());
+            }
+
+            @Override
+            public void onRoutingResult(int requestId, IAudioModeSession.Route route,
+                    int status) {
+                var audioRoute = route == null ? null
+                                               : new AudioModeSession.AudioRoute(route);
+                executor.execute(() -> callback.onRoutingResult(requestId, audioRoute, status));
+            }
+        };
+
+        try {
+            IAudioModeSession session = getService().createAudioModeSession(
+                    parcelable,
+                    cb);
+            return new AudioModeSession(session);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+    /**
      * Selects the audio device that should be used for communication use cases, for instance voice
      * or video calls. This method can be used by voice or video chat applications to select a
      * different audio device than the one selected by default by the platform.
@@ -10995,6 +11182,33 @@ public class AudioManager {
     }
 
     /**
+     * @hide
+     * Default hardening mode: follows flag and other compatibility rules.
+     */
+    public static final int HARDENING_DEFAULT = IAudioPolicyService.HardeningOverride.DEFAULT;
+
+    /**
+     * @hide
+     * Enabled hardening mode: enforces restrictions regardless of compatibility.
+     */
+    public static final int HARDENING_ENABLE = IAudioPolicyService.HardeningOverride.ENABLE;
+
+    /**
+     * @hide
+     * Disabled hardening mode: disables restrictions regardless of compatibility.
+     */
+    public static final int HARDENING_DISABLE = IAudioPolicyService.HardeningOverride.DISABLE;
+
+    /** @hide */
+    @IntDef(prefix = { "HARDENING_" }, value = {
+            HARDENING_DEFAULT,
+            HARDENING_ENABLE,
+            HARDENING_DISABLE
+    })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface HardeningMode {}
+
+    /**
      * Enable strict audio hardening (background) enforcement, regardless of release or temporary
      * exemptions for debugging purposes.
      * Enforced hardening can be found in the audio dumpsys with the API being restricted and the
@@ -11002,10 +11216,10 @@ public class AudioManager {
      * @hide
      */
     @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED)
-    public void setEnableHardening(boolean shouldEnable) {
+    public void setHardeningOverride(@HardeningMode int hardeningMode) {
         final IAudioService service = getService();
         try {
-            service.setEnableHardening(shouldEnable);
+            service.setHardeningOverride(hardeningMode);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }

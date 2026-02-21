@@ -159,6 +159,7 @@ import com.android.systemui.util.FakeEventLog;
 import com.android.systemui.util.settings.FakeGlobalSettings;
 import com.android.systemui.util.settings.SystemSettings;
 import com.android.systemui.util.time.SystemClock;
+import com.android.users.UserType;
 import com.android.wm.shell.Flags;
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer;
 import com.android.wm.shell.ShellTaskOrganizer;
@@ -178,6 +179,7 @@ import com.android.wm.shell.bubbles.BubbleViewInfoTask;
 import com.android.wm.shell.bubbles.BubbleViewProvider;
 import com.android.wm.shell.bubbles.Bubbles;
 import com.android.wm.shell.bubbles.StackEducationView;
+import com.android.wm.shell.bubbles.appinfo.BubbleAppInfoProvider;
 import com.android.wm.shell.bubbles.appinfo.PackageManagerBubbleAppInfoProvider;
 import com.android.wm.shell.bubbles.bar.BubbleBarLayerView;
 import com.android.wm.shell.bubbles.logging.BubbleLogger;
@@ -198,7 +200,7 @@ import com.android.wm.shell.onehanded.OneHandedController;
 import com.android.wm.shell.shared.animation.PhysicsAnimatorTestUtils;
 import com.android.wm.shell.shared.bubbles.BubbleBarLocation;
 import com.android.wm.shell.shared.bubbles.BubbleBarUpdate;
-import com.android.wm.shell.shared.bubbles.UserType;
+import com.android.wm.shell.shared.bubbles.FakeBubbleFeatureConfig;
 import com.android.wm.shell.sysui.ShellCommandHandler;
 import com.android.wm.shell.sysui.ShellController;
 import com.android.wm.shell.sysui.ShellInit;
@@ -369,7 +371,7 @@ public class BubblesTest extends SysuiTestCase {
     private ShellTaskOrganizer mShellTaskOrganizer;
     private TaskViewRepository mTaskViewRepository;
     private TaskViewTransitions mTaskViewTransitions;
-    private PackageManagerBubbleAppInfoProvider mAppInfoProvider;
+    private BubbleAppInfoProvider mAppInfoProvider;
     private BubbleUserResolver mBubbleUserResolver;
 
     private TestableBubblePositioner mPositioner;
@@ -470,8 +472,9 @@ public class BubblesTest extends SysuiTestCase {
         mPositioner = new TestableBubblePositioner(mContext,
                 mContext.getSystemService(WindowManager.class));
         mPositioner.setMaxBubbles(5);
+        mAppInfoProvider = new PackageManagerBubbleAppInfoProvider();
         mBubbleData = new BubbleData(mContext, mBubbleLogger, mPositioner, mEducationController,
-                syncExecutor, syncExecutor);
+                mAppInfoProvider, syncExecutor, syncExecutor);
         int currentUserId = ActivityManager.getCurrentUser();
         UserInfo currentUserInfo = createUserInfo(currentUserId);
         when(mUserManager.getProfiles(currentUserId)).thenReturn(
@@ -518,7 +521,6 @@ public class BubblesTest extends SysuiTestCase {
         mTaskViewRepository = new TaskViewRepository();
         mTaskViewTransitions = new TaskViewTransitions(mTransitions, mTaskViewRepository,
                 mShellTaskOrganizer, Optional.of(mBubbleHelper), Optional.empty());
-        mAppInfoProvider = new PackageManagerBubbleAppInfoProvider();
         mBubbleUserResolver = userId -> new BubbleUserInfo(userId, UserType.MAIN);
         BubbleViewInfoTask.Factory bubbleViewInfoTaskFactory = new BubbleViewInfoTask.Factory() {
             @Override
@@ -566,7 +568,8 @@ public class BubblesTest extends SysuiTestCase {
                 Optional.empty(),
                 mSessionTracker,
                 bubbleViewInfoTaskFactory,
-                mBubbleHelper);
+                mBubbleHelper,
+                new FakeBubbleFeatureConfig());
         mBubbleController.setExpandListener(mBubbleExpandListener);
         spyOn(mBubbleController);
 

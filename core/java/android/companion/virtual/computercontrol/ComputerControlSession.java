@@ -88,6 +88,9 @@ public final class ComputerControlSession implements AutoCloseable {
     public static final String EXTRA_AUTOMATING_PACKAGE_NAME =
             "android.companion.virtual.computercontrol.extra.AUTOMATING_PACKAGE_NAME";
 
+    /** @hide */
+    public static final int RESULT_STOP_AUTOMATION = Activity.RESULT_FIRST_USER;
+
     /**
      * Unknown session creation error.
      */
@@ -186,13 +189,21 @@ public final class ComputerControlSession implements AutoCloseable {
      */
     public static final int BLOCK_REASON_DISALLOWED_ACTIVITY_LAUNCH = 2;
 
+    /**
+     * Reason indicating that the session was blocked due to a {@link #notifyBlocked()} request from
+     * the caller.
+     */
+    public static final int BLOCK_REASON_CALLER_INITIATED = 3;
+
     /** @hide */
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "BLOCK_REASON_", value = {
             // Keep in sync with computercontrol_extension_atoms.proto
             BLOCK_REASON_UNKNOWN,
             BLOCK_REASON_SECURE_CONTENT,
-            BLOCK_REASON_DISALLOWED_ACTIVITY_LAUNCH})
+            BLOCK_REASON_DISALLOWED_ACTIVITY_LAUNCH,
+            BLOCK_REASON_CALLER_INITIATED,
+    })
     @Target({ElementType.TYPE_PARAMETER, ElementType.TYPE_USE})
     public @interface SessionBlockReason {
     }
@@ -560,9 +571,7 @@ public final class ComputerControlSession implements AutoCloseable {
      * display.</p>
      */
     public void tap(@IntRange(from = 0) int x, @IntRange(from = 0) int y) {
-        if (x < 0 || y < 0) {
-            throw new IllegalArgumentException("Tap coordinates must be non-negative");
-        }
+        validateTouchCoordinates(x, y);
         try {
             mSession.tap(x, y);
         } catch (RemoteException e) {
@@ -584,9 +593,8 @@ public final class ComputerControlSession implements AutoCloseable {
     public void swipe(
             @IntRange(from = 0) int fromX, @IntRange(from = 0) int fromY,
             @IntRange(from = 0) int toX, @IntRange(from = 0) int toY) {
-        if (fromX < 0 || fromY < 0 || toX < 0 || toY < 0) {
-            throw new IllegalArgumentException("Swipe coordinates must be non-negative");
-        }
+        validateTouchCoordinates(fromX, fromY);
+        validateTouchCoordinates(toX, toY);
         try {
             mSession.swipe(fromX, fromY, toX, toY);
         } catch (RemoteException e) {
@@ -602,9 +610,7 @@ public final class ComputerControlSession implements AutoCloseable {
      * display.</p>
      */
     public void longPress(@IntRange(from = 0) int x, @IntRange(from = 0) int y) {
-        if (x < 0 || y < 0) {
-            throw new IllegalArgumentException("Long press coordinates must be non-negative");
-        }
+        validateTouchCoordinates(x, y);
         try {
             mSession.longPress(x, y);
         } catch (RemoteException e) {
@@ -800,6 +806,34 @@ public final class ComputerControlSession implements AutoCloseable {
         }
     }
 
+    /**
+     * Notifies the system that the caller is blocked and unable to perform any further
+     * interactions in the session, and needs user intervention to unblock the session. If the
+     * request is successful, the session will enter the blocked lifecycle state
+     * ({@link LifecycleCallback#onBlocked(int, String)}), with
+     * {@link #BLOCK_REASON_CALLER_INITIATED}.
+     */
+    public void notifyBlocked() {
+        try {
+            mSession.notifyBlocked();
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Attempts to exit the blocked state when the session is blocked for any reason. This should
+     * be called when the user explicitly chooses to end their control of the session.
+     */
+    public void requestUnblock() {
+        try {
+            mSession.requestUnblock();
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+
     @Override
     public void close() {
         try {
@@ -863,6 +897,16 @@ public final class ComputerControlSession implements AutoCloseable {
             }
             Log.d(TAG, "onScreenshotError: code=" + error + ": " + message);
             fireScreenshotCallback(it -> it.onError(new ScreenshotException(error)));
+        }
+    }
+
+    private void validateTouchCoordinates(int x, int y) {
+        if (x < 0 || y < 0) {
+            throw new IllegalArgumentException("Touch coordinates must be non-negative");
+        }
+        if (x >= mDisplaySize.getWidth() || y >= mDisplaySize.getHeight()) {
+            throw new IllegalArgumentException(
+                    "Touch coordinates must be within the display bounds");
         }
     }
 

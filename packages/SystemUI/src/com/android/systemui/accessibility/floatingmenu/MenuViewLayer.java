@@ -93,7 +93,8 @@ import java.util.Optional;
 @SuppressLint("ViewConstructor")
 class MenuViewLayer extends FrameLayout implements
         ViewTreeObserver.OnComputeInternalInsetsListener, View.OnClickListener, ComponentCallbacks,
-        MenuView.OnMoveToTuckedListener {
+        MenuView.OnMoveToTuckedListener,
+        AccessibilityTargetAdapter.MoreOptionsClickListener {
     private static final int SHOW_MESSAGE_DELAY_MS = 3000;
 
     /**
@@ -132,7 +133,8 @@ class MenuViewLayer extends FrameLayout implements
             this::onDockTooltipVisibilityChanged;
     private final Observer<Boolean> mMigrationTooltipObserver =
             this::onMigrationTooltipVisibilityChanged;
-    private final Observer<MenuPosition> mPositionObserver = this::onPositionChanged;
+    private final Observer<MenuPosition> mPositionObserver =
+            this::onPositionChanged;
     private final Rect mImeInsetsRect = new Rect();
     private boolean mIsMigrationTooltipShowing;
     private boolean mShouldShowDockTooltip;
@@ -230,8 +232,10 @@ class MenuViewLayer extends FrameLayout implements
                     @NonNull
                     @Override
                     public AccessibilityDelegateCompat getItemDelegate() {
-                        return new MenuItemAccessibilityDelegate(/* recyclerViewDelegate= */ this,
-                                mMenuAnimationController, MenuViewLayer.this);
+                        return new MenuItemAccessibilityDelegate(
+                                /* recyclerViewDelegate= */ this,
+                                mMenuAnimationController,
+                                MenuViewLayer.this);
                     }
                 });
         mMenuAnimationController = mMenuView.getMenuAnimationController();
@@ -313,6 +317,38 @@ class MenuViewLayer extends FrameLayout implements
         setClickable(false);
         setFocusable(false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+
+        AccessibilityTargetAdapter adapter =
+                (AccessibilityTargetAdapter) mMenuView.getTargetFeaturesView().getAdapter();
+        adapter.setMoreOptionsClickListener(this);
+    }
+
+    @Override
+    public void onMoreOptionsClicked(View anchorView) {
+        final MoreOptionsPopup popup =
+                createMoreOptionsPopup(
+                        new MoreOptionsPopup.OnItemClickListener() {
+                            @Override
+                            public void onEditClicked() {
+                                gotoEditScreen();
+                            }
+
+                            @Override
+                            public void onMoveClicked() {
+                                mMenuViewModel.cycleMenuPosition();
+                            }
+
+                            @Override
+                            public void onRemoveAllClicked() {
+                                mDismissMenuAction.run();
+                            }
+                        });
+        popup.show(anchorView);
+    }
+
+    @VisibleForTesting
+    MoreOptionsPopup createMoreOptionsPopup(MoreOptionsPopup.OnItemClickListener listener) {
+        return new MoreOptionsPopup(getContext(), listener);
     }
 
     private void onPositionChanged(MenuPosition position) {

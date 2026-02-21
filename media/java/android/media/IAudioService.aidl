@@ -19,6 +19,9 @@ package android.media;
 import android.bluetooth.BluetoothDevice;
 import android.content.ComponentName;
 import android.content.AttributionSource;
+import android.media.audio.IAudioModeSession;
+import android.media.audio.IAudioModeSessionCallback;
+import android.media.audio.AudioModeSessionRequest;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceAttributes;
 import android.media.AudioFormat;
@@ -289,14 +292,15 @@ interface IAudioService {
 
     int requestAudioFocus(in AudioAttributes aa, int focusReqType, IBinder cb,
             IAudioFocusDispatcher fd, in String clientId, in String callingPackageName,
-            in String attributionTag, int flags, IAudioPolicyCallback pcb, int sdk);
+            in String attributionTag, int flags, IAudioPolicyCallback pcb, int sdk,
+            in @nullable IBinder focusEnvToken);
 
     int abandonAudioFocus(IAudioFocusDispatcher fd, String clientId, in AudioAttributes aa,
-            in String callingPackageName);
+            in String callingPackageName, in @nullable IBinder focusEnvToken);
 
     void unregisterAudioFocusClient(String clientId);
 
-    int getCurrentAudioFocus();
+    int getCurrentAudioFocus(in @nullable IBinder focusEnvToken);
 
     void startBluetoothSco(IBinder cb, int targetSdkVersion,
             in AttributionSource attributionSource);
@@ -611,10 +615,17 @@ interface IAudioService {
 
     int requestAudioFocusForTest(in AudioAttributes aa, int focusReqType, IBinder cb,
             in IAudioFocusDispatcher fd, in String clientId, in String callingPackageName,
-            int flags, int uid, int sdk);
+            int flags, int uid, int sdk, in @nullable IBinder focusEnvToken);
 
     int abandonAudioFocusForTest(in IAudioFocusDispatcher fd, in String clientId,
-            in AudioAttributes aa, in String callingPackageName);
+            in AudioAttributes aa, in String callingPackageName,
+            in @nullable IBinder focusEnvToken);
+
+    @EnforcePermission(anyOf = {"MODIFY_AUDIO_ROUTING", "MODIFY_AUDIO_SETTINGS_PRIVILEGED"})
+    boolean createFocusEnvironment(in IBinder focusEnvToken);
+
+    @EnforcePermission(anyOf = {"MODIFY_AUDIO_ROUTING", "MODIFY_AUDIO_SETTINGS_PRIVILEGED"})
+    boolean destroyFocusEnvironment(in IBinder focusEnvToken);
 
     @EnforcePermission("MODIFY_AUDIO_SETTINGS_PRIVILEGED")
     boolean enterFocusIsolation(int uid, IBinder cb);
@@ -857,7 +868,7 @@ interface IAudioService {
 
     @EnforcePermission("MODIFY_AUDIO_SETTINGS_PRIVILEGED")
     @JavaPassthrough(annotation="@android.annotation.RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED)")
-    void setEnableHardening(in boolean shouldEnable);
+    void setHardeningOverride(in int hardeningOverride);
 
     @EnforcePermission("BLUETOOTH_PRIVILEGED")
     @JavaPassthrough(annotation="@android.annotation.RequiresPermission(android.Manifest.permission.BLUETOOTH_PRIVILEGED)")
@@ -877,4 +888,8 @@ interface IAudioService {
     int getZoneIdForAudioVolumeGroupId(int groupId);
 
     int getDirectPlaybackSupport(in AudioFormat format, in AudioAttributes attributes);
+
+    @EnforcePermission("MODIFY_PHONE_STATE")
+    IAudioModeSession createAudioModeSession(in AudioModeSessionRequest request,
+            in IAudioModeSessionCallback callback);
 }

@@ -23,34 +23,20 @@ flag {
 }
 
 flag {
-   name: "adjust_quota_default_constants"
-   namespace: "backstage_power"
-   description: "Adjust quota default parameters"
-   bug: "347058927"
-}
-
-flag {
-   name: "enforce_quota_policy_to_top_started_jobs"
-   namespace: "backstage_power"
-   description: "Apply the quota policy to jobs started when the app was in TOP state"
-   bug: "374323858"
-}
-
-flag {
-    name: "enforce_schedule_limit_to_proxy_jobs"
+    name: "use_perfetto_sdk_for_tracing"
     namespace: "backstage_power"
-    description: "Limit the schedule calls towards the persisted proxy jobs"
-    bug: "377912323"
+    description: "Enable JobScheduler tracing via the Perfetto SDK."
+    bug: "441360426"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
 }
 
 flag {
-    name: "use_perfetto_sdk_for_tracing"
+    name: "include_job_name_in_anr_message"
     namespace: "backstage_power"
-    description: "Enable JobScheduler tracing via the Perfetto SDK."
-    bug: "441360426"
+    description: "Include the job's component name in the slow app response ANR message."
+    bug: "453757844"
     metadata {
         purpose: PURPOSE_BUGFIX
     }

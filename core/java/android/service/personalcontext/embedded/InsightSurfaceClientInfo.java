@@ -19,6 +19,7 @@ package android.service.personalcontext.embedded;
 import static android.annotation.SystemApi.Client.PRIVILEGED_APPS;
 
 import android.annotation.FlaggedApi;
+import android.annotation.StyleRes;
 import android.annotation.SystemApi;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -33,7 +34,8 @@ import android.view.SurfaceControlViewHost;
 
 import androidx.annotation.IntRange;
 import androidx.annotation.NonNull;
-import androidx.annotation.VisibleForTesting;
+
+import com.android.internal.annotations.VisibleForTesting;
 
 import java.util.UUID;
 
@@ -56,15 +58,24 @@ public final class InsightSurfaceClientInfo implements Parcelable {
     private final int mNestedScrollAxes;
     private final boolean mNestedScrollAxisLocked;
     private final boolean mShouldBlur;
+    private final int mThemeResourceId;
+    private final String mPackageName;
     private final Configuration mConfiguration;
     private final IInsightSurfaceClient mClient;
 
     /**
      * Create a new insight surface client info object.
      *
+     * @param id the client's unique id
      * @param displayId the client app's {@link android.view.Display#getDisplayId}
      * @param measureSpecWidth the width MeasureSpec of the client surface
      * @param measureSpecHeight the height MeasureSpec of the client surface
+     * @param backgroundColor the background color of the client surface
+     * @param nestedScrollAxes the nested scroll axes supported by the client surface
+     * @param nestedScrollAxisLocked whether scrolling is locked to the nested scroll axes
+     * @param shouldBlur {@code true} if the client surface should be blurred
+     * @param themeResourceId the name of a theme resource specifying client styling
+     * @param packageName the package name of the client application
      * @param configuration resource configuration from the client's local context
      * @param client interface used to pass sessions and insights back to the client
      *
@@ -72,6 +83,7 @@ public final class InsightSurfaceClientInfo implements Parcelable {
      */
     @VisibleForTesting
     public InsightSurfaceClientInfo(
+            UUID id,
             int displayId,
             int measureSpecWidth,
             int measureSpecHeight,
@@ -79,9 +91,11 @@ public final class InsightSurfaceClientInfo implements Parcelable {
             int nestedScrollAxes,
             boolean nestedScrollAxisLocked,
             boolean shouldBlur,
+            @StyleRes int themeResourceId,
+            @NonNull String packageName,
             @NonNull Configuration configuration,
             @NonNull IInsightSurfaceClient client) {
-        mId = UUID.randomUUID();
+        mId = id;
         mDisplayId = displayId;
         mMeasureSpecWidth = measureSpecWidth;
         mMeasureSpecHeight = measureSpecHeight;
@@ -89,12 +103,14 @@ public final class InsightSurfaceClientInfo implements Parcelable {
         mNestedScrollAxes = nestedScrollAxes;
         mNestedScrollAxisLocked = nestedScrollAxisLocked;
         mShouldBlur = shouldBlur;
+        mPackageName = packageName;
+        mThemeResourceId = themeResourceId;
         mConfiguration = configuration;
         mClient = client;
     }
 
     private InsightSurfaceClientInfo(Parcel in) {
-        mId = UUID.fromString(in.readString());
+        mId = UUID.fromString(in.readString8());
         mDisplayId = in.readInt();
         mMeasureSpecWidth = in.readInt();
         mMeasureSpecHeight = in.readInt();
@@ -102,6 +118,8 @@ public final class InsightSurfaceClientInfo implements Parcelable {
         mNestedScrollAxes = in.readInt();
         mNestedScrollAxisLocked = in.readBoolean();
         mShouldBlur = in.readBoolean();
+        mThemeResourceId = in.readInt();
+        mPackageName = in.readString8();
         mConfiguration =
                 in.readParcelable(Configuration.class.getClassLoader(), Configuration.class);
         mClient = IInsightSurfaceClient.Stub.asInterface(in.readStrongBinder());
@@ -180,10 +198,54 @@ public final class InsightSurfaceClientInfo implements Parcelable {
     }
 
     /**
-     * Return whether the embedded surface should apply a blur to match the client's blur.
+     * Return whether the embedded surface should apply a blur. This should be {@code true} when the
+     * client view is blurred so that the embedded surface can also apply a blur to match it.
      */
     public boolean shouldBlur() {
         return mShouldBlur;
+    }
+
+    /**
+     * Get the id of a theme resource to be passed to the connected visualizer. A visualizer
+     * can use this id to look up the theme, which can then be used when creating an embedded
+     * surface for the client. If this method returns {@link android.content.res.Resources#ID_NULL},
+     * or the resource can't be found, then the caller should fall back to default attribute values.
+     * Note that the caller needs to be able to query the package related to this theme resource in
+     * order to retrieve any values.
+     * <p/>
+     * Visualizers can obtain the style attributes with this id as follows:
+     * <pre>
+     * int themeResourceId = clientInfo.getThemeResourceId();
+     * if (themeResourceId != Resources.ID_NULL) {
+     *     TypedArray styleAttrs;
+     *     try {
+     *         String packageName = clientInfo.getPackageName();
+     *         Context context = getPackageManager().getResourcesForApplication(packageName);
+     *         Resources res = context.getResources();
+     *         styleAttrs = res.obtainStyledAttributes(themeResourceId, attrs);
+     *     } catch (PackageManager.NameNotFoundException e) {
+     *         // Custom client theme not found, apply default attributes...
+     *     } finally {
+     *         // Recycle the TypedArray when finished with it.
+     *         styleAttrs.recycle();
+     *     }
+     *     // Apply custom attributes from client's resources...
+     * } else {
+     *     // Apply default attributes...
+     * }
+     * </pre>
+     */
+    @StyleRes
+    public int getThemeResourceId() {
+        return mThemeResourceId;
+    }
+
+    /**
+     * Return the package name of the client application.
+     */
+    @NonNull
+    public String getPackageName() {
+        return mPackageName;
     }
 
     /**
@@ -283,7 +345,7 @@ public final class InsightSurfaceClientInfo implements Parcelable {
 
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
-        dest.writeString(mId.toString());
+        dest.writeString8(mId.toString());
         dest.writeInt(mDisplayId);
         dest.writeInt(mMeasureSpecWidth);
         dest.writeInt(mMeasureSpecHeight);
@@ -291,6 +353,8 @@ public final class InsightSurfaceClientInfo implements Parcelable {
         dest.writeInt(mNestedScrollAxes);
         dest.writeBoolean(mNestedScrollAxisLocked);
         dest.writeBoolean(mShouldBlur);
+        dest.writeInt(mThemeResourceId);
+        dest.writeString8(mPackageName);
         dest.writeParcelable(mConfiguration, flags);
         dest.writeStrongInterface(mClient);
     }
@@ -298,9 +362,13 @@ public final class InsightSurfaceClientInfo implements Parcelable {
     /**
      * Returns a new {@link InsightSurfaceClientInfo} from this info and the updated values in the
      * given {@link InsightSurfaceClientUpdate}.
+     *
+     * @hide
      */
-    InsightSurfaceClientInfo createInfoFromUpdate(InsightSurfaceClientUpdate update) {
+    @VisibleForTesting
+    public InsightSurfaceClientInfo createInfoFromUpdate(InsightSurfaceClientUpdate update) {
         return new InsightSurfaceClientInfo(
+                mId,
                 mDisplayId,
                 update.hasUpdate(InsightSurfaceClientUpdate.KEY_MEASURE_SPEC_WIDTH)
                         ? update.getMeasureSpecWidth() : mMeasureSpecWidth,
@@ -313,7 +381,10 @@ public final class InsightSurfaceClientInfo implements Parcelable {
                 update.hasUpdate(InsightSurfaceClientUpdate.KEY_NESTED_SCROLL_AXIS_LOCKED)
                         ? update.isNestedScrollAxisLocked() : mNestedScrollAxisLocked,
                 update.hasUpdate(InsightSurfaceClientUpdate.KEY_SHOULD_BLUR)
-                        ? update.isNestedScrollAxisLocked() : mShouldBlur,
+                        ? update.shouldBlur() : mShouldBlur,
+                update.hasUpdate(InsightSurfaceClientUpdate.KEY_THEME_RESOURCE_NAME)
+                        ? update.getThemeResourceId() : mThemeResourceId,
+                mPackageName,
                 update.hasUpdate(InsightSurfaceClientUpdate.KEY_CONFIGURATION)
                         ? update.getConfiguration() : mConfiguration,
                 mClient);

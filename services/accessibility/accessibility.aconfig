@@ -96,6 +96,26 @@ flag {
 }
 
 flag {
+    name: "fix_edt_multiuser_management"
+    namespace: "accessibility"
+    description: "Use the main current user id to identify the force invert state."
+    bug: "478227501"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "fix_window_magnification_inactive_double_tap"
+    namespace: "accessibility"
+    description: "Fixes a bug where Window Magnification interferes with double-tap gestures in apps when inactive by correcting timestamp corruption and adding a bypass optimization."
+    bug: "479568199"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "fullscreen_fling_gesture"
     namespace: "accessibility"
     description: "When true, adds a fling gesture animation for fullscreen magnification"
@@ -123,6 +143,16 @@ flag {
 }
 
 flag {
+    name: "key_event_dispatcher_fix_flush_race_condition"
+    namespace: "accessibility"
+    description: "Fix the bug that the keyevent not only toggle TalkBack off, but also passed to the rest of system."
+    bug: "475084704"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "manager_lifecycle_user_change"
     namespace: "accessibility"
     description: "Use A11yManagerService's Lifecycle to change users, instead of listening for user changed events."
@@ -143,10 +173,30 @@ flag {
 }
 
 flag {
+    name: "reduce_interactive_delay_with_magnification"
+    namespace: "accessibility"
+    description: "Reduces the delay for single-tap interactions when full-screen magnification is active but the triple-tap shortcut is disabled."
+    bug: "479569749"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "release_a11y_lock_before_input_filter_call"
     namespace: "accessibility"
     description: "Releases the AccessibilityManagerService lock before calling into AccessibilityInputFilter to prevent deadlocks with the Input system."
     bug: "465546957"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "reset_motion_event_sources_on_denied_permission"
+    namespace: "accessibility"
+    description: "Resets MotionEventSources when the ACCESSIBILITY_MOTION_EVENT_OBSERVING permission is denied to prevent screen freezes."
+    bug: "469177223"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
@@ -167,6 +217,16 @@ flag {
     namespace: "accessibility"
     description: "Sends accessibility events in TouchExplorer#onAccessibilityEvent based on internal state to keep it consistent. This reduces test flakiness."
     bug: "295575684"
+}
+
+flag {
+    name: "track_proxyed_clients_in_a11y_user_state"
+    namespace: "accessibility"
+    description: "Track proxyed A11yManagerClient clients in A11yUserState.mUserClients to fix a bug when moving apps from proxy to non-proxy"
+    bug: "475227571"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {

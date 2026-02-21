@@ -18,6 +18,7 @@ package android.service.personalcontext.embedded;
 
 import static android.annotation.SystemApi.Client.PRIVILEGED_APPS;
 
+import android.Manifest;
 import android.annotation.FlaggedApi;
 import android.annotation.SdkConstant;
 import android.annotation.SystemApi;
@@ -29,16 +30,17 @@ import android.os.Handler;
 import android.os.HandlerExecutor;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.OutcomeReceiver;
 import android.os.RemoteException;
 import android.os.ResultReceiver;
 import android.service.personalcontext.Flags;
-import android.service.personalcontext.insight.ContextInsight;
-import android.service.personalcontext.insight.ContextInsightWrapper;
+import android.service.personalcontext.RenderToken;
+import android.service.personalcontext.insight.PublishedContextInsight;
+import android.service.personalcontext.insight.PublishedContextInsightWrapper;
 import android.util.Log;
 import android.view.Display;
 import android.view.SurfaceControlViewHost;
 import android.view.View;
-import android.view.View.MeasureSpec;
 import android.view.WindowManager;
 import android.window.InputTransferToken;
 
@@ -49,7 +51,6 @@ import com.android.internal.annotations.VisibleForTesting;
 
 import java.lang.ref.WeakReference;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executor;
@@ -62,7 +63,7 @@ import java.util.function.Consumer;
  * disconnected via the {@link #onClientConnected} and {@link #onClientDisconnected} methods.
  *
  * <p>You must declare the service in the AndroidManifest of the app hosting the service with the
- * {@link android.Manifest.permission#BIND_INSIGHT_SURFACE_VISUALIZER_SERVICE} permission,
+ * {@link Manifest.permission#BIND_INSIGHT_SURFACE_VISUALIZER_SERVICE} permission,
  * and include an intent filter with the necessary action indicating that it is an
  * {@link InsightSurfaceVisualizerService} ({@link #SERVICE_INTERFACE}).
  *
@@ -235,24 +236,26 @@ public abstract class InsightSurfaceVisualizerService extends Service {
 
     /**
      * Create and return a {@link View} for the given {@link InsightSurfaceClientInfo} based on the
-     * list of {@link ContextInsight}s.
+     * list of {@link PublishedContextInsight}s.
      *
      * @param context a {@link Context} suitable for creating {@link View}s in the current display
-     * @param insights the list of {@link ContextInsight}s that subclasses can use to create the
-     *                 embedded {@link View}
+     * @param publishedContextInsight insight the {@link PublishedContextInsight} that subclasses
+     *                                can use to create the embedded {@link View}
+     * @param renderToken the {@link RenderToken} associated with the insight
      * @param info the {@link InsightSurfaceClientInfo} containing information about the client
      * @return the {@link View} that will be passed to the client
      */
     @Nullable
     public abstract View onCreateEmbeddedView(
             @NonNull Context context,
-            @NonNull List<ContextInsight> insights,
+            @NonNull PublishedContextInsight publishedContextInsight,
+            @Nullable RenderToken renderToken,
             @NonNull InsightSurfaceClientInfo info);
 
     /**
      * An insight surface client has been updated. Subclasses that wish to handled updates should
      * override this method and return whether the update was accepted. The return value will be
-     * sent back to the client via an {@link android.os.OutcomeReceiver} callback (see
+     * sent back to the client via an {@link OutcomeReceiver} callback (see
      * {@link InsightSurfaceSession#update} for more details).
      *
      * @param oldClientInfo the old {@link InsightSurfaceClientInfo} for the client
@@ -304,13 +307,15 @@ public abstract class InsightSurfaceVisualizerService extends Service {
 
         @Override
         public void createVisualizationForClient(
-                List<ContextInsightWrapper> insights,
+                PublishedContextInsightWrapper insightWrapper,
                 InsightSurfaceClientInfo clientInfo,
+                RenderToken renderToken,
                 IVisualizationResult result) {
             post(service -> {
 
                 final View view = service.onCreateEmbeddedView(
-                        mContext, ContextInsightWrapper.unwrapList(insights), clientInfo);
+                        mContext, insightWrapper.getPublishedContextInsight(),
+                        renderToken, clientInfo);
                 if (view == null) {
                     Log.e(TAG, "onCreateEmbeddedView returned null for client: " + clientInfo);
                     sendResult(/*visualizationCreated= */ false, result);
@@ -327,10 +332,19 @@ public abstract class InsightSurfaceVisualizerService extends Service {
                                 mContext, mDisplay, null);
                 mSurfaceControlViewHostsByClient.put(clientInfo.getId(), surfaceControlViewHost);
 
-                surfaceControlViewHost.setView(
-                        view,
-                        MeasureSpec.getSize(clientInfo.getMeasureSpecWidth()),
-                        MeasureSpec.getSize(clientInfo.getMeasureSpecHeight()));
+                // TODO(b/479575802): Just a temporary fix for setting the view dimensions.
+                view.addOnLayoutChangeListener(
+                        (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                            view.measure(
+                                    clientInfo.getMeasureSpecWidth(),
+                                    clientInfo.getMeasureSpecHeight());
+                            final int measuredWidth = view.getMeasuredWidth();
+                            final int measuredHeight = view.getMeasuredHeight();
+                            surfaceControlViewHost.relayout(measuredWidth, measuredHeight);
+                            clientInfo.onSizeChanged(measuredWidth, measuredHeight);
+                        });
+                surfaceControlViewHost.setView(view, 0, 0);
+
                 clientInfo.onSurfaceCreated(
                         surfaceControlViewHost.getSurfacePackage(),
                         new IInsightSurfaceSession.Stub() {

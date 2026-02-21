@@ -3805,11 +3805,9 @@ public final class Settings {
                 final @CanBeCURRENT @UserIdInt int userId) {
             final boolean isSelf = (userId == UserHandle.myUserId());
             final AttributionSource attributionSource = cr.getAttributionSource();
-            final int deviceId =
-                    android.companion.virtualdevice.flags.Flags.deviceAwareSettingsOverride()
-                            && android.permission.flags.Flags.deviceAwarePermissionApisEnabled()
-                            && attributionSource != null
-                            ? attributionSource.getDeviceId() : Context.DEVICE_ID_DEFAULT;
+            final int deviceId = android.permission.flags.Flags.deviceAwarePermissionApisEnabled()
+                    && attributionSource != null
+                    ? attributionSource.getDeviceId() : Context.DEVICE_ID_DEFAULT;
             final GenerationTracker.Key key = new GenerationTracker.Key(name, deviceId);
             final boolean useCache = isSelf && !isInSystemServer();
             boolean needsGenerationTracker = false;
@@ -8293,6 +8291,16 @@ public final class Settings {
         public static final String STYLUS_HANDWRITING_ENABLED = "stylus_handwriting_enabled";
 
         /**
+         * Toggle for enabling the IME Switcher Button in the navigation bar. This does not
+         * automatically make it visible, but allows it to become visible when needed.
+         *
+         * @hide
+         */
+        @Readable
+        public static final String IME_SWITCHER_BUTTON_IN_NAVBAR_ENABLED =
+                "ime_switcher_in_navbar_enabled";
+
+        /**
          * Default value for {@link #STYLUS_HANDWRITING_ENABLED}.
          *
          * @hide
@@ -9549,6 +9557,7 @@ public final class Settings {
          * the following settings:
          * <ul>
          * <li>{@link #ACCESSIBILITY_CAPTIONING_LOCALE}
+         * <li>{@link #ACCESSIBILITY_CAPTIONING_EASY_READER_ENABLED}
          * <li>{@link #ACCESSIBILITY_CAPTIONING_BACKGROUND_COLOR}
          * <li>{@link #ACCESSIBILITY_CAPTIONING_FOREGROUND_COLOR}
          * <li>{@link #ACCESSIBILITY_CAPTIONING_EDGE_COLOR}
@@ -9575,6 +9584,16 @@ public final class Settings {
                 "accessibility_captioning_locale";
 
         /**
+         * Setting that specifies whether simplified language captions should be shown if possible,
+         * i.e. Easy Reader is enabled.
+         *
+         * @hide
+         */
+        @Readable
+        public static final String ACCESSIBILITY_CAPTIONING_EASY_READER_ENABLED =
+                "accessibility_captioning_easy_reader_enabled";
+
+        /**
          * Integer property that specifies the preset style for captions, one
          * of:
          * <ul>
@@ -9582,7 +9601,6 @@ public final class Settings {
          * <li>a valid index of {@link android.view.accessibility.CaptioningManager.CaptionStyle#PRESETS}
          * </ul>
          *
-         * @see java.util.Locale#toString
          * @hide
          */
         @Readable
@@ -11021,12 +11039,28 @@ public final class Settings {
         /**
          * The user's chosen screensaver components.
          *
-         * These will be launched by the PhoneWindowManager after a timeout when not on
-         * battery, or upon dock insertion (if SCREENSAVER_ACTIVATE_ON_DOCK is set to 1).
+         * <p>These are the screensaver components that the user has chosen to be used.
+         *
          * @hide
          */
         @Readable
         public static final String SCREENSAVER_COMPONENTS = "screensaver_components";
+
+        /**
+         * The user's currently active screensaver component.
+         *
+         * <p>This will be launched by the PhoneWindowManager after a timeout when not on battery,
+         * or upon dock insertion (if SCREENSAVER_ACTIVATE_ON_DOCK is set to 1).
+         *
+         * <p>We will first try to start {@code SCREENSAVER_ACTIVE_COMPONENT}. If that isn't
+         * available or cannot be started, we will fallback to the first eligible item in
+         * {@link #SCREENSAVER_COMPONENTS}. If none of those are available, we will fallback to the
+         * default screensaver on the device, if one exists.
+         *
+         * @hide
+         */
+        @Readable
+        public static final String SCREENSAVER_ACTIVE_COMPONENT = "screensaver_active_component";
 
         /**
          * If screensavers are enabled, whether the screensaver should be automatically launched
@@ -14105,7 +14139,7 @@ public final class Settings {
          */
         @Readable
         @FlaggedApi(com.android.text.flags.Flags.FLAG_SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)
-        public static final String TEXT_SHOW_PASSWORD_TOUCH = "show_passwords_touch";
+        public static final String TEXT_SHOW_PASSWORD_TOUCH = "show_password_touch";
 
         /**
          * Setting to showing password characters from physical inputs in text editors.
@@ -14114,7 +14148,7 @@ public final class Settings {
          */
         @Readable
         @FlaggedApi(com.android.text.flags.Flags.FLAG_SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)
-        public static final String TEXT_SHOW_PASSWORD_PHYSICAL = "show_passwords_physical";
+        public static final String TEXT_SHOW_PASSWORD_PHYSICAL = "show_password_physical";
 
         /**
          * Whether personal context is enabled.
@@ -14124,6 +14158,24 @@ public final class Settings {
         @Readable
         @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
         public static final String PERSONAL_CONTEXT_ENABLED = "personal_context_enabled";
+
+       /**
+         * Setting to determine if the wallet service is available.
+         * 1 = available, 0 = unavailable
+         * @hide
+         */
+        public static final String IS_WALLET_SERVICE_AVAILABLE = "is_wallet_service_available";
+
+        /**
+         * Whether to show led light animation on incoming call from favorite contact.
+         *
+         * <p>Type: int (0 for false, 1 for true)
+         *
+         * @hide
+         */
+        @FlaggedApi("com.android.server.notification.favorites_incoming_call_lights")
+        public static final String LIGHT_ANIMATION_FAVORITE_CALLS_ENABLED =
+                "light_animation_favorite_calls_enabled";
     }
 
     /**
@@ -21758,6 +21810,22 @@ public final class Settings {
              */
             public static final int GESTURE_CUSTOMIZE_ALARM_PRIMARY_ACTION_DISMISS = 1;
 
+            /**
+             * A boolean that tracks whether remote gestures are enabled.
+             *
+             * @hide
+             */
+            public static final String REMOTE_GESTURES_ENABLED = "remote_gestures_enabled";
+
+            /**
+             * A boolean that tracks whether all gestures are routed to remote clients when remote
+             * clients are connected.
+             *
+             * @hide
+             */
+            public static final String ALWAYS_ROUTE_GESTURES_TO_REMOTE_CLIENTS =
+                    "always_route_gestures_to_remote_clients";
+
             /** Whether Wear Power Anomaly Service is enabled.
              *
              * (0 = false, 1 = true)
@@ -21836,6 +21904,14 @@ public final class Settings {
              */
             public static final String WEAR_SYSTEM_STATUS_TRAY_CONFIGURATION =
                     "wear_system_status_tray_configuration";
+
+            /**
+             * Whether the show warning message, on bug report notification's confirmation screen.
+             *
+             * @hide
+             */
+            public static final String WEAR_BUG_REPORT_WARNING_VISIBILITY_STATE =
+                    "wear_bug_report_warning_visibility_state";
         }
     }
 

@@ -32,8 +32,10 @@ import androidx.test.filters.SmallTest
 import com.android.compose.animation.scene.ObservableTransitionState
 import com.android.compose.animation.scene.OverlayKey
 import com.android.compose.animation.scene.SceneKey
+import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.internal.logging.uiEventLoggerFake
 import com.android.internal.policy.IKeyguardDismissCallback
+import com.android.internal.widget.lockPatternUtils
 import com.android.keyguard.AuthInteractionProperties
 import com.android.keyguard.keyguardUpdateMonitor
 import com.android.systemui.Flags
@@ -67,7 +69,6 @@ import com.android.systemui.deviceentry.shared.model.DeviceUnlockSource
 import com.android.systemui.deviceentry.shared.model.DeviceUnlockStatus
 import com.android.systemui.deviceentry.shared.model.FailedFaceAuthenticationStatus
 import com.android.systemui.deviceentry.shared.model.SuccessFaceAuthenticationStatus
-import com.android.systemui.display.data.repository.displayRepository
 import com.android.systemui.flags.EnableSceneContainer
 import com.android.systemui.haptics.msdl.fakeMSDLPlayer
 import com.android.systemui.haptics.vibratorHelper
@@ -101,6 +102,8 @@ import com.android.systemui.keyguard.shared.model.DozeTransitionModel
 import com.android.systemui.keyguard.shared.model.FailFingerprintAuthenticationStatus
 import com.android.systemui.keyguard.shared.model.KeyguardDone
 import com.android.systemui.keyguard.shared.model.KeyguardState
+import com.android.systemui.keyguard.shared.model.KeyguardTransitionKeys.AodToGoneTransition
+import com.android.systemui.keyguard.shared.model.KeyguardTransitionKeys.WithAnimationOverLockscreen
 import com.android.systemui.keyguard.shared.model.SuccessFingerprintAuthenticationStatus
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.advanceTimeBy
@@ -109,6 +112,7 @@ import com.android.systemui.kosmos.runCurrent
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.model.fakeSysUIStatePerDisplayRepository
+import com.android.systemui.plugins.statusbar.statusBarStateController
 import com.android.systemui.power.data.repository.fakePowerRepository
 import com.android.systemui.power.data.repository.powerRepository
 import com.android.systemui.power.domain.interactor.PowerInteractor.Companion.setAsleepForTest
@@ -118,6 +122,7 @@ import com.android.systemui.power.shared.model.WakeSleepReason
 import com.android.systemui.power.shared.model.WakefulnessState
 import com.android.systemui.scene.data.model.asIterable
 import com.android.systemui.scene.data.repository.Transition
+import com.android.systemui.scene.data.repository.unlockDevice
 import com.android.systemui.scene.domain.interactor.sceneBackInteractor
 import com.android.systemui.scene.domain.interactor.sceneInteractor
 import com.android.systemui.scene.shared.model.Overlays
@@ -125,7 +130,6 @@ import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.shared.model.fakeSceneDataSource
 import com.android.systemui.securelockdevice.data.repository.fakeSecureLockDeviceRepository
 import com.android.systemui.securelockdevice.domain.interactor.secureLockDeviceInteractor
-import com.android.systemui.shade.data.repository.fakeShadeDisplaysRepository
 import com.android.systemui.shade.domain.interactor.enableDualShade
 import com.android.systemui.shade.domain.interactor.enableSingleShade
 import com.android.systemui.shade.domain.interactor.shadeInteractor
@@ -135,13 +139,12 @@ import com.android.systemui.statusbar.disableflags.data.repository.fakeDisableFl
 import com.android.systemui.statusbar.disableflags.shared.model.DisableFlagsModel
 import com.android.systemui.statusbar.notification.data.repository.FakeHeadsUpRowRepository
 import com.android.systemui.statusbar.notification.data.repository.HeadsUpRowRepository
-import com.android.systemui.statusbar.notification.stack.data.repository.headsUpNotificationRepository
+import com.android.systemui.statusbar.notificationLockscreenUserManager
 import com.android.systemui.statusbar.notificationShadeWindowController
 import com.android.systemui.statusbar.phone.BiometricUnlockController
 import com.android.systemui.statusbar.phone.centralSurfaces
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.fakeMobileConnectionsRepository
 import com.android.systemui.statusbar.policy.data.repository.fakeDeviceProvisioningRepository
-import com.android.systemui.statusbar.sysuiStatusBarStateController
 import com.android.systemui.testKosmos
 import com.android.systemui.util.mockito.mock
 import com.android.systemui.util.settings.data.repository.userAwareSecureSettingsRepository
@@ -195,164 +198,31 @@ class SceneContainerStartableTest : SysuiTestCase() {
     }
 
     @Test
-    fun hydrateVisibility() =
-        kosmos.runTest {
-            enableSingleShade()
-            runCurrent()
-            val currentDesiredSceneKey by collectLastValue(sceneInteractor.currentScene)
-            val isVisible by collectLastValue(sceneInteractor.isVisibleFlow)
-            val transitionStateFlow =
-                prepareState(
-                    authenticationMethod = AuthenticationMethodModel.Pin,
-                    isDeviceUnlocked = true,
-                    initialSceneKey = Scenes.Gone,
-                )
-            assertThat(currentDesiredSceneKey).isEqualTo(Scenes.Gone)
-            assertThat(isVisible).isTrue()
-
-            underTest.start()
-            assertThat(isVisible).isFalse()
-
-            fakeSceneDataSource.pause()
-            sceneInteractor.changeScene(Scenes.Shade, "reason")
-            transitionStateFlow.value =
-                ObservableTransitionState.Transition(
-                    fromScene = Scenes.Gone,
-                    toScene = Scenes.Shade,
-                    currentScene = flowOf(Scenes.Shade),
-                    progress = flowOf(0.5f),
-                    isInitiatedByUserInput = false,
-                    isUserInputOngoing = flowOf(false),
-                )
-            assertThat(isVisible).isTrue()
-            fakeSceneDataSource.unpause(expectedScene = Scenes.Shade)
-            transitionStateFlow.value = ObservableTransitionState.Idle(Scenes.Shade)
-            assertThat(isVisible).isTrue()
-
-            fakeSceneDataSource.pause()
-            sceneInteractor.changeScene(Scenes.Gone, "reason")
-            transitionStateFlow.value =
-                ObservableTransitionState.Transition(
-                    fromScene = Scenes.Shade,
-                    toScene = Scenes.Gone,
-                    currentScene = flowOf(Scenes.Gone),
-                    progress = flowOf(0.5f),
-                    isInitiatedByUserInput = false,
-                    isUserInputOngoing = flowOf(false),
-                )
-            assertThat(isVisible).isTrue()
-            fakeSceneDataSource.unpause(expectedScene = Scenes.Gone)
-            transitionStateFlow.value = ObservableTransitionState.Idle(Scenes.Gone)
-            assertThat(isVisible).isFalse()
-
-            headsUpNotificationRepository.setNotifications(buildNotificationRows(isPinned = true))
-            assertThat(isVisible).isTrue()
-
-            headsUpNotificationRepository.setNotifications(buildNotificationRows(isPinned = false))
-            assertThat(isVisible).isFalse()
-        }
-
-    @Test
-    @EnableFlags(FLAG_DUAL_SHADE)
-    fun hydrateVisibility_dualShade() =
-        kosmos.runTest {
-            enableDualShade()
-            val currentDesiredSceneKey by collectLastValue(sceneInteractor.currentScene)
-            val currentDesiredOverlays by collectLastValue(sceneInteractor.currentOverlays)
-            val isVisible by collectLastValue(sceneInteractor.isVisibleFlow)
-            val transitionStateFlow =
-                prepareState(
-                    authenticationMethod = AuthenticationMethodModel.Pin,
-                    isDeviceUnlocked = true,
-                    initialSceneKey = Scenes.Gone,
-                )
-            assertThat(currentDesiredSceneKey).isEqualTo(Scenes.Gone)
-            assertThat(currentDesiredOverlays).isEmpty()
-            assertThat(isVisible).isTrue()
-
-            underTest.start()
-            assertThat(isVisible).isFalse()
-
-            // Expand the notifications shade.
-            fakeSceneDataSource.pause()
-            sceneInteractor.showOverlay(Overlays.NotificationsShade, "reason")
-            transitionStateFlow.value =
-                ObservableTransitionState.Transition.ShowOrHideOverlay(
-                    overlay = Overlays.NotificationsShade,
-                    fromContent = Scenes.Gone,
-                    toContent = Overlays.NotificationsShade,
-                    currentScene = Scenes.Gone,
-                    currentOverlays = flowOf(emptySet()),
-                    progress = flowOf(0.5f),
-                    isInitiatedByUserInput = false,
-                    isUserInputOngoing = flowOf(false),
-                    previewProgress = flowOf(0f),
-                    isInPreviewStage = flowOf(false),
-                )
-            assertThat(isVisible).isTrue()
-            fakeSceneDataSource.unpause(expectedScene = Scenes.Gone)
-            transitionStateFlow.value =
-                ObservableTransitionState.Idle(
-                    currentScene = Scenes.Gone,
-                    currentOverlays = setOf(Overlays.NotificationsShade),
-                )
-            assertThat(isVisible).isTrue()
-
-            // Collapse the notifications shade.
-            fakeSceneDataSource.pause()
-            sceneInteractor.hideOverlay(Overlays.NotificationsShade, "reason")
-            transitionStateFlow.value =
-                ObservableTransitionState.Transition.ShowOrHideOverlay(
-                    overlay = Overlays.NotificationsShade,
-                    fromContent = Overlays.NotificationsShade,
-                    toContent = Scenes.Gone,
-                    currentScene = Scenes.Gone,
-                    currentOverlays = flowOf(setOf(Overlays.NotificationsShade)),
-                    progress = flowOf(0.5f),
-                    isInitiatedByUserInput = false,
-                    isUserInputOngoing = flowOf(false),
-                    previewProgress = flowOf(0f),
-                    isInPreviewStage = flowOf(false),
-                )
-            assertThat(isVisible).isTrue()
-            fakeSceneDataSource.unpause(expectedScene = Scenes.Gone)
-            transitionStateFlow.value =
-                ObservableTransitionState.Idle(
-                    currentScene = Scenes.Gone,
-                    currentOverlays = emptySet(),
-                )
-            assertThat(isVisible).isFalse()
-
-            headsUpNotificationRepository.setNotifications(buildNotificationRows(isPinned = true))
-            assertThat(isVisible).isTrue()
-
-            headsUpNotificationRepository.setNotifications(buildNotificationRows(isPinned = false))
-            assertThat(isVisible).isFalse()
-        }
-
-    @Test
     fun hydrateVisibility_basedOnDeviceProvisioning() =
         kosmos.runTest {
-            val isVisible by collectLastValue(sceneInteractor.isVisibleFlow)
-            prepareState(
-                authenticationMethod = AuthenticationMethodModel.Pin,
-                isDeviceUnlocked = true,
-                initialSceneKey = Scenes.Lockscreen,
-                isDeviceProvisioned = false,
-            )
-
+            prepareState()
             underTest.start()
-            assertThat(isVisible).isFalse()
+            unlockDevice()
+            sceneInteractor.changeScene(Scenes.Lockscreen, "Change to LS to force visible")
+            runCurrent()
+            assertThat(sceneInteractor.currentSceneAsState).isEqualTo(Scenes.Lockscreen)
+            assertThat(sceneInteractor.isVisible).isTrue()
+
+            fakeDeviceProvisioningRepository.setDeviceProvisioned(false)
+            runCurrent()
+            assertThat(sceneInteractor.currentSceneAsState).isEqualTo(Scenes.Lockscreen)
+            assertThat(sceneInteractor.isVisible).isFalse()
 
             fakeDeviceProvisioningRepository.setDeviceProvisioned(true)
-            assertThat(isVisible).isTrue()
+            runCurrent()
+            assertThat(sceneInteractor.currentSceneAsState).isEqualTo(Scenes.Lockscreen)
+            assertThat(sceneInteractor.isVisible).isTrue()
         }
 
     // Edge case when resuming SetupWizard for a user that has already set an authentication factor.
     @Test
     fun hydrateVisibility_deviceNotProvisionedAndLocked() =
         kosmos.runTest {
-            val isVisible by collectLastValue(sceneInteractor.isVisibleFlow)
             prepareState(
                 authenticationMethod = AuthenticationMethodModel.Pin,
                 isDeviceUnlocked = false,
@@ -361,89 +231,74 @@ class SceneContainerStartableTest : SysuiTestCase() {
             )
 
             underTest.start()
-            assertThat(isVisible).isTrue()
+            assertThat(sceneInteractor.isVisible).isTrue()
         }
 
     @Test
     fun hydrateVisibility_basedOnOcclusion() =
         kosmos.runTest {
-            val isVisible by collectLastValue(sceneInteractor.isVisibleFlow)
-            val transitionStateFlowValue =
-                prepareState(isDeviceUnlocked = true, initialSceneKey = Scenes.Lockscreen)
-
             underTest.start()
-            assertThat(isVisible).isTrue()
+            assertThat(sceneInteractor.isVisible).isTrue()
 
             sceneInteractor.changeScene(Scenes.Occluded, "switch to occluded")
-            transitionStateFlowValue.value = ObservableTransitionState.Idle(Scenes.Occluded)
             runCurrent()
 
-            assertThat(isVisible).isFalse()
+            assertThat(sceneInteractor.isVisible).isFalse()
         }
 
     @Test
     fun hydrateVisibility_basedOnAlternateBouncer() =
         kosmos.runTest {
-            val isVisible by collectLastValue(sceneInteractor.isVisibleFlow)
-            val transitionStateFlowValue =
-                prepareState(isDeviceUnlocked = false, initialSceneKey = Scenes.Lockscreen)
-
             underTest.start()
-            assertThat(isVisible).isTrue()
+            assertThat(sceneInteractor.isVisible).isTrue()
 
             // WHEN the device is occluded,
             sceneInteractor.changeScene(Scenes.Occluded, "switch to occluded")
-            transitionStateFlowValue.value = ObservableTransitionState.Idle(Scenes.Occluded)
             // THEN scenes are not visible
-            assertThat(isVisible).isFalse()
+            assertThat(sceneInteractor.isVisible).isFalse()
 
             // WHEN the alternate bouncer is visible
             fakeKeyguardBouncerRepository.setAlternateVisible(true)
+            runCurrent()
             // THEN scenes visible
-            assertThat(isVisible).isTrue()
+            assertThat(sceneInteractor.isVisible).isTrue()
         }
 
     @Test
     fun hydrateVisibility_whileDreaming() =
         kosmos.runTest {
-            val isVisible by collectLastValue(sceneInteractor.isVisibleFlow)
-
             // GIVEN the device is dreaming
             prepareState(isDeviceUnlocked = false, initialSceneKey = Scenes.Dream)
             underTest.start()
-            assertThat(isVisible).isFalse()
+            assertThat(sceneInteractor.isVisible).isFalse()
         }
 
     @Test
     fun hydrateVisibility_surfaceBehindAnimating() =
         kosmos.runTest {
-            val isVisible by collectLastValue(sceneInteractor.isVisibleFlow)
-
-            val transitionState =
-                prepareState(isDeviceUnlocked = true, initialSceneKey = Scenes.Lockscreen)
             underTest.start()
-            assertThat(isVisible).isTrue()
+            assertThat(sceneInteractor.isVisible).isTrue()
 
             // Unlock, leaving the surface behind animation running even after the transition ends.
+            unlockDevice()
             sceneInteractor.changeScene(
                 Scenes.Gone,
                 "unlocking for test",
                 forceSettleToTargetScene = true,
             )
-            transitionState.value = ObservableTransitionState.Idle(Scenes.Gone)
             keyguardSurfaceBehindInteractor.setAnimatingSurface(true)
             runCurrent()
 
             // Scene container should remain visible so the flows controlling the surface behind
             // animation continue emitting.
-            assertThat(isVisible).isTrue()
+            assertThat(sceneInteractor.isVisible).isTrue()
 
             // Once the animation settles...
             keyguardSurfaceBehindInteractor.setAnimatingSurface(false)
             runCurrent()
 
             // ...we no longer need to be visible.
-            assertThat(isVisible).isFalse()
+            assertThat(sceneInteractor.isVisible).isFalse()
         }
 
     @Test
@@ -522,7 +377,7 @@ class SceneContainerStartableTest : SysuiTestCase() {
                 collectLastValue(keyguardBouncerRepository.alternateBouncerVisible)
             val currentSceneKey by collectLastValue(sceneInteractor.currentScene)
 
-            sysuiStatusBarStateController.leaveOpen = true // leave shade open
+            statusBarStateController.setLeaveOpenOnKeyguardHide(true) // leave shade open
             fakeKeyguardBouncerRepository.setAlternateVisible(true)
             assertThat(alternateBouncerVisible).isTrue()
 
@@ -589,6 +444,71 @@ class SceneContainerStartableTest : SysuiTestCase() {
             )
         }
 
+    @Test
+    fun hydrateNotifLockscreenUserManager_waitsForKeyguardDismiss() =
+        kosmos.runTest {
+            prepareState(isDeviceUnlocked = false, initialSceneKey = Scenes.Lockscreen)
+            underTest.hydrateLockScreenUserManager()
+            runCurrent()
+            clearInvocations(notificationLockscreenUserManager)
+
+            deviceEntryRepository.deviceUnlockStatus.value =
+                DeviceUnlockStatus(
+                    isUnlocked = true,
+                    deviceUnlockSource = DeviceUnlockSource.Fingerprint,
+                )
+            runCurrent()
+
+            verify(notificationLockscreenUserManager, never()).updatePublicMode()
+
+            sceneInteractor.changeScene(Scenes.Gone, "dismissing keyguard from fingerprint unlock")
+            runCurrent()
+
+            verify(notificationLockscreenUserManager).updatePublicMode()
+        }
+
+    @Test
+    fun hydrateNotifLockscreenUserManager_unlockOnSingleShade() =
+        kosmos.runTest {
+            prepareState(isDeviceUnlocked = false, initialSceneKey = Scenes.Shade)
+            underTest.hydrateLockScreenUserManager()
+            runCurrent()
+            clearInvocations(notificationLockscreenUserManager)
+
+            deviceEntryRepository.deviceUnlockStatus.value =
+                DeviceUnlockStatus(
+                    isUnlocked = true,
+                    deviceUnlockSource = DeviceUnlockSource.Fingerprint,
+                )
+            runCurrent()
+
+            verify(notificationLockscreenUserManager).updatePublicMode()
+        }
+
+    @Test
+    @EnableFlags(FLAG_DUAL_SHADE)
+    fun hydrateNotifLockscreenUserManager_unlockOnDualShade() =
+        kosmos.runTest {
+            enableDualShade()
+            prepareState(
+                isDeviceUnlocked = false,
+                initialSceneKey = Scenes.Lockscreen,
+                initialOverlays = setOf(Overlays.NotificationsShade),
+            )
+            underTest.hydrateLockScreenUserManager()
+            runCurrent()
+            clearInvocations(notificationLockscreenUserManager)
+
+            deviceEntryRepository.deviceUnlockStatus.value =
+                DeviceUnlockStatus(
+                    isUnlocked = true,
+                    deviceUnlockSource = DeviceUnlockSource.Fingerprint,
+                )
+            runCurrent()
+
+            verify(notificationLockscreenUserManager).updatePublicMode()
+        }
+
     /**
      * Runs through the scenario where the bouncer is accessed while QS is being shown and the
      * device gets unlocked. This is a helper that can help multiple scenarios.
@@ -621,7 +541,7 @@ class SceneContainerStartableTest : SysuiTestCase() {
         val currentSceneKey by collectLastValue(sceneInteractor.currentScene)
         val currentOverlays by collectLastValue(sceneInteractor.currentOverlays)
         val backStack by collectLastValue(sceneBackInteractor.backStack)
-        sysuiStatusBarStateController.leaveOpen = true // leave shade open
+        statusBarStateController.setLeaveOpenOnKeyguardHide(true) // leave shade open
 
         val transitionState =
             prepareState(
@@ -663,7 +583,7 @@ class SceneContainerStartableTest : SysuiTestCase() {
             enableSingleShade()
             val currentSceneKey by collectLastValue(sceneInteractor.currentScene)
             val currentOverlays by collectLastValue(sceneInteractor.currentOverlays)
-            sysuiStatusBarStateController.leaveOpen = false // don't leave shade open
+            statusBarStateController.setLeaveOpenOnKeyguardHide(false) // don't leave shade open
 
             val transitionState =
                 prepareState(
@@ -716,7 +636,7 @@ class SceneContainerStartableTest : SysuiTestCase() {
             underTest.start()
 
             // Authenticate using a passive auth method like face auth while bypass is disabled.
-            fakeDeviceEntryFaceAuthRepository.isAuthenticated.value = true
+            fakeDeviceEntryFaceAuthRepository.isCurrentUserAuthenticated.value = true
 
             assertThat(currentSceneKey).isEqualTo(Scenes.Lockscreen)
         }
@@ -881,16 +801,15 @@ class SceneContainerStartableTest : SysuiTestCase() {
             fakePowerRepository.updateWakefulness(
                 rawState = WakefulnessState.STARTING_TO_SLEEP,
                 lastSleepReason = WakeSleepReason.POWER_BUTTON,
-                powerButtonLaunchGestureTriggered = false,
+                powerButtonLaunchGestureTriggered = true,
+                asleepOrWakingFromPreviouslyEnteredDevice = true,
             )
+
             transitionStateFlow.value = Transition(from = Scenes.Gone, to = Scenes.Lockscreen)
             assertThat(currentSceneKey).isEqualTo(Scenes.Lockscreen)
 
-            fakePowerRepository.updateWakefulness(
-                rawState = WakefulnessState.STARTING_TO_WAKE,
-                lastSleepReason = WakeSleepReason.POWER_BUTTON,
-                powerButtonLaunchGestureTriggered = true,
-            )
+            kosmos.powerInteractor.onCameraLaunchGestureDetected()
+
             assertThat(currentSceneKey).isEqualTo(Scenes.Gone)
             assertThat(isUnlocked).isTrue()
         }
@@ -925,6 +844,7 @@ class SceneContainerStartableTest : SysuiTestCase() {
                 reason = PowerManager.WAKE_REASON_POWER_BUTTON,
                 powerButtonGestureTriggered = true,
             )
+            kosmos.powerInteractor.onCameraLaunchGestureDetected()
             runCurrent()
 
             assertThat(currentSceneKey).isEqualTo(Scenes.Occluded)
@@ -1291,71 +1211,6 @@ class SceneContainerStartableTest : SysuiTestCase() {
         }
 
     @Test
-    fun hydrateSystemUiState() =
-        kosmos.runTest {
-            enableSingleShade()
-            val transitionStateFlow = prepareState()
-            underTest.start()
-            runCurrent()
-            clearInvocations(mockSysUiState)
-
-            listOf(Scenes.Gone, Scenes.Lockscreen, Scenes.Gone, Scenes.Shade, Scenes.QuickSettings)
-                .forEachIndexed { index, sceneKey ->
-                    if (sceneKey == Scenes.Gone) {
-                        updateFingerprintAuthStatus(isSuccess = true)
-                        runCurrent()
-                    }
-                    fakeSceneDataSource.pause()
-                    sceneInteractor.changeScene(sceneKey, "reason")
-                    runCurrent()
-                    verify(mockSysUiState, times(index)).commitUpdate()
-                    verify(secondaryDisplaySysUIState, never()).commitUpdate()
-
-                    fakeSceneDataSource.unpause(expectedScene = sceneKey)
-                    runCurrent()
-                    verify(mockSysUiState, times(index)).commitUpdate()
-                    verify(secondaryDisplaySysUIState, never()).commitUpdate()
-
-                    transitionStateFlow.value = ObservableTransitionState.Idle(sceneKey)
-                    runCurrent()
-                    verify(mockSysUiState, times(index + 1)).commitUpdate()
-                    verify(secondaryDisplaySysUIState, never()).commitUpdate()
-                }
-        }
-
-    @Test
-    fun hydrateSystemUiState_onSecondaryDisplay() =
-        kosmos.runTest {
-            enableSingleShade()
-            val transitionStateFlow = prepareState()
-            displayRepository.addDisplay(SECONDARY_DISPLAY)
-            fakeShadeDisplaysRepository.setPendingDisplayId(SECONDARY_DISPLAY)
-            underTest.start()
-            runCurrent()
-            clearInvocations(secondaryDisplaySysUIState)
-
-            listOf(Scenes.Gone, Scenes.Lockscreen, Scenes.Gone, Scenes.Shade, Scenes.QuickSettings)
-                .forEachIndexed { index, sceneKey ->
-                    if (sceneKey == Scenes.Gone) {
-                        updateFingerprintAuthStatus(isSuccess = true)
-                        runCurrent()
-                    }
-                    fakeSceneDataSource.pause()
-                    sceneInteractor.changeScene(sceneKey, "reason")
-                    runCurrent()
-                    verify(secondaryDisplaySysUIState, times(index)).commitUpdate()
-
-                    fakeSceneDataSource.unpause(expectedScene = sceneKey)
-                    runCurrent()
-                    verify(secondaryDisplaySysUIState, times(index)).commitUpdate()
-
-                    transitionStateFlow.value = ObservableTransitionState.Idle(sceneKey)
-                    runCurrent()
-                    verify(secondaryDisplaySysUIState, times(index + 1)).commitUpdate()
-                }
-        }
-
-    @Test
     fun hydrateSystemUiState_onLockscreen_basedOnOcclusion() =
         kosmos.runTest {
             val transitionStateFlowValue = prepareState(initialSceneKey = Scenes.Lockscreen)
@@ -1405,7 +1260,41 @@ class SceneContainerStartableTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableSceneContainer
+    fun switchToGoneWhenDeviceStartsToWakeUp_lockscreenDisabledByLockPatternUtils() =
+        kosmos.runTest {
+            val currentSceneKey by collectLastValue(sceneInteractor.currentScene)
+            val canWakeDirectlyToGone by
+                collectLastValue(keyguardWakeDirectlyToGoneInteractor.canWakeDirectlyToGone)
+            prepareState(
+                initialSceneKey = Scenes.Lockscreen,
+                authenticationMethod = AuthenticationMethodModel.None,
+                isLockscreenEnabled = true,
+            )
+
+            // Do not suppress keyguard at start
+            whenever(lockPatternUtils.isLockScreenDisabled(anyInt())).thenReturn(false)
+
+            // Even when lockscreen is disabled, device must be unlocked to make sure locked SIM
+            // state is detected.
+            deviceEntryRepository.deviceUnlockStatus.value =
+                DeviceUnlockStatus(true, deviceUnlockSource = null)
+
+            powerInteractor.setAsleepForTest()
+            underTest.start()
+            runCurrent()
+            assertThat(currentSceneKey).isEqualTo(Scenes.Lockscreen)
+            assertThat(canWakeDirectlyToGone).isFalse()
+
+            // Change disabled state, which will be read when the device is awake
+            whenever(lockPatternUtils.isLockScreenDisabled(anyInt())).thenReturn(true)
+
+            powerInteractor.setAwakeForTest()
+            runCurrent()
+
+            assertThat(currentSceneKey).isEqualTo(Scenes.Gone)
+        }
+
+    @Test
     fun switchToGoneWhenDeviceStartsToWakeUp_authMethodNone_canIgnoreAuth() =
         kosmos.runTest {
             val currentSceneKey by collectLastValue(sceneInteractor.currentScene)
@@ -1437,7 +1326,6 @@ class SceneContainerStartableTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableSceneContainer
     fun switchToGoneWhenDeviceStartsToWakeUpWhileTransitioningToLockscreenAndCanIgnoreAuth() =
         kosmos.runTest {
             val currentSceneKey by collectLastValue(sceneInteractor.currentScene)
@@ -1480,7 +1368,6 @@ class SceneContainerStartableTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableSceneContainer
     fun doesNotSwitchToGoneWhenDeviceStartsToWakeUp_authMethodNone_canNotIgnoreAuth() =
         kosmos.runTest {
             val currentSceneKey by collectLastValue(sceneInteractor.currentScene)
@@ -1574,11 +1461,14 @@ class SceneContainerStartableTest : SysuiTestCase() {
             assertThat(currentSceneKey).isEqualTo(Scenes.Lockscreen)
             underTest.start()
 
-            updateFingerprintAuthStatus(isSuccess = true)
+            kosmos.biometricUnlockInteractor.setBiometricUnlockState(
+                unlockStateInt = BiometricUnlockController.MODE_WAKE_AND_DISMISS,
+                biometricUnlockSource = BiometricUnlockSource.FINGERPRINT_SENSOR,
+            )
             runCurrent()
             powerInteractor.setAwakeForTest()
             runCurrent()
-
+            assertThat(fakeSceneDataSource.currentSceneTransitionKey).isEqualTo(AodToGoneTransition)
             assertThat(currentSceneKey).isEqualTo(Scenes.Gone)
         }
 
@@ -1896,6 +1786,7 @@ class SceneContainerStartableTest : SysuiTestCase() {
             verify(notificationShadeWindowController, times(1)).setNotificationShadeFocusable(false)
             verify(notificationShadeWindowController, times(1)).setNotificationShadeFocusable(true)
 
+            fakeSceneDataSource.transitionState = TransitionState.Idle(Scenes.Shade)
             fakeSceneDataSource.unpause(expectedScene = Scenes.Shade)
             transitionStateFlow.value = ObservableTransitionState.Idle(Scenes.Shade)
             runCurrent()
@@ -2477,6 +2368,7 @@ class SceneContainerStartableTest : SysuiTestCase() {
             assertThat(currentScene).isEqualTo(Scenes.Communal)
         }
 
+    @Test
     fun handleOcclusion_unoccludeBehindBouncer_bouncerStaysVisible() =
         kosmos.runTest {
             val currentScene by collectLastValue(sceneInteractor.currentScene)
@@ -2500,6 +2392,38 @@ class SceneContainerStartableTest : SysuiTestCase() {
 
             assertThat(currentScene).isEqualTo(Scenes.Lockscreen)
             assertThat(currentOverlays).contains(Overlays.Bouncer)
+        }
+
+    @Test
+    fun handleOcclusion_unoccludeBehindShade_occludedRemovedFromBackStack() =
+        kosmos.runTest {
+            enableSingleShade()
+
+            val currentScene by collectLastValue(sceneInteractor.currentScene)
+            val currentOverlays by collectLastValue(sceneInteractor.currentOverlays)
+            val backStack by collectLastValue(sceneBackInteractor.backStack)
+
+            prepareState()
+            underTest.start()
+            assertThat(currentScene).isEqualTo(Scenes.Lockscreen)
+
+            keyguardOcclusionInteractor.setWmNotifiedShowWhenLockedActivityOnTop(true, mock())
+            runCurrent()
+
+            assertThat(backStack?.asIterable()?.toList()).isEqualTo(listOf(Scenes.Lockscreen))
+            assertThat(currentScene).isEqualTo(Scenes.Occluded)
+
+            sceneInteractor.changeScene(Scenes.Shade, "")
+            assertThat(currentScene).isEqualTo(Scenes.Shade)
+            assertThat(backStack?.asIterable()?.toList())
+                .isEqualTo(listOf(Scenes.Occluded, Scenes.Lockscreen))
+
+            // Changing occlusion state underneath the shade should remove it from the backstack
+            keyguardOcclusionInteractor.setWmNotifiedShowWhenLockedActivityOnTop(false, mock())
+            runCurrent()
+
+            assertThat(backStack?.asIterable()?.toList()).isEqualTo(listOf(Scenes.Lockscreen))
+            assertThat(currentScene).isEqualTo(Scenes.Shade)
         }
 
     @Test
@@ -2848,7 +2772,7 @@ class SceneContainerStartableTest : SysuiTestCase() {
 
             // Show the alternate bouncer.
             alternateBouncerInteractor.forceShow()
-            sysuiStatusBarStateController.leaveOpen = true // leave shade open
+            statusBarStateController.setLeaveOpenOnKeyguardHide(true) // leave shade open
             runCurrent()
             assertThat(isUnlocked).isFalse()
             assertThat(currentScene).isEqualTo(Scenes.Shade)
@@ -3096,6 +3020,51 @@ class SceneContainerStartableTest : SysuiTestCase() {
         }
 
     @Test
+    fun handleDeviceUnlockStatus_transitionsToGoneWithAnimation_fromBouncer() =
+        kosmos.runTest {
+            val transitionState =
+                prepareState(
+                    isDeviceUnlocked = false,
+                    initialSceneKey = Scenes.Lockscreen,
+                    authenticationMethod = AuthenticationMethodModel.Biometric,
+                )
+            underTest.start()
+
+            val isUnlocked by
+                collectLastValue(deviceUnlockedInteractor.deviceUnlockStatus.map { it.isUnlocked })
+            val currentScene by collectLastValue(sceneInteractor.currentScene)
+            val currentOverlays by collectLastValue(sceneInteractor.currentOverlays)
+
+            assertThat(isUnlocked).isFalse()
+            assertThat(currentScene).isEqualTo(Scenes.Lockscreen)
+
+            transitionState.value =
+                ObservableTransitionState.Idle(Scenes.Lockscreen, setOf(Overlays.Bouncer))
+            sceneInteractor.showOverlay(Overlays.Bouncer, "")
+            assertThat(currentOverlays).contains(Overlays.Bouncer)
+            runCurrent()
+
+            // Unlock device with a dismiss action that wants to animate over LS.
+            kosmos.keyguardDismissActionInteractor.setDismissAction(
+                DismissAction.RunAfterKeyguardGone(
+                    dismissAction = { KeyguardDone.LATER },
+                    onCancelAction = {},
+                    message = "",
+                    willAnimateOnLockscreen = true,
+                )
+            )
+
+            // Mark the device unlocked so we can transition to Gone.
+            deviceEntryRepository.deviceUnlockStatus.value = DeviceUnlockStatus(true, null)
+            runCurrent()
+
+            assertThat(isUnlocked).isTrue()
+            assertThat(fakeSceneDataSource.currentSceneTransitionKey)
+                .isEqualTo(WithAnimationOverLockscreen)
+            assertThat(currentScene).isEqualTo(Scenes.Gone)
+        }
+
+    @Test
     fun hidesBouncer_whenAuthMethodChangesToNonSecure() =
         kosmos.runTest {
             val authMethod by collectLastValue(authenticationInteractor.authenticationMethod)
@@ -3156,7 +3125,7 @@ class SceneContainerStartableTest : SysuiTestCase() {
 
             // Show the alternate bouncer.
             alternateBouncerInteractor.forceShow()
-            sysuiStatusBarStateController.leaveOpen = true // leave shade open
+            statusBarStateController.setLeaveOpenOnKeyguardHide(true) // leave shade open
             runCurrent()
             assertThat(isUnlocked).isFalse()
             assertThat(currentScene).isEqualTo(Scenes.Shade)
@@ -3220,20 +3189,20 @@ class SceneContainerStartableTest : SysuiTestCase() {
         kosmos.runTest {
             underTest.start()
 
-            val isVisible by collectLastValue(sceneInteractor.isVisibleFlow)
-            assertThat(isVisible).isTrue()
+            assertThat(sceneInteractor.isVisible).isTrue()
 
-            sceneInteractor.setVisible(false, "reason")
-            assertThat(isVisible).isFalse()
+            unlockDevice()
+            sceneInteractor.changeScene(Scenes.Gone, "Switch to Gone to make isVisible be false.")
+            assertThat(sceneInteractor.isVisible).isFalse()
 
             val argumentCaptor = argumentCaptor<ActivityTransitionAnimator.Listener>()
             verify(mockActivityTransitionAnimator).addListener(argumentCaptor.capture())
 
             val listeners = argumentCaptor.allValues
             listeners.forEach { it.onTransitionAnimationStart() }
-            assertThat(isVisible).isTrue()
+            assertThat(sceneInteractor.isVisible).isTrue()
             listeners.forEach { it.onTransitionAnimationEnd(mock<SurfaceControl.Transaction>()) }
-            assertThat(isVisible).isFalse()
+            assertThat(sceneInteractor.isVisible).isFalse()
         }
 
     @Test
@@ -3489,15 +3458,19 @@ class SceneContainerStartableTest : SysuiTestCase() {
                 ObservableTransitionState.Idle(Scenes.Lockscreen, initialOverlays)
             )
         sceneInteractor.setTransitionState(transitionStateFlow)
+        fakeSceneDataSource.transitionState =
+            TransitionState.Idle(Scenes.Lockscreen, initialOverlays)
         initialSceneKey?.let {
             if (isDeviceUnlocked && initialSceneKey != Scenes.Gone) {
                 // Pass through the Gone scene to populate device entry state properly.
                 transitionStateFlow.value = ObservableTransitionState.Idle(Scenes.Gone)
+                fakeSceneDataSource.transitionState = TransitionState.Idle(Scenes.Gone)
                 sceneInteractor.changeScene(Scenes.Gone, "prepareState, passing through Gone scene")
                 runCurrent()
             }
 
             transitionStateFlow.value = ObservableTransitionState.Idle(it, initialOverlays)
+            fakeSceneDataSource.transitionState = TransitionState.Idle(it, initialOverlays)
             sceneInteractor.changeScene(it, "prepareState, initialSceneKey isn't null")
         }
         for (overlay in initialOverlays) {
@@ -3602,7 +3575,7 @@ class SceneContainerStartableTest : SysuiTestCase() {
 
     private fun Kosmos.updateFaceAuthStatus(isSuccess: Boolean) {
         with(fakeDeviceEntryFaceAuthRepository) {
-            isAuthenticated.value = isSuccess
+            isCurrentUserAuthenticated.value = isSuccess
             setAuthenticationStatus(
                 if (isSuccess) {
                     kosmos.biometricUnlockInteractor.setBiometricUnlockState(

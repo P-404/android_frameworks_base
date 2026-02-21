@@ -47,6 +47,7 @@ import com.android.wm.shell.desktopmode.DesktopPipTransitionController;
 import com.android.wm.shell.desktopmode.DesktopTasksController;
 import com.android.wm.shell.desktopmode.DesktopUserRepositories;
 import com.android.wm.shell.desktopmode.DragToDesktopTransitionHandler;
+import com.android.wm.shell.desktopmode.desktoptaskshandlers.DesktopTasksTransitionHandler;
 import com.android.wm.shell.pip2.PipSurfaceTransactionHelper;
 import com.android.wm.shell.pip2.phone.PhonePipMenuController;
 import com.android.wm.shell.pip2.phone.PipController;
@@ -98,7 +99,7 @@ public abstract class Pip2Module {
             DisplayController displayController,
             Optional<SplitScreenController> splitScreenControllerOptional,
             PipDesktopState pipDesktopState,
-            Optional<DesktopPipTransitionController> desktopPipTransitionController,
+            DesktopTasksTransitionHandler desktopTasksTransitionHandler,
             PipInteractionHandler pipInteractionHandler,
             PipDisplayTransferHandler pipDisplayTransferHandler) {
         return new PipTransition(context, pipSurfaceTransactionHelper, shellInit,
@@ -106,7 +107,7 @@ public abstract class Pip2Module {
                 pipBoundsState, null, pipBoundsAlgorithm, pipTaskListener,
                 pipScheduler, pipStackListenerController, pipDisplayLayoutState,
                 pipUiStateChangeController, displayController, splitScreenControllerOptional,
-                pipDesktopState, desktopPipTransitionController, pipInteractionHandler,
+                pipDesktopState, desktopTasksTransitionHandler, pipInteractionHandler,
                 pipDisplayTransferHandler);
     }
 
@@ -143,6 +144,7 @@ public abstract class Pip2Module {
             TabletopModeController tabletopModeController,
             PhonePipKeepClearAlgorithm pipKeepClearAlgorithm,
             PipSurfaceTransactionHelper pipSurfaceTransactionHelper,
+            PipDesktopState pipDesktopState,
             @ShellMainThread ShellExecutor mainExecutor) {
         if (!PipFlags.isPip2ExperimentEnabled()) {
             return Optional.empty();
@@ -153,7 +155,8 @@ public abstract class Pip2Module {
                     pipDisplayLayoutState, pipScheduler, taskStackListener, shellTaskOrganizer,
                     pipTransitionState, pipTouchHandler, pipAppOpsListener, pipMenuController,
                     pipUiEventLogger, pipMediaController, tabletopModeController,
-                    pipKeepClearAlgorithm, pipSurfaceTransactionHelper, mainExecutor));
+                    pipKeepClearAlgorithm, pipSurfaceTransactionHelper, pipDesktopState,
+                    mainExecutor));
         }
     }
 
@@ -231,11 +234,12 @@ public abstract class Pip2Module {
             PipScheduler pipScheduler, RootTaskDisplayAreaOrganizer rootTaskDisplayAreaOrganizer,
             PipBoundsState pipBoundsState, DisplayController displayController,
             PipDisplayLayoutState pipDisplayLayoutState, PipBoundsAlgorithm pipBoundsAlgorithm,
-            PipSurfaceTransactionHelper pipSurfaceTransactionHelper
+            PipSurfaceTransactionHelper pipSurfaceTransactionHelper, PipDesktopState pipDesktopState
     ) {
         return new PipDisplayTransferHandler(context, pipTransitionState, pipScheduler,
                 rootTaskDisplayAreaOrganizer, pipBoundsState, displayController,
-                pipDisplayLayoutState, pipBoundsAlgorithm, pipSurfaceTransactionHelper);
+                pipDisplayLayoutState, pipBoundsAlgorithm, pipSurfaceTransactionHelper,
+                pipDesktopState);
     }
 
     @WMSingleton
@@ -306,13 +310,15 @@ public abstract class Pip2Module {
             Context context, ShellTaskOrganizer shellTaskOrganizer,
             Optional<DesktopTasksController> desktopTasksControllerOptional,
             Optional<DesktopUserRepositories> desktopUserRepositoriesOptional,
-            PipDesktopState pipDesktopState, DesktopState desktopState
+            PipDesktopState pipDesktopState, DesktopState desktopState,
+            DisplayController displayController
     ) {
         if (desktopState.canEnterDesktopMode()) {
             return Optional.of(
                     new DesktopPipTransitionController(shellTaskOrganizer,
                             desktopTasksControllerOptional.get(),
-                            desktopUserRepositoriesOptional.get(), pipDesktopState));
+                            desktopUserRepositoriesOptional.get(), pipDesktopState,
+                            displayController));
         }
         return Optional.empty();
     }

@@ -24,8 +24,8 @@ import static com.google.common.truth.Truth.assertThat;
 import static org.mockito.Mockito.mock;
 
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.graphics.Color;
-import android.service.personalcontext.hint.BundleHint;
 import android.view.View;
 
 import androidx.test.filters.SmallTest;
@@ -45,8 +45,8 @@ public class InsightSurfaceClientUpdateTest {
         final int nestedScrollAxes = SCROLL_AXIS_HORIZONTAL;
         final boolean nestedScrollAxisLocked = true;
         final boolean shouldBlur = true;
+        final int themeResourceId = 7;
         final Configuration configuration = mock(Configuration.class);
-        final BundleHint hint = new BundleHint.Builder().build();
 
         final InsightSurfaceClientUpdate update =
                 new InsightSurfaceClientUpdate.Builder()
@@ -56,8 +56,8 @@ public class InsightSurfaceClientUpdateTest {
                         .setNestedScrollAxes(nestedScrollAxes)
                         .setNestedScrollAxisLocked(nestedScrollAxisLocked)
                         .setShouldBlur(shouldBlur)
+                        .setThemeResourceId(themeResourceId)
                         .setConfiguration(configuration)
-                        .addHint(hint)
                         .build();
 
         assertThat(update.hasUpdate(InsightSurfaceClientUpdate.KEY_MEASURE_SPEC_WIDTH)).isTrue();
@@ -67,16 +67,16 @@ public class InsightSurfaceClientUpdateTest {
         assertThat(update.hasUpdate(InsightSurfaceClientUpdate.KEY_NESTED_SCROLL_AXIS_LOCKED))
                 .isTrue();
         assertThat(update.hasUpdate(InsightSurfaceClientUpdate.KEY_SHOULD_BLUR)).isTrue();
+        assertThat(update.hasUpdate(InsightSurfaceClientUpdate.KEY_THEME_RESOURCE_NAME)).isTrue();
         assertThat(update.hasUpdate(InsightSurfaceClientUpdate.KEY_CONFIGURATION)).isTrue();
-        assertThat(update.hasUpdate(InsightSurfaceClientUpdate.KEY_HINTS)).isTrue();
 
         assertThat(update.getMeasureSpecWidth()).isEqualTo(measureSpecWidth);
         assertThat(update.getMeasureSpecHeight()).isEqualTo(measureSpecHeight);
         assertThat(update.getNestedScrollAxes()).isEqualTo(nestedScrollAxes);
         assertThat(update.isNestedScrollAxisLocked()).isEqualTo(nestedScrollAxisLocked);
         assertThat(update.shouldBlur()).isEqualTo(shouldBlur);
+        assertThat(update.getThemeResourceId()).isEqualTo(themeResourceId);
         assertThat(update.getBackgroundColor()).isEqualTo(backgroundColor);
-        assertThat(update.getHints()).contains(hint);
     }
 
     @Test
@@ -88,15 +88,15 @@ public class InsightSurfaceClientUpdateTest {
         assertThat(update.hasUpdate(InsightSurfaceClientUpdate.KEY_NESTED_SCROLL_AXES)).isFalse();
         assertThat(update.hasUpdate(InsightSurfaceClientUpdate.KEY_NESTED_SCROLL_AXIS_LOCKED))
                 .isFalse();
+        assertThat(update.hasUpdate(InsightSurfaceClientUpdate.KEY_THEME_RESOURCE_NAME)).isFalse();
         assertThat(update.hasUpdate(InsightSurfaceClientUpdate.KEY_CONFIGURATION)).isFalse();
-        assertThat(update.hasUpdate(InsightSurfaceClientUpdate.KEY_HINTS)).isFalse();
 
         assertThat(update.getMeasureSpecWidth()).isEqualTo(View.MeasureSpec.UNSPECIFIED);
         assertThat(update.getMeasureSpecHeight()).isEqualTo(View.MeasureSpec.UNSPECIFIED);
         assertThat(update.getNestedScrollAxes()).isEqualTo(SCROLL_AXIS_NONE);
         assertThat(update.isNestedScrollAxisLocked()).isEqualTo(false);
         assertThat(update.shouldBlur()).isEqualTo(false);
+        assertThat(update.getThemeResourceId()).isEqualTo(Resources.ID_NULL);
         assertThat(update.getBackgroundColor()).isNull();
-        assertThat(update.getHints()).isEmpty();
     }
 }

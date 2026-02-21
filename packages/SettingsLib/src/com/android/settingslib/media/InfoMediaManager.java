@@ -130,8 +130,8 @@ public abstract class InfoMediaManager {
 
     /** Checked exception that signals the specified package is not present in the system. */
     public static class PackageNotAvailableException extends Exception {
-        public PackageNotAvailableException(String message) {
-            super(message);
+        public PackageNotAvailableException(String message, Throwable cause) {
+            super(message, cause);
         }
     }
 
@@ -148,7 +148,7 @@ public abstract class InfoMediaManager {
     private MediaDevice mCurrentConnectedDevice;
     private MediaController mMediaController;
     private PlaybackInfo mLastKnownPlaybackInfo;
-    private final LocalBluetoothManager mBluetoothManager;
+    @Nullable private final LocalBluetoothManager mBluetoothManager;
     @GuardedBy("mLock")
     private final Map<String, List<SuggestedDeviceInfo>> mSuggestedDeviceMap = new HashMap<>();
 
@@ -164,7 +164,7 @@ public abstract class InfoMediaManager {
             @NonNull Context context,
             @NonNull String packageName,
             @NonNull UserHandle userHandle,
-            @NonNull LocalBluetoothManager localBluetoothManager,
+            @Nullable LocalBluetoothManager localBluetoothManager,
             @Nullable MediaController mediaController) {
         mContext = context;
         mBluetoothManager = localBluetoothManager;
@@ -184,14 +184,16 @@ public abstract class InfoMediaManager {
      *     caller is interested in system-level routing only (for example, headsets, built-in
      *     speakers, as opposed to app-specific routing (for example, casting to another device).
      * @param userHandle The {@link UserHandle} of the user on which the app to control is running,
-     *     or null if the caller does not need app-specific routing (see {@code packageName}).
+     *     or null to use the user handle of the caller of this method. Passing null is not
+     *     recommended, and clients should explicitly pass the user handle for the app they want to
+     *     control.
      * @param token The token of the associated {@link MediaSession} for which to do media routing.
      */
     public static InfoMediaManager createInstance(
             Context context,
             @Nullable String packageName,
             @Nullable UserHandle userHandle,
-            LocalBluetoothManager localBluetoothManager,
+            @Nullable LocalBluetoothManager localBluetoothManager,
             @Nullable MediaSession.Token token) {
         MediaController mediaController = null;
 
@@ -215,7 +217,7 @@ public abstract class InfoMediaManager {
                     context, packageName, userHandle, localBluetoothManager, mediaController);
         } catch (PackageNotAvailableException ex) {
             // TODO: b/293578081 - Propagate this exception to callers for proper handling.
-            Log.w(TAG, "Returning a no-op InfoMediaManager for package " + packageName);
+            Log.w(TAG, "Returning a no-op InfoMediaManager for package " + packageName, ex);
             return new NoOpInfoMediaManager(
                     context, packageName, userHandle, localBluetoothManager, mediaController);
         }
@@ -855,6 +857,8 @@ public abstract class InfoMediaManager {
         } else if (isBluetoothMediaDevice(deviceType)) {
             if (route.getAddress() == null) {
                 Log.e(TAG, "Ignoring bluetooth route with no set address: " + route);
+            } else if (mBluetoothManager == null) {
+                Log.e(TAG, "BluetoothManager is null");
             } else {
                 final BluetoothDevice device =
                         BluetoothAdapter.getDefaultAdapter().getRemoteDevice(route.getAddress());

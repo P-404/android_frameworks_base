@@ -27,6 +27,7 @@ import android.hardware.tv.mediaquality.DolbyAudioProcessing;
 import android.hardware.tv.mediaquality.DownmixMode;
 import android.hardware.tv.mediaquality.DtsVirtualX;
 import android.hardware.tv.mediaquality.Gamma;
+import android.hardware.tv.mediaquality.MemcEffect;
 import android.hardware.tv.mediaquality.PanelTechnologyType;
 import android.hardware.tv.mediaquality.ParameterDefaultValue;
 import android.hardware.tv.mediaquality.ParameterName;
@@ -37,7 +38,11 @@ import android.hardware.tv.mediaquality.QualityLevel;
 import android.hardware.tv.mediaquality.SoundParameter;
 import android.hardware.tv.mediaquality.SoundStyle;
 import android.hardware.tv.mediaquality.StreamStatus;
+import android.hardware.tv.mediaquality.ThreeDMode;
 import android.hardware.tv.mediaquality.VendorParamCapability;
+import android.media.quality.EqualizerBand;
+import android.media.quality.EqualizerCapabilities;
+import android.media.quality.EqualizerSettings;
 import android.media.quality.MediaQualityContract;
 import android.media.quality.MediaQualityContract.BaseParameters;
 import android.media.quality.MediaQualityContract.PictureQuality;
@@ -78,10 +83,7 @@ public final class MediaQualityUtils {
     private static final String TAG = "MediaQualityUtils";
     public static final String SETTINGS = "settings";
 
-    public static final SoundProfileHandle SOUND_PROFILE_HANDLE_NONE = new SoundProfileHandle();
-    static {
-        SOUND_PROFILE_HANDLE_NONE.id = -10000;
-    }
+    public static final SoundProfileHandle SOUND_PROFILE_HANDLE_NONE = SoundProfileHandle.NONE;
 
     private static final Set<String> PREDEFINED_NAMES = new HashSet<>(Arrays.asList(
             PictureQuality.PARAMETER_BRIGHTNESS,
@@ -164,11 +166,17 @@ public final class MediaQualityUtils {
             PictureQuality.PARAMETER_COLOR_TUNER_LUMINANCE_MAGENTA,
             PictureQuality.PARAMETER_COLOR_TUNER_LUMINANCE_YELLOW,
             PictureQuality.PARAMETER_COLOR_TUNER_LUMINANCE_FLESH,
+            PictureQuality.PARAMETER_MEMC_EFFECT,
+            PictureQuality.PARAMETER_MEMC_DEBLUR,
+            PictureQuality.PARAMETER_MEMC_DEJUDDER,
+            PictureQuality.PARAMETER_ORIGINAL_FRAMERATE,
+            PictureQuality.PARAMETER_3D_MODE,
+            PictureQuality.PARAMETER_3D_TO_2D,
             SoundQuality.PARAMETER_BALANCE,
             SoundQuality.PARAMETER_BASS,
             SoundQuality.PARAMETER_TREBLE,
             SoundQuality.PARAMETER_SURROUND_SOUND,
-            SoundQuality.PARAMETER_EQUALIZER_DETAIL,
+            SoundQuality.PARAMETER_EQUALIZER_SETTINGS,
             SoundQuality.PARAMETER_SPEAKERS,
             SoundQuality.PARAMETER_SPEAKERS_DELAY_MILLIS,
             SoundQuality.PARAMETER_EARC,
@@ -181,6 +189,11 @@ public final class MediaQualityUtils {
             SoundQuality.PARAMETER_DIGITAL_OUTPUT_DELAY_MILLIS,
             SoundQuality.PARAMETER_DIGITAL_OUTPUT_MODE,
             SoundQuality.PARAMETER_SOUND_STYLE,
+            SoundQuality.PARAMETER_BALANCE_SPEAKER,
+            SoundQuality.PARAMETER_BALANCE_BLUETOOTH,
+            SoundQuality.PARAMETER_BALANCE_HEADPHONES,
+            SoundQuality.PARAMETER_HI_RES_AUDIO,
+            SoundQuality.PARAMETER_BT_LATENCY_US,
             SoundQuality.PARAMETER_AD_SPEAKER_ENABLE,
             SoundQuality.PARAMETER_AD_HEADPHONE_ENABLE,
             SoundQuality.PARAMETER_AD_VOLUME,
@@ -188,6 +201,7 @@ public final class MediaQualityUtils {
     ));
 
     private static final Set<String> VALID_STREAM_STATUS = new HashSet<>(Arrays.asList(
+            PictureProfile.STATUS_UNKNOWN,
             PictureProfile.STATUS_SDR,
             PictureProfile.STATUS_HDR10,
             PictureProfile.STATUS_TCH,
@@ -706,6 +720,39 @@ public final class MediaQualityUtils {
                                 pp.getStreamStatus());
                     }
                     break;
+                case PictureParameter.memcEffect:
+                    if (pp.getMemcEffect() > -1) {
+                        bundle.putString(PictureQuality.PARAMETER_MEMC_EFFECT,
+                                mapMemcEffectToString(pp.getMemcEffect()));
+                    }
+                    break;
+                case PictureParameter.memcDeblur:
+                    if (pp.getMemcDeblur() > -1) {
+                        bundle.putInt(PictureQuality.PARAMETER_MEMC_DEBLUR,
+                                pp.getMemcDeblur());
+                    }
+                    break;
+                case PictureParameter.memcDejudder:
+                    if (pp.getMemcDejudder() > -1) {
+                        bundle.putInt(PictureQuality.PARAMETER_MEMC_DEJUDDER,
+                                pp.getMemcDejudder());
+                    }
+                    break;
+                case PictureParameter.realCinema:
+                    bundle.putBoolean(PictureQuality.PARAMETER_ORIGINAL_FRAMERATE, pp.getRealCinema());
+                    break;
+                case PictureParameter.threeDMode:
+                    if (pp.getThreeDMode() > -1) {
+                        bundle.putString(PictureQuality.PARAMETER_3D_MODE,
+                                map3dModeToString(pp.getThreeDMode()));
+                    }
+                    break;
+                case PictureParameter.threeDToTwoD:
+                    if (pp.getThreeDToTwoD() > -1) {
+                        bundle.putString(PictureQuality.PARAMETER_3D_TO_2D,
+                                map3dModeToString(pp.getThreeDToTwoD()));
+                    }
+                    break;
                 default:
                     Log.e(TAG, "Invalid picture parameter tag: " + tag);
                     break;
@@ -888,6 +935,9 @@ public final class MediaQualityUtils {
                     case MediaQualityContract.COLOR_TEMP_FMMHDR:
                         colorTemperatureByte = ColorTemperature.FMMHDR;
                         break;
+                    case MediaQualityContract.COLOR_TEMP_UNKNOWN:
+                        colorTemperatureByte = ColorTemperature.STANDARD;
+                        break;
                     default:
                         colorTemperatureByte = ColorTemperature.STANDARD;
                         Log.e("PictureParams", "Invalid color_temp string: "
@@ -941,6 +991,9 @@ public final class MediaQualityUtils {
                     case MediaQualityContract.LEVEL_RANGE_FULL:
                         levelRangeByte = ColorRange.FULL;
                         break;
+                    case MediaQualityContract.LEVEL_RANGE_UNKNOWN:
+                        levelRangeByte = ColorRange.AUTO;
+                        break;
                     default:
                         levelRangeByte = ColorRange.AUTO;
                         Log.e("PictureParams", "Invalid color_range string: "
@@ -989,6 +1042,9 @@ public final class MediaQualityUtils {
                     case MediaQualityContract.HDMIRGB_RANGE_FULL:
                         hdmiRgbRangeByte = ColorRange.FULL;
                         break;
+                    case MediaQualityContract.HDMIRGB_RANGE_UNKNOWN:
+                        hdmiRgbRangeByte = ColorRange.AUTO;
+                        break;
                     default:
                         hdmiRgbRangeByte = ColorRange.AUTO;
                         Log.e("PictureParams", "Invalid hdmi_rgb_range string: "
@@ -1024,6 +1080,9 @@ public final class MediaQualityUtils {
                     case MediaQualityContract.COLOR_SPACE_OFF:
                         colorSpaceByte = ColorSpace.OFF;
                         break;
+                    case MediaQualityContract.COLOR_SPACE_UNKNOWN:
+                        colorSpaceByte = ColorSpace.OFF;
+                        break;
                     default:
                         colorSpaceByte = ColorSpace.OFF;
                         Log.e("PictureParams", "Invalid color_space string: "
@@ -1056,6 +1115,9 @@ public final class MediaQualityUtils {
                         break;
                     case MediaQualityContract.GAMMA_BRIGHT:
                         gammaByte = Gamma.BRIGHT;
+                        break;
+                    case MediaQualityContract.GAMMA_UNKNOWN:
+                        gammaByte = Gamma.DARK;
                         break;
                     default:
                         gammaByte = Gamma.DARK;
@@ -1266,6 +1328,21 @@ public final class MediaQualityUtils {
                     PictureQuality.PARAMETER_COLOR_TUNER_LUMINANCE_FLESH)));
             params.remove(PictureQuality.PARAMETER_COLOR_TUNER_LUMINANCE_FLESH);
         }
+        if (params.containsKey(PictureQuality.PARAMETER_MEMC_DEBLUR)) {
+            pictureParams.add(PictureParameter.memcDeblur(params.getInt(
+                    PictureQuality.PARAMETER_MEMC_DEBLUR)));
+            params.remove(PictureQuality.PARAMETER_MEMC_DEBLUR);
+        }
+        if (params.containsKey(PictureQuality.PARAMETER_MEMC_DEJUDDER)) {
+            pictureParams.add(PictureParameter.memcDejudder(params.getInt(
+                    PictureQuality.PARAMETER_MEMC_DEJUDDER)));
+            params.remove(PictureQuality.PARAMETER_MEMC_DEJUDDER);
+        }
+        if (params.containsKey(PictureQuality.PARAMETER_ORIGINAL_FRAMERATE)) {
+            pictureParams.add(PictureParameter.realCinema(params.getBoolean(
+                    PictureQuality.PARAMETER_ORIGINAL_FRAMERATE)));
+            params.remove(PictureQuality.PARAMETER_ORIGINAL_FRAMERATE);
+        }
         if (params.containsKey(PictureQuality.PARAMETER_PICTURE_QUALITY_EVENT_TYPE)) {
             String pictureQualityEventTypeString = params.getString(
                     PictureQuality.PARAMETER_PICTURE_QUALITY_EVENT_TYPE);
@@ -1296,6 +1373,9 @@ public final class MediaQualityUtils {
                         break;
                     case MediaQualityContract.PICTURE_QUALITY_EVENT_TYPE_DOLBY_APO_CHANGE:
                         pictureQualityEventTypeByte = PictureQualityEventType.DOLBY_APO_CHANGE;
+                        break;
+                    case MediaQualityContract.PICTURE_QUALITY_EVENT_TYPE_UNKNOWN:
+                        pictureQualityEventTypeByte = PictureQualityEventType.NONE;
                         break;
                     default:
                         pictureQualityEventTypeByte = PictureQualityEventType.NONE;
@@ -1363,6 +1443,9 @@ public final class MediaQualityUtils {
                     case MediaQualityContract.STREAM_STATUS_FMM_HDR_VIVID:
                         streamStatusByte = StreamStatus.FMMHDRVIVID;
                         break;
+                    case MediaQualityContract.STREAM_STATUS_UNKNOWN:
+                        streamStatusByte = StreamStatus.SDR;
+                        break;
                     default:
                         streamStatusByte = StreamStatus.SDR;
                         Log.w("PictureParams", "Unknown stream status string: "
@@ -1372,6 +1455,30 @@ public final class MediaQualityUtils {
                 pictureParams.add(PictureParameter.streamStatus(streamStatusByte));
             }
             params.remove(PictureQuality.PARAMETER_STREAM_STATUS);
+        }
+        if (params.containsKey(PictureQuality.PARAMETER_MEMC_EFFECT)) {
+            String memcEffectString = params.getString(PictureQuality.PARAMETER_MEMC_EFFECT);
+            if (memcEffectString != null) {
+                byte memcEffectByte = mapLevelStringToHalByte(memcEffectString);
+                pictureParams.add(PictureParameter.memcEffect(memcEffectByte));
+            }
+            params.remove(PictureQuality.PARAMETER_MEMC_EFFECT);
+        }
+        if (params.containsKey(PictureQuality.PARAMETER_3D_MODE)) {
+            String threeDModeString = params.getString(PictureQuality.PARAMETER_3D_MODE);
+            if (threeDModeString != null) {
+                byte threeDModeByte = map3dModeToHalByte(threeDModeString);
+                pictureParams.add(PictureParameter.threeDMode(threeDModeByte));
+            }
+            params.remove(PictureQuality.PARAMETER_3D_MODE);
+        }
+        if (params.containsKey(PictureQuality.PARAMETER_3D_TO_2D)) {
+            String threeDToTwoDString = params.getString(PictureQuality.PARAMETER_3D_TO_2D);
+            if (threeDToTwoDString != null) {
+                byte threeDToTwoDByte = map3dModeToHalByte(threeDToTwoDString);
+                pictureParams.add(PictureParameter.threeDToTwoD(threeDToTwoDByte));
+            }
+            params.remove(PictureQuality.PARAMETER_3D_TO_2D);
         }
         return pictureParams.toArray(new PictureParameter[0]);
     }
@@ -1527,6 +1634,27 @@ public final class MediaQualityUtils {
                                 false);
                     }
                     break;
+                case SoundParameter.balanceSpeaker:
+                    bundle.putInt(SoundQuality.PARAMETER_BALANCE_SPEAKER, sp.getBalanceSpeaker());
+                    break;
+                case SoundParameter.balanceBluetooth:
+                    bundle.putInt(SoundQuality.PARAMETER_BALANCE_BLUETOOTH,
+                            sp.getBalanceBluetooth());
+                    break;
+                case SoundParameter.balanceHeadphone:
+                    bundle.putInt(SoundQuality.PARAMETER_BALANCE_HEADPHONES,
+                            sp.getBalanceHeadphone());
+                    break;
+                case SoundParameter.hiResAudio:
+                    if (sp.getHiResAudio()) {
+                        bundle.putBoolean(SoundQuality.PARAMETER_HI_RES_AUDIO, true);
+                    } else {
+                        bundle.putBoolean(SoundQuality.PARAMETER_HI_RES_AUDIO, false);
+                    }
+                    break;
+                case SoundParameter.btLatencyUs:
+                    bundle.putInt(SoundQuality.PARAMETER_BT_LATENCY_US, sp.getBtLatencyUs());
+                    break;
                 case SoundParameter.adSpeakerEnable:
                     bundle.putBoolean(SoundQuality.PARAMETER_AD_SPEAKER_ENABLE,
                             sp.getAdSpeakerEnable());
@@ -1619,6 +1747,9 @@ public final class MediaQualityUtils {
                     case MediaQualityContract.DOWN_MIX_MODE_SURROUND:
                         downMixModeByte = DownmixMode.SURROUND;
                         break;
+                    case MediaQualityContract.DOWN_MIX_MODE_UNKNOWN:
+                        downMixModeByte = DownmixMode.STEREO;
+                        break;
                     default:
                         downMixModeByte = DownmixMode.STEREO;
                         Log.e("SoundParams", "Invalid down mix mode: "
@@ -1657,6 +1788,9 @@ public final class MediaQualityUtils {
                     case MediaQualityContract.SOUND_STYLE_AUTO:
                         soundStyleByte = SoundStyle.AUTO;
                         break;
+                    case MediaQualityContract.SOUND_STYLE_UNKNOWN:
+                        soundStyleByte = SoundStyle.USER;
+                        break;
                     default:
                         soundStyleByte = SoundStyle.USER;
                         Log.e("SoundParams", "Invalid sound style: "
@@ -1690,6 +1824,9 @@ public final class MediaQualityUtils {
                     case MediaQualityContract.DIGITAL_OUTPUT_MODE_DOLBY_MAT:
                         digitalOutputModeByte = DigitalOutput.DolbyMat;
                         break;
+                    case MediaQualityContract.DIGITAL_OUTPUT_MODE_UNKNOWN:
+                        digitalOutputModeByte = DigitalOutput.AUTO;
+                        break;
                     default:
                         digitalOutputModeByte = DigitalOutput.AUTO;
                         Log.e("SoundParams", "Invalid digitalOutputMode: "
@@ -1707,6 +1844,31 @@ public final class MediaQualityUtils {
                 soundParams.add(SoundParameter.dolbyDialogueEnhancer(dialogueEnhancerByte));
             }
             params.remove(SoundQuality.PARAMETER_DIALOGUE_ENHANCER);
+        }
+        if (params.containsKey(SoundQuality.PARAMETER_BALANCE_SPEAKER)) {
+            soundParams.add(SoundParameter.balanceSpeaker(params.getInt(
+                    SoundQuality.PARAMETER_BALANCE_SPEAKER)));
+            params.remove(SoundQuality.PARAMETER_BALANCE_SPEAKER);
+        }
+        if (params.containsKey(SoundQuality.PARAMETER_BALANCE_BLUETOOTH)) {
+            soundParams.add(SoundParameter.balanceBluetooth(params.getInt(
+                    SoundQuality.PARAMETER_BALANCE_BLUETOOTH)));
+            params.remove(SoundQuality.PARAMETER_BALANCE_BLUETOOTH);
+        }
+        if (params.containsKey(SoundQuality.PARAMETER_BALANCE_HEADPHONES)) {
+            soundParams.add(SoundParameter.balanceHeadphone(params.getInt(
+                    SoundQuality.PARAMETER_BALANCE_HEADPHONES)));
+            params.remove(SoundQuality.PARAMETER_BALANCE_HEADPHONES);
+        }
+        if (params.containsKey(SoundQuality.PARAMETER_HI_RES_AUDIO)) {
+            soundParams.add(SoundParameter.hiResAudio(params.getBoolean(
+                    SoundQuality.PARAMETER_HI_RES_AUDIO)));
+            params.remove(SoundQuality.PARAMETER_HI_RES_AUDIO);
+        }
+        if (params.containsKey(SoundQuality.PARAMETER_BT_LATENCY_US)) {
+            soundParams.add(SoundParameter.btLatencyUs(params.getInt(
+                    SoundQuality.PARAMETER_BT_LATENCY_US)));
+            params.remove(SoundQuality.PARAMETER_BT_LATENCY_US);
         }
         if (params.getBoolean(SoundQuality.PARAMETER_DOLBY_AUDIO_PROCESSING)) {
             DolbyAudioProcessing dab = new DolbyAudioProcessing();
@@ -1735,6 +1897,9 @@ public final class MediaQualityUtils {
                             dolbySoundModeByte = DolbyAudioProcessing.SoundMode.STADIUM;
                             break;
                         case MediaQualityContract.DOLBY_SOUND_MODE_USER:
+                            dolbySoundModeByte = DolbyAudioProcessing.SoundMode.USER;
+                            break;
+                        case MediaQualityContract.DOLBY_SOUND_MODE_UNKNOWN:
                             dolbySoundModeByte = DolbyAudioProcessing.SoundMode.USER;
                             break;
                         default:
@@ -1913,9 +2078,11 @@ public final class MediaQualityUtils {
             @MediaQualityContract.PanelTechnology int frameworkPanelTechnology) {
         return switch (frameworkPanelTechnology) {
             case MediaQualityContract.PANEL_TECHNOLOGY_OLED -> PanelTechnologyType.OLED;
-            default ->
-                    throw new IllegalArgumentException(
-                            "Unknown panel technology: " + frameworkPanelTechnology);
+            case MediaQualityContract.PANEL_TECHNOLOGY_UNKNOWN -> -1;
+            default -> {
+                Log.w(TAG, "Unknown panel technology received: " + frameworkPanelTechnology);
+                yield -1;
+            }
         };
     }
 
@@ -2272,6 +2439,21 @@ public final class MediaQualityUtils {
         if (nameMap.contains(PictureQuality.PARAMETER_COLOR_TUNER_LUMINANCE_FLESH)) {
             bytes.add(ParameterName.COLOR_TUNER_LUMINANCE_FLESH);
         }
+        if (nameMap.contains(PictureQuality.PARAMETER_MEMC_EFFECT)) {
+            bytes.add(ParameterName.MEMC_EFFECT);
+        }
+        if (nameMap.contains(PictureQuality.PARAMETER_MEMC_DEBLUR)) {
+            bytes.add(ParameterName.MEMC_DEBLUR);
+        }
+        if (nameMap.contains(PictureQuality.PARAMETER_ORIGINAL_FRAMERATE)) {
+            bytes.add(ParameterName.REAL_CINEMA);
+        }
+        if (nameMap.contains(PictureQuality.PARAMETER_3D_MODE)) {
+            bytes.add(ParameterName.THREE_D_MODE);
+        }
+        if (nameMap.contains(PictureQuality.PARAMETER_3D_TO_2D)) {
+            bytes.add(ParameterName.THREE_D_TO_2D);
+        }
 
         // Sound Quality parameters
         if (nameMap.contains(SoundQuality.PARAMETER_BALANCE)) {
@@ -2286,7 +2468,7 @@ public final class MediaQualityUtils {
         if (nameMap.contains(SoundQuality.PARAMETER_SURROUND_SOUND)) {
             bytes.add(ParameterName.SURROUND_SOUND_ENABLED);
         }
-        if (nameMap.contains(SoundQuality.PARAMETER_EQUALIZER_DETAIL)) {
+        if (nameMap.contains(SoundQuality.PARAMETER_EQUALIZER_SETTINGS)) {
             bytes.add(ParameterName.EQUALIZER_DETAIL);
         }
         if (nameMap.contains(SoundQuality.PARAMETER_SPEAKERS)) {
@@ -2324,6 +2506,21 @@ public final class MediaQualityUtils {
         }
         if (nameMap.contains(SoundQuality.PARAMETER_SOUND_STYLE)) {
             bytes.add(ParameterName.SOUND_STYLE);
+        }
+        if (nameMap.contains(SoundQuality.PARAMETER_BALANCE_SPEAKER)) {
+            bytes.add(ParameterName.BALANCE_SPEAKER);
+        }
+        if (nameMap.contains(SoundQuality.PARAMETER_BALANCE_BLUETOOTH)) {
+            bytes.add(ParameterName.BALANCE_BLUETOOTH);
+        }
+        if (nameMap.contains(SoundQuality.PARAMETER_BALANCE_HEADPHONES)) {
+            bytes.add(ParameterName.BALANCE_HEADPHONE);
+        }
+        if (nameMap.contains(SoundQuality.PARAMETER_HI_RES_AUDIO)) {
+            bytes.add(ParameterName.HI_RES_AUDIO);
+        }
+        if (nameMap.contains(SoundQuality.PARAMETER_BT_LATENCY_US)) {
+            bytes.add(ParameterName.BT_LATENCY_US);
         }
         if (nameMap.contains(SoundQuality.PARAMETER_AD_HEADPHONE_ENABLE)) {
             bytes.add(ParameterName.AD_HEADPHONE_ENABLE);
@@ -2503,13 +2700,23 @@ public final class MediaQualityUtils {
                 PictureQuality.PARAMETER_COLOR_TUNER_LUMINANCE_YELLOW);
         parameterNameMap.put(ParameterName.COLOR_TUNER_LUMINANCE_FLESH,
                 PictureQuality.PARAMETER_COLOR_TUNER_LUMINANCE_FLESH);
+        parameterNameMap.put(ParameterName.MEMC_EFFECT,
+                PictureQuality.PARAMETER_MEMC_EFFECT);
+        parameterNameMap.put(ParameterName.MEMC_DEBLUR,
+                PictureQuality.PARAMETER_MEMC_DEBLUR);
+        parameterNameMap.put(ParameterName.REAL_CINEMA,
+                PictureQuality.PARAMETER_ORIGINAL_FRAMERATE);
+        parameterNameMap.put(ParameterName.THREE_D_MODE,
+                PictureQuality.PARAMETER_3D_MODE);
+        parameterNameMap.put(ParameterName.THREE_D_TO_2D,
+                PictureQuality.PARAMETER_3D_TO_2D);
         parameterNameMap.put(ParameterName.BALANCE, SoundQuality.PARAMETER_BALANCE);
         parameterNameMap.put(ParameterName.BASS, SoundQuality.PARAMETER_BASS);
         parameterNameMap.put(ParameterName.TREBLE, SoundQuality.PARAMETER_TREBLE);
         parameterNameMap.put(ParameterName.SURROUND_SOUND_ENABLED,
                 SoundQuality.PARAMETER_SURROUND_SOUND);
         parameterNameMap.put(ParameterName.EQUALIZER_DETAIL,
-                SoundQuality.PARAMETER_EQUALIZER_DETAIL);
+                SoundQuality.PARAMETER_EQUALIZER_SETTINGS);
         parameterNameMap.put(ParameterName.SPEAKERS_ENABLED, SoundQuality.PARAMETER_SPEAKERS);
         parameterNameMap.put(ParameterName.SPEAKERS_DELAY_MS,
                 SoundQuality.PARAMETER_SPEAKERS_DELAY_MILLIS);
@@ -2536,6 +2743,16 @@ public final class MediaQualityUtils {
                 SoundQuality.PARAMETER_AD_SPEAKER_ENABLE);
         parameterNameMap.put(ParameterName.AD_VOLUME, SoundQuality.PARAMETER_AD_VOLUME);
         parameterNameMap.put(ParameterName.PAN_FADE_ENABLE, SoundQuality.PARAMETER_PAN_FADE_ENABLE);
+        parameterNameMap.put(ParameterName.BALANCE_SPEAKER,
+                SoundQuality.PARAMETER_BALANCE_SPEAKER);
+        parameterNameMap.put(ParameterName.BALANCE_BLUETOOTH,
+                SoundQuality.PARAMETER_BALANCE_BLUETOOTH);
+        parameterNameMap.put(ParameterName.BALANCE_HEADPHONE,
+                SoundQuality.PARAMETER_BALANCE_HEADPHONES);
+        parameterNameMap.put(ParameterName.HI_RES_AUDIO,
+                SoundQuality.PARAMETER_HI_RES_AUDIO);
+        parameterNameMap.put(ParameterName.BT_LATENCY_US,
+                SoundQuality.PARAMETER_BT_LATENCY_US);
 
         return parameterNameMap.get(pn);
     }
@@ -2553,6 +2770,93 @@ public final class MediaQualityUtils {
         String name = vendorParamNameParcel.readString();
         vendorParamNameParcel.recycle();
         return name;
+    }
+
+    /**
+     * Converts HAL EqualizerCapabilities to framework EqualizerCapabilities.
+     */
+    public static EqualizerCapabilities convertToFrameworkEqualizerCapabilities(
+            android.hardware.tv.mediaquality.EqualizerCapabilities halCaps) {
+        if (halCaps == null) {
+            return null;
+        }
+        // convert int array to list
+        List<Integer> freqList = new ArrayList<>();
+        if (halCaps.supportedFrequenciesHz != null) {
+            for (int freq : halCaps.supportedFrequenciesHz) {
+                freqList.add(freq);
+            }
+        }
+        return new EqualizerCapabilities(
+                halCaps.minLevelDb,
+                halCaps.maxLevelDb,
+                freqList,
+                halCaps.hasAdjustableQ);
+    }
+
+    /**
+     * Converts HAL EqualizerDetail to framework EqualizerSettings.
+     */
+    public static EqualizerSettings convertToFrameworkEqualizerSettings(
+            android.hardware.tv.mediaquality.EqualizerDetail halDetail) {
+        if (halDetail == null) {
+            return null;
+        }
+
+        List<EqualizerBand> frameworkBands = new ArrayList<>();
+        if (halDetail.bands != null) {
+            for (android.hardware.tv.mediaquality.EqualizerBand halBand : halDetail.bands) {
+                if (halBand != null) {
+                    frameworkBands.add(new EqualizerBand(
+                            halBand.frequencyHz,
+                            halBand.gainDb,
+                            halBand.qFactor
+                    ));
+                }
+            }
+        }
+
+        //TODO: add the pre-defined band
+        return new EqualizerSettings.Builder()
+                .addBands(frameworkBands)
+                .build();
+    }
+
+    /**
+     * Converts framework EqualizerSettings to HAL EqualizerDetail.
+     */
+    public static android.hardware.tv.mediaquality.EqualizerDetail convertToHalEqualizerDetail(
+            EqualizerSettings frameworkSettings) {
+        if (frameworkSettings == null) {
+            return null;
+        }
+
+        android.hardware.tv.mediaquality.EqualizerDetail halDetail =
+                new android.hardware.tv.mediaquality.EqualizerDetail();
+
+        //TODO: map pre-defined bands
+        List<EqualizerBand> frameworkBands = frameworkSettings.getBands();
+        if (!frameworkBands.isEmpty()) {
+            int size = frameworkBands.size();
+            halDetail.bands = new android.hardware.tv.mediaquality.EqualizerBand[size];
+
+            for (int i = 0; i < size; i++) {
+                EqualizerBand fBand = frameworkBands.get(i);
+                android.hardware.tv.mediaquality.EqualizerBand hBand =
+                        new android.hardware.tv.mediaquality.EqualizerBand();
+
+                if (fBand != null) {
+                    hBand.frequencyHz = fBand.getFrequencyHz();
+                    hBand.gainDb = fBand.getGainDb();
+                    hBand.qFactor = fBand.getQFactor();
+                }
+                halDetail.bands[i] = hBand;
+            }
+        } else {
+            halDetail.bands = new android.hardware.tv.mediaquality.EqualizerBand[0];
+        }
+
+        return halDetail;
     }
 
     /**
@@ -2657,6 +2961,7 @@ public final class MediaQualityUtils {
             case MediaQualityContract.LEVEL_LOW -> QualityLevel.LOW;
             case MediaQualityContract.LEVEL_MEDIUM -> QualityLevel.MEDIUM;
             case MediaQualityContract.LEVEL_HIGH -> QualityLevel.HIGH;
+            case MediaQualityContract.LEVEL_UNKNOWN -> QualityLevel.OFF;
             default -> {
                 Log.e("PictureParams", "Invalid noise_reduction string: " + qualityLevel);
                 yield QualityLevel.OFF;
@@ -2672,8 +2977,56 @@ public final class MediaQualityUtils {
             case QualityLevel.HIGH -> MediaQualityContract.LEVEL_HIGH;
             default -> {
                 Log.e("PictureParams", "Invalid quality level: " + qualityLevel);
-                yield MediaQualityContract.LEVEL_OFF;
+                yield MediaQualityContract.LEVEL_UNKNOWN;
             }
+        };
+    }
+
+    private static String mapMemcEffectToString(byte memcEffect) {
+        return switch (memcEffect) {
+            case MemcEffect.LOW -> MediaQualityContract.LEVEL_LOW;
+            case MemcEffect.MIDDLE -> MediaQualityContract.LEVEL_MEDIUM;
+            case MemcEffect.HIGH -> MediaQualityContract.LEVEL_HIGH;
+            case MemcEffect.USER -> MediaQualityContract.LEVEL_USER;
+            case MemcEffect.OFF -> MediaQualityContract.LEVEL_OFF;
+            default -> MediaQualityContract.LEVEL_UNKNOWN;
+        };
+    }
+
+    private static String map3dModeToString(byte mode) {
+        return switch (mode) {
+            case ThreeDMode.SIDE_BY_SIDE -> MediaQualityContract.THREE_D_MODE_SIDE_BY_SIDE;
+            case ThreeDMode.TOP_AND_BOTTOM -> MediaQualityContract.THREE_D_MODE_TOP_AND_BOTTOM;
+            case ThreeDMode.FRAME_PACKING -> MediaQualityContract.THREE_D_MODE_FRAME_PACKING;
+            case ThreeDMode.OFF -> MediaQualityContract.THREE_D_MODE_OFF;
+            default -> MediaQualityContract.THREE_D_MODE_UNKNOWN;
+        };
+    }
+
+    private static byte mapLevelStringToHalByte(String level) {
+        if (level == null) {
+            return MemcEffect.OFF;
+        }
+        return switch (level) {
+            case MediaQualityContract.LEVEL_LOW -> MemcEffect.LOW;
+            case MediaQualityContract.LEVEL_MEDIUM -> MemcEffect.MIDDLE;
+            case MediaQualityContract.LEVEL_HIGH -> MemcEffect.HIGH;
+            case MediaQualityContract.LEVEL_USER -> MemcEffect.USER;
+            case MediaQualityContract.LEVEL_UNKNOWN -> MemcEffect.OFF;
+            default -> MemcEffect.OFF;
+        };
+    }
+
+    private static byte map3dModeToHalByte(String mode) {
+        if (mode == null) {
+            return ThreeDMode.OFF;
+        }
+        return switch (mode) {
+            case MediaQualityContract.THREE_D_MODE_SIDE_BY_SIDE -> ThreeDMode.SIDE_BY_SIDE;
+            case MediaQualityContract.THREE_D_MODE_TOP_AND_BOTTOM -> ThreeDMode.TOP_AND_BOTTOM;
+            case MediaQualityContract.THREE_D_MODE_FRAME_PACKING -> ThreeDMode.FRAME_PACKING;
+            case MediaQualityContract.THREE_D_MODE_UNKNOWN -> ThreeDMode.OFF;
+            default -> ThreeDMode.OFF;
         };
     }
 

@@ -16,14 +16,18 @@
 package com.android.systemui.lowlight
 
 import android.content.res.mockResources
+import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
-import android.provider.Settings
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
+import com.android.systemui.Flags.FLAG_LOW_LIGHT_SENSOR_WHILE_SCREEN_ON
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.display.data.repository.displayRepository
 import com.android.systemui.display.domain.interactor.displayStateInteractor
+import com.android.systemui.dreams.data.repository.dreamSettingsRepository
+import com.android.systemui.dreams.data.repository.fake
 import com.android.systemui.dreams.domain.interactor.dreamSettingsInteractorKosmos
+import com.android.systemui.dreams.shared.model.WhenToDream
 import com.android.systemui.keyguard.data.repository.fakeKeyguardRepository
 import com.android.systemui.keyguard.domain.interactor.keyguardInteractor
 import com.android.systemui.keyguard.shared.model.DozeStateModel
@@ -56,7 +60,6 @@ import com.android.systemui.testKosmos
 import com.android.systemui.user.data.repository.fakeUserRepository
 import com.android.systemui.user.domain.interactor.selectedUserInteractor
 import com.android.systemui.user.domain.interactor.userLockedInteractor
-import com.android.systemui.util.settings.fakeSettings
 import com.google.common.truth.Truth.assertThat
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.runBlocking
@@ -107,11 +110,7 @@ class LowLightBehaviorCoreStartableTest() : SysuiTestCase() {
     }
 
     private fun Kosmos.setDreamEnabled(enabled: Boolean) {
-        fakeSettings.putBoolForUser(
-            Settings.Secure.SCREENSAVER_ENABLED,
-            enabled,
-            selectedUserInteractor.getSelectedUserId(),
-        )
+        dreamSettingsRepository.fake.setDreamsEnabled(enabled)
     }
 
     private fun Kosmos.debounce() {
@@ -146,24 +145,7 @@ class LowLightBehaviorCoreStartableTest() : SysuiTestCase() {
         kosmos.setUserUnlocked(true)
         kosmos.powerInteractor.setAwakeForTest()
         kosmos.fakeKeyguardRepository.setKeyguardShowing(true)
-
-        // Activate dreams on charge by default
-        mContext.orCreateTestableResources.addOverride(
-            com.android.internal.R.bool.config_dreamsEnabledByDefault,
-            true,
-        )
-        mContext.orCreateTestableResources.addOverride(
-            com.android.internal.R.bool.config_dreamsActivatedOnSleepByDefault,
-            true,
-        )
-        mContext.orCreateTestableResources.addOverride(
-            com.android.internal.R.bool.config_dreamsActivatedOnDockByDefault,
-            false,
-        )
-        mContext.orCreateTestableResources.addOverride(
-            com.android.internal.R.bool.config_dreamsActivatedOnPosturedByDefault,
-            false,
-        )
+        kosmos.dreamSettingsRepository.fake.setWhenToDream(WhenToDream.WHILE_CHARGING)
 
         runBlocking {
             kosmos.lowLightSettingsRepository.setLowLightDisplayBehaviorEnabled(true)
@@ -200,9 +182,10 @@ class LowLightBehaviorCoreStartableTest() : SysuiTestCase() {
         }
 
     @Test
+    @DisableFlags(FLAG_LOW_LIGHT_SENSOR_WHILE_SCREEN_ON)
     fun testDreamDebounce() =
         kosmos.runTest {
-            kosmos.fakeKeyguardRepository.setKeyguardShowing(false)
+            fakeKeyguardRepository.setKeyguardShowing(false)
             setUserUnlocked(true)
             setDreamEnabled(true)
             setAllowLowLightWhenLocked(true)
@@ -216,6 +199,47 @@ class LowLightBehaviorCoreStartableTest() : SysuiTestCase() {
             setDreaming(false)
             assertThat(action.cancellationCount).isEqualTo(0)
             debounce()
+            assertThat(action.cancellationCount).isEqualTo(1)
+        }
+
+    @Test
+    @EnableFlags(FLAG_LOW_LIGHT_SENSOR_WHILE_SCREEN_ON)
+    fun testLowLightDreamStart_dreamSettingsDisabled() =
+        testLowLightDream_activationConditionNotMet({ setDreamEnabled(false) })
+
+    @Test
+    @EnableFlags(FLAG_LOW_LIGHT_SENSOR_WHILE_SCREEN_ON)
+    fun testLowLightDream_notPluggedIn() =
+        testLowLightDream_activationConditionNotMet({ setBatteryPluggedIn(false) })
+
+    @Test
+    @EnableFlags(FLAG_LOW_LIGHT_SENSOR_WHILE_SCREEN_ON)
+    fun testLowLightDream_screenOff() =
+        testLowLightDream_activationConditionNotMet({ setDisplayOn(false) })
+
+    @Test
+    @EnableFlags(FLAG_LOW_LIGHT_SENSOR_WHILE_SCREEN_ON)
+    fun testLowLightDream_deviceDozing() =
+        testLowLightDream_activationConditionNotMet({
+            fakeKeyguardRepository.setDozeTransitionModel(
+                DozeTransitionModel(from = DozeStateModel.UNINITIALIZED, to = DozeStateModel.DOZE)
+            )
+        })
+
+    @Test
+    @EnableFlags(FLAG_LOW_LIGHT_SENSOR_WHILE_SCREEN_ON)
+    fun testLowLightDreamStart_conditionsActivated() =
+        kosmos.runTest {
+            fakeKeyguardRepository.setKeyguardShowing(false)
+            setUserUnlocked(true)
+            setDreamEnabled(true)
+            setAllowLowLightWhenLocked(true)
+            setDisplayOn(true)
+            setLowLightFromSensor(true)
+            start()
+            setDreaming(true)
+            assertThat(action.activationCount).isEqualTo(1)
+            setLowLightFromSensor(false)
             assertThat(action.cancellationCount).isEqualTo(1)
         }
 
@@ -328,6 +352,25 @@ class LowLightBehaviorCoreStartableTest() : SysuiTestCase() {
 
             start()
             assertThat(ambientLightModeMonitor.fake.started).isFalse()
+        }
+
+    private fun testLowLightDream_activationConditionNotMet(
+        conditionTestCase: Kosmos.() -> Unit
+    ) =
+        kosmos.runTest {
+            fakeKeyguardRepository.setKeyguardShowing(false)
+            setUserUnlocked(true)
+            setDreamEnabled(true)
+            setAllowLowLightWhenLocked(true)
+            setDisplayOn(true)
+            setLowLightFromSensor(true)
+
+            // Apply the specific condition for this test case.
+            conditionTestCase(this)
+
+            start()
+            setDreaming(true)
+            assertThat(action.activationCount).isEqualTo(0)
         }
 
     private fun Kosmos.setLowLightFromSensor(lowlight: Boolean) {

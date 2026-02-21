@@ -28,6 +28,7 @@ import static android.Manifest.permission.STATUS_BAR_SERVICE;
 import static android.Manifest.permission.WRITE_SECURE_SETTINGS;
 import static android.app.ActivityManagerInternal.ALLOW_FULL_ONLY;
 import static android.app.ActivityManagerInternal.ALLOW_NON_FULL;
+import static android.app.ActivityTaskManager.INVALID_TASK_ID;
 import static android.app.AppOpsManager.OP_SYSTEM_ALERT_WINDOW;
 import static android.app.StatusBarManager.DISABLE_MASK;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
@@ -128,7 +129,6 @@ import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_WINDOW_MOV
 import static com.android.internal.protolog.WmProtoLogGroups.WM_ERROR;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_SHOW_TRANSACTIONS;
 import static com.android.internal.util.FrameworkStatsLog.SENSITIVE_NOTIFICATION_APP_PROTECTION_APPLIED;
-import static com.android.server.LockGuard.INDEX_WINDOW;
 import static com.android.server.LockGuard.installLock;
 import static com.android.server.policy.PhoneWindowManager.TRACE_WAIT_FOR_ALL_WINDOWS_DRAWN_METHOD;
 import static com.android.server.policy.WindowManagerPolicy.FINISH_LAYOUT_REDO_WALLPAPER;
@@ -137,6 +137,7 @@ import static com.android.server.wm.AppCompatConfiguration.LETTERBOX_BACKGROUND_
 import static com.android.server.wm.AppCompatConfiguration.LETTERBOX_BACKGROUND_APP_COLOR_BACKGROUND_FLOATING;
 import static com.android.server.wm.AppCompatConfiguration.LETTERBOX_BACKGROUND_SOLID_COLOR;
 import static com.android.server.wm.AppCompatConfiguration.LETTERBOX_BACKGROUND_WALLPAPER;
+import static com.android.server.wm.RootWindowContainer.MATCH_ATTACHED_TASK_ONLY;
 import static com.android.server.wm.RootWindowContainer.MATCH_ATTACHED_TASK_OR_RECENT_TASKS;
 import static com.android.server.wm.SensitiveContentPackages.PackageInfo;
 import static com.android.server.wm.SurfaceAnimator.ANIMATION_TYPE_ALL;
@@ -194,8 +195,6 @@ import android.graphics.Point;
 import android.graphics.Rect;
 import android.graphics.Region;
 import android.hardware.HardwareBuffer;
-import android.hardware.configstore.V1_0.OptionalBool;
-import android.hardware.configstore.V1_1.ISurfaceFlingerConfigs;
 import android.hardware.devicestate.DeviceState;
 import android.hardware.devicestate.DeviceStateManager;
 import android.hardware.display.DisplayManager;
@@ -339,6 +338,7 @@ import android.window.WindowContextInfo;
 import com.android.internal.R;
 import com.android.internal.accessibility.util.AccessibilityUtils;
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.SystemServerLock;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.annotations.VisibleForTesting.Visibility;
 import com.android.internal.dev.perfetto.sdk.PerfettoTrace;
@@ -360,6 +360,7 @@ import com.android.server.AnimationThread;
 import com.android.server.DisplayThread;
 import com.android.server.FgThread;
 import com.android.server.LocalServices;
+import com.android.server.LockGuard;
 import com.android.server.UiThread;
 import com.android.server.Watchdog;
 import com.android.server.am.UserState;
@@ -639,6 +640,7 @@ public class WindowManagerService extends IWindowManager.Stub
     final HashMap<IBinder, WindowState> mInputToWindowMap = new HashMap<>();
 
     /** Global service lock used by the package that owns this service. */
+    @SystemServerLock(LockGuard.INDEX_WINDOW)
     final WindowManagerGlobalLock mGlobalLock;
 
     /**
@@ -1333,7 +1335,7 @@ public class WindowManagerService extends IWindowManager.Stub
             @NonNull Supplier<SurfaceControl.Transaction> transactionFactory,
             @NonNull Supplier<SurfaceControl.Builder> surfaceControlFactory,
             @NonNull AppCompatConfiguration appCompat) {
-        installLock(this, INDEX_WINDOW);
+        installLock(this, LockGuard.INDEX_WINDOW);
         mGlobalLock = atm.getGlobalLock();
         mAtmService = atm;
         mContext = context;
@@ -1547,7 +1549,7 @@ public class WindowManagerService extends IWindowManager.Stub
         mSystemPerformanceHinter = new SystemPerformanceHinter(mContext, displayId -> {
             synchronized (mGlobalLock) {
                 DisplayContent dc = mRoot.getDisplayContent(displayId);
-                return (dc != null && !dc.isSystemPerformanceHinterDisabled())
+                return (dc != null && !dc.isOptimizedForPower())
                         ? dc.getSurfaceControl() : null;
             }
         }, mTransactionFactory);
@@ -2085,6 +2087,11 @@ public class WindowManagerService extends IWindowManager.Stub
 
         if (imMayMove) {
             displayContent.computeImeLayeringTarget(true /* update */);
+            if (WindowManager.useClientSurface() && displayContent.getImeLayeringTarget() == win) {
+                // Since WindowState#showSurfaceOnCreation is false, explicitly show the surface if
+                // it is the IME layering target.
+                displayContent.getPendingTransaction().show(win.mSurfaceControl);
+            }
         }
 
         // Don't do layout here, the window must call
@@ -2726,17 +2733,6 @@ public class WindowManagerService extends IWindowManager.Stub
                             "Relayout invis " + win + ": mAnimatingExit=" + win.mAnimatingExit);
                 }
                 result |= RELAYOUT_RES_SURFACE_CHANGED;
-                // When FLAG_SHOW_WALLPAPER flag is removed from a window, we usually set a flag
-                // in DC#pendingLayoutChanges and update the wallpaper target later.
-                // However it's possible that FLAG_SHOW_WALLPAPER flag is removed from a window
-                // when the window is about to exit, so we update the wallpaper target
-                // immediately here. Otherwise this window will be stuck in exiting and its
-                // surface remains on the screen.
-                // TODO(b/189856716): Allow destroying surface even if it belongs to the
-                //  keyguard target.
-                if (wallpaperMayMove) {
-                    displayContent.mWallpaperController.adjustWallpaperWindows();
-                }
                 tryStartExitingAnimation(win, winAnimator);
             }
 
@@ -2974,11 +2970,6 @@ public class WindowManagerService extends IWindowManager.Stub
             } else if (win.isSelfAnimating(0 /* flags */, ANIMATION_TYPE_WINDOW_ANIMATION)) {
                 // This is already animating via a WMCore-driven window animation.
                 reason = "selfAnimating";
-            } else if (win.mActivityRecord != null && win.mActivityRecord.inTransition()) {
-                // Already animating as part of a shell-transition. Currently this only handles
-                // activity window because other types should be WMCore-driven.
-                win.mTransitionController.mAnimatingExitWindows.add(win);
-                reason = "inTransition";
             }
             if (reason != null) {
                 win.mAnimatingExit = true;
@@ -2986,8 +2977,20 @@ public class WindowManagerService extends IWindowManager.Stub
                         "Set animatingExit: reason=startExitingAnimation/%s win=%s", reason, win);
             }
         }
-        if (!win.mAnimatingExit) {
-            boolean stopped = win.mActivityRecord == null || win.mActivityRecord.mAppStopped;
+
+        final ActivityRecord activity = win.mActivityRecord;
+        // Do not mark as destroying if the activity is requested to be visible. This prevents a
+        // late "relayout to invisible" request from making the window invisible when the app is
+        // already being brought back to the foreground.
+        final boolean isReappearing = Flags.avoidIntermediateDestroyingState() && activity != null
+                && activity.isVisibleRequested() && !activity.isVisible()
+                && win.mAttrs.type == WindowManager.LayoutParams.TYPE_BASE_APPLICATION
+                && win.mTransitionController.isCollecting(activity);
+        if (isReappearing) {
+            ProtoLog.d(WM_DEBUG_ANIM, "tryStartExitingAnimation: reappearing %s", win);
+        }
+        if (!isReappearing && !win.mAnimatingExit) {
+            final boolean stopped = activity == null || activity.mAppStopped;
             // We set mDestroying=true so ActivityRecord#notifyAppStopped in-to destroy surfaces
             // will later actually destroy the surface if we do not do so here. Normally we leave
             // this to the exit animation.
@@ -6057,43 +6060,11 @@ public class WindowManagerService extends IWindowManager.Stub
     // Keep logic in sync with SurfaceFlingerProperties.cpp
     // Consider exposing properties via ISurfaceComposer instead.
     private static boolean queryWideColorGamutSupport() {
-        boolean defaultValue = false;
-        Optional<Boolean> hasWideColorProp = SurfaceFlingerProperties.has_wide_color_display();
-        if (hasWideColorProp.isPresent()) {
-            return hasWideColorProp.get();
-        }
-        try {
-            ISurfaceFlingerConfigs surfaceFlinger = ISurfaceFlingerConfigs.getService();
-            OptionalBool hasWideColor = surfaceFlinger.hasWideColorDisplay();
-            if (hasWideColor != null) {
-                return hasWideColor.value;
-            }
-        } catch (RemoteException e) {
-            // Ignore, we're in big trouble if we can't talk to SurfaceFlinger's config store
-        } catch (NoSuchElementException e) {
-            return defaultValue;
-        }
-        return false;
+        return SurfaceFlingerProperties.has_wide_color_display().orElse(false);
     }
 
     private static boolean queryHdrSupport() {
-        boolean defaultValue = false;
-        Optional<Boolean> hasHdrProp = SurfaceFlingerProperties.has_HDR_display();
-        if (hasHdrProp.isPresent()) {
-            return hasHdrProp.get();
-        }
-        try {
-            ISurfaceFlingerConfigs surfaceFlinger = ISurfaceFlingerConfigs.getService();
-            OptionalBool hasHdr = surfaceFlinger.hasHDRDisplay();
-            if (hasHdr != null) {
-                return hasHdr.value;
-            }
-        } catch (RemoteException e) {
-            // Ignore, we're in big trouble if we can't talk to SurfaceFlinger's config store
-        } catch (NoSuchElementException e) {
-            return defaultValue;
-        }
-        return false;
+        return SurfaceFlingerProperties.has_HDR_display().orElse(false);
     }
 
     // Returns an input target which is mapped to the given input token. This can be a WindowState
@@ -7081,8 +7052,7 @@ public class WindowManagerService extends IWindowManager.Stub
     }
 
     @Override
-    public void createInputConsumer(IBinder token, String name, int displayId,
-            InputChannel inputChannel) {
+    public InputChannel createInputConsumer(IBinder token, String name, int displayId) {
         if (!mAtmService.isCallerRecents(Binder.getCallingUid())
                 && mContext.checkCallingOrSelfPermission(INPUT_CONSUMER) != PERMISSION_GRANTED) {
             throw new SecurityException("createInputConsumer requires INPUT_CONSUMER permission");
@@ -7091,10 +7061,11 @@ public class WindowManagerService extends IWindowManager.Stub
         synchronized (mGlobalLock) {
             DisplayContent display = mRoot.getDisplayContent(displayId);
             if (display != null) {
-                display.getInputMonitor().createInputConsumer(token, name, inputChannel,
+                return display.getInputMonitor().createInputConsumer(token, name,
                         Binder.getCallingPid(), Binder.getCallingUserHandle());
             }
         }
+        return null;
     }
 
     @Override
@@ -7968,6 +7939,70 @@ public class WindowManagerService extends IWindowManager.Stub
         }
     }
 
+    /**
+     * Dispatches a scroll to top command to the appropriate window on the given display.
+     *
+     * @param displayId The ID of the display.
+     * @param x The x-coordinate of the command in the display's coordinate space.
+     * @param targetTaskId The ID of the task that should receive the event, or -1 to use default
+     *                    focus logic.
+     */
+    @Override
+    @EnforcePermission(android.Manifest.permission.STATUS_BAR_SERVICE)
+    public void dispatchScrollToTop(int displayId, int x, int targetTaskId) {
+        dispatchScrollToTop_enforcePermission();
+        final long token = Binder.clearCallingIdentity();
+        try {
+            synchronized (mGlobalLock) {
+                final DisplayContent dc = mRoot.getDisplayContent(displayId);
+                if (dc == null) {
+                    Slog.w(TAG, "dispatchScrollToTop with invalid displayId=" + displayId);
+                    return;
+                }
+                final WindowState currentFocus = dc.mCurrentFocus;
+                WindowState target = null;
+                if (targetTaskId != INVALID_TASK_ID) {
+                    if (currentFocus != null && currentFocus.getTask().isTaskId(targetTaskId)) {
+                        target = currentFocus;
+                    } else {
+                        final Task task =
+                                mRoot.anyTaskForId(targetTaskId, MATCH_ATTACHED_TASK_ONLY);
+                        if (task != null) {
+                            target = task.getTopVisibleAppMainWindow();
+                        }
+                    }
+                }
+
+                if (target == null && currentFocus != null) {
+                    final Task task = currentFocus.getTask();
+                    if (task != null) {
+                        target = task.getTopVisibleAppWindowAt(x);
+                    }
+                    if (target == null) {
+                        target = currentFocus;
+                    }
+                }
+
+                if (target == null || target.mClient == null) {
+                    return;
+                }
+
+                try {
+                    final Task task = target.getTask();
+                    if (task != null) {
+                        task.moveToFront("scrollToTop");
+                    }
+                    int localX = (int) target.translateToWindowX(x);
+                    target.mClient.dispatchScrollToTop(localX);
+                } catch (RemoteException e) {
+                    // ignore
+                }
+            }
+        } finally {
+            Binder.restoreCallingIdentity(token);
+        }
+    }
+
     @Override
     public int getWindowingMode(int displayId) {
         if (!checkCallingPermission(INTERNAL_SYSTEM_WINDOW, "getWindowingMode()")) {
@@ -8823,29 +8858,32 @@ public class WindowManagerService extends IWindowManager.Stub
         }
 
         @Override
-        public void disableSystemPerformanceHinter(int displayId) {
+        public void enablePowerOptimizations(int displayId, boolean enable) {
             synchronized (mGlobalLock) {
                 final DisplayContent dc = mRoot.getDisplayContent(displayId);
                 if (dc == null) {
-                    Slog.e(TAG, "Failed to disable SystemPerformanceHinter"
+                    Slog.e(TAG, "Failed to change power optimizations"
                             + " for display: " + displayId
+                            + " enable:" + enable
                             + " - DisplayContent not found.");
                     return;
                 }
-                dc.disableSystemPerformanceHinter();
+                dc.enablePowerOptimizations(enable);
             }
         }
 
         @Override
         public void enableClientRenderingLimitationsOnDisplay(int displayId, boolean enable) {
-            final DisplayContent dc = mRoot.getDisplayContent(displayId);
-            if (dc == null) {
-                Slog.e(TAG, "Failed to change client rendering limitations"
-                        + " for display: " + displayId
-                        + " - DisplayContent not found.");
-                return;
+            synchronized (mGlobalLock) {
+                final DisplayContent dc = mRoot.getDisplayContent(displayId);
+                if (dc == null) {
+                    Slog.e(TAG, "Failed to change client rendering limitations"
+                            + " for display: " + displayId
+                            + " - DisplayContent not found.");
+                    return;
+                }
+                dc.enableClientRenderingLimitations(enable);
             }
-            dc.enableClientRenderingLimitations(enable);
         }
 
         @Override

@@ -26,6 +26,7 @@ import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
 import static android.content.Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT;
 import static android.content.res.Configuration.SMALLEST_SCREEN_WIDTH_DP_UNDEFINED;
 import static android.view.Display.DEFAULT_DISPLAY;
+import static android.view.Display.INVALID_DISPLAY;
 import static android.view.WindowManager.TRANSIT_CHANGE;
 import static android.view.WindowManager.TRANSIT_CLOSE;
 import static android.view.WindowManager.TRANSIT_KEYGUARD_OCCLUDE;
@@ -41,10 +42,12 @@ import static com.android.wm.shell.common.split.SplitLayout.PARALLAX_ALIGN_CENTE
 import static com.android.wm.shell.common.split.SplitLayout.PARALLAX_FLEX_HYBRID;
 import static com.android.wm.shell.common.split.SplitLayout.RESTING_DIM_LAYER;
 import static com.android.wm.shell.common.split.SplitScreenUtils.getNewParentTokenForStage;
+import static com.android.wm.shell.common.split.SplitScreenUtils.getTargetWindowingModeWhenExitSplit;
 import static com.android.wm.shell.common.split.SplitScreenUtils.reverseSplitPosition;
 import static com.android.wm.shell.common.split.SplitScreenUtils.splitFailureMessage;
 import static com.android.wm.shell.common.split.SplitScreenUtils.updateSplitLayoutConfig;
 import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_SPLIT_SCREEN;
+import static com.android.wm.shell.shared.TransitionUtil.isHomeTransitionEndingOnDisplay;
 import static com.android.wm.shell.shared.TransitionUtil.isClosingType;
 import static com.android.wm.shell.shared.TransitionUtil.isOpeningMode;
 import static com.android.wm.shell.shared.TransitionUtil.isOpeningType;
@@ -154,13 +157,13 @@ import com.android.wm.shell.common.DisplayInsetsController;
 import com.android.wm.shell.common.LaunchAdjacentController;
 import com.android.wm.shell.common.ShellExecutor;
 import com.android.wm.shell.common.SyncTransactionQueue;
+import com.android.wm.shell.common.TouchInterceptLayer;
 import com.android.wm.shell.common.split.OffscreenTouchZone;
 import com.android.wm.shell.common.split.SplitDecorManager;
 import com.android.wm.shell.common.split.SplitLayout;
 import com.android.wm.shell.common.split.SplitState;
 import com.android.wm.shell.common.split.SplitTransitionUtils;
 import com.android.wm.shell.common.split.SplitWindowManager;
-import com.android.wm.shell.common.split.TouchInterceptLayer;
 import com.android.wm.shell.desktopmode.DesktopTasksController;
 import com.android.wm.shell.desktopmode.DesktopUserRepositories;
 import com.android.wm.shell.desktopmode.data.DesktopRepository;
@@ -189,7 +192,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Executor;
@@ -616,6 +618,21 @@ public class StageCoordinator extends StageCoordinatorAbstract {
         }
     }
 
+    /** Returns true if any of the stages in the split screen are focused, false otherwise */
+    public boolean isSplitScreenFocused() {
+        if (!isSplitActive() || !isSplitScreenVisible()) {
+            return false;
+        }
+
+        if (enableFlexibleSplit()) {
+            return mStageOrderOperator.getActiveStages().stream()
+                    .anyMatch(StageTaskListener::isFocused);
+        } else {
+            return mMainStage.isFocused() || mSideStage.isFocused();
+        }
+    }
+
+
     /**
      * @param includingTopTask reparents the current top task into the stage defined by index
      *                         (or mainStage in legacy split)
@@ -746,13 +763,19 @@ public class StageCoordinator extends StageCoordinatorAbstract {
         return mLogger;
     }
 
-    void requestEnterSplitSelect(RunningTaskInfo taskInfo,
+    /**
+     * Notifies the [SplitSelectListener]s that split select has been requested. Returns [true] if
+     * at least one of the listeners is handling the request.
+     */
+    boolean requestEnterSplitSelect(RunningTaskInfo taskInfo,
             int splitPosition, Rect taskBounds, boolean startRecents,
             @Nullable WindowContainerTransaction withRecentsWct) {
+        Boolean requestHandled = false;
         for (SplitScreen.SplitSelectListener listener : mSelectListeners) {
-            listener.onRequestEnterSplitSelect(taskInfo, splitPosition, taskBounds,
-                    startRecents, withRecentsWct);
+            requestHandled |= listener.onRequestEnterSplitSelect(taskInfo, splitPosition,
+                    taskBounds, startRecents, withRecentsWct);
         }
+        return requestHandled;
     }
 
     void startShortcut(String packageName, String shortcutId, @SplitPosition int position,
@@ -858,6 +881,14 @@ public class StageCoordinator extends StageCoordinatorAbstract {
         final int extraTransitType = isSplitActive()
                 ? TRANSIT_SPLIT_SCREEN_OPEN_TO_SIDE : TRANSIT_SPLIT_SCREEN_PAIR_OPEN;
         final boolean resizeAnim = shouldPlayResizeAnimation(position);
+        if (enableNonDefaultDisplaySplitBugfix()) {
+            final int launchDisplayId = ActivityOptions.fromBundle(options).getLaunchDisplayId();
+            final int displayId = launchDisplayId != INVALID_DISPLAY
+                    ? launchDisplayId
+                    : DEFAULT_DISPLAY;
+            updateSplitLayoutConfig(mRootTDAOrganizer, displayId, mSplitLayout);
+            prepareMovingSplitScreenRoot(wct, displayId, true /* onTop */);
+        }
         prepareEnterSplitScreen(wct, null /* taskInfo */, position,
                 resizeAnim, index);
 
@@ -1589,6 +1620,21 @@ public class StageCoordinator extends StageCoordinatorAbstract {
         }
     }
 
+    int getTaskIdAt(int x, int displayId) {
+        if (!isSplitScreenVisible() || mDisplayId != displayId) {
+            return INVALID_TASK_ID;
+        }
+
+        mSplitLayout.getStageBounds(mTempRect1, mTempRect2);
+        // mTempRect1 is Top/Left, mTempRect2 is Bottom/Right
+        if (x >= mTempRect1.left && x < mTempRect1.right) {
+            return getTaskId(SPLIT_POSITION_TOP_OR_LEFT);
+        } else if (x >= mTempRect2.left && x < mTempRect2.right) {
+            return getTaskId(SPLIT_POSITION_BOTTOM_OR_RIGHT);
+        }
+        return INVALID_TASK_ID;
+    }
+
     void switchSplitPosition(String reason) {
         ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "switchSplitPosition");
         final SurfaceControl.Transaction t = mTransactionPool.acquire();
@@ -1607,9 +1653,8 @@ public class StageCoordinator extends StageCoordinatorAbstract {
         }
 
         final TouchInterceptLayer touchInterceptLayer = new TouchInterceptLayer();
-        touchInterceptLayer.inflate(
-                mRootTaskLeash,
-                mSplitRootTaskInfo);
+        touchInterceptLayer.inflate(mRootTaskLeash, mSplitRootTaskInfo.displayId);
+        touchInterceptLayer.show(SplitLayout.RESTING_TOUCH_LAYER);
 
         // Remove touch layers, since offscreen apps coming onscreen will not need their touch
         // layers anymore. populateTouchZones() is called in the end callback to inflate new touch
@@ -2037,15 +2082,8 @@ public class StageCoordinator extends StageCoordinatorAbstract {
                         .filter(stage -> stage.getId() == stageToTop)
                         .findFirst().orElse(null);
             }
-            final DisplayAreaInfo tdaInfo = mRootTDAOrganizer.getDisplayAreaInfo(mDisplayId);
-            Objects.requireNonNull(tdaInfo);
-            final int displayWindowingMode =
-                    tdaInfo.configuration.windowConfiguration.getWindowingMode();
-            // In a freeform-first environment (like desktop), explicitly set the windowing mode to
-            // fullscreen when leaving split-screen. On a standard display, setting it to UNDEFINED
-            // allows the task to inherit the display's default windowing mode (usually fullscreen).
-            final int targetWindowingMode = displayWindowingMode == WINDOWING_MODE_FREEFORM
-                    ? WINDOWING_MODE_FULLSCREEN : WINDOWING_MODE_UNDEFINED;
+            final int targetWindowingMode = getTargetWindowingModeWhenExitSplit(
+                    mRootTDAOrganizer, mDisplayId);
             toTopStage.doForAllChildTaskInfos(taskInfo -> {
                 wct.setWindowingMode(taskInfo.token, targetWindowingMode);
             });
@@ -2638,9 +2676,12 @@ public class StageCoordinator extends StageCoordinatorAbstract {
             wct.reparent(mSideStage.mRootTaskInfo.token, mSplitRootTaskInfo.token, true);
         }
 
-        // Disallow child tasks to override bounds and always inherits from the stage root tasks
+        // Disallow child tasks to override bounds and windowing mode and always inherits from the
+        // stage root tasks
         wct.setDisallowOverrideBoundsForChildren(mMainStage.mRootTaskInfo.token, true);
         wct.setDisallowOverrideBoundsForChildren(mSideStage.mRootTaskInfo.token, true);
+        wct.setDisallowOverrideWindowingModeForChildren(mMainStage.mRootTaskInfo.token, true);
+        wct.setDisallowOverrideWindowingModeForChildren(mSideStage.mRootTaskInfo.token, true);
 
         setRootForceTranslucent(true, wct);
         if (!enableFlexibleSplit()) {
@@ -3275,8 +3316,11 @@ public class StageCoordinator extends StageCoordinatorAbstract {
             } else {
                 return null;
             }
-        } else if (triggerTask.displayId != mDisplayId) {
-            // Skip handling task on the other display.
+        } else if (triggerTask.displayId != mDisplayId
+                && getStageOfTask(triggerTask.taskId) == STAGE_TYPE_UNDEFINED
+                && !isPendingEnter(transition)) {
+            // Skip handling tasks on other displays unless they are already in a split stage
+            // or are part of a pending split entry.
             return null;
         }
 
@@ -3292,7 +3336,11 @@ public class StageCoordinator extends StageCoordinatorAbstract {
         final boolean isClientRequestedFullscreenRequest =
                 Flags.delegateRequestFullscreenHandlingToShell()
                 && request != null && request.getFullscreenRequestChange() != null;
-        final StageTaskListener stage = getStageOfTask(triggerTask);
+        StageTaskListener stage = getStageOfTask(triggerTask);
+        // Resolve stage using ID to ensure we catch tasks moving to other displays
+        if (stage == null) {
+            stage = getCurrentStageOfTask(triggerTask.taskId);
+        }
 
         if (isClientRequestedFullscreenRequest) {
             // Let the request be handled by the ClientFullscreenRequestController.
@@ -3327,6 +3375,25 @@ public class StageCoordinator extends StageCoordinatorAbstract {
                     primaryStage.getChildCount(), secondaryStage.getChildCount());
             out = new WindowContainerTransaction();
             if (stage != null) {
+                if (triggerTask.displayId != mDisplayId) {
+                    // The task is moving to a different display.
+                    // We must dismiss the split, keep the other stage on this display.
+                    int dismissTop = getStageType(stage) == STAGE_TYPE_MAIN
+                            ? STAGE_TYPE_SIDE : STAGE_TYPE_MAIN;
+
+                    // TODO: introduce a new exit reason for moving one split task to new display.
+                    prepareExitSplitScreen(dismissTop, out, EXIT_REASON_DRAG_DIVIDER);
+                    mSplitTransitions.setDismissTransition(transition, dismissTop,
+                            EXIT_REASON_DRAG_DIVIDER);
+
+                    final int targetWindowingMode = getTargetWindowingModeWhenExitSplit(
+                            mRootTDAOrganizer, triggerTask.displayId);
+
+                    out.setWindowingMode(triggerTask.token, targetWindowingMode);
+                    out.setBounds(triggerTask.token, null);
+                    return out;
+                }
+
                 if (isClosingType(type) && stage.getChildCount() == 1) {
                     // Dismiss split if the last task in one of the stages is going away
                     // The top should be the opposite side that is closing:
@@ -4500,6 +4567,10 @@ public class StageCoordinator extends StageCoordinatorAbstract {
         ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "onRecentsInSplitAnimationStart: transition=%d",
                 info.getDebugId());
         if (isSplitScreenVisible()) {
+            if (isHomeTransitionEndingOnDisplay(info, mDisplayId)) {
+                mSplitLayout.setRecentsAnimating(true /* animating */);
+            }
+
             // Cache tasks on live tile.
             for (int i = 0; i < info.getChanges().size(); ++i) {
                 final TransitionInfo.Change change = info.getChanges().get(i);
@@ -4528,7 +4599,15 @@ public class StageCoordinator extends StageCoordinatorAbstract {
 
     /** Call this when the recents animation canceled during split-screen. */
     public void onRecentsInSplitAnimationCanceled() {
+        onRecentsInSplitAnimationCanceled(null /* info */);
+    }
+
+    /** Call this when the recents animation canceled during split-screen. */
+    public void onRecentsInSplitAnimationCanceled(@Nullable TransitionInfo info) {
         ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "onRecentsInSplitAnimationCanceled");
+        if (isHomeTransitionEndingOnDisplay(info, mDisplayId)) {
+            mSplitLayout.setRecentsAnimating(false /* animating */);
+        }
         mPausingTasks.clear();
         setSplitsVisible(false);
 
@@ -4566,8 +4645,18 @@ public class StageCoordinator extends StageCoordinatorAbstract {
     public void onRecentsInSplitAnimationFinishing(boolean returnToApp,
             @NonNull WindowContainerTransaction finishWct,
             @NonNull SurfaceControl.Transaction finishT) {
+        onRecentsInSplitAnimationFinishing(returnToApp, finishWct, finishT, null /* info */);
+    }
+
+    /** Called when the recents animation during split-screen finishes. */
+    public void onRecentsInSplitAnimationFinishing(boolean returnToApp,
+            @NonNull WindowContainerTransaction finishWct,
+            @NonNull SurfaceControl.Transaction finishT, @Nullable TransitionInfo info) {
         ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "onRecentsInSplitAnimationFinish: returnToApp=%b",
                 returnToApp);
+        if (isHomeTransitionEndingOnDisplay(info, mDisplayId)) {
+            mSplitLayout.setRecentsAnimating(false /* animating */);
+        }
         mPausingTasks.clear();
         if (returnToApp) {
             // Reparent auxiliary surfaces (divider bar and dim layers) back onto their
@@ -4602,8 +4691,12 @@ public class StageCoordinator extends StageCoordinatorAbstract {
                 true /* reparentLeafTaskIfRelaunch */);
     }
 
-    /** Call this when the animation from split screen to desktop is started. */
-    public void onSplitToDesktop() {
+    /**
+     * Call this when the animation to exit split is started and handled by another
+     * transition handler.
+     */
+    @Override
+    public void onExitingSplit() {
         setSplitsVisible(false);
     }
 

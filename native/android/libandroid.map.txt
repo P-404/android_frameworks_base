@@ -391,6 +391,7 @@ LIBANDROID {
     android_tag_socket_with_uid; # introduced=Tiramisu
     android_tag_socket; # introduced=Tiramisu
     android_untag_socket; # introduced=Tiramisu
+    android_getnetworkblockedreason;  # introduced=37
     AThermal_acquireManager; # introduced=30
     AThermal_releaseManager; # introduced=30
     AThermal_getCurrentThermalStatus; # introduced=30
@@ -431,12 +432,29 @@ LIBANDROID {
     ASessionCreationConfig_setGraphicsPipeline; # introduced=36
     ASessionCreationConfig_setNativeSurfaces; # introduced=36
     ASessionCreationConfig_setUseAutoTiming; # introduced=36
-    ASessionCreationConfig_setAudioPerformance; # introduced=37
     ANativeService_setOnBindCallback; # introduced=37 artless
     ANativeService_setOnUnbindCallback; # introduced=37 artless
     ANativeService_setOnRebindCallback; # introduced=37 artless
     ANativeService_setOnDestroyCallback; # introduced=37 artless
     ANativeService_setOnTrimMemoryCallback; # introduced=37 artless
+    ANpuManager_isSupported; # introduced=37
+    ANpuManager_allocAsync; # introduced=37
+    ANpuBuffer_free; # introduced=37
+    ANpuBuffer_map; # introduced=37
+    ANpuBuffer_unmap; # introduced=37
+    ANpuBuffer_setPriority; # introduced=37
+    ANpuBuffer_loadAsync; # introduced=37
+    ANpuManager_AllocRequest_create; # introduced=37
+    ANpuManager_AllocRequest_free; # introduced=37
+    ANpuManager_AllocRequest_setBufferPriority; # introduced=37
+    ANpuManager_AllocRequest_setBufferType; # introduced=37
+    ANpuManager_AllocRequest_setCookie; # introduced=37
+    ANpuManager_AllocRequest_setDeviceNumber; # introduced=37
+    ANpuManager_AllocRequest_setFileSegmentToLoad; # introduced=37
+    ANpuManager_AllocRequest_setProtectionFlags; # introduced=37
+    ANpuManager_AllocRequest_setOnAlloc; # introduced=37
+    ANpuManager_AllocRequest_setOnPreempt; # introduced=37
+    ANpuManager_AllocRequest_setSize; # introduced=37
   local:
     *;
 };

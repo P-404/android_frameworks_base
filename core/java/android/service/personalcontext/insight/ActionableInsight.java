@@ -16,19 +16,19 @@
 
 package android.service.personalcontext.insight;
 
+import static java.util.Objects.requireNonNull;
+
 import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.annotation.SystemApi;
 import android.content.Intent;
 import android.os.Bundle;
-import android.service.personalcontext.ComponentIdProvider;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.Token;
 import android.service.personalcontext.hint.ContextHint;
 import android.service.personalcontext.hint.ContextHintWithSignature;
-
-import com.android.internal.util.Preconditions;
+import android.service.personalcontext.insight.interaction.AttributionDetails;
+import android.service.personalcontext.insight.interaction.ReturnHintReport;
 
 import java.util.Objects;
 
@@ -115,17 +115,6 @@ public final class ActionableInsight extends ContextInsight {
         return mActionDetails;
     }
 
-    /**
-     * Returns the intent to be invoked when the actionable insight triggers, or null if the action
-     * details does not contain an intent.
-     * @deprecated get the intent from {@link InsightActionDetails}
-     */
-    @Deprecated
-    @Nullable
-    public Intent createActionIntent() {
-        return mActionDetails.createActionIntent();
-    }
-
     /** @hide */
     @Override
     @InsightType
@@ -140,8 +129,20 @@ public final class ActionableInsight extends ContextInsight {
     }
 
     /**
-     * Builder for {@link ActionableInsight}.
+     * Creates a new {@link ReturnHintReport}  based on this insight.
+     *
+     * <p>A ReturnHintReport can be handed off to other code. It encapsulates information about
+     * this insight and the information necessary to route an insight based on it back to the same
+     * renderers that received this insight.
+     *
+     * @see ReturnHintReport
      */
+    @NonNull
+    public ReturnHintReport createReturnHintReport() {
+        return new ReturnHintReport(this);
+    }
+
+    /** Builder for {@link ActionableInsight}. */
     @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
     public static final class Builder {
         private final ConstructorParams.Builder mBaseBuilder = new ConstructorParams.Builder();
@@ -157,18 +158,21 @@ public final class ActionableInsight extends ContextInsight {
         public Builder(
                 @NonNull InsightActionDetails actionDetails,
                 @NonNull InsightDisplayDetails displayDetails) {
-            mActionDetails = Preconditions.checkNotNull(actionDetails, "actionDetails is null");
-            mDisplayDetails = Preconditions.checkNotNull(displayDetails, "displayDetails is null");
+            mActionDetails = requireNonNull(actionDetails);
+            mDisplayDetails = requireNonNull(displayDetails);
         }
 
         /**
-         * Adds an origin {@link ContextHint} to the resulting {@link BundleInsight}.
+         * Adds an origin {@link ContextHint} to the resulting {@link ActionableInsight}. This hint
+         * will be used in determining how the insight should be delivered based on present
+         * {@link android.service.personalcontext.RenderToken}. It can also be potentially used
+         * to determine how the insight was formulated (attribution).
          *
          * @param hint the origin {@link ContextHint} to add
          */
         @NonNull
         public Builder addOriginHint(@NonNull ContextHintWithSignature hint) {
-            mBaseBuilder.addOriginHint(hint);
+            mBaseBuilder.addOriginHint(requireNonNull(hint));
             return this;
         }
 
@@ -179,23 +183,19 @@ public final class ActionableInsight extends ContextInsight {
          */
         @NonNull
         public Builder addToken(@NonNull Token token) {
-            mBaseBuilder.addToken(token);
+            mBaseBuilder.addToken(requireNonNull(token));
             return this;
         }
 
         /**
-         * Sets the originating component in the resulting {@link ContextInsight}, allowing events
-         * to be routed back to the understander that created this {@link ContextInsight}.
+         * Sets the attribution details that can be shown to the user.
          *
-         * @param originatingComponent the component that is creating this insight
-         *
-         * @hide
+         * @param attributionDetails Details to show user when they ask for how this insight was
+         *                           generated.
          */
-        @SystemApi
         @NonNull
-        public Builder setOriginatingComponentId(
-                @Nullable ComponentIdProvider originatingComponent) {
-            mBaseBuilder.setOriginatingComponentId(originatingComponent);
+        Builder setAttributionDetails(@Nullable AttributionDetails attributionDetails) {
+            mBaseBuilder.setAttributionDetails(attributionDetails);
             return this;
         }
 

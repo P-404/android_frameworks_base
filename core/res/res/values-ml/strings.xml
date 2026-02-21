@@ -1123,6 +1123,7 @@
     <string name="lockscreen_access_pattern_cell_added_verbose" msgid="2931364927622563465">"കളം <xliff:g id="CELL_INDEX">%1$s</xliff:g> ചേർത്തു"</string>
     <string name="lockscreen_access_pattern_detected" msgid="3931150554035194012">"പാറ്റേൺ പൂർത്തിയാക്കി"</string>
     <string name="lockscreen_access_pattern_area" msgid="1288780416685002841">"പാറ്റേൺ ഏരിയ."</string>
+    <string name="lockscreen_access_pattern_cell_verbose" msgid="6670905066468035137">"കളം <xliff:g id="CELL_INDEX">%1$s</xliff:g>"</string>
     <string name="keyguard_accessibility_widget_changed" msgid="7298011259508200234">"%1$s. വിജറ്റ് %2$d / %3$d."</string>
     <string name="keyguard_accessibility_add_widget" msgid="8245795023551343672">"വിജറ്റ് ചേർക്കുക."</string>
     <string name="keyguard_accessibility_widget_empty_slot" msgid="544239307077644480">"ശൂന്യം"</string>
@@ -1498,6 +1499,14 @@
     <string name="usb_contaminant_detected_message" msgid="7346100585390795743">"USB പോർട്ടർ സ്വയമേവ പ്രവർത്തനരഹിതമായി. കൂടുതലറിയാൻ ടാപ്പ് ചെയ്യുക."</string>
     <string name="usb_contaminant_not_detected_title" msgid="2651167729563264053">"ഇനി USB പോർട്ട് ഉപയോഗിക്കാം"</string>
     <string name="usb_contaminant_not_detected_message" msgid="892863190942660462">"നിലവിൽ ദ്രാവകമോ പൊടിയോ ഉള്ളതായി ഫോൺ കണ്ടെത്തുന്നില്ല."</string>
+    <string name="usb_authorization_notify_on_screenlock_title" msgid="4219670768084927681">"പുതിയ USB ഉപകരണം കണക്റ്റ് ചെയ്തു"</string>
+    <string name="usb_authorization_notify_on_screenlock_message" msgid="3391658768099414499">"ഈ USB ഉപകരണം വിശ്വസിച്ച് അത് ഉപയോഗിച്ച് തുടങ്ങാൻ സൈൻ ഇൻ ചെയ്യുക."</string>
+    <string name="usb_authorization_notify_on_screenlock_message_multiple" msgid="1722575755931059980">"ഈ USB ഉപകരണങ്ങൾ വിശ്വസിച്ച് അവ ഉപയോഗിച്ച് തുടങ്ങാൻ സൈൻ ഇൻ ചെയ്യുക."</string>
+    <string name="usb_authorization_notify_finish_logging_in_title" msgid="3417036506115006412">"പുതിയ USB ഉപകരണം കണക്റ്റ് ചെയ്തു"</string>
+    <string name="usb_authorization_notify_finish_logging_in_message" msgid="7996802340128367690">"ഈ USB ഉപകരണത്തെ പൂർണ്ണമായി വിശ്വസിക്കാൻ <xliff:g id="NUM_SECONDS">%1$d</xliff:g> സെക്കൻഡിനുള്ളിൽ സൈൻ ഇൻ ചെയ്യുക. അങ്ങനെ ചെയ്തില്ലെങ്കിൽ, നിങ്ങൾ അത് വിച്ഛേദിച്ച ശേഷം വീണ്ടും കണക്റ്റ് ചെയ്യേണ്ടി വരും."</string>
+    <string name="usb_authorization_notify_finish_logging_in_title_multiple" msgid="3184839817149193434">"പുതിയ USB ഉപകരണങ്ങൾ കണക്റ്റ് ചെയ്തു"</string>
+    <string name="usb_authorization_notify_finish_logging_in_message_multiple" msgid="6745916608298736853">"ഈ USB ഉപകരണങ്ങളെ പൂർണ്ണമായി വിശ്വസിക്കാൻ <xliff:g id="NUM_SECONDS">%1$d</xliff:g> സെക്കൻഡിനുള്ളിൽ സൈൻ ഇൻ ചെയ്യുക. അങ്ങനെ ചെയ്തില്ലെങ്കിൽ, നിങ്ങൾ അവ വിച്ഛേദിച്ച ശേഷം വീണ്ടും കണക്റ്റ് ചെയ്യേണ്ടി വരും."</string>
+    <string name="notification_channel_usb_authorization" msgid="7567851967410736399">"USB ഉപകരണ സംബന്ധമായ അംഗീകാരം"</string>
     <string name="taking_remote_bugreport_notification_title" msgid="1582531382166919850">"ബഗ് റിപ്പോർട്ട് എടുക്കുന്നു…"</string>
     <string name="share_remote_bugreport_notification_title" msgid="6708897723753334999">"ബഗ് റിപ്പോർട്ട് പങ്കിടണോ?"</string>
     <string name="sharing_remote_bugreport_notification_title" msgid="3077385149217638550">"ബഗ് റിപ്പോർട്ട് പങ്കിടുന്നു…"</string>
@@ -2006,6 +2015,7 @@
     <string name="managed_profile_label_badge_3" msgid="6882151970556391957">"മൂന്നാമത്തെ ഔദ്യോഗിക <xliff:g id="LABEL">%1$s</xliff:g>"</string>
     <string name="clone_profile_label_badge" msgid="1871997694718793964">"ക്ലോൺ <xliff:g id="LABEL">%1$s</xliff:g>"</string>
     <string name="private_profile_label_badge" msgid="1712086003787839183">"സ്വകാര്യം <xliff:g id="LABEL">%1$s</xliff:g>"</string>
+    <string name="hsu_label_badge" msgid="1357272000281944932">"സിസ്‌റ്റം <xliff:g id="LABEL">%1$s</xliff:g>"</string>
     <string name="lock_to_app_unlock_pin" msgid="3890940811866290782">"ചെയ്യുംമുമ്പ് പിൻ ചോദിക്കൂ"</string>
     <string name="lock_to_app_unlock_pattern" msgid="2694204070499712503">"അൺപിന്നിനുമുമ്പ് അൺലോക്ക് പാറ്റേൺ ആവശ്യപ്പെടൂ"</string>
     <string name="lock_to_app_unlock_password" msgid="9126722403506560473">"അൺപിന്നിനുമുമ്പ് പാസ്‌വേഡ് ആവശ്യപ്പെടൂ"</string>
@@ -2110,54 +2120,36 @@
     <string name="app_suspended_title" msgid="888873445010322650">"ആപ്പ് ലഭ്യമല്ല"</string>
     <string name="app_suspended_default_message" msgid="6451215678552004172">"<xliff:g id="APP_NAME_0">%1$s</xliff:g> ഇപ്പോൾ ലഭ്യമല്ല. <xliff:g id="APP_NAME_1">%2$s</xliff:g> ആണ് ഇത് മാനേജ് ചെയ്യുന്നത്."</string>
     <string name="app_suspended_more_details" msgid="211260942831587014">"കൂടുതലറിയുക"</string>
-    <string name="app_suspended_unsuspend_message" msgid="1665438589450555459">"ആപ്പ് പുനഃരാംഭിക്കുക"</string>
+    <string name="app_suspended_unsuspend_message" msgid="1665438589450555459">"ആപ്പ് പുനഃരാരംഭിക്കുക"</string>
     <string name="app_lock_add_screen_lock_button_text" msgid="9209013414563206600">"സ്‌ക്രീൻ ലോക്ക് ചേർക്കുക"</string>
     <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"നിങ്ങളുടെ സ്ക്രീൻ ലോക്ക് ഒരു പിൻ, പാറ്റേൺ അല്ലെങ്കിൽ പാസ്‌വേഡ് ആകാം. ഉപകരണം അൺലോക്ക് ചെയ്യാനും ലോക്ക് ചെയ്ത ആപ്പുകൾ ആക്‌സസ് ചെയ്യാനും നിങ്ങൾ ഇത് ഉപയോഗിക്കും."</string>
     <string name="app_lock_add_screen_lock_title" msgid="6905612843620128689">"ആദ്യം ഒരു സ്ക്രീൻ ലോക്ക് ചേർക്കുക"</string>
-    <!-- no translation found for enable_app_lock_success_toast_message (3339622779190529987) -->
+    <string name="enable_app_lock_success_toast_message" msgid="3339622779190529987">"<xliff:g id="APP_NAME">%1$s</xliff:g> ലോക്ക് ചെയ്തിരിക്കുന്നു"</string>
+    <string name="enable_app_lock_failure_toast_message" msgid="1055838896510445566">"<xliff:g id="APP_NAME">%1$s</xliff:g> ലോക്ക് ചെയ്യാനാകുന്നില്ല"</string>
+    <string name="disable_app_lock_success_toast_message" msgid="70733620589071266">"<xliff:g id="APP_NAME">%1$s</xliff:g> എന്നതിൽ നിന്ന് ആപ്പ് ലോക്ക് നീക്കം ചെയ്തു"</string>
+    <!-- no translation found for locked_app_biometric_prompt_description (5892653396104581919) -->
     <skip />
-    <!-- no translation found for enable_app_lock_failure_toast_message (1055838896510445566) -->
-    <skip />
-    <!-- no translation found for disable_app_lock_success_toast_message (70733620589071266) -->
-    <skip />
-    <string name="locked_app_biometric_prompt_description" msgid="6853122652400451464">"<xliff:g id="APP_NAME">%1$s</xliff:g> ലോക്ക് ചെയ്തിരിക്കുന്നു"</string>
     <string name="locked_app_external_display_message" msgid="5483884799685545338">"ഈ ഡിസ്പ്ലേയിൽ ആപ്പ് ആക്സസ് ചെയ്യാൻ, ആദ്യം നിങ്ങളുടെ മറ്റ് ഉപകരണത്തിൽ ഇത് നിങ്ങൾ തന്നെയാണെന്ന് പരിശോധിച്ചുറപ്പിക്കുക"</string>
-    <!-- no translation found for app_lock_edu_dialog_enable_app_lock_title (283314042336592322) -->
+    <string name="app_lock_edu_dialog_enable_app_lock_title" msgid="283314042336592322">"<xliff:g id="APP_NAME">%1$s</xliff:g> എന്നതിലേക്ക് ആപ്പ് ലോക്ക് ചേർക്കണോ?"</string>
+    <string name="app_lock_edu_dialog_description" msgid="8176807243219769518">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, ഫിംഗർപ്രിന്റ് അൺലോക്ക്, ഫെയ്‌സ് അൺലോക്ക് അല്ലെങ്കിൽ നിങ്ങളുടെ പിൻ ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
+    <string name="app_lock_edu_dialog_description_template" msgid="8563718120753342530">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, %1$s അല്ലെങ്കിൽ നിങ്ങളുടെ %2$s ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
+    <string name="app_lock_edu_dialog_description_template_no_biometrics" msgid="7122017109150633691">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, %1$s ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
+    <string name="app_lock_edu_dialog_info_header" msgid="5876120209204270990">"ആപ്പ് ലോക്ക് ഉപയോഗിച്ച്"</string>
+    <string name="app_lock_edu_dialog_info_notifications" msgid="1124438392204873305">"അറിയിപ്പ് ഉള്ളടക്കം മറയ്ക്കും"</string>
+    <string name="app_lock_edu_dialog_info_widgets" msgid="8809009414650740872">"വിജറ്റുകളും കുറുക്കുവഴികളും നീക്കം ചെയ്യും"</string>
+    <!-- no translation found for app_lock_edu_dialog_info_ai_disclaimer (5623615653703542050) -->
     <skip />
-    <!-- no translation found for app_lock_edu_dialog_description (8176807243219769518) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_description_template (8563718120753342530) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_description_template_no_biometrics (7122017109150633691) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_info_header (5876120209204270990) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_info_notifications (1124438392204873305) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_info_widgets (8809009414650740872) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_button_lock (3914687128135704801) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_biometric_description_has_face (1348151645996748654) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_biometric_description_has_fingerprint (5206107469561561455) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_biometric_description_has_fingerprint_and_face (7895807411323811641) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_lockscreen_password_name (8487096457702445059) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_lockscreen_pattern_name (991436996281983547) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_lockscreen_pin_name (6458607126966304795) -->
-    <skip />
-    <!-- no translation found for app_lock_permission_review_dialog_title (5030286398974840579) -->
-    <skip />
-    <!-- no translation found for app_lock_permission_review_dialog_sub_title (310758587817184145) -->
-    <skip />
-    <!-- no translation found for app_lock_permission_review_expand_app_list_button (3214809707125223273) -->
-    <skip />
-    <!-- no translation found for app_lock_permission_review_continue_button (4045066724173414043) -->
-    <skip />
+    <string name="app_lock_edu_dialog_button_lock" msgid="3914687128135704801">"ആപ്പ് ലോക്ക് ചേർക്കൂ"</string>
+    <string name="app_lock_edu_dialog_biometric_description_has_face" msgid="1348151645996748654">"ഫെയ്‌സ് അൺലോക്ക്"</string>
+    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint" msgid="5206107469561561455">"ഫിംഗർപ്രിന്റ് അൺലോക്ക്"</string>
+    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" msgid="7895807411323811641">"ഫിംഗർപ്രിന്റ് അല്ലെങ്കിൽ ഫെയ്സ് അൺലോക്ക്"</string>
+    <string name="app_lock_edu_dialog_lockscreen_password_name" msgid="8487096457702445059">"പാസ്‌വേഡ്"</string>
+    <string name="app_lock_edu_dialog_lockscreen_pattern_name" msgid="991436996281983547">"പാറ്റേൺ"</string>
+    <string name="app_lock_edu_dialog_lockscreen_pin_name" msgid="6458607126966304795">"പിൻ"</string>
+    <string name="app_lock_permission_review_dialog_title" msgid="5030286398974840579">"നിങ്ങളുടെ ഫോട്ടോകൾ മറ്റ് ആപ്പുകളിൽ തുടർന്നും കാണിച്ചേക്കാം"</string>
+    <string name="app_lock_permission_review_dialog_sub_title" msgid="310758587817184145">"ഫോട്ടോകളിലേക്ക് ആക്‌സസുള്ള ആപ്പുകൾ"</string>
+    <string name="app_lock_permission_review_expand_app_list_button" msgid="3214809707125223273">"എല്ലാം കാണുക"</string>
+    <string name="app_lock_permission_review_continue_button" msgid="4045066724173414043">"തുടരുക"</string>
     <string name="work_mode_off_title" msgid="6367463960165135829">"വർക്ക് ആപ്പുകൾ പുനരാരംഭിക്കണോ?"</string>
     <string name="work_mode_turn_on" msgid="5316648862401307800">"പുനരാരംഭിക്കുക"</string>
     <string name="work_mode_emergency_call_button" msgid="6818855962881612322">"അടിയന്തരം"</string>
@@ -2638,6 +2630,7 @@
     <string name="satellite_messaging_unsupported_default_sms_app_notification_summary" msgid="17084124893763593">"സാറ്റലൈറ്റ് വഴി സന്ദേശമയയ്ക്കാൻ, നിങ്ങളുടെ ഡിഫോൾട്ട് സന്ദേശമയയ്ക്കൽ ആപ്പായി Google Messages സജ്ജീകരിക്കുക"</string>
     <string name="satellite_messaging_location_disabled_notification_title" msgid="7270641894250928494">"സാറ്റലൈറ്റ് സഹായത്തോടെ സന്ദേശമയയ്ക്കൽ ലഭ്യമല്ല"</string>
     <string name="satellite_messaging_location_disabled_notification_summary" msgid="1450824950686221810">"ഈ രാജ്യത്ത് അല്ലെങ്കിൽ പ്രദേശത്ത് സാറ്റലൈറ്റ് സഹായത്തോടെ സന്ദേശമയയ്ക്കൽ ലഭ്യമാണോയെന്ന് പരിശോധിക്കാൻ, ലൊക്കേഷൻ ക്രമീകരണം ഓണാക്കുക"</string>
+    <string name="satellite_indicator" msgid="6846063647532086110">"SAT"</string>
     <string name="fingerprint_dangling_notification_title" msgid="7362075195588639989">"ഫിംഗർപ്രിന്റ് അൺലോക്ക് വീണ്ടും സജ്ജീകരിക്കുക"</string>
     <string name="fingerprint_dangling_notification_msg_1" msgid="5851784577768803510">"<xliff:g id="FINGERPRINT">%s</xliff:g> ഇനി തിരിച്ചറിയാനാകില്ല."</string>
     <string name="fingerprint_dangling_notification_msg_2" msgid="7925203589860744456">"<xliff:g id="FINGERPRINT_0">%1$s</xliff:g>, <xliff:g id="FINGERPRINT_1">%2$s</xliff:g> എന്നിവ ഇനി തിരിച്ചറിയാനാകില്ല."</string>

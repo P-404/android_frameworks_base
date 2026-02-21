@@ -16,9 +16,13 @@
 
 package com.android.server.personalcontext.embedded;
 
+import static com.android.server.personalcontext.util.InsightUtils.fakePublishInsight;
+
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -29,9 +33,13 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.os.IBinder;
 import android.os.RemoteException;
+import android.service.personalcontext.RenderToken;
 import android.service.personalcontext.embedded.IInsightSurfaceVisualizer;
+import android.service.personalcontext.embedded.IVisualizationResult;
 import android.service.personalcontext.embedded.InsightSurfaceClientInfo;
 import android.service.personalcontext.embedded.InsightSurfaceVisualizerService;
+import android.service.personalcontext.insight.BundleInsight;
+import android.service.personalcontext.insight.ContextInsight;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
@@ -43,7 +51,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
-import java.util.List;
+import java.util.UUID;
 
 @SmallTest
 @RunWith(AndroidJUnit4.class)
@@ -100,14 +108,9 @@ public class VisualizerConnectionTest {
     }
 
     @Test
-    public void testOnRegistered() {
-        mVisualizerConnection.onRegistered();
-        assertThat(mTestInjector.getServiceConnection()).isNotNull();
-    }
-
-    @Test
-    public void testOnUnregistered() {
-        mVisualizerConnection.onRegistered();
+    public void testOnUnregistered() throws RemoteException {
+        final InsightSurfaceClientInfo client = mock(InsightSurfaceClientInfo.class);
+        createVisualizationForClient(client, true);
         assertThat(mTestInjector.getServiceConnection()).isNotNull();
         mVisualizerConnection.onUnregistered();
         assertThat(mTestInjector.getServiceConnection()).isNull();
@@ -115,43 +118,99 @@ public class VisualizerConnectionTest {
 
     @Test
     public void testOnClientDisconnected() throws RemoteException {
-        mVisualizerConnection.onRegistered();
-        final InsightSurfaceClientInfo client = mock(InsightSurfaceClientInfo.class);
+        final InsightSurfaceClientInfo client = createClient();
+        createVisualizationForClient(client, true);
         mVisualizerConnection.onClientDisconnected(client);
         verify(mVisualizer).onClientDisconnected(client);
     }
 
     @Test
     public void testCreateVisualizationForClient() throws RemoteException {
-        mVisualizerConnection.onRegistered();
-        final InsightSurfaceClientInfo client = mock(InsightSurfaceClientInfo.class);
-        mVisualizerConnection.createVisualizationForClient(List.of(), client, (success) -> {});
-        verify(mVisualizer).createVisualizationForClient(any(), any(), any());
+        createVisualizationForClient(createClient(), true);
     }
 
     @Test
-    public void onRegistered_withDefaultInjector_usesCorrectBindFlags() {
+    public void testUnbindFromService_whenLastClientDisconnects() throws RemoteException {
+        final InsightSurfaceClientInfo client = createClient();
+        createVisualizationForClient(client, true);
+        assertThat(mTestInjector.getServiceConnection()).isNotNull();
+        mVisualizerConnection.onClientDisconnected(client);
+        verify(mVisualizer).onClientDisconnected(client);
+        assertThat(mTestInjector.getServiceConnection()).isNull();
+    }
+
+    @Test
+    public void testDoesNotUnbindFromService_whenClientStillConnected() throws RemoteException {
+        final InsightSurfaceClientInfo client1 = createClient();
+        final InsightSurfaceClientInfo client2 = createClient();
+
+        createVisualizationForClient(client1, true);
+        createVisualizationForClient(client2, true);
+
+        mVisualizerConnection.onClientDisconnected(client1);
+        assertThat(mTestInjector.getServiceConnection()).isNotNull();
+    }
+
+    @Test
+    public void testUnbindFromService_whenNoVisualizationCreated() throws RemoteException {
+        final InsightSurfaceClientInfo client = createClient();
+        createVisualizationForClient(client, false);
+        assertThat(mTestInjector.getServiceConnection()).isNull();
+    }
+
+    @Test
+    public void connectToVisualizer_withDefaultInjector_usesCorrectBindFlags()
+            throws RemoteException  {
         // Use the constructor that creates a DefaultInjector to test its behavior.
-        VisualizerConnection connection = new VisualizerConnection(
+        final VisualizerConnection connection = new VisualizerConnection(
                 mComponentName, mContext, Runnable::run);
+        final ContextInsight insight = new BundleInsight.Builder().build();
+        final RenderToken renderToken = new RenderToken(UUID.randomUUID());
 
         // Trigger the service binding.
-        connection.onRegistered();
+        connection.createVisualizationForClient(
+                fakePublishInsight(insight), createClient(), renderToken, (success) -> {});
 
         // Capture the arguments passed to context.bindService to verify the flags.
-        ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
-        ArgumentCaptor<Integer> flagsCaptor = ArgumentCaptor.forClass(Integer.class);
+        final ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+        final ArgumentCaptor<Integer> flagsCaptor = ArgumentCaptor.forClass(Integer.class);
         verify(mContext).bindService(
                 intentCaptor.capture(), any(ServiceConnection.class), flagsCaptor.capture());
 
         // Verify that the BIND_ALLOW_ACTIVITY_STARTS flag is included.
-        int expectedFlags = Context.BIND_AUTO_CREATE | Context.BIND_ALLOW_ACTIVITY_STARTS;
+        final int expectedFlags = Context.BIND_AUTO_CREATE
+                | Context.BIND_ALLOW_BACKGROUND_ACTIVITY_STARTS;
         assertThat(flagsCaptor.getValue()).isEqualTo(expectedFlags);
 
         // Also verify the intent is constructed correctly.
-        Intent capturedIntent = intentCaptor.getValue();
+        final Intent capturedIntent = intentCaptor.getValue();
         assertThat(capturedIntent.getComponent()).isEqualTo(mComponentName);
         assertThat(capturedIntent.getAction())
                 .isEqualTo(InsightSurfaceVisualizerService.SERVICE_INTERFACE);
+    }
+
+    private InsightSurfaceClientInfo createClient() {
+        final InsightSurfaceClientInfo client = mock(InsightSurfaceClientInfo.class);
+        when(client.getId()).thenReturn(UUID.randomUUID());
+        return client;
+    }
+
+    private void createVisualizationForClient(
+            InsightSurfaceClientInfo client,
+            boolean shouldSucceed) throws RemoteException {
+        final ContextInsight insight = new BundleInsight.Builder().build();
+        final RenderToken renderToken = new RenderToken(UUID.randomUUID());
+        ArgumentCaptor<IVisualizationResult> resultCaptor =
+                ArgumentCaptor.forClass(IVisualizationResult.class);
+
+        mVisualizerConnection.createVisualizationForClient(
+                fakePublishInsight(insight), client, renderToken, (success) -> {});
+        verify(mVisualizer).createVisualizationForClient(
+                argThat(wrapper ->
+                        wrapper.getPublishedContextInsight().getInsight() == insight),
+                any(),
+                eq(renderToken),
+                resultCaptor.capture());
+        resultCaptor.getValue().onResult(shouldSucceed);
     }
 }

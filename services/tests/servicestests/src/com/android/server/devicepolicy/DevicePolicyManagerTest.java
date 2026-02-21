@@ -57,6 +57,7 @@ import static android.net.ConnectivityManager.PROFILE_NETWORK_PREFERENCE_ENTERPR
 import static android.net.InetAddresses.parseNumericAddress;
 import static android.net.NetworkCapabilities.NET_ENTERPRISE_ID_1;
 
+import static com.android.internal.telephony.flags.Flags.FLAG_SECURE_ACCESS_TO_RESTRICTED_RCS_MESSAGES;
 import static com.android.internal.widget.LockPatternUtils.CREDENTIAL_TYPE_NONE;
 import static com.android.internal.widget.LockPatternUtils.CREDENTIAL_TYPE_PASSWORD;
 import static com.android.server.SystemTimeZone.TIME_ZONE_CONFIDENCE_HIGH;
@@ -77,6 +78,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.intThat;
 import static org.mockito.ArgumentMatchers.longThat;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
@@ -139,9 +141,9 @@ import android.os.PersistableBundle;
 import android.os.Process;
 import android.os.UserHandle;
 import android.os.UserManager;
-import android.platform.test.annotations.Presubmit;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
+import android.platform.test.annotations.Presubmit;
 import android.platform.test.annotations.RequiresFlagsDisabled;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
@@ -1726,6 +1728,81 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpm.getApplicationRestrictions(admin1, "pkg2").size()).isEqualTo(0);
     }
 
+    @Test
+    @RequiresFlagsEnabled(FLAG_SECURE_ACCESS_TO_RESTRICTED_RCS_MESSAGES)
+    public void testMessagesArchivalApp_grantAndRevokeReadRestrictedMessagesAppOp()
+        throws Exception {
+        String messagesArchivalKey = "messages_archival";
+        final int userId = CALLER_USER_HANDLE;
+        String defaultSmsPackage = "com.test.default.sms.app";
+        String firstRcsArchivalAppPackage = "com.rcs.archival.one";
+        String secondRcsArchivalAppPackage = "com.rcs.archival.two";
+        int defaultSmsAppId = 10111;
+        int firstRcsArchivalAppId = 10112;
+        int secondRcsArchivalAppId = 10113;
+        setupPackageInPackageManager(defaultSmsPackage, CALLER_USER_HANDLE, defaultSmsAppId, 0);
+        setupPackageInPackageManager(firstRcsArchivalAppPackage,CALLER_USER_HANDLE,
+                firstRcsArchivalAppId, 0);
+        setupPackageInPackageManager(secondRcsArchivalAppPackage, CALLER_USER_HANDLE,
+                secondRcsArchivalAppId, 0);
+        setAsProfileOwner(admin1);
+        mContext.packageName = admin1.getPackageName();
+        when(getServices().roleManagerForMock.getRoleHoldersAsUser(
+                RoleManager.ROLE_SMS, UserHandle.of(CALLER_USER_HANDLE)))
+                .thenReturn(List.of(defaultSmsPackage));
+
+        // Grant read restricted messages app op to the first RCS archival app.
+        {
+            Bundle restrictions = new Bundle();
+            restrictions.putString(messagesArchivalKey, firstRcsArchivalAppPackage);
+            dpm.setApplicationRestrictions(admin1, defaultSmsPackage, restrictions);
+
+            verify(getServices().appOpsManager).setMode(
+                    AppOpsManager.OP_READ_RESTRICTED_MESSAGES,
+                    UserHandle.getUid(userId, firstRcsArchivalAppId),
+                    firstRcsArchivalAppPackage,
+                    AppOpsManager.MODE_ALLOWED);
+            Bundle returned = dpm.getApplicationRestrictions(admin1, defaultSmsPackage);
+            assertThat(returned.get(messagesArchivalKey)).isEqualTo(firstRcsArchivalAppPackage);
+        }
+
+        // Revoke read restricted messages app op from the first RCS archival app and grant it to
+        // the second RCS archival app.
+        {
+            Bundle restrictions = new Bundle();
+            restrictions.putString(messagesArchivalKey, secondRcsArchivalAppPackage);
+            dpm.setApplicationRestrictions(admin1, defaultSmsPackage, restrictions);
+
+            verify(getServices().appOpsManager).setMode(
+                    AppOpsManager.OP_READ_RESTRICTED_MESSAGES,
+                    UserHandle.getUid(userId, secondRcsArchivalAppId),
+                    secondRcsArchivalAppPackage,
+                    AppOpsManager.MODE_ALLOWED);
+            verify(getServices().appOpsManager).setMode(
+                    AppOpsManager.OP_READ_RESTRICTED_MESSAGES,
+                    UserHandle.getUid(userId, firstRcsArchivalAppId),
+                    firstRcsArchivalAppPackage,
+                    AppOpsManager.MODE_DEFAULT);
+            Bundle returned = dpm.getApplicationRestrictions(admin1, defaultSmsPackage);
+            assertThat(returned.get(messagesArchivalKey)).isEqualTo(secondRcsArchivalAppPackage);
+        }
+
+        // Revoke read restricted messages app op from the second RCS archival app.
+        {
+            Bundle restrictions = new Bundle();
+            restrictions.putString(messagesArchivalKey, "");
+            dpm.setApplicationRestrictions(admin1, defaultSmsPackage, restrictions);
+
+            verify(getServices().appOpsManager).setMode(
+                    AppOpsManager.OP_READ_RESTRICTED_MESSAGES,
+                    UserHandle.getUid(userId, secondRcsArchivalAppId),
+                    secondRcsArchivalAppPackage,
+                    AppOpsManager.MODE_DEFAULT);
+            Bundle returned = dpm.getApplicationRestrictions(admin1, defaultSmsPackage);
+            assertThat(returned.get(messagesArchivalKey)).isEqualTo("");
+        }
+    }
+
     /**
      * Setup a package in the package manager mock for {@link DpmMockContext#CALLER_USER_HANDLE}.
      * Useful for faking installed applications.
@@ -1756,6 +1833,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         final PackageInfo pi = new PackageInfo();
         pi.applicationInfo = new ApplicationInfo();
         pi.applicationInfo.flags = flags;
+        pi.applicationInfo.uid = uid;
         doReturn(pi).when(getServices().ipackageManager).getPackageInfo(
                 eq(packageName),
                 longThat(flg -> (flg & PackageManager.MATCH_ANY_USER) == 0),
@@ -1771,6 +1849,14 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         doReturn(pi.applicationInfo).when(getServices().ipackageManager).getApplicationInfo(
                 eq(packageName),
                 longThat(flg -> (flg & PackageManager.MATCH_ANY_USER) != 0),
+                anyInt());
+        doReturn(pi.applicationInfo).when(getServices().packageManager).getApplicationInfoAsUser(
+                eq(packageName),
+                intThat(flg -> (flg & PackageManager.MATCH_ANY_USER) == 0),
+                anyInt());
+        doReturn(pi.applicationInfo).when(getServices().packageManager).getApplicationInfoAsUser(
+                eq(packageName),
+                intThat(flg -> (flg & PackageManager.MATCH_ANY_USER) != 0),
                 anyInt());
         doReturn(true).when(getServices().ipackageManager).isPackageAvailable(packageName, userId);
         // Setup application UID with the PackageManager
@@ -5182,32 +5268,67 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpm.getLockTaskFeatures(admin1)).isEqualTo(flags);
     }
 
+    private int getMockedUidFromLocalPackageManager() {
+        String testPackageName = mContext.getPackageName();
+        int currentProcessUserId = UserHandle.getUserId(Process.myUid());
+        int appIdFromMockState;
+
+        try (var snapshot = dpms.mMockInjector.getPackageManagerLocal().withUnfilteredSnapshot()) {
+            appIdFromMockState = snapshot.getPackageStates()
+                    .get(testPackageName)
+                    .getAppId();
+        }
+        int uidExpectedByMock = UserHandle.getUid(currentProcessUserId, appIdFromMockState);
+        return uidExpectedByMock;
+    }
+
     @Test
-    public void testIsDeviceManaged() throws Exception {
+    public void isDeviceManaged_withDeviceOwner_fromSystemUser_returnsTrue() throws Exception {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setupDeviceOwner();
-
-        // The device owner itself, any uid holding MANAGE_USERS permission and the system can
-        // find out that the device has a device owner.
         assertThat(dpm.isDeviceManaged()).isTrue();
-        mContext.binder.callingUid = 1234567;
-        mContext.callerPermissions.add(permission.MANAGE_USERS);
-        assertThat(dpm.isDeviceManaged()).isTrue();
-        mContext.callerPermissions.remove(permission.MANAGE_USERS);
-        mContext.binder.clearCallingIdentity();
-        assertThat(dpm.isDeviceManaged()).isTrue();
-
-        clearDeviceOwner();
-
-        // Any uid holding MANAGE_USERS permission and the system can find out that the device does
-        // not have a device owner.
-        mContext.binder.callingUid = 1234567;
-        mContext.callerPermissions.add(permission.MANAGE_USERS);
-        assertThat(dpm.isDeviceManaged()).isFalse();
-        mContext.callerPermissions.remove(permission.MANAGE_USERS);
-        mContext.binder.clearCallingIdentity();
-        assertThat(dpm.isDeviceManaged()).isFalse();
     }
+
+    @Test
+    public void isDeviceManaged_withDeviceOwner_withPermission_returnsTrue() throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        int mockedUid = getMockedUidFromLocalPackageManager();
+        mContext.binder.callingUid = mockedUid;
+        mContext.binder.callingPermissions
+                .computeIfAbsent(mockedUid, k -> new ArrayList<>())
+                .add(permission.MANAGE_USERS);
+
+        assertThat(dpm.isDeviceManaged()).isTrue();
+        mContext.binder.callingPermissions.remove(mockedUid);
+    }
+
+    @Test
+    public void isDeviceManaged_withDeviceOwner_withoutPermission_returnsTrue() throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        mContext.binder.callingUid = getMockedUidFromLocalPackageManager();
+        assertThat(dpm.isDeviceManaged()).isTrue();
+    }
+
+    @Test
+    public void isDeviceManaged_withoutDeviceOwner_withPermission_returnsFalse() {
+        int mockedUid = getMockedUidFromLocalPackageManager();
+        mContext.binder.callingUid = mockedUid;
+        mContext.binder.callingPermissions
+                .computeIfAbsent(mockedUid, k -> new ArrayList<>())
+                .add(permission.MANAGE_USERS);
+
+        assertThat(dpm.isDeviceManaged()).isFalse();
+        mContext.binder.callingPermissions.remove(mockedUid);
+    }
+
+    @Test
+    public void isDeviceManaged_withoutDeviceOwner_without_throwsSecurityException() {
+        mContext.binder.callingUid = getMockedUidFromLocalPackageManager();
+        assertThrows(SecurityException.class, () -> dpm.isDeviceManaged());
+    }
+
 
     @Test
     public void testDeviceOwnerOrganizationName() throws Exception {
@@ -6154,6 +6275,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
     @Test
     public void testPasswordQualityDoesNotApplyToParentPostS() throws Exception {
+        assumeDeprecatedPasswordApisSupported();
+
         final int managedProfileUserId = CALLER_USER_HANDLE;
         final int managedProfileAdminUid =
                 UserHandle.getUid(managedProfileUserId, DpmMockContext.SYSTEM_UID);
@@ -8507,6 +8630,25 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     @Test
+    public void testSetGlobalProxy_tooLongStrings() throws Exception {
+        setDeviceOwner();
+        // PolicySizeVerifier uses ModifiedUtf8.countBytes() to check the length of strings
+        // which is max 65535 UTF bytes.
+        final String tooLong = new String(new char[65536]).replace('\0', 'A');
+
+        // Test long proxy spec
+        Proxy proxy = new Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(tooLong, 8080));
+        assertThrows(IllegalArgumentException.class,
+                () -> dpm.setGlobalProxy(admin1, proxy, Collections.emptyList()));
+
+        // Test long exclusion list
+        Proxy validProxy = new Proxy(Proxy.Type.HTTP,
+                InetSocketAddress.createUnresolved("example.com", 8080));
+        assertThrows(IllegalArgumentException.class,
+                () -> dpm.setGlobalProxy(admin1, validProxy, Collections.singletonList(tooLong)));
+    }
+
+    @Test
     public void testSetAlwaysOnVpnPackage_clearsAdminVpn() throws Exception {
         setDeviceOwner();
 
@@ -9077,6 +9219,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @Test
     public void getEnforcingAdminsForPolicy_passwordQuality_returnsManagedProfileAdminForParent()
             throws Exception {
+        assumeDeprecatedPasswordApisSupported();
+
         // Set-up managed profile with parent as system user.
         mContext.callerPermissions.add(permission.BIND_DEVICE_ADMIN);
         final int managedProfileUserId = 78;
@@ -9150,6 +9294,28 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         List<String> permitted = dpms.getPermittedAccessibilityServicesForUser(userId);
 
         assertThat(permitted).isNull();
+    }
+
+    @Test
+    public void testSetPackagesSuspended_afterReload() throws Exception {
+        mockEmptyPolicyExemptApps();
+
+        // Setup DO.
+        setDeviceOwner();
+
+        final String[] pkgs1 = {"pkg1", "pkg2"};
+        final String[] suspended1 = dpm.setPackagesSuspended(admin1, pkgs1, true);
+        assertThat(suspended1).isNotNull();
+        assertThat(suspended1.length).isEqualTo(2);
+
+        // Now simulate a reboot.
+        initializeDpms();
+
+        // Call again. This should not fail.
+        final String[] pkgs2 = {"pkg3", "pkg4"};
+        final String[] suspended2 = dpm.setPackagesSuspended(admin1, pkgs2, true);
+        assertThat(suspended2).isNotNull();
+        assertThat(suspended2.length).isEqualTo(2);
     }
 
     private void setupVpnAuthorization(String userVpnPackage, int userVpnUid) {

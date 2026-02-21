@@ -76,18 +76,21 @@ flag {
 }
 
 flag {
+    name: "a11y_selection_api_invalid_text_selection"
+    namespace: "accessibility"
+    description: "Sets multi-node selection to null if setTextSelection called with invalid indexes."
+    bug: "464963130"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "a11y_selection_position_app_getters_api"
     namespace: "accessibility"
     description: "Enables new APIs for an app to get the nodes from a SelectionPosition without a direct node instance."
     bug: "362783892"
     is_exported: true
-}
-
-flag {
-    name: "a11y_sequential_focus_starting_point"
-    namespace: "accessibility"
-    description: "Enables sequential focus's starting point to be set to accessibility focus when system focus is null."
-    bug: "393668020"
 }
 
 flag {
@@ -112,6 +115,16 @@ flag {
     is_exported: true
     description: "Enables new APIs for an AccessibilityService to communicate with a HID Braille display"
     bug: "303522222"
+}
+
+flag {
+    name: "allow_a11y_button_on_large_screen"
+    namespace: "accessibility"
+    description: "Allows the accessibility button location setting to be configured on large screen devices with gesture navigation."
+    bug: "477701122"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -146,6 +159,16 @@ flag {
 }
 
 flag {
+    name: "disable_edt_for_autofill_inline_view"
+    namespace: "accessibility"
+    description: "Disables expanded dark theme for the autofill inline view that is embedded in an IME"
+    bug: "438345051"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "embedded_ui_uses_host_window_id"
     namespace: "accessibility"
     description: "Updates A11yNodeInfos & A11yEvents from embedded windows to return the ID of their host window from getWindowId()"
@@ -160,6 +183,13 @@ flag {
     namespace: "accessibility"
     description: "Support physical keyboard top row accessibility key shortcut"
     bug: "440411783"
+}
+
+flag {
+    name: "enable_captions_easy_reader"
+    namespace: "tv_os"
+    description: "Adds easy reader (simplified language) support to caption settings."
+    bug: "478309695"
 }
 
 flag {
@@ -299,14 +329,6 @@ flag {
 }
 
 flag {
-    name: "request_rectangle_with_source"
-    namespace: "accessibility"
-    description: "Request rectangle on screen with source parameter"
-    bug: "391877896"
-    is_exported: true
-}
-
-flag {
     name: "restrict_viewgroup_accessibility_event_population"
     namespace: "accessibility"
     description: "Impose additional restrictions on which ViewGroup children may populate AccessibilityEvents based on accessibility importance and data sensitivity"
@@ -337,14 +359,6 @@ flag {
     namespace: "accessibility"
     description: "Feature flag for declaring system pinch zoom opt-out apis"
     bug: "315089687"
-}
-
-flag {
-    name: "text_cursor_blink_interval"
-    namespace: "accessibility"
-    description: "Configure the text cursor blink interval"
-    bug: "402134144"
-    is_exported: true
 }
 
 flag {

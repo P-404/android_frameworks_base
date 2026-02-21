@@ -90,7 +90,6 @@ constructor(
             }
 
             launch { viewModel.animationsEnabled.collectTraced { view.setAnimationsEnabled(it) } }
-            launch { viewModel.isOccluded.collectTraced { view.setOccluded(it) } }
 
             launch { viewModel.maxAlpha.collectTraced { view.setMaxAlpha(it) } }
             launch { viewModel.shadeScrollState.collect { view.setScrollState(it) } }
@@ -98,6 +97,8 @@ constructor(
             launch { viewModel.qsExpandFraction.collectTraced { view.setQsExpandFraction(it) } }
             if (Flags.notificationShadeBlur()) {
                 launch { viewModel.blurRadius(maxBlurRadius).collect(view::setBlurRadius) }
+            }
+            if (Flags.notificationShadeBlur() || Flags.fixNsslBlockingQs()) {
                 launch { viewModel.interactive.collectTraced(view::setInteractive) }
             }
             launch { viewModel.isSplitShade.collectTraced { view.setSplitShade(it) } }
@@ -133,6 +134,9 @@ constructor(
             }
             launch {
                 viewModel.suppressHeightUpdates.collectTraced { view.suppressHeightUpdates(it) }
+            }
+            launch {
+                viewModel.useLargeSidePaddings.collectTraced { view.setUseLargeSidePaddings(it) }
             }
 
             launchAndDispose {

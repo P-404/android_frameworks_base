@@ -70,4 +70,7 @@
     <string name="finder_active" product="tablet" msgid="8045583079989970505">"ይህን ጡባዊ ኃይል ጠፍቶ ቢሆን እንኳን የእኔን መሣሪያ አግኝ በሚለው አማካኝነት ማግኘት ይችላሉ"</string>
     <string name="find_hub_active" product="default" msgid="8884083861904230143">"ይህን ስልክ ኃይል ጠፍቶ ቢሆንም እንኳን በማግኛ ማዕከል ማግኘት ይችላሉ"</string>
     <string name="find_hub_active" product="tablet" msgid="7422713080929515642">"ይህን ጡባዊ ኃይል ጠፍቶ ቢሆንም እንኳን በማግኛ ማዕከል ማግኘት ይችላሉ"</string>
+    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"ስልክዎ ኃይል በሚሞላበት ጊዜ ሰዓት፣ ፎቶዎች ወይም የአየር ሁኔታን ያሳዩ"</string>
+    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"ጡባዊዎ ኃይል በሚሞላበት ጊዜ ሰዓት፣ ፎቶዎች ወይም የአየር ሁኔታን ያሳዩ"</string>
+    <string name="dream_setup_description" product="device" msgid="3098487756905462324">"መሣሪያዎ ኃይል በሚሞላበት ጊዜ ሰዓት፣ ፎቶዎች ወይም የአየር ሁኔታን ያሳዩ"</string>
 </resources>

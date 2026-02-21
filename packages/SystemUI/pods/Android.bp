@@ -84,10 +84,17 @@ java_library {
     static_libs: [
         "com.android.systemui-api",
         "com.android.systemui.brightness_api",
+        "com.android.systemui.flags_api",
+        "com.android.systemui.graphics_api",
+        "com.android.systemui.lifecycle_api",
         "com.android.systemui.log-api",
         "com.android.systemui.log.table-api",
+        "com.android.systemui.notifications.intelligence.rules_api",
+        "com.android.systemui.notifications.intelligence.rules.ui_api",
         "com.android.systemui.retail.data-api",
         "com.android.systemui.retail.domain-api",
+        "com.android.systemui.scene_api",
+        "com.android.systemui.scene.ui_api",
         "com.android.systemui.statusbar.pipeline.airplane.data-api",
         "com.android.systemui.statusbar.pipeline.airplane.shared-api",
         "com.android.systemui.user.data-api",
@@ -105,7 +112,6 @@ java_library {
     name: "com.android.systemui.pods-impl-aosp-handheld",
     static_libs: [
         "com.android.systemui.pods-api-aosp-handheld",
-        "com.android.systemui.brightness_dagger",
         "com.android.systemui.notifications.ui.composable",
         "com.android.systemui.retail-impl",
         "com.android.systemui.statusbar.pipeline.airplane.data-impl",
@@ -122,6 +128,7 @@ java_library {
 
     static_libs: [
         "com.android.systemui.brightness_testlib",
+        "com.android.systemui.notifications.intelligence.rules_testlib",
     ],
 
     visibility: ["//frameworks/base/packages/SystemUI:__pkg__"],
@@ -134,6 +141,8 @@ filegroup {
         "testFixtures/**/*.java",
         "testFixtures/**/*.kt",
         ":com.android.systemui.brightness_fixtureFiles",
+        ":com.android.systemui.notifications.intelligence.rules_fixtureFiles",
+        ":com.android.systemui.notifications.intelligence.rules.ui_fixtureFiles",
     ],
 
     visibility: ["//frameworks/base/packages/SystemUI/tests:__pkg__"],

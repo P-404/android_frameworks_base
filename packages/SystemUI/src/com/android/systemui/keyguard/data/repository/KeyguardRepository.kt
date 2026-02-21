@@ -41,6 +41,7 @@ import com.android.systemui.keyguard.shared.model.DismissAction
 import com.android.systemui.keyguard.shared.model.DozeStateModel
 import com.android.systemui.keyguard.shared.model.DozeTransitionModel
 import com.android.systemui.keyguard.shared.model.KeyguardDone
+import com.android.systemui.keyguard.shared.model.LockAfterScreenTimeoutTimerState
 import com.android.systemui.keyguard.shared.model.StatusBarState
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.res.R
@@ -63,6 +64,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -229,6 +231,9 @@ interface KeyguardRepository {
     /** Last camera launch detection event */
     val onCameraLaunchDetected: MutableStateFlow<CameraLaunchSourceModel>
 
+    /** The state of the "lock after screen timeout timer" */
+    val lockAfterScreenTimeoutState: MutableStateFlow<LockAfterScreenTimeoutTimerState>
+
     /**
      * Emits after the keyguard is done animating away.
      *
@@ -289,7 +294,8 @@ interface KeyguardRepository {
 
     fun showDismissibleKeyguard()
 
-    fun setDismissAction(dismissAction: DismissAction)
+    /** Atomically update the current action and return the prior dismiss action */
+    fun setDismissAction(dismissAction: DismissAction): DismissAction
 
     suspend fun setKeyguardDone(keyguardDoneType: KeyguardDone)
 
@@ -331,8 +337,8 @@ constructor(
         MutableStateFlow(DismissAction.None)
     override val dismissAction = _dismissAction.asStateFlow()
 
-    override fun setDismissAction(dismissAction: DismissAction) {
-        _dismissAction.value = dismissAction
+    override fun setDismissAction(dismissAction: DismissAction): DismissAction {
+        return _dismissAction.getAndUpdate { dismissAction }
     }
 
     private val _keyguardDone: MutableSharedFlow<KeyguardDone> = MutableSharedFlow()
@@ -356,6 +362,9 @@ constructor(
     override val keyguardAlpha = _keyguardAlpha.asStateFlow()
 
     override val onCameraLaunchDetected = MutableStateFlow(CameraLaunchSourceModel())
+
+    override val lockAfterScreenTimeoutState =
+        MutableStateFlow(LockAfterScreenTimeoutTimerState.INACTIVE)
 
     override val panelAlpha: MutableStateFlow<Float> = MutableStateFlow(1f)
     override val zoomOut: MutableStateFlow<Float> = MutableStateFlow(0f)

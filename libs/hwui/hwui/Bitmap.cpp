@@ -16,13 +16,13 @@
 #include "Bitmap.h"
 
 #include <android-base/file.h>
+#include <utils/Trace.h>
 
 #include "FeatureFlags.h"
 #include "HardwareBitmapUploader.h"
 #include "OutOfProcessRendering.h"
 #include "Properties.h"
 #include "utils/Color.h"
-#include <utils/Trace.h>
 
 #ifdef __ANDROID__  // Layoutlib does not support render thread
 #include <com_android_graphics_surfaceflinger_flags.h>
@@ -160,7 +160,8 @@ static sk_sp<Bitmap> allocateBitmap(SkBitmap* bitmap, AllocPixelRef alloc) {
 
 std::string Bitmap::getAshmemId(const char* tag, uint64_t bitmapId,
                                 int width, int height, size_t size) {
-    if (!hwui_flags::bitmap_ashmem_long_name()) {
+    if (!hwui_flags::bitmap_ashmem_long_name() ||
+        !uirenderer::Properties::bitmapAshmemLongName) {
         return "bitmap";
     }
     static std::string sCmdline = [] {
@@ -374,7 +375,7 @@ Bitmap::Bitmap(AHardwareBuffer* buffer, const SkImageInfo& info, size_t rowBytes
     setImmutable();  // HW bitmaps are always immutable
     mImage = SkImages::DeferredFromAHardwareBuffer(buffer, mInfo.alphaType(),
                                                    mInfo.refColorSpace());
-    uirenderer::oopr::registerBuffer(buffer, mImage);
+    uirenderer::oopr::registerBuffer(GraphicBuffer::fromAHardwareBuffer(buffer), mImage);
     traceBitmapCreate();
 }
 #endif

@@ -29,14 +29,13 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.internal.accessibility.common.ShortcutChooserDialogConstants
@@ -106,23 +105,16 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
     @Before
     fun setUp() {
         setOobeCompleted(true)
-
-        onTeardown {
-            runOnMainThreadAndWaitForIdleSync {
-                with(kosmos) {
-                    viewModel.dismissDialog()
-                    viewModel.dismissWarningDialog()
-                }
-            }
-        }
     }
 
     @Test
-    fun start_doesNotShowDialogByDefault() = kosmos.runTest { assertCurrentDialog(DialogType.NONE) }
+    fun start_doesNotShowDialogByDefault() = runTestAndDismiss {
+        assertCurrentDialog(DialogType.NONE)
+    }
 
     @Test
     fun createDialog_topRowKey_noSelectedTargets_showInitialScreen_andClickCancelButton() =
-        kosmos.runTest {
+        runTestAndDismiss {
             underTest.start()
 
             sendIntentInMainThreadWaitForIdle()
@@ -140,18 +132,17 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
         }
 
     @Test
-    fun createDialog_hardware_noSelectedTargets_noDialog() =
-        kosmos.runTest {
-            underTest.start()
+    fun createDialog_hardware_noSelectedTargets_noDialog() = runTestAndDismiss {
+        underTest.start()
 
-            sendIntentInMainThreadWaitForIdle(UserShortcutType.HARDWARE)
+        sendIntentInMainThreadWaitForIdle(UserShortcutType.HARDWARE)
 
-            assertCurrentDialog(DialogType.NONE)
-        }
+        assertCurrentDialog(DialogType.NONE)
+    }
 
     @Test
     fun createDialog_topRowKey_noSelectedTargets_andClickAddFeatureButton_showEditTargetsDialog() =
-        kosmos.runTest {
+        runTestAndDismiss {
             underTest.start()
 
             sendIntentInMainThreadWaitForIdle()
@@ -166,7 +157,7 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
 
     @Test
     fun createDialog_topRowKey_editTargetsDialog_selectOneTarget_dismissDialog() =
-        kosmos.runTest {
+        runTestAndDismiss {
             underTest.start()
 
             sendIntentInMainThreadWaitForIdle()
@@ -182,7 +173,7 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
             assertThat(getSelectedTargetNames()).isEqualTo(setOf(TALKBACK_TARGET_NAME))
 
             // Finally click on Done button.
-            composeTestRule.onDoneButton().performClick()
+            composeTestRule.onDoneButton().performScrollAndClick()
             composeTestRule.waitForIdle()
 
             // Will dismiss the dialog, because there are less than two targets selected.
@@ -191,7 +182,7 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
 
     @Test
     fun createDialog_topRowKey_editTargetsDialog_selectTwoTarget_showToggleTargetsDialog() =
-        kosmos.runTest {
+        runTestAndDismiss {
             underTest.start()
 
             sendIntentInMainThreadWaitForIdle()
@@ -213,7 +204,7 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
                 .isEqualTo(setOf(TALKBACK_TARGET_NAME, MAGNIFICATION_TARGET_NAME))
 
             // Finally click on Done button.
-            composeTestRule.onDoneButton().performClick()
+            composeTestRule.onDoneButton().performScrollAndClick()
             composeTestRule.waitForIdle()
 
             // Will show Toggle targets dialog, because there are at least two targets selected.
@@ -221,35 +212,32 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
         }
 
     @Test
-    fun createDialog_hardware_oneSelectedTarget_noDialog() =
-        kosmos.runTest {
-            // Assume there is only one feature selected before pressing the key.
-            setTalkBackSelected(UserShortcutType.HARDWARE)
+    fun createDialog_hardware_oneSelectedTarget_noDialog() = runTestAndDismiss {
+        // Assume there is only one feature selected before pressing the key.
+        setTalkBackSelected(UserShortcutType.HARDWARE)
 
-            underTest.start()
+        underTest.start()
 
-            sendIntentInMainThreadWaitForIdle(UserShortcutType.HARDWARE)
+        sendIntentInMainThreadWaitForIdle(UserShortcutType.HARDWARE)
 
-            assertCurrentDialog(DialogType.NONE)
-        }
+        assertCurrentDialog(DialogType.NONE)
+    }
 
     @Test
-    fun createDialog_topRowKey_oneSelectedTarget_noDialog() =
-        kosmos.runTest {
-            // Assume there is only one feature selected before pressing the key.
-            setTalkBackSelected()
+    fun createDialog_topRowKey_oneSelectedTarget_noDialog() = runTestAndDismiss {
+        // Assume there is only one feature selected before pressing the key.
+        setTalkBackSelected()
 
-            underTest.start()
+        underTest.start()
 
-            sendIntentInMainThreadWaitForIdle(UserShortcutType.TOP_ROW_KEY)
-            composeTestRule.waitForIdle()
+        sendIntentInMainThreadWaitForIdle(UserShortcutType.TOP_ROW_KEY)
 
-            assertCurrentDialog(DialogType.NONE)
-        }
+        assertCurrentDialog(DialogType.NONE)
+    }
 
     @Test
     fun createDialog_topRowKey_twoSelectedTargets_showToggleScreen_andClickToggleableTargetRow_enablesFeatureAndClosesDialog() =
-        kosmos.runTest {
+        runTestAndDismiss {
             setTalkbackAndMagnificationSelected()
 
             underTest.start()
@@ -271,7 +259,7 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
 
     @Test
     fun createDialog_topRowKey_twoSelectedTargets_showToggleScreen_andClickNonToggleableTargetRow_enablesFeatureAndClosesDialog() =
-        kosmos.runTest {
+        runTestAndDismiss {
             setTalkbackAndMagnificationSelected()
 
             underTest.start()
@@ -292,42 +280,40 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
         }
 
     @Test
-    fun createDialog_topRowKey_twoSelectedTargets_clickEditButton() =
-        kosmos.runTest {
-            setTalkbackAndMagnificationSelected()
+    fun createDialog_topRowKey_twoSelectedTargets_clickEditButton() = runTestAndDismiss {
+        setTalkbackAndMagnificationSelected()
 
-            underTest.start()
+        underTest.start()
 
-            sendIntentInMainThreadWaitForIdle()
+        sendIntentInMainThreadWaitForIdle()
 
-            // Click on the Edit button.
-            composeTestRule.onEditButton().performClick()
-            composeTestRule.waitForIdle()
+        // Click on the Edit button.
+        composeTestRule.onEditButton().performClick()
+        composeTestRule.waitForIdle()
 
-            // Will do the recomposition to the Edit targets dialog.
-            assertCurrentDialog(DialogType.EDIT_TARGETS)
-        }
+        // Will do the recomposition to the Edit targets dialog.
+        assertCurrentDialog(DialogType.EDIT_TARGETS)
+    }
 
     @Test
-    fun createDialog_topRowKey_twoSelectedTargets_clickDoneButton() =
-        kosmos.runTest {
-            setTalkbackAndMagnificationSelected()
+    fun createDialog_topRowKey_twoSelectedTargets_clickDoneButton() = runTestAndDismiss {
+        setTalkbackAndMagnificationSelected()
 
-            underTest.start()
+        underTest.start()
 
-            sendIntentInMainThreadWaitForIdle()
+        sendIntentInMainThreadWaitForIdle()
 
-            // Click on the Done button.
-            composeTestRule.onDoneButton().performClick()
-            composeTestRule.waitForIdle()
+        // Click on the Done button.
+        composeTestRule.onDoneButton().performScrollAndClick()
+        composeTestRule.waitForIdle()
 
-            // Will dismiss the dialog.
-            assertCurrentDialog(DialogType.NONE)
-        }
+        // Will dismiss the dialog.
+        assertCurrentDialog(DialogType.NONE)
+    }
 
     @Test
     fun createDialog_hardware_twoSelectedTargets_setupIncomplete_noEditButton() =
-        kosmos.runTest {
+        runTestAndDismiss {
             setOobeCompleted(false)
             setTalkbackAndMagnificationSelected(UserShortcutType.HARDWARE)
 
@@ -341,7 +327,7 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
 
     @Test
     fun createDialog_topRowKey_noSelectedTargets_setupIncomplete_sendBroadcast() =
-        kosmos.runTest {
+        runTestAndDismiss {
             setOobeCompleted(false)
 
             underTest.start()
@@ -354,7 +340,7 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
 
     @Test
     fun createDialog_topRowKey_twoSelectedTargets_setupIncomplete_sendBroadcast() =
-        kosmos.runTest {
+        runTestAndDismiss {
             setOobeCompleted(false)
             setTalkbackAndMagnificationSelected()
 
@@ -367,37 +353,35 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
         }
 
     @Test
-    fun createDialog_hardware_twoSelectedTargets_onLoginScreen_noEditButton() =
-        kosmos.runTest {
-            setOobeCompleted(true)
-            fakeHeadlessSystemUserMode.setIsHeadlessSystemUser(true)
-            setTalkbackAndMagnificationSelected(UserShortcutType.HARDWARE)
+    fun createDialog_hardware_twoSelectedTargets_onLoginScreen_noEditButton() = runTestAndDismiss {
+        setOobeCompleted(true)
+        fakeHeadlessSystemUserMode.setIsHeadlessSystemUser(true)
+        setTalkbackAndMagnificationSelected(UserShortcutType.HARDWARE)
 
-            underTest.start()
+        underTest.start()
 
-            sendIntentInMainThreadWaitForIdle(UserShortcutType.HARDWARE)
+        sendIntentInMainThreadWaitForIdle(UserShortcutType.HARDWARE)
 
-            assertCurrentDialog(DialogType.TOGGLE_TARGETS)
-            composeTestRule.onEditButton().assertDoesNotExist()
-        }
+        assertCurrentDialog(DialogType.TOGGLE_TARGETS)
+        composeTestRule.onEditButton().assertDoesNotExist()
+    }
 
     @Test
-    fun createDialog_topRowKey_noSelectedTargets_onLoginScreen_sendBroadcast() =
-        kosmos.runTest {
-            setOobeCompleted(true)
-            fakeHeadlessSystemUserMode.setIsHeadlessSystemUser(true)
+    fun createDialog_topRowKey_noSelectedTargets_onLoginScreen_sendBroadcast() = runTestAndDismiss {
+        setOobeCompleted(true)
+        fakeHeadlessSystemUserMode.setIsHeadlessSystemUser(true)
 
-            underTest.start()
+        underTest.start()
 
-            sendIntentInMainThreadWaitForIdle()
+        sendIntentInMainThreadWaitForIdle()
 
-            assertCurrentDialog(DialogType.NONE)
-            verify(mockBroadcastSender, times(1)).sendBroadcastAsUser(any(), any())
-        }
+        assertCurrentDialog(DialogType.NONE)
+        verify(mockBroadcastSender, times(1)).sendBroadcastAsUser(any(), any())
+    }
 
     @Test
     fun createDialog_topRowKey_twoSelectedTargets_onLoginScreen_sendBroadcast() =
-        kosmos.runTest {
+        runTestAndDismiss {
             setOobeCompleted(true)
             fakeHeadlessSystemUserMode.setIsHeadlessSystemUser(true)
             setTalkbackAndMagnificationSelected()
@@ -411,145 +395,133 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
         }
 
     @Test
-    fun createDialog_hardware_twoSelectedTargets_onLockScreen_noEditButton() =
-        kosmos.runTest {
-            setOobeCompleted(true)
-            fakeKeyguardRepository.setKeyguardShowing(true)
-            setTalkbackAndMagnificationSelected(UserShortcutType.HARDWARE)
+    fun createDialog_hardware_twoSelectedTargets_onLockScreen_noEditButton() = runTestAndDismiss {
+        setOobeCompleted(true)
+        fakeKeyguardRepository.setKeyguardShowing(true)
+        setTalkbackAndMagnificationSelected(UserShortcutType.HARDWARE)
 
-            underTest.start()
+        underTest.start()
 
-            sendIntentInMainThreadWaitForIdle(UserShortcutType.HARDWARE)
+        sendIntentInMainThreadWaitForIdle(UserShortcutType.HARDWARE)
 
-            assertCurrentDialog(DialogType.TOGGLE_TARGETS)
-            // No edit button because of lock screen.
-            composeTestRule.onEditButton().assertDoesNotExist()
-        }
-
-    @Test
-    fun createDialog_topRowKey_noSelectedTargets_onLockScreen_doNothing() =
-        kosmos.runTest {
-            setOobeCompleted(true)
-            fakeKeyguardRepository.setKeyguardShowing(true)
-
-            underTest.start()
-
-            sendIntentInMainThreadWaitForIdle()
-
-            assertCurrentDialog(DialogType.NONE)
-        }
+        assertCurrentDialog(DialogType.TOGGLE_TARGETS)
+        // No edit button because of lock screen.
+        composeTestRule.onEditButton().assertDoesNotExist()
+    }
 
     @Test
-    fun createDialog_topRowKey_twoSelectedTargets_onLockScreen_noEditButton() =
-        kosmos.runTest {
-            setOobeCompleted(true)
-            fakeKeyguardRepository.setKeyguardShowing(true)
-            setTalkbackAndMagnificationSelected()
+    fun createDialog_topRowKey_noSelectedTargets_onLockScreen_doNothing() = runTestAndDismiss {
+        setOobeCompleted(true)
+        fakeKeyguardRepository.setKeyguardShowing(true)
 
-            underTest.start()
+        underTest.start()
 
-            sendIntentInMainThreadWaitForIdle()
+        sendIntentInMainThreadWaitForIdle()
 
-            assertCurrentDialog(DialogType.TOGGLE_TARGETS)
-            // No edit button because of lock screen.
-            composeTestRule.onEditButton().assertDoesNotExist()
-        }
+        assertCurrentDialog(DialogType.NONE)
+    }
 
     @Test
-    fun createDialog_topRowKey_twoSelectedTargets_afterUnlock_showEditButton() =
-        kosmos.runTest {
-            setOobeCompleted(true)
-            fakeKeyguardRepository.setKeyguardShowing(true)
-            setTalkbackAndMagnificationSelected()
+    fun createDialog_topRowKey_twoSelectedTargets_onLockScreen_noEditButton() = runTestAndDismiss {
+        setOobeCompleted(true)
+        fakeKeyguardRepository.setKeyguardShowing(true)
+        setTalkbackAndMagnificationSelected()
 
-            underTest.start()
+        underTest.start()
 
-            sendIntentInMainThreadWaitForIdle()
+        sendIntentInMainThreadWaitForIdle()
 
-            assertCurrentDialog(DialogType.TOGGLE_TARGETS)
-            // No edit button because of lock screen.
-            composeTestRule.onEditButton().assertDoesNotExist()
+        assertCurrentDialog(DialogType.TOGGLE_TARGETS)
+        // No edit button because of lock screen.
+        composeTestRule.onEditButton().assertDoesNotExist()
+    }
 
-            viewModel.dismissDialog()
-            composeTestRule.waitForIdle()
+    @Test
+    fun createDialog_topRowKey_twoSelectedTargets_afterUnlock_showEditButton() = runTestAndDismiss {
+        setOobeCompleted(true)
+        fakeKeyguardRepository.setKeyguardShowing(true)
+        setTalkbackAndMagnificationSelected()
 
-            fakeKeyguardRepository.setKeyguardShowing(false)
+        underTest.start()
 
-            sendIntentInMainThreadWaitForIdle()
+        sendIntentInMainThreadWaitForIdle()
 
-            assertCurrentDialog(DialogType.TOGGLE_TARGETS)
-            composeTestRule.onEditButton().assertIsDisplayed()
-        }
+        assertCurrentDialog(DialogType.TOGGLE_TARGETS)
+        // No edit button because of lock screen.
+        composeTestRule.onEditButton().assertDoesNotExist()
+
+        viewModel.dismissDialog()
+        composeTestRule.waitForIdle()
+
+        fakeKeyguardRepository.setKeyguardShowing(false)
+
+        sendIntentInMainThreadWaitForIdle()
+
+        assertCurrentDialog(DialogType.TOGGLE_TARGETS)
+        composeTestRule.onEditButton().assertIsDisplayed()
+    }
 
     @Test
     @EnableFlags(SystemUIFlags.FLAG_LAUNCH_ACCESSIBILITY_QUICK_ACCESS_DIALOG_PERMISSION)
-    fun createDialog_quickAccess_allTrustedShortcutsEnabled() =
-        kosmos.runTest {
-            val shortcutType = UserShortcutType.QUICK_ACCESS
+    fun createDialog_quickAccess_allTrustedShortcutsEnabled() = runTestAndDismiss {
+        val shortcutType = UserShortcutType.QUICK_ACCESS
 
-            underTest.start()
+        underTest.start()
 
-            assertThat(
-                    accessibilityShortcutsRepository
-                        .getSelectedAccessibilityTargetsInfo(shortcutType)
-                        .map { it.targetName }
-                        .toSet()
-                )
-                .isEmpty()
+        assertThat(
+                accessibilityShortcutsRepository
+                    .getSelectedAccessibilityTargetsInfo(shortcutType)
+                    .map { it.targetName }
+                    .toSet()
+            )
+            .isEmpty()
 
-            sendIntentInMainThreadWaitForIdle(shortcutType)
+        sendIntentInMainThreadWaitForIdle(shortcutType)
 
-            assertThat(
-                    accessibilityShortcutsRepository
-                        .getSelectedAccessibilityTargetsInfo(shortcutType)
-                        .map { it.targetName }
-                        .toSet()
-                )
-                .isEqualTo(
-                    accessibilityShortcutsRepository
-                        .getAllAccessibilityTargetsInfo(shortcutType)
-                        .map { it.targetName }
-                        .toSet()
-                        .minus(setOf(UNTRUSTED_SERVICE_TARGET_NAME))
-                )
-        }
+        assertThat(
+                accessibilityShortcutsRepository
+                    .getSelectedAccessibilityTargetsInfo(shortcutType)
+                    .map { it.targetName }
+                    .toSet()
+            )
+            .isEqualTo(
+                accessibilityShortcutsRepository
+                    .getAllAccessibilityTargetsInfo(shortcutType)
+                    .map { it.targetName }
+                    .toSet()
+                    .minus(setOf(UNTRUSTED_SERVICE_TARGET_NAME))
+            )
+    }
 
     @Test
     @EnableFlags(SystemUIFlags.FLAG_LAUNCH_ACCESSIBILITY_QUICK_ACCESS_DIALOG_PERMISSION)
-    fun start_quickAccess_noDialogShownByDefault() =
-        kosmos.runTest {
-            underTest.start()
+    fun start_quickAccess_noDialogShownByDefault() = runTestAndDismiss {
+        underTest.start()
 
-            assertCurrentDialog(DialogType.NONE)
-        }
+        assertCurrentDialog(DialogType.NONE)
+    }
 
     @Test
     @DisableFlags(SystemUIFlags.FLAG_LAUNCH_ACCESSIBILITY_QUICK_ACCESS_DIALOG_PERMISSION)
-    fun createDialog_quickAccess_withFlagDisabled_doesNotShowDialog() =
-        kosmos.runTest {
-            underTest.start()
+    fun createDialog_quickAccess_withFlagDisabled_doesNotShowDialog() = runTestAndDismiss {
+        underTest.start()
 
-            sendIntentInMainThreadWaitForIdle(UserShortcutType.QUICK_ACCESS)
+        sendIntentInMainThreadWaitForIdle(UserShortcutType.QUICK_ACCESS)
 
-            assertCurrentDialog(DialogType.NONE)
-        }
+        assertCurrentDialog(DialogType.NONE)
+    }
 
     @Test
     @EnableFlags(SystemUIFlags.FLAG_LAUNCH_ACCESSIBILITY_QUICK_ACCESS_DIALOG_PERMISSION)
     fun createDialog_quickAccess_showsQuickAccessDialog_thenClickDoneButton_dismissesDialog() =
-        kosmos.runTest {
+        runTestAndDismiss {
             underTest.start()
 
             sendIntentInMainThreadWaitForIdle(UserShortcutType.QUICK_ACCESS)
 
             assertCurrentDialog(DialogType.QUICK_ACCESS)
 
-            // The number of targets caused the dialog to scroll, so we need to scroll down to make
-            // the Done button visible for clicking.
-            composeTestRule
-                .onNodeWithTag("quick_access_dialog")
-                .performScrollToNode(hasTestTag("done_button"))
-            composeTestRule.onDoneButton().performClick()
+            composeTestRule.onDoneButton().performScrollAndClick()
             composeTestRule.waitForIdle()
 
             assertCurrentDialog(DialogType.NONE)
@@ -557,45 +529,44 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
 
     @Test
     @EnableFlags(SystemUIFlags.FLAG_LAUNCH_ACCESSIBILITY_QUICK_ACCESS_DIALOG_PERMISSION)
-    fun createDialog_quickAccess_clickToggleableTarget_performsShortcut() =
-        kosmos.runTest {
-            underTest.start()
+    fun createDialog_quickAccess_clickToggleableTarget_performsShortcut() = runTestAndDismiss {
+        underTest.start()
 
-            sendIntentInMainThreadWaitForIdle(UserShortcutType.QUICK_ACCESS)
+        sendIntentInMainThreadWaitForIdle(UserShortcutType.QUICK_ACCESS)
 
-            assertCurrentDialog(DialogType.QUICK_ACCESS)
-            assertThat(fakeRepository.isTargetEnabled(TALKBACK_TARGET_NAME)).isFalse()
-            val targetNode = composeTestRule.onNodeWithText("Screen Reader")
-            targetNode.assert(isToggleable())
-            targetNode.assertIsOff()
+        assertCurrentDialog(DialogType.QUICK_ACCESS)
+        assertThat(fakeRepository.isTargetEnabled(TALKBACK_TARGET_NAME)).isFalse()
+        val targetNode = composeTestRule.onNodeWithTag(TALKBACK_TARGET_NAME)
+        targetNode.assert(isToggleable())
+        targetNode.assertIsOff()
 
-            targetNode.performClick()
-            composeTestRule.waitForIdle()
+        targetNode.performClick()
+        composeTestRule.waitForIdle()
 
-            assertCurrentDialog(DialogType.NONE)
-            assertThat(fakeRepository.isTargetEnabled(TALKBACK_TARGET_NAME)).isTrue()
+        assertCurrentDialog(DialogType.NONE)
+        assertThat(fakeRepository.isTargetEnabled(TALKBACK_TARGET_NAME)).isTrue()
 
-            sendIntentInMainThreadWaitForIdle(UserShortcutType.QUICK_ACCESS)
+        sendIntentInMainThreadWaitForIdle(UserShortcutType.QUICK_ACCESS)
 
-            assertCurrentDialog(DialogType.QUICK_ACCESS)
-            targetNode.assertIsOn()
+        assertCurrentDialog(DialogType.QUICK_ACCESS)
+        targetNode.assertIsOn()
 
-            targetNode.performClick()
-            composeTestRule.waitForIdle()
+        targetNode.performClick()
+        composeTestRule.waitForIdle()
 
-            assertCurrentDialog(DialogType.NONE)
-            assertThat(fakeRepository.isTargetEnabled(TALKBACK_TARGET_NAME)).isFalse()
+        assertCurrentDialog(DialogType.NONE)
+        assertThat(fakeRepository.isTargetEnabled(TALKBACK_TARGET_NAME)).isFalse()
 
-            sendIntentInMainThreadWaitForIdle(UserShortcutType.QUICK_ACCESS)
+        sendIntentInMainThreadWaitForIdle(UserShortcutType.QUICK_ACCESS)
 
-            assertCurrentDialog(DialogType.QUICK_ACCESS)
-            targetNode.assertIsOff()
-        }
+        assertCurrentDialog(DialogType.QUICK_ACCESS)
+        targetNode.assertIsOff()
+    }
 
     @Test
     @EnableFlags(SystemUIFlags.FLAG_LAUNCH_ACCESSIBILITY_QUICK_ACCESS_DIALOG_PERMISSION)
     fun createDialog_quickAccess_clickNotToggleableTarget_performsShortcutAndClosesDialog() =
-        kosmos.runTest {
+        runTestAndDismiss {
             underTest.start()
 
             sendIntentInMainThreadWaitForIdle(UserShortcutType.QUICK_ACCESS)
@@ -603,7 +574,7 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
             assertCurrentDialog(DialogType.QUICK_ACCESS)
 
             assertThat(fakeRepository.isTargetEnabled(MAGNIFICATION_TARGET_NAME)).isFalse()
-            val targetNode = composeTestRule.onNodeWithText("Magnification")
+            val targetNode = composeTestRule.onNodeWithTag(MAGNIFICATION_TARGET_NAME)
             targetNode.assert(isNotToggleable())
 
             targetNode.performClick()
@@ -614,9 +585,50 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
         }
 
     @Test
+    fun createDialog_softwareShortcut_showsNavBarChooser() =
+        kosmos.runTest {
+            underTest.start()
+
+            sendIntentInMainThreadWaitForIdle(UserShortcutType.SOFTWARE)
+
+            assertCurrentDialog(DialogType.NAV_BAR_CHOOSER)
+        }
+
+    @Test
+    fun createDialog_softwareShortcut_clickDoneButton_dismissesDialog() =
+        kosmos.runTest {
+            underTest.start()
+
+            sendIntentInMainThreadWaitForIdle(UserShortcutType.SOFTWARE)
+
+            assertCurrentDialog(DialogType.NAV_BAR_CHOOSER)
+
+            composeTestRule.onDoneButton().performScrollAndClick()
+            composeTestRule.waitForIdle()
+
+            assertCurrentDialog(DialogType.NONE)
+        }
+
+    @Test
+    fun navBarChooser_selectTarget_updatesSecureSettings() =
+        kosmos.runTest {
+            setTalkBackSelected(UserShortcutType.SOFTWARE)
+            underTest.start()
+
+            sendIntentInMainThreadWaitForIdle(UserShortcutType.SOFTWARE)
+            assertCurrentDialog(DialogType.NAV_BAR_CHOOSER)
+
+            composeTestRule.onNodeWithTag(TALKBACK_TARGET_NAME).performClick()
+            composeTestRule.waitForIdle()
+
+            assertThat(fakeRepository.accessibilityButtonTargetComponent.value)
+                .isEqualTo(TALKBACK_TARGET_NAME)
+        }
+
+    @Test
     @EnableFlags(SystemUIFlags.FLAG_LAUNCH_ACCESSIBILITY_QUICK_ACCESS_DIALOG_PERMISSION)
     fun showWarningDialog_quickAccess_clickUntrustedTarget_showsWarningDialog() =
-        kosmos.runTest {
+        runTestAndDismiss {
             val shortcutType = UserShortcutType.QUICK_ACCESS
             val targetName = UNTRUSTED_SERVICE_TARGET_NAME
 
@@ -628,7 +640,7 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
 
             assertThat(fakeRepository.isTargetAssigned(shortcutType, targetName)).isFalse()
             assertThat(fakeRepository.isTargetEnabled(targetName)).isFalse()
-            val targetNode = composeTestRule.onNodeWithText("Untrusted Service")
+            val targetNode = composeTestRule.onNodeWithTag(targetName)
             targetNode.assertIsOff()
 
             targetNode.performClick()
@@ -735,6 +747,9 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
         composeTestRule
             .onQuickAccessDialogTitle()
             .assertDialogVisibility(dialogType, DialogType.QUICK_ACCESS)
+        composeTestRule
+            .onNavBarMoreOptionsDialogTitle()
+            .assertDialogVisibility(dialogType, DialogType.NAV_BAR_CHOOSER)
     }
 
     private fun ComposeTestRule.onAddFeaturesButton() = onNodeWithTag("add_features_button")
@@ -744,6 +759,15 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
     private fun ComposeTestRule.onDoneButton() = onNodeWithTag("done_button")
 
     private fun ComposeTestRule.onEditButton() = onNodeWithTag("edit_button")
+
+    /**
+     * Click on a button, with scrolling if necessary.
+     *
+     * Sometimes the number of targets causes the dialog to scroll, so we need to scroll to make the
+     * button visible for clicking.
+     */
+    private fun SemanticsNodeInteraction.performScrollAndClick() =
+        performScrollTo().assertIsDisplayed().performClick()
 
     private fun ComposeTestRule.onTutorialDialogTitle() =
         onNodeWithText(
@@ -774,6 +798,11 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
 
     private fun ComposeTestRule.onWarningDialog() = onNodeWithTag("service_warning_dialog")
 
+    private fun ComposeTestRule.onNavBarMoreOptionsDialogTitle() =
+        onNodeWithText(
+            context.resources.getString(R.string.accessibility_nav_bar_more_options_title)
+        )
+
     private fun SemanticsNodeInteraction.assertDialogVisibility(
         expectedDialogType: DialogType,
         assertDialogType: DialogType,
@@ -787,4 +816,18 @@ class ShortcutChooserDialogStartableTest : SysuiTestCase() {
 
     private fun isNotToggleable() =
         SemanticsMatcher("isNotToggleable") { node -> !isToggleable().matches(node) }
+
+    /** Runs the given test block and dismisses any dialog at the end. */
+    private fun runTestAndDismiss(block: suspend Kosmos.() -> Unit) =
+        kosmos.runTest {
+            try {
+                block()
+            } finally {
+                runOnMainThreadAndWaitForIdleSync {
+                    viewModel.dismissDialog()
+                    viewModel.dismissWarningDialog()
+                }
+                composeTestRule.waitForIdle()
+            }
+        }
 }

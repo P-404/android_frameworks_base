@@ -22,6 +22,9 @@ import android.app.NotificationChannel
 import android.content.Context
 import android.content.applicationContext
 import android.os.fakeExecutorHandler
+import com.android.internal.logging.uiEventLoggerFake
+import com.android.internal.widget.lockPatternUtils
+import com.android.keyguard.keyguardUpdateMonitor
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.activity.data.repository.activityIntentRepository
 import com.android.systemui.activity.data.repository.fake
@@ -30,6 +33,7 @@ import com.android.systemui.bouncer.data.repository.bouncerRepository
 import com.android.systemui.bouncer.data.repository.fakeKeyguardBouncerRepository
 import com.android.systemui.bouncer.domain.interactor.alternateBouncerInteractor
 import com.android.systemui.classifier.falsingCollector
+import com.android.systemui.colorextraction.fakeSysuiColorExtractor
 import com.android.systemui.common.ui.data.repository.fakeConfigurationRepository
 import com.android.systemui.common.ui.domain.interactor.configurationInteractor
 import com.android.systemui.communal.data.repository.fakeCommunalSceneRepository
@@ -43,8 +47,10 @@ import com.android.systemui.deviceentry.domain.interactor.deviceEntryFingerprint
 import com.android.systemui.deviceentry.domain.interactor.deviceEntryInteractor
 import com.android.systemui.deviceentry.domain.interactor.deviceEntryUdfpsInteractor
 import com.android.systemui.deviceentry.domain.interactor.deviceUnlockedInteractor
+import com.android.systemui.display.data.repository.displayPhoneSubcomponentPerDisplayRepository
 import com.android.systemui.display.data.repository.displayRepository
 import com.android.systemui.display.data.repository.displaySubcomponentPerDisplayRepository
+import com.android.systemui.globalactions.actionsDialogLiteDelegateFactory
 import com.android.systemui.globalactions.data.repository.globalActionsRepository
 import com.android.systemui.globalactions.domain.interactor.globalActionsInteractor
 import com.android.systemui.haptics.msdl.bouncerHapticPlayer
@@ -87,6 +93,7 @@ import com.android.systemui.shade.domain.interactor.shadeInteractor
 import com.android.systemui.shade.domain.interactor.shadeLayoutParams
 import com.android.systemui.shade.domain.interactor.shadeModeInteractor
 import com.android.systemui.shade.domain.interactor.shadeStatusBarComponentsInteractor
+import com.android.systemui.shade.fakeShadeController
 import com.android.systemui.shade.shadeController
 import com.android.systemui.shade.ui.viewmodel.notificationShadeWindowModel
 import com.android.systemui.statusbar.data.repository.fakeStatusBarModePerDisplayRepository
@@ -121,6 +128,7 @@ import com.android.systemui.statusbar.notification.stack.domain.interactor.heads
 import com.android.systemui.statusbar.phone.fakeAutoHideControllerStore
 import com.android.systemui.statusbar.phone.keyguardBypassController
 import com.android.systemui.statusbar.phone.scrimController
+import com.android.systemui.statusbar.phone.systemUIDialogDotFactory
 import com.android.systemui.statusbar.phone.systemUIDialogManager
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.mobileConnectionsRepository
 import com.android.systemui.statusbar.pipeline.wifi.data.repository.fakeWifiRepository
@@ -132,7 +140,9 @@ import com.android.systemui.statusbar.policy.keyguardStateController
 import com.android.systemui.topui.topUiController
 import com.android.systemui.user.data.repository.fakeUserRepository
 import com.android.systemui.user.data.repository.userRepository
+import com.android.systemui.user.domain.interactor.fakeSelectedUserInteractor
 import com.android.systemui.util.kotlin.javaAdapter
+import com.android.systemui.util.settings.fakeGlobalSettings
 import com.android.systemui.util.time.systemClock
 import com.android.systemui.volume.dialog.captions.domain.volumeDialogCaptionsButtonInteractor
 import com.android.systemui.volume.domain.interactor.volumeDialogInteractor
@@ -176,6 +186,7 @@ class KosmosJavaAdapter() {
     val keyguardTransitionRepository by lazy { kosmos.fakeKeyguardTransitionRepository }
     val keyguardTransitionInteractor by lazy { kosmos.keyguardTransitionInteractor }
     val keyguardStateController by lazy { kosmos.keyguardStateController }
+    val keyguardUpdateMonitor by lazy { kosmos.keyguardUpdateMonitor }
     val powerRepository by lazy { kosmos.fakePowerRepository }
     val clock by lazy { kosmos.systemClock }
     val mobileConnectionsRepository by lazy { kosmos.mobileConnectionsRepository }
@@ -183,6 +194,9 @@ class KosmosJavaAdapter() {
     val statusBarModePerDisplayRepository by lazy { kosmos.fakeStatusBarModePerDisplayRepository }
     val systemUiDisplaySubcomponentRepository by lazy {
         kosmos.displaySubcomponentPerDisplayRepository
+    }
+    val systemUiReferenceDisplaySubcomponentRepository by lazy {
+        kosmos.displayPhoneSubcomponentPerDisplayRepository
     }
     val shadeLayoutParams by lazy { kosmos.shadeLayoutParams }
     val autoHideControllerStore by lazy { kosmos.fakeAutoHideControllerStore }
@@ -212,6 +226,7 @@ class KosmosJavaAdapter() {
     val keyguardClockInteractor by lazy { kosmos.keyguardClockInteractor }
     val brightnessMirrorShowingRepository by lazy { kosmos.brightnessMirrorShowingRepository }
     val shadeController by lazy { kosmos.shadeController }
+    val fakeShadeController by lazy { kosmos.fakeShadeController }
     val shadeDisplaysInteractor by lazy { kosmos.shadeDisplaysInteractor }
     val shadeRepository by lazy { kosmos.shadeRepository }
     val shadeConfigRepository by lazy { kosmos.shadeConfigRepository }
@@ -274,6 +289,13 @@ class KosmosJavaAdapter() {
     val fakeUserRepository by lazy { kosmos.fakeUserRepository }
     val userRepository by lazy { kosmos.userRepository }
     val multiDisplayStatusBarLogger by lazy { kosmos.multiDisplayStatusBarLogger }
+    val fakeSelectedUserInteractor by lazy { kosmos.fakeSelectedUserInteractor }
+    val fakeSysuiColorExtractor by lazy { kosmos.fakeSysuiColorExtractor }
+    val lockPatternUtils by lazy { kosmos.lockPatternUtils }
+    val uiEventLoggerFake by lazy { kosmos.uiEventLoggerFake }
+    val actionsDialogLiteDelegateFactory by lazy { kosmos.actionsDialogLiteDelegateFactory }
+    val fakeGlobalSettings by lazy { kosmos.fakeGlobalSettings }
+    val systemUIDialogDotFactory by lazy { kosmos.systemUIDialogDotFactory }
 
     /** Use if you need a unique or mutate-able row */
     fun createRow(): ExpandableNotificationRow {

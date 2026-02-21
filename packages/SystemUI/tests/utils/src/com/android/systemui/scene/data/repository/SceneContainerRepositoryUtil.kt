@@ -19,12 +19,14 @@ package com.android.systemui.scene.data.repository
 import com.android.compose.animation.scene.ObservableTransitionState
 import com.android.compose.animation.scene.OverlayKey
 import com.android.compose.animation.scene.SceneKey
+import com.android.compose.animation.scene.TransitionKey
 import com.android.systemui.deviceentry.data.repository.fakeDeviceEntryRepository
 import com.android.systemui.deviceentry.shared.model.DeviceUnlockStatus
 import com.android.systemui.keyguard.data.repository.fakeKeyguardTransitionRepository
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.keyguard.shared.model.TransitionStep
 import com.android.systemui.kosmos.Kosmos
+import com.android.systemui.kosmos.runCurrent
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.scene.domain.interactor.sceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
@@ -80,7 +82,7 @@ suspend fun Kosmos.setTransition(
         testScope = testScope,
         fillInSteps = true,
     )
-    testScope.testScheduler.runCurrent()
+    runCurrent()
 }
 
 fun Kosmos.setSceneTransition(
@@ -106,26 +108,26 @@ fun Kosmos.setSceneTransition(
         unlockDevice()
     }
     if (!skipChangeScene) {
-        testScope.testScheduler.runCurrent()
+        runCurrent()
         testScope.backgroundScope
         sceneInteractor.changeScene(getCurrentCurrentScene(transition), "Kosmos.setSceneTransition")
     }
     if (unlockDevice) {
         lockDevice()
     }
-    testScope.testScheduler.runCurrent()
+    runCurrent()
 }
 
 fun Kosmos.unlockDevice() {
     fakeDeviceEntryRepository.deviceUnlockStatus.value =
         DeviceUnlockStatus(isUnlocked = true, deviceUnlockSource = null)
-    testScope.testScheduler.runCurrent()
+    runCurrent()
 }
 
 fun Kosmos.lockDevice() {
     fakeDeviceEntryRepository.deviceUnlockStatus.value =
         DeviceUnlockStatus(isUnlocked = false, deviceUnlockSource = null)
-    testScope.testScheduler.runCurrent()
+    runCurrent()
 }
 
 private fun getCurrentCurrentScene(transition: ObservableTransitionState): SceneKey {
@@ -150,6 +152,7 @@ fun Transition(
     isUserInputOngoing: Flow<Boolean> = flowOf(false),
     previewProgress: Flow<Float> = flowOf(0f),
     isInPreviewStage: Flow<Boolean> = flowOf(false),
+    key: TransitionKey? = null,
 ): ObservableTransitionState.Transition {
     return ObservableTransitionState.Transition(
         fromScene = from,
@@ -160,6 +163,7 @@ fun Transition(
         isUserInputOngoing = isUserInputOngoing,
         previewProgress = previewProgress,
         isInPreviewStage = isInPreviewStage,
+        key = key,
     )
 }
 

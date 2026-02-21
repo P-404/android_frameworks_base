@@ -16,6 +16,7 @@
 
 package android.service.personalcontext;
 
+import android.os.Bundle;
 import android.os.ParcelUuid;
 import android.service.personalcontext.RenderToken;
 import android.service.personalcontext.Token;
@@ -23,6 +24,7 @@ import android.service.personalcontext.embedded.InsightSurfaceClientInfo;
 import android.service.personalcontext.hint.ContextHintWithSignatureWrapper;
 import android.service.personalcontext.hint.ContextHintWrapper;
 import android.service.personalcontext.insight.ContextInsightWrapper;
+import android.service.personalcontext.insight.PublishedContextInsightWrapper;
 import android.service.personalcontext.insight.interaction.InsightEvent;
 
 /**
@@ -37,14 +39,14 @@ interface IPersonalContextManager {
             in List<ContextHintWrapper> attributionHints,
             int userId);
 
-    oneway void publishInsight(in List<ContextInsightWrapper> insights, int userId);
+    oneway void publishInsight(in List<ContextInsightWrapper> insights, in ParcelUuid componentId,
+            int userId);
 
     ContextHintWithSignatureWrapper signHint(
             in ContextHintWrapper hint,
             in List<ContextHintWrapper> attributionHints);
 
     oneway void registerInsightSurfaceClient(
-            in List<ContextHintWrapper> clientHints,
             in InsightSurfaceClientInfo clientInfo,
             int userId);
 
@@ -55,5 +57,18 @@ interface IPersonalContextManager {
     oneway void publishInsightSurfaceHints(
         in List<ContextHintWrapper> hints, in InsightSurfaceClientInfo clientInfo, int userId);
 
+    oneway void showAttribution(in ContextInsightWrapper insight);
+
     oneway void reportEvent(in InsightEvent event, int userId);
+
+    boolean isPersonalContextModeEnabled(in String packageName, int userId);
+
+    // Avoiding oneway so that get and set have a consistent ordering.
+    @EnforcePermission("CHANGE_PERSONAL_CONTEXT_MODE")
+    void setPersonalContextModeEnabled(in String packageName, int userId, boolean enabled);
+
+    oneway void updateEmbeddedClientInfo(
+        in InsightSurfaceClientInfo oldClientInfo,
+        in InsightSurfaceClientInfo newClientInfo,
+        int userId);
 }

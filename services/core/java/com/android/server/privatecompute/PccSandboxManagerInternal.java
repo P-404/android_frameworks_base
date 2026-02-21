@@ -16,10 +16,13 @@
 
 package com.android.server.privatecompute;
 
+import static android.app.role.RoleManager.ROLE_ASSISTANT;
+
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresNoPermission;
 import android.annotation.SuppressLint;
+import android.app.AppGlobals;
 import android.app.privatecompute.IPccService;
 import android.app.privatecompute.IResultCallback;
 import android.app.role.OnRoleHoldersChangedListener;
@@ -31,6 +34,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManagerInternal;
 import android.content.pm.ProviderInfo;
+import android.content.pm.ResolveInfo;
 import android.os.BadParcelableException;
 import android.os.Binder;
 import android.os.Bundle;
@@ -150,6 +154,15 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
                 com.android.internal.R.string.config_systemSettingsIntelligence);
         String systemUiPackage = mContext.getString(
                 com.android.internal.R.string.config_systemUi);
+        String recentsUiComponent = mContext.getString(
+                com.android.internal.R.string.config_recentsComponentName);
+        String recentsUiPackage = null;
+        if (recentsUiComponent != null && !recentsUiComponent.isEmpty()) {
+            ComponentName cn = ComponentName.unflattenFromString(recentsUiComponent);
+            if (cn != null) {
+                recentsUiPackage = cn.getPackageName();
+            }
+        }
 
         String mediaStorePackage = resolveProviderPackageName(
                 android.provider.MediaStore.AUTHORITY);
@@ -167,6 +180,13 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
         String blockedNumberPackage = resolveProviderPackageName(
                 android.provider.BlockedNumberContract.AUTHORITY);
 
+        Intent setupWizardIntent = new Intent(Intent.ACTION_MAIN);
+        setupWizardIntent.addCategory(Intent.CATEGORY_SETUP_WIZARD);
+        List<ResolveInfo> setupMatches = mContext.getPackageManager().queryIntentActivities(
+                setupWizardIntent,
+                PackageManager.MATCH_SYSTEM_ONLY | PackageManager.MATCH_DIRECT_BOOT_AWARE
+                        | PackageManager.MATCH_DIRECT_BOOT_UNAWARE);
+
         synchronized (mLock) {
             if (settingsIntelligencePackage != null && !settingsIntelligencePackage.isEmpty()) {
                 mPccTrustedPackages.add(settingsIntelligencePackage);
@@ -175,6 +195,11 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
             if (systemUiPackage != null && !systemUiPackage.isEmpty()) {
                 mPccTrustedPackages.add(systemUiPackage);
             }
+
+            if (recentsUiPackage != null && !recentsUiPackage.isEmpty()) {
+                mPccTrustedPackages.add(recentsUiPackage);
+            }
+
             if (mediaStorePackage != null) {
                 mPccTrustedPackages.add(mediaStorePackage);
             }
@@ -199,6 +224,12 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
             if (blockedNumberPackage != null) {
                 mPccTrustedPackages.add(blockedNumberPackage);
             }
+            for (ResolveInfo info : setupMatches) {
+                if (info.activityInfo != null && info.activityInfo.packageName != null) {
+                    mPccTrustedPackages.add(info.activityInfo.packageName);
+                }
+            }
+
             Slog.d(TAG, "Trusted PCC Packages: " + mPccTrustedPackages);
         }
     }
@@ -237,7 +268,24 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
                 try {
                     List<String> holders = roleManager.getRoleHoldersAsUser(role, user);
                     if (holders != null) {
-                        rolePackages.addAll(holders);
+                        if (ROLE_ASSISTANT.equals(role)) {
+                            // Assistants must hold MANAGE_HOTWORD_DETECTION permission to be
+                            // allowed to use PCC.
+                            for (String holder : holders) {
+                                int permissionStatus = checkPermission(
+                                        android.Manifest.permission.MANAGE_HOTWORD_DETECTION,
+                                        holder,
+                                        userId);
+                                if (permissionStatus == PackageManager.PERMISSION_GRANTED) {
+                                    rolePackages.add(holder);
+                                } else {
+                                    Slog.d(TAG, "Package " + holder + " is not qualified for"
+                                            + " hotword detection and can't start a PCC Process");
+                                }
+                            }
+                        } else {
+                            rolePackages.addAll(holders);
+                        }
                     }
                 } catch (Exception e) {
                     Slog.e(TAG, "Error fetching role holders for role: " + role + " user: "
@@ -256,6 +304,17 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
         }
     }
 
+    @VisibleForTesting
+    int checkPermission(String permission, String packageName, int userId) {
+        try {
+            return AppGlobals.getPackageManager().checkPermission(permission, packageName, userId);
+        } catch (RemoteException e) {
+            Slog.d(TAG, "Received RemoteException while validating permission " + permission
+                        + " for package " + packageName + " and user: " + userId);
+            return PackageManager.PERMISSION_DENIED;
+        }
+    }
+
     @Nullable
     private String resolveProviderPackageName(String authority) {
         final PackageManager pm = mContext.getPackageManager();
@@ -267,16 +326,30 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
     }
 
     /**
-     * Returns true if the app is considered a "Trusted App" by the PCC Sandbox
-     * (e.g. System, Bluetooth, Phone, PCS, or explicitly allowlisted packages).
+     * Returns true if the app is considered a "Trusted System Component" by the framework.
+     * This includes:
+     * <ul>
+     *     <li>Trusted System UIDs (System, Bluetooth, Phone)</li>
+     *     <li>Private Compute Services (PCS) packages (which extend the framework trust boundary)
+     *     </li>
+     *     <li>Explicitly allowlisted system packages</li>
+     * </ul>
      *
      * @param appUid The UID of the application.
      * @param appPackage The package name of the application.
      */
-    public boolean isPccTrustedApp(int appUid, String appPackage) {
+    public boolean isPccTrustedSystemComponent(int appUid, String appPackage) {
         for (int uid : TRUSTED_UIDS) {
-            if (appUid == uid) {
+            if (UserHandle.isSameApp(appUid, uid)) {
                 return true;
+            }
+        }
+
+        if (appPackage != null) {
+            // Verify that the provided package name belongs to the provided UID.
+            if (!mPackageManagerInternal.isSameApp(appPackage, appUid,
+                    UserHandle.getUserId(appUid))) {
+                return false;
             }
         }
 
@@ -285,9 +358,11 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
             return true;
         }
 
-        synchronized (mLock) {
-            if (mPccTrustedPackages.contains(appPackage)) {
-                return true;
+        if (appPackage != null) {
+            synchronized (mLock) {
+                if (mPccTrustedPackages.contains(appPackage)) {
+                    return true;
+                }
             }
         }
         return false;
@@ -468,9 +543,9 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
         }
         AndroidPackage androidPackage = mPackageManagerInternal.getPackage(clientUid);
         if (androidPackage != null) {
-            return isPccTrustedApp(clientUid, androidPackage.getPackageName());
+            return isPccTrustedSystemComponent(clientUid, androidPackage.getPackageName());
         }
-        return isPccTrustedApp(clientUid, null);
+        return isPccTrustedSystemComponent(clientUid, null);
     }
 
     /**
@@ -485,6 +560,8 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
             @ActivityManagerService.AssociationType int associationType, @Nullable Bundle extras) {
         Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER,
                 "PccSandboxManagerInternal#validateAssociationAllowed");
+        Slog.d(TAG, "AllowAssociation validation for callerUid :" + callerUid
+                + " and callerPackage :" + callerPackage);
         try {
             // Self-association is allowed.
             if (callerUid == targetUid) {
@@ -504,12 +581,14 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
                     case ActivityManagerService.ASSOCIATION_TYPE_PROVIDER -> {
                         // ContentProvider association from regular to pcc components is disallowed
                         // because it can be used to egress sensitive data.
-                        return isPccTrustedApp(callerUid, callerPackage);
+                        return isPccTrustedSystemComponent(callerUid, callerPackage);
                     }
                     case ActivityManagerService.ASSOCIATION_TYPE_RECEIVER,
                          ActivityManagerService.ASSOCIATION_TYPE_SERVICE -> {
                         try {
-                            PccBundleSanitizationUtil.sanitizeBundle(extras);
+                            if (!isPccTrustedSystemComponent(callerUid, callerPackage)) {
+                                PccBundleSanitizationUtil.sanitizeBundle(extras);
+                            }
                             return true;
                         } catch (IllegalArgumentException e) {
                             Slog.e(TAG, "Intent extras have disallowed data types", e);
@@ -526,7 +605,7 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
             // Since this method is only called if either caller or target is PCC,
             // if we're here, the caller is a PCC UID and the target is not.
             // Allow PCC to trusted component association.
-            if (isPccTrustedApp(targetUid, targetPackage)) {
+            if (isPccTrustedSystemComponent(targetUid, targetPackage)) {
                 return true;
             }
 

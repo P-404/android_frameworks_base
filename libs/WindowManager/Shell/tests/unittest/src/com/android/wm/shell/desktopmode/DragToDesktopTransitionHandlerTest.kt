@@ -31,6 +31,7 @@ import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.TestRunningTaskInfoBuilder
 import com.android.wm.shell.bubbles.BubbleController
 import com.android.wm.shell.bubbles.transitions.BubbleTransitions
+import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_DESKTOP_MODE_CANCEL_DRAG_TO_DESKTOP
 import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_DESKTOP_MODE_END_DRAG_TO_DESKTOP
 import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_DESKTOP_MODE_START_DRAG_TO_DESKTOP
@@ -43,7 +44,9 @@ import com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_BOT
 import com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_TOP_OR_LEFT
 import com.android.wm.shell.splitscreen.SplitScreenController
 import com.android.wm.shell.transition.Transitions
+import com.android.wm.shell.transition.Transitions.TransitionFinishCallback
 import com.android.wm.shell.windowdecor.MoveToDesktopAnimator
+import com.android.wm.shell.windowdecor.OnTaskResizeAnimationListener
 import com.google.common.truth.Truth.assertThat
 import java.util.Optional
 import java.util.function.Supplier
@@ -54,6 +57,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.ArgumentMatchers.anyFloat
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyLong
@@ -63,6 +67,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argThat
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -93,6 +98,8 @@ class DragToDesktopTransitionHandlerTest : ShellTestCase() {
     @Mock private lateinit var visualIndicator: DesktopModeVisualIndicator
     @Mock private lateinit var dragCancelCallback: Runnable
     @Mock private lateinit var desktopConfig: DesktopConfig
+    @Mock private lateinit var displayController: DisplayController
+    @Mock private lateinit var onResizeAnimationListener: OnTaskResizeAnimationListener
     @Mock
     private lateinit var dragToDesktopStateListener:
         DragToDesktopTransitionHandler.DragToDesktopStateListener
@@ -124,11 +131,13 @@ class DragToDesktopTransitionHandlerTest : ShellTestCase() {
                     transactionSupplier,
                     desktopState,
                     desktopConfig,
+                    displayController,
                 )
                 .apply {
                     setSplitScreenController(splitScreenController)
                     dragToDesktopStateListener =
                         this@DragToDesktopTransitionHandlerTest.dragToDesktopStateListener
+                    onTaskResizeAnimationListener = onResizeAnimationListener
                 }
         whenever(
                 transitions.startTransition(
@@ -385,37 +394,80 @@ class DragToDesktopTransitionHandlerTest : ShellTestCase() {
     }
 
     @Test
-    fun cancelSplitDragToDesktop_startWasReady_cancel_merged_and_starts_splitscreen_transition() {
-        val draggedTask = createTask(windowingMode = WINDOWING_MODE_MULTI_WINDOW)
-        val otherTask = createTask(windowingMode = WINDOWING_MODE_MULTI_WINDOW)
-        whenever(splitScreenController.getTaskInfo(anyInt())).thenReturn(otherTask)
-        val startToken = startDrag(springHandler, task = draggedTask)
-
-        // Then user cancelled after it had already started.
-        val cancelToken =
-            cancelDragToDesktopTransition(
-                springHandler,
-                DragToDesktopTransitionHandler.CancelState.STANDARD_CANCEL,
+    fun cancelDragToDesktop_toSplit_transitionFinishesOnSplitSelectAnimationStart() {
+        val task = createTask()
+        // Mark select split request as handled
+        whenever(
+                splitScreenController.requestEnterSplitSelect(
+                    eq(task),
+                    anyInt(),
+                    any(),
+                    anyBoolean(),
+                    anyOrNull(),
+                )
             )
-        springHandler.mergeAnimation(
-            cancelToken,
-            TransitionInfo(TRANSIT_DESKTOP_MODE_CANCEL_DRAG_TO_DESKTOP, 0),
-            mock<SurfaceControl.Transaction>(),
-            mock<SurfaceControl.Transaction>(),
-            startToken,
-            mock<Transitions.TransitionFinishCallback>(),
+            .thenReturn(true)
+        // Simulate transition is started and is ready to animate
+        val transition = startDragToDesktopTransition(springHandler, task, dragAnimator)
+
+        // Animate drag to desktop start
+        val mockCallback = mock<TransitionFinishCallback>()
+        springHandler.startAnimation(
+            transition = transition,
+            info =
+                createTransitionInfo(
+                    type = TRANSIT_DESKTOP_MODE_START_DRAG_TO_DESKTOP,
+                    draggedTask = task,
+                ),
+            startTransaction = mock(),
+            finishTransaction = mock(),
+            finishCallback = mockCallback,
         )
 
-        // Cancel animation should run since it had already started.
-        verify(dragAnimator).cancelAnimator()
-        assertFalse("Drag should not be in progress after cancelling", springHandler.inProgress)
+        // Then user drags to split, cancelling the enter desktop transition
+        springHandler.cancelDragToDesktopTransition(CancelState.CANCEL_SPLIT_LEFT)
+        clearInvocations(mockCallback)
 
-        // Splitscreen should expand to fullscreen after the regular cancel transition finishes.
-        verify(splitScreenController)
-            .moveTaskToFullscreen(
-                draggedTask.taskId,
-                SplitScreenController.EXIT_REASON_DRAG_TO_FULLSCREEN,
+        // Verify transition is finished when select animation is started
+        springHandler.onSplitSelectAnimationStarted(task.taskId)
+        verify(mockCallback).onTransitionFinished(anyOrNull())
+    }
+
+    @Test
+    fun cancelDragToDesktop_toSplit_OnSplitSelectRequestRejected_transitionFinishesInstantly() {
+        val task = createTask()
+        // Mark select split request as rejected
+        whenever(
+                splitScreenController.requestEnterSplitSelect(
+                    eq(task),
+                    anyInt(),
+                    any(),
+                    anyBoolean(),
+                    anyOrNull(),
+                )
             )
+            .thenReturn(false)
+        // Simulate transition is started and is ready to animate
+        val transition = startDragToDesktopTransition(springHandler, task, dragAnimator)
+
+        // Animate drag to desktop start
+        val mockCallback = mock<TransitionFinishCallback>()
+        springHandler.startAnimation(
+            transition = transition,
+            info =
+                createTransitionInfo(
+                    type = TRANSIT_DESKTOP_MODE_START_DRAG_TO_DESKTOP,
+                    draggedTask = task,
+                ),
+            startTransaction = mock(),
+            finishTransaction = mock(),
+            finishCallback = mockCallback,
+        )
+
+        // Then user drags to split, cancelling the enter desktop transition
+        springHandler.cancelDragToDesktopTransition(CancelState.CANCEL_SPLIT_LEFT)
+        // Verify transition was finished since split select request is rejected
+        verify(mockCallback).onTransitionFinished(anyOrNull())
     }
 
     @Test
@@ -453,6 +505,27 @@ class DragToDesktopTransitionHandlerTest : ShellTestCase() {
                 /* startRecents = */ eq(false), // Home already running, so recents isn't needed.
                 /* withRecentsWct = */ anyOrNull(),
             )
+    }
+
+    @Test
+    fun mergeAnimation_cancelSplitToFullscreen_onAnimationEndCalled() {
+        val task = createSplitTask()
+        val startToken = startDrag(springHandler, task)
+
+        // Then user cancelled after it had already started.
+        val cancelToken =
+            cancelDragToDesktopTransition(springHandler, CancelState.CANCEL_SPLIT_TO_FULLSCREEN)
+        springHandler.mergeAnimation(
+            cancelToken,
+            TransitionInfo(TRANSIT_DESKTOP_MODE_CANCEL_DRAG_TO_DESKTOP, /* flags= */ 0),
+            mock<SurfaceControl.Transaction>(),
+            mock<SurfaceControl.Transaction>(),
+            startToken,
+            mock<Transitions.TransitionFinishCallback>(),
+        )
+
+        // onAnimationEnd called for cancelled drag to desktop
+        verify(onResizeAnimationListener).onAnimationEnd(task.taskId)
     }
 
     @Test
@@ -1189,6 +1262,7 @@ class DragToDesktopTransitionHandlerTest : ShellTestCase() {
                 )
             )
             .thenReturn(token)
+        whenever(dragAnimator.position).thenReturn(PointF())
         handler.startDragToDesktopTransition(
             task,
             dragAnimator,
@@ -1240,6 +1314,16 @@ class DragToDesktopTransitionHandlerTest : ShellTestCase() {
 
         // Don't even animate the "drag" since it was already cancelled.
         verify(dragAnimator, never()).startAnimation()
+    }
+
+    private fun createSplitTask(): RunningTaskInfo {
+        val task1 = createTask(WINDOWING_MODE_MULTI_WINDOW)
+        val task2 = createTask(WINDOWING_MODE_MULTI_WINDOW)
+        whenever(splitScreenController.getSplitPosition(task1.taskId))
+            .thenReturn(SPLIT_POSITION_TOP_OR_LEFT)
+        whenever(splitScreenController.getTaskInfo(SPLIT_POSITION_BOTTOM_OR_RIGHT))
+            .thenReturn(task2)
+        return task1
     }
 
     private fun createTask(

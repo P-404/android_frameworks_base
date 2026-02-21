@@ -110,6 +110,7 @@ import static com.android.server.policy.WindowManagerPolicy.WindowManagerFuncs.L
 import static com.android.server.policy.WindowManagerPolicy.WindowManagerFuncs.LID_OPEN;
 import static com.android.server.power.feature.flags.Flags.interactiveDozeExperience;
 import static com.android.window.flags.Flags.commitKeyguardOcclusionBeforeWakingUp;
+import static com.android.systemui.shared.Flags.brightnessDialogOnSystemUser;
 
 import android.accessibilityservice.AccessibilityService;
 import android.annotation.NonNull;
@@ -220,6 +221,7 @@ import android.view.autofill.AutofillManagerInternal;
 import android.widget.Toast;
 
 import com.android.internal.R;
+import com.android.internal.annotations.SystemServerLock;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.app.AssistUtils;
 import com.android.internal.display.BrightnessUtils;
@@ -235,6 +237,7 @@ import com.android.internal.policy.LogDecelerateInterpolator;
 import com.android.internal.policy.PhoneWindow;
 import com.android.internal.policy.TransitionAnimation;
 import com.android.internal.statusbar.IStatusBarService;
+import com.android.internal.util.NamedLock;
 import com.android.internal.widget.LockPatternUtils;
 import com.android.server.AccessibilityManagerInternal;
 import com.android.server.DockObserverInternal;
@@ -242,6 +245,7 @@ import com.android.server.ExtconStateObserver;
 import com.android.server.ExtconUEventObserver;
 import com.android.server.GestureLauncherService;
 import com.android.server.LocalServices;
+import com.android.server.LockGuard;
 import com.android.server.SystemServiceManager;
 import com.android.server.UiThread;
 import com.android.server.input.InputManagerInternal;
@@ -442,7 +446,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      * manager with lock held.  (This lock will be acquired in places
      * where the window manager is calling in with its own lock held.)
      */
-    private final Object mLock = new Object();
+    @SystemServerLock(LockGuard.INDEX_PHONE_WINDOW_MANAGER)
+    private final Object mLock = NamedLock.create("PhoneWindowManager");
 
     /** List of {@link ScreenOnListener}s which do not belong to the default display. */
     private final SparseArray<ScreenOnListener> mScreenOnListeners = new SparseArray<>();
@@ -3502,9 +3507,6 @@ public class PhoneWindowManager implements WindowManagerPolicy {
             supportedGestures.add(KeyGestureEvent.KEY_GESTURE_TYPE_RECENT_APPS);
             supportedGestures.add(KeyGestureEvent.KEY_GESTURE_TYPE_RECENT_APPS_SWITCHER);
         }
-        if (!com.android.window.flags.Flags.enableKeyGestureHandlerForSysui()) {
-            supportedGestures.add(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_NOTIFICATION_PANEL);
-        }
         mInputManager.registerKeyGestureEventHandler(supportedGestures,
                 PhoneWindowManager.this::handleKeyGestureEvent);
     }
@@ -3730,11 +3732,49 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                 minLinearBrightness, maxLinearBrightness);
         mDisplayManager.setBrightness(screenDisplayId, adjustedLinearBrightness);
 
+        // When brightnessDialogOnSystemUser() is true, the dialog should launch in system user.
+        if (brightnessDialogOnSystemUser()) {
+            launchBrightnessDialogOnUser0();
+        } else {
+            launchBrightnessDialog();
+        }
+    }
+
+    private void launchBrightnessDialog() {
         Intent intent = new Intent(Intent.ACTION_SHOW_BRIGHTNESS_DIALOG);
         intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION
                 | Intent.FLAG_ACTIVITY_NO_USER_ACTION);
+
         intent.putExtra(EXTRA_FROM_BRIGHTNESS_KEY, true);
-        startActivityAsUser(intent, UserHandle.CURRENT_OR_SELF);
+
+        startActivityAsUser(
+                intent,
+                UserHandle.CURRENT_OR_SELF
+        );
+    }
+
+    /**
+     * Updated way of launching the brightness dialog.
+     * Ensures we launch on user 0 so the dialog can receive updates from system ui
+     */
+    private void launchBrightnessDialogOnUser0() {
+        ActivityOptions options =
+                ActivityOptions.makeCustomAnimation(
+                        mContext,
+                        android.R.anim.fade_in,
+                        android.R.anim.fade_out);
+        options.setOverrideTaskTransition(true);
+
+        Intent intent = new Intent(Intent.ACTION_SHOW_BRIGHTNESS_DIALOG);
+        intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                | Intent.FLAG_ACTIVITY_NO_USER_ACTION);
+        intent.putExtra(EXTRA_FROM_BRIGHTNESS_KEY, true);
+
+        mContext.startActivityAsUser(
+                intent,
+                options.toBundle(),
+                UserHandle.SYSTEM
+        );
     }
 
     /**

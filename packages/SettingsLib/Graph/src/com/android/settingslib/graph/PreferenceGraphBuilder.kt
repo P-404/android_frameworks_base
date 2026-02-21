@@ -25,6 +25,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
 import androidx.fragment.app.Fragment
 import androidx.preference.Preference
@@ -61,9 +62,11 @@ import com.android.settingslib.metadata.PreferenceTitleProvider
 import com.android.settingslib.metadata.ReadWritePermit
 import com.android.settingslib.metadata.SensitivityLevel.Companion.HIGH_SENSITIVITY
 import com.android.settingslib.metadata.SensitivityLevel.Companion.UNKNOWN_SENSITIVITY
+import com.android.settingslib.metadata.preferencesapi.ApiPreference
 import com.android.settingslib.metadata.preferencesapi.PreferencesApiScreen
 import com.android.settingslib.metadata.getPreferenceIcon
 import com.android.settingslib.metadata.isPreferenceIndexable
+import com.android.settingslib.metadata.isUiOnlyPreference
 import com.android.settingslib.preference.PreferenceScreenCreator
 import com.android.settingslib.preference.PreferenceScreenFactory
 import com.android.settingslib.preference.PreferenceScreenProvider
@@ -95,6 +98,11 @@ private constructor(
     private val includeParameters = (request.flags and PreferenceGetterFlags.PARAMETERS) != 0
     private val includeHierarchy = (request.flags and PreferenceGetterFlags.EXCLUDE_HIERARCHY) == 0
     private val shrinkHierarchy = (request.flags and PreferenceGetterFlags.SHRINK_HIERARCHY) != 0
+    private val excludeUiOnlyPreferences = !AppUtils.isDebuggable() || Settings.Global.getInt(
+        context.contentResolver,
+        "com.android.settings.EXCLUDE_UI_ONLY_PREFERENCES",
+        1
+    ) == 1
 
     private suspend fun init() {
         val factories = PreferenceScreenRegistry.preferenceScreenMetadataFactories
@@ -425,14 +433,18 @@ private constructor(
         screenMetadata: PreferenceScreenMetadata,
         isRoot: Boolean,
     ): PreferenceGroupProto = preferenceGroupProto {
-        preference = toProto(screenMetadata, this@toProto.metadata, isRoot)
+        if (!excludeUiOnlyPreferences || !this@toProto.metadata.isUiOnlyPreference(context)) {
+            preference = toProto(screenMetadata, this@toProto.metadata, isRoot)
+        }
         forEachAsync {
             addPreferences(
                 preferenceOrGroupProto {
                     if (it is PreferenceHierarchy) {
                         group = it.toProto(screenMetadata, false)
                     } else {
-                        preference = toProto(screenMetadata, it.metadata, false)
+                        if (!excludeUiOnlyPreferences || !it.metadata.isUiOnlyPreference(context)) {
+                            preference = toProto(screenMetadata, it.metadata, false)
+                        }
                     }
                 }
             )
@@ -592,6 +604,15 @@ fun PreferenceMetadata.toProto(
         for (tag in metadata.tags(context)) addTags(tag)
     }
     purpose = metadata.purpose
+    if (metadata is ApiPreference<*>) {
+        metadata.screenPreconditions?.getDescription(context)?.let { addGetPreconditions(it) }
+        metadata.preconditions?.getDescription(context)?.let { addGetPreconditions(it) }
+        metadata.get.preconditions?.getDescription(context)?.let { addGetPreconditions(it) }
+        metadata.set?.preconditions?.getDescription(context)?.let { addSetPreconditions(it) }
+        metadata.set?.valuePreconditions?.getDescription(context)?.let { addSetPreconditions(it) }
+    } else if (metadata is PreferencesApiScreen) {
+        metadata.screenPreconditions?.getDescription(context)?.let { addGetPreconditions(it) }
+    }
     persistent = metadata.isPersistent(context)
     if (metadata !is PersistentPreference<*>) return@preferenceProto
     sensitivityLevel = metadata.sensitivityLevel
@@ -616,6 +637,7 @@ fun PreferenceMetadata.toProto(
                 Boolean::class.javaObjectType -> storage.getBoolean(key)?.let { booleanValue = it }
                 Float::class.javaObjectType -> storage.getFloat(key)?.let { floatValue = it }
                 Long::class.javaObjectType -> storage.getLong(key)?.let { longValue = it }
+                String::class.javaObjectType -> storage.getString(key) ?.let {stringValue = it}
                 else -> {}
             }
         }
@@ -634,6 +656,7 @@ fun PreferenceMetadata.toProto(
                 Boolean::class.javaObjectType -> booleanType = true
                 Float::class.javaObjectType -> floatType = true
                 Long::class.javaObjectType -> longType = true
+                String::class.javaObjectType -> stringType = true
             }
         }
     }
@@ -659,12 +682,21 @@ fun <T> PersistentPreference<T>.evalWritePermit(
 ): Int? {
     val isDebuggable = AppUtils.isDebuggable()
 
+    // Use the global setting as a gate for debug environments
+    val hasUnknownSensitivitySettings = Settings.Global.getInt(
+        context.contentResolver,
+        "com.android.settings.UNKNOWN_SENSITIVITY_IS_AVAILABLE",
+        0
+    ) == 1
+
     return when {
         // High sensitivity is strictly disallowed.
         sensitivityLevel == HIGH_SENSITIVITY -> ReadWritePermit.DISALLOW
 
-        // Unknown sensitivity is disallowed, unless we are on a debuggable build.
-        sensitivityLevel == UNKNOWN_SENSITIVITY && !isDebuggable -> ReadWritePermit.DISALLOW
+        // Unknown sensitivity is disallowed, unless we are on a debuggable build
+        // and the caller holds the WRITE_SECURE_SETTINGS permission.
+        sensitivityLevel == UNKNOWN_SENSITIVITY &&
+                !(isDebuggable && hasUnknownSensitivitySettings) -> ReadWritePermit.DISALLOW
 
         // If the app lacks the required permissions, require them.
         getWritePermissions(context)?.check(context, callingPid, callingUid) == false ->

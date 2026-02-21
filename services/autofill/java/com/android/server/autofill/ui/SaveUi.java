@@ -173,8 +173,6 @@ final class SaveUi {
 
     private final @NonNull OneActionThenDestroyListener mListener;
 
-    private final @NonNull OverlayControl mOverlayControl;
-
     private final CharSequence mTitle;
     private final CharSequence mSubTitle;
     private final PendingUi mPendingUi;
@@ -183,6 +181,8 @@ final class SaveUi {
     private final boolean mCompatMode;
     private final int mThemeId;
     private final int mType;
+    private final ViewTreeObserver.OnGlobalLayoutListener mOnGlobalLayoutListener;
+    private final ViewTreeObserver.OnScrollChangedListener mOnScrollChangedListener;
 
     private boolean mDestroyed;
 
@@ -192,15 +192,14 @@ final class SaveUi {
             @NonNull CharSequence serviceLabel, @NonNull Drawable serviceIcon,
             @Nullable String servicePackageName, @NonNull ComponentName componentName,
             @NonNull SaveInfo info, @NonNull ValueFinder valueFinder,
-            @NonNull OverlayControl overlayControl, @NonNull OnSaveListener listener,
-            boolean nightMode, boolean isUpdate, boolean compatMode, boolean showServiceIcon) {
+            @NonNull OnSaveListener listener, boolean nightMode, boolean isUpdate,
+            boolean compatMode, boolean showServiceIcon) {
         if (sVerbose) {
             Slogf.v(TAG, "nightMode: %b displayId: %d", nightMode, context.getDisplayId());
         }
         mThemeId = getThemeId(nightMode, context);
         mPendingUi = pendingUi;
         mListener = new OneActionThenDestroyListener(listener);
-        mOverlayControl = overlayControl;
         mServicePackageName = servicePackageName;
         mComponentName = componentName;
         mCompatMode = compatMode;
@@ -258,7 +257,8 @@ final class SaveUi {
         final LayoutInflater inflater = LayoutInflater.from(context);
         final View view = inflater.inflate(getLayoutResId(context), null);
         if (showExpressiveSaveDialog(context)) {
-            view.setOnClickListener(v -> mListener.onCancel(null));
+            View closeButton = view.findViewById(R.id.closeButton);
+            closeButton.setOnClickListener(v -> mListener.onCancel(null));
         }
 
         final TextView titleView = view.findViewById(R.id.autofill_save_title);
@@ -384,6 +384,7 @@ final class SaveUi {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
         window.setGravity(Gravity.BOTTOM | Gravity.CENTER);
         window.setCloseOnTouchOutside(true);
+        window.setHideOverlayWindows(true);
         final WindowManager.LayoutParams params = window.getAttributes();
 
         params.accessibilityTitle = context.getString(R.string.autofill_save_accessibility_title);
@@ -394,11 +395,12 @@ final class SaveUi {
 
         View divider = view.findViewById(R.id.autofill_sheet_divider);
 
+        mOnGlobalLayoutListener = () -> adjustDividerVisibility(scrollView, divider);
+        mOnScrollChangedListener = () -> adjustDividerVisibility(scrollView, divider);
         ViewTreeObserver observer = scrollView.getViewTreeObserver();
-        observer.addOnGlobalLayoutListener(() -> adjustDividerVisibility(scrollView, divider));
+        observer.addOnGlobalLayoutListener(mOnGlobalLayoutListener);
+        observer.addOnScrollChangedListener(mOnScrollChangedListener);
 
-        scrollView.getViewTreeObserver()
-                .addOnScrollChangedListener(() -> adjustDividerVisibility(scrollView, divider));
         show();
     }
 
@@ -673,16 +675,11 @@ final class SaveUi {
     private void show() {
         Slog.i(TAG, "Showing save dialog: " + mTitle);
         mDialog.show();
-        mOverlayControl.hideOverlays();
     }
 
     PendingUi hide() {
         if (sVerbose) Slog.v(TAG, "Hiding save dialog.");
-        try {
-            mDialog.hide();
-        } finally {
-            mOverlayControl.showOverlays();
-        }
+        mDialog.hide();
         return mPendingUi;
     }
 
@@ -691,16 +688,22 @@ final class SaveUi {
     }
 
     void destroy() {
-        try {
-            if (sDebug) Slog.d(TAG, "destroy()");
-            throwIfDestroyed();
-            mListener.onDestroy();
-            mHandler.removeCallbacksAndMessages(mListener);
-            mDialog.dismiss();
-            mDestroyed = true;
-        } finally {
-            mOverlayControl.showOverlays();
+        if (sDebug) Slog.d(TAG, "destroy()");
+        throwIfDestroyed();
+        if (Flags.expressiveSaveDialog()) {
+            ScrollView scrollView = mDialog.findViewById(R.id.autofill_sheet_scroll_view);
+            if (scrollView != null) {
+                ViewTreeObserver observer = scrollView.getViewTreeObserver();
+                if (observer.isAlive()) {
+                    observer.removeOnGlobalLayoutListener(mOnGlobalLayoutListener);
+                    observer.removeOnScrollChangedListener(mOnScrollChangedListener);
+                }
+            }
         }
+        mListener.onDestroy();
+        mHandler.removeCallbacksAndMessages(mListener);
+        mDialog.dismiss();
+        mDestroyed = true;
     }
 
     private void throwIfDestroyed() {

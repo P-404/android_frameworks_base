@@ -97,6 +97,7 @@ import android.ravenwood.annotation.RavenwoodKeepPartialClass;
 import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.ravenwood.annotation.RavenwoodSupported;
 import android.ravenwood.annotation.RavenwoodSupported.SupportType;
+import android.service.personalcontext.PersonalContextManager;
 import android.telephony.TelephonyManager;
 import android.telephony.UiccCardInfo;
 import android.telephony.gba.GbaService;
@@ -1409,7 +1410,8 @@ public abstract class PackageManager {
     public static final int MATCH_APEX = 0x40000000;
 
     /**
-     * @deprecated Use {@link #GET_ATTRIBUTIONS_LONG} to avoid unintended sign extension.
+     * @deprecated Use {@link #GET_ATTRIBUTIONS_LONG} to avoid unintended sign extension. Operations
+     * with this flag may cause unintended results and potential {@link RuntimeException}.
      */
     @Deprecated
     public static final int GET_ATTRIBUTIONS = 0x80000000;
@@ -1455,9 +1457,12 @@ public abstract class PackageManager {
     /**
      * {@link ApplicationInfo}, {@link ComponentInfo}, and {@link ResolveInfo} flag: return the
      * {@link ApplicationInfo#isAppLockSupported} and {@link ApplicationInfo#isAppLockEnabled}
-     * associated with an application. The caller should have the
-     * {@link Manifest.permission#LOCK_APPS} permission, or a {@link SecurityException} will be
-     * thrown.
+     * associated with an application.
+     *
+     * <p>The caller should have the {@link Manifest.permission#LOCK_APPS} permission, or a
+     * {@link SecurityException} will be thrown. This flag cannot be used with
+     * {@link GET_ATTRIBUTIONS}, if the caller wishes to retrieve attributions, they must use
+     * {@link GET_ATTRIBUTIONS_LONG}.
      */
     @FlaggedApi(android.security.Flags.FLAG_APP_LOCK_APIS)
     public static final long GET_APP_LOCK_INFO = 1L << 35;
@@ -2821,6 +2826,45 @@ public abstract class PackageManager {
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface VirtualGamepadUserOption {}
+
+    /**
+     * User options for the personal context data collection setting.
+     *
+     * @see PersonalContextManager#isPersonalContextModeEnabled(String)
+     * @see PersonalContextManager#setPersonalContextModeEnabled(String, boolean)
+     * @hide
+     */
+    @IntDef(
+            prefix = {"PERSONAL_CONTEXT_MODE_"},
+            value = {
+                PERSONAL_CONTEXT_MODE_UNSET,
+                PERSONAL_CONTEXT_MODE_USER_OFF,
+                PERSONAL_CONTEXT_MODE_USER_ON
+            })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface PersonalContextMode {}
+
+    /**
+     * Value that indicates no user option has been set, meaning personal context data collection is
+     * enabled for this package.
+     *
+     * @hide
+     */
+    public static final int PERSONAL_CONTEXT_MODE_UNSET = 0;
+
+    /**
+     * Value that indicates the user turned off personal context data collection for a package.
+     *
+     * @hide
+     */
+    public static final int PERSONAL_CONTEXT_MODE_USER_OFF = 1;
+
+    /**
+     * Value that indicates the user turned on personal context data collection for a package.
+     *
+     * @hide
+     */
+    public static final int PERSONAL_CONTEXT_MODE_USER_ON = 2;
 
     /**
      * Flag parameter for {@link #deletePackage} to indicate that you don't want to delete the
@@ -5624,6 +5668,15 @@ public abstract class PackageManager {
     public static final int FLAG_PERMISSION_SELECTED_LOCATION_ACCURACY =  1 << 19;
 
     /**
+     * Permission flag: The user has seen trusted system component once in the application.
+     *
+     * @hide
+     */
+    @SystemApi
+    @FlaggedApi(android.permission.flags.Flags.FLAG_LOCATION_BUTTON_ENABLED)
+    public static final int FLAG_PERMISSION_TRUSTED_UI_SHOWN =  1 << 20;
+
+    /**
      * Permission flag: The user has consented to using a trusted system component in the
      * application. When set, the system doesn't show the consent dialog for future
      * interactions.
@@ -5632,7 +5685,7 @@ public abstract class PackageManager {
      */
     @SystemApi
     @FlaggedApi(android.permission.flags.Flags.FLAG_LOCATION_BUTTON_ENABLED)
-    public static final int FLAG_PERMISSION_CONSENTED_FOR_TRUSTED_UI =  1 << 20;
+    public static final int FLAG_PERMISSION_TRUSTED_UI_CONSENTED =  1 << 21;
 
     /**
      * Permission flags: Reserved for use by the permission controller. The platform and any
@@ -5689,7 +5742,8 @@ public abstract class PackageManager {
             | FLAG_PERMISSION_ONE_TIME
             | FLAG_PERMISSION_AUTO_REVOKED
             | FLAG_PERMISSION_SELECTED_LOCATION_ACCURACY
-            | FLAG_PERMISSION_CONSENTED_FOR_TRUSTED_UI;
+            | FLAG_PERMISSION_TRUSTED_UI_SHOWN
+            | FLAG_PERMISSION_TRUSTED_UI_CONSENTED;
 
     /**
      * Injected activity in app that forwards user to setting activity of that app.
@@ -7036,7 +7090,8 @@ public abstract class PackageManager {
             FLAG_PERMISSION_ONE_TIME,
             FLAG_PERMISSION_AUTO_REVOKED,
             FLAG_PERMISSION_SELECTED_LOCATION_ACCURACY,
-            FLAG_PERMISSION_CONSENTED_FOR_TRUSTED_UI
+            FLAG_PERMISSION_TRUSTED_UI_SHOWN,
+            FLAG_PERMISSION_TRUSTED_UI_CONSENTED,
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface PermissionFlags {}
@@ -10680,14 +10735,31 @@ public abstract class PackageManager {
      * cannot be set, either because App Lock is not supported for that package, or because it is
      * already set to that value.
      *
+     * <p>App Lock is a feature that allows users to add authentication as a requirement to open
+     * individual apps, even if the device is unlocked. When App Lock is enabled for an app, the
+     * system performs the following protections:
+     * <ul>
+     *   <li>Requires authentication using device credentials (e.g. PIN, pattern, or password) or
+     *   Class 3 biometrics, whenever the user attempts to open the app, share information to it
+     *   via the Sharesheet, or uninstall it.</li>
+     *   <li>Redacts sensitive content of notifications sent by the app.</li>
+     *   <li>Removes the app's widgets and shortcuts from the home screen.</li>
+     *   <li>Displays a locked view of the app in Recents to prevent content leakage.</li>
+     *   <li>Hides the app's Direct Share targets from the Sharesheet.</li>
+     * </ul>
+     *
+     * <p>Once authenticated, an App Lock enabled app remains unlocked while it is visible in
+     * the foreground. The app will remain unlocked for a short grace period after the user
+     * navigates away, after which the system will re-lock it. Additionally, all App Lock
+     * enabled apps are immediately locked whenever the device is locked.
+     *
      * <p> Before calling this API to avoid getting a null {@link PendingIntent} callers should
      * first verify that App Lock is supported for the specified package by first checking
      * {@link ApplicationInfo#isAppLockSupported}, or if it's already at the target state for that
      * package by checking {@link ApplicationInfo#isAppLockEnabled}. The {@link PendingIntent}
-     * resolves to
-     * an activity, which allows the user to enroll a device credential if one isn't enrolled, and
-     * then requires authentication before setting the App Lock enablement state as enabled or
-     * disabled.
+     * resolves to an activity, which allows the user to enroll a device credential if one isn't
+     * enrolled, and then requires authentication before setting the App Lock enablement state as
+     * enabled or disabled.
      *
      * @param packageName the package to enable or disable App Lock.
      * @param enabled true when the user would like to enable App Lock for the given package, false
@@ -10709,7 +10781,9 @@ public abstract class PackageManager {
      * Set App Lock enablement state (enabled or disabled). This should only be called after a
      * successful authentication with either Device Credential or a Class 3 Biometric.
      *
-     * Only called by the system. This will do UID checks to verify the caller.
+     * Only called by the system or by test apps that hold the
+     * {@link Manifest.permission#TEST_LOCK_APPS} permission. This will do UID checks to verify the
+     * caller.
      *
      * @param packageName the package to enable or disable App Lock.
      * @param enabled true when the user would like to enable App Lock for the given package, false
@@ -10720,6 +10794,9 @@ public abstract class PackageManager {
      *
      * @hide
      */
+    @FlaggedApi(android.security.Flags.FLAG_APP_LOCK_APIS)
+    @RequiresPermission(Manifest.permission.TEST_LOCK_APPS)
+    @TestApi
     public boolean setPackageAppLockEnabled(@NonNull String packageName, boolean enabled) {
         throw new UnsupportedOperationException(
                 "setPackageAppLockEnabled has not been implemented");
@@ -11127,7 +11204,8 @@ public abstract class PackageManager {
             case FLAG_PERMISSION_ONE_TIME: return "ONE_TIME";
             case FLAG_PERMISSION_AUTO_REVOKED: return "AUTO_REVOKED";
             case FLAG_PERMISSION_SELECTED_LOCATION_ACCURACY: return "SELECTED_LOCATION_ACCURACY";
-            case FLAG_PERMISSION_CONSENTED_FOR_TRUSTED_UI: return "CONSENTED_FOR_TRUSTED_UI";
+            case FLAG_PERMISSION_TRUSTED_UI_SHOWN: return "TRUSTED_UI_SHOWN";
+            case FLAG_PERMISSION_TRUSTED_UI_CONSENTED: return "TRUSTED_UI_CONSENTED";
             default: return Integer.toString(flag);
         }
     }

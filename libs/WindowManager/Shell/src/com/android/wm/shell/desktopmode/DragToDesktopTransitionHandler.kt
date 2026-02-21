@@ -14,7 +14,6 @@ import android.app.PendingIntent.FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT
 import android.app.PendingIntent.FLAG_MUTABLE
 import android.app.WindowConfiguration.ACTIVITY_TYPE_HOME
 import android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
-import android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW
 import android.content.Context
 import android.content.Intent
 import android.content.Intent.FILL_IN_COMPONENT
@@ -31,7 +30,6 @@ import android.view.SurfaceControl.Transaction
 import android.view.WindowManager.TRANSIT_CHANGE
 import android.view.WindowManager.TRANSIT_CLOSE
 import android.window.DesktopExperienceFlags
-import android.window.DesktopModeFlags
 import android.window.TransitionInfo
 import android.window.TransitionInfo.Change
 import android.window.TransitionRequestInfo
@@ -48,6 +46,7 @@ import com.android.wm.shell.RootTaskDisplayAreaOrganizer
 import com.android.wm.shell.animation.FloatProperties
 import com.android.wm.shell.bubbles.BubbleController
 import com.android.wm.shell.bubbles.transitions.BubbleTransitions
+import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_DESKTOP_MODE_CANCEL_DRAG_TO_DESKTOP
 import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_DESKTOP_MODE_END_DRAG_TO_DESKTOP
 import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_DESKTOP_MODE_START_DRAG_TO_DESKTOP
@@ -56,7 +55,7 @@ import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.shared.TransitionUtil
 import com.android.wm.shell.shared.animation.Interpolators
 import com.android.wm.shell.shared.animation.PhysicsAnimator
-import com.android.wm.shell.shared.bubbles.BubbleAnythingFlagHelper
+import com.android.wm.shell.shared.bubbles.BubbleFlagHelper
 import com.android.wm.shell.shared.desktopmode.DesktopConfig
 import com.android.wm.shell.shared.desktopmode.DesktopState
 import com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_BOTTOM_OR_RIGHT
@@ -95,6 +94,7 @@ sealed class DragToDesktopTransitionHandler(
     protected val transactionSupplier: Supplier<SurfaceControl.Transaction>,
     private val desktopState: DesktopState,
     private val desktopConfig: DesktopConfig,
+    private val displayController: DisplayController,
 ) : TransitionHandler {
 
     protected val rectEvaluator = RectEvaluator(Rect())
@@ -279,6 +279,12 @@ sealed class DragToDesktopTransitionHandler(
             // is visible behind the animating task.
             state.activeCancelAnimation = startCancelAnimation()
         } else if (
+            state.draggedTaskChange != null && cancelState == CancelState.CANCEL_SPLIT_TO_FULLSCREEN
+        ) {
+            // Task is dragged from split to fullscreen. Animates to fullscreen bounds using the
+            // resize veil before starting a transition to finalize task bounds and exit split.
+            state.activeCancelAnimation = startSplitToFullscreenAnimation()
+        } else if (
             state.draggedTaskChange != null &&
                 (cancelState == CancelState.CANCEL_SPLIT_LEFT ||
                     cancelState == CancelState.CANCEL_SPLIT_RIGHT)
@@ -294,17 +300,31 @@ sealed class DragToDesktopTransitionHandler(
                 }
             logV(
                 "cancelDragToDesktop finishing start-transition and starting split-select " +
-                    "request to position=%s with state=%s",
+                    "request to position=%d with state=%s",
                 splitPosition,
                 state,
             )
-            state.startTransitionFinishTransaction?.apply()
-            val finishWCT = WindowContainerTransaction()
-            val taskInfo = state.draggedTaskChange?.taskInfo ?: error("Expected non-null taskInfo")
-            finishWCT.setDoNotPip(taskInfo.token)
-            state.startTransitionFinishCb?.onTransitionFinished(finishWCT)
-            requestSplitFromScaledTask(splitPosition, homeRunning = true)
-            clearState()
+            val finishRunnable = {
+                val finishWCT = WindowContainerTransaction()
+                val taskInfo =
+                    state.draggedTaskChange?.taskInfo ?: error("Expected non-null taskInfo")
+                finishWCT.setDoNotPip(taskInfo.token)
+                state.startTransitionFinishCb?.onTransitionFinished(finishWCT)
+                clearState()
+            }
+            // If split select animation is not handled, finish the transition and reset state.
+            // Otherwise, wait for split select animation to start before finishing the transition
+            // to prevent any flashes.
+            val requestHandled = requestSplitFromScaledTask(splitPosition, homeRunning = true)
+            if (requestHandled) {
+                state.onSplitSelectAnimationStarted = finishRunnable
+            } else {
+                logW(
+                    "cancelDragToDesktop: split select request was rejected for task=%d.",
+                    draggingTaskId,
+                )
+                finishRunnable()
+            }
         } else if (
             state.draggedTaskChange != null &&
                 (cancelState == CancelState.CANCEL_BUBBLE_LEFT ||
@@ -328,16 +348,28 @@ sealed class DragToDesktopTransitionHandler(
         }
     }
 
-    /** Calculate the bounds of a scaled task, then use those bounds to request split select. */
+    /**
+     * Calculate the bounds of a scaled task, then use those bounds to request split select and
+     * return [true] if split select request was handled.
+     */
     private fun requestSplitFromScaledTask(
         @SplitPosition splitPosition: Int,
         homeRunning: Boolean,
-    ) {
+    ): Boolean {
         val state = requireTransitionState()
         val taskInfo = state.draggedTaskChange?.taskInfo ?: error("Expected non-null taskInfo")
         val animatedTaskBounds = getAnimatedTaskBounds()
         state.dragAnimator.cancelAnimator()
-        requestSplitSelect(taskInfo, splitPosition, animatedTaskBounds, homeRunning)
+        return requestSplitSelect(taskInfo, splitPosition, animatedTaskBounds, homeRunning)
+    }
+
+    /** Finishes the previous transitions if it was the one to trigger split select. */
+    fun onSplitSelectAnimationStarted(taskId: Int) {
+        // Return if no transition is running or if the transition running is unrelated to the task
+        // entering split select
+        if (taskId == INVALID_TASK_ID || transitionState?.draggedTaskId != taskId) return
+        val state = requireTransitionState()
+        state.onSplitSelectAnimationStarted?.invoke()
     }
 
     private fun getAnimatedTaskBounds(): Rect {
@@ -361,11 +393,8 @@ sealed class DragToDesktopTransitionHandler(
         @SplitPosition splitPosition: Int,
         taskBounds: Rect = Rect(taskInfo.configuration.windowConfiguration.bounds),
         homeRunning: Boolean,
-    ) {
+    ): Boolean {
         val wct = WindowContainerTransaction()
-        if (!DesktopModeFlags.ENABLE_INPUT_LAYER_TRANSITION_FIX.isTrue) {
-            wct.setWindowingMode(taskInfo.token, WINDOWING_MODE_MULTI_WINDOW)
-        }
         // The task's density may have been overridden in freeform; revert it here as we don't
         // want it overridden in multi-window.
         if (desktopConfig.useDesktopOverrideDensity) {
@@ -378,7 +407,7 @@ sealed class DragToDesktopTransitionHandler(
             // Split-select won't start a transition, so apply |wct| here.
             transitions.startTransition(TRANSIT_CHANGE, wct, /* handler= */ null)
         }
-        splitScreenController.requestEnterSplitSelect(
+        return splitScreenController.requestEnterSplitSelect(
             taskInfo,
             splitPosition,
             taskBounds,
@@ -672,7 +701,7 @@ sealed class DragToDesktopTransitionHandler(
      * index.
      */
     protected fun calculateStartDragLayers(info: TransitionInfo): DragToDesktopLayers {
-        if (BubbleAnythingFlagHelper.enableBubbleToFullscreen()) {
+        if (BubbleFlagHelper.enableBubbleToFullscreen()) {
             val hasDesktop = desktopState.isDesktopModeSupportedOnDisplay(info.getRoot(0).displayId)
             if (!hasDesktop) {
                 return calculateStartDragLayersWithoutDesktop(info)
@@ -767,16 +796,8 @@ sealed class DragToDesktopTransitionHandler(
             startT.apply()
             finishCallback.onTransitionFinished(/* wct= */ null)
             startTransitionFinishCb.onTransitionFinished(/* wct= */ null)
-            // For splitscreen, dragging upward to "cancel" actually is a signal from the user
-            // that we want to go to fullscreen. We will cancel the desktop transition, let
-            // splitscreen go back to where it was, and then expand to fullscreen.
-            // TODO (b/396438812): Let this be a single transition that actually goes straight
-            // to fullscreen
             if (state is TransitionState.FromSplit) {
-                splitScreenController.moveTaskToFullscreen(
-                    state.draggedTaskId,
-                    SplitScreenController.EXIT_REASON_DRAG_TO_FULLSCREEN,
-                )
+                onTaskResizeAnimationListener.onAnimationEnd(draggingTaskId)
             }
             clearState()
             return
@@ -1008,9 +1029,80 @@ sealed class DragToDesktopTransitionHandler(
             }
     }
 
+    private fun startSplitToFullscreenAnimation(): Animator {
+        val state = requireTransitionState()
+        val dragToDesktopAnimator = state.dragAnimator
+
+        val draggedTaskChange =
+            state.draggedTaskChange ?: throw IllegalStateException("Expected non-null task change")
+        val sc = draggedTaskChange.leash
+        // Cancel the animation that shrinks the window when task is first dragged from split screen
+        dragToDesktopAnimator.cancelAnimator()
+        // Then animate the scaled window to fullscreen bounds
+        val x = dragToDesktopAnimator.position.x.toInt()
+        val y = dragToDesktopAnimator.position.y.toInt()
+        val tx = transactionSupplier.get()
+
+        val displayContext =
+            displayController.getDisplayContext(draggedTaskChange.endDisplayId) ?: this.context
+        val screenWidth = displayContext.resources.displayMetrics.widthPixels
+        val screenHeight = displayContext.resources.displayMetrics.heightPixels
+        val startAnimationBounds =
+            Rect(
+                /* left = */ x,
+                /* top = */ y,
+                /* right = */ x +
+                    (DRAG_FREEFORM_SCALE * draggedTaskChange.startAbsBounds.width()).toInt(),
+                /* bottom = */ y +
+                    (DRAG_FREEFORM_SCALE * draggedTaskChange.startAbsBounds.height()).toInt(),
+            )
+        val endAnimationBounds =
+            Rect(/* left= */ 0, /* top= */ 0, /* right= */ screenWidth, /* bottom= */ screenHeight)
+        // Reset the task's scale
+        tx.setScale(sc, /* scaleX= */ 1F, /* scaleY= */ 1F)
+        onTaskResizeAnimationListener.onAnimationStart(
+            state.draggedTaskId,
+            tx,
+            startAnimationBounds,
+        )
+
+        return ValueAnimator.ofObject(rectEvaluator, startAnimationBounds, endAnimationBounds)
+            .setDuration(DRAG_TO_DESKTOP_FINISH_ANIM_DURATION_MS)
+            .apply {
+                addUpdateListener { animator ->
+                    val bounds = animator.animatedValue as Rect
+                    onTaskResizeAnimationListener.onBoundsChange(state.draggedTaskId, tx, bounds)
+                }
+                addListener(
+                    object : AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: Animator) {
+                            state.activeCancelAnimation = null
+                            dragToDesktopStateListener?.onCancelToDesktopAnimationEnd()
+                            // Start the exit split and restore order
+                            startCancelSplitToFullscreenTransition()
+                        }
+                    }
+                )
+                start()
+            }
+    }
+
     private fun startCancelDragToDesktopTransition() {
         val state = requireTransitionState()
         val wct = WindowContainerTransaction()
+        restoreWindowOrder(wct, state)
+        state.cancelTransitionToken =
+            transitions.startTransition(TRANSIT_DESKTOP_MODE_CANCEL_DRAG_TO_DESKTOP, wct, this)
+    }
+
+    private fun startCancelSplitToFullscreenTransition() {
+        val state = requireTransitionState()
+        val wct = WindowContainerTransaction()
+        splitScreenController.prepareExitSplitScreen(
+            wct,
+            splitScreenController.getStageOfTask(draggingTaskId),
+            SplitScreenController.EXIT_REASON_DRAG_TO_FULLSCREEN,
+        )
         restoreWindowOrder(wct, state)
         state.cancelTransitionToken =
             transitions.startTransition(TRANSIT_DESKTOP_MODE_CANCEL_DRAG_TO_DESKTOP, wct, this)
@@ -1020,32 +1112,24 @@ sealed class DragToDesktopTransitionHandler(
         wct: WindowContainerTransaction,
         state: TransitionState = requireTransitionState(),
     ) {
-        when (state) {
-            is TransitionState.FromFullscreen -> {
-                // There may have been tasks sent behind home that are not the dragged task (like
-                // when the dragged task is translucent and that makes the task behind it visible).
-                // Restore the order of those first.
-                state.otherRootChanges
-                    .mapNotNull { it.container }
-                    .forEach { wc ->
-                        // TODO(b/322852244): investigate why even though these "other" tasks are
-                        //  reordered in front of home and behind the translucent dragged task, its
-                        //  surface is not visible on screen.
-                        wct.reorder(wc, /* onTop= */ true)
-                    }
-                val wc =
-                    state.draggedTaskChange?.container
-                        ?: error("Dragged task should be non-null before cancelling")
-                // Then the dragged task a the very top.
-                wct.reorder(wc, /* onTop= */ true)
-            }
-            is TransitionState.FromSplit -> {
-                val wc =
-                    state.splitRootChange?.container
-                        ?: error("Split root should be non-null before cancelling")
-                wct.reorder(wc, /* onTop= */ true)
-            }
+        if (state is TransitionState.FromFullscreen) {
+            // There may have been tasks sent behind home that are not the dragged task (like
+            // when the dragged task is translucent and that makes the task behind it visible).
+            // Restore the order of those first.
+            state.otherRootChanges
+                .mapNotNull { it.container }
+                .forEach { wc ->
+                    // TODO(b/322852244): investigate why even though these "other" tasks are
+                    //  reordered in front of home and behind the translucent dragged task, its
+                    //  surface is not visible on screen.
+                    wct.reorder(wc, /* onTop= */ true)
+                }
         }
+        val wc =
+            state.draggedTaskChange?.container
+                ?: error("Dragged task should be non-null before cancelling")
+        // Move dragged task to very top
+        wct.reorder(wc, /* onTop= */ true)
         val homeWc =
             state.homeChange?.container ?: error("Home task should be non-null before cancelling")
         wct.restoreTransientOrder(homeWc)
@@ -1121,6 +1205,7 @@ sealed class DragToDesktopTransitionHandler(
         abstract var mergedEndTransition: Boolean
         abstract var activeCancelAnimation: Animator?
         abstract var dragCancelCallback: Runnable?
+        abstract var onSplitSelectAnimationStarted: (() -> Unit)?
 
         data class FromFullscreen(
             override val draggedTaskId: Int,
@@ -1141,6 +1226,7 @@ sealed class DragToDesktopTransitionHandler(
             override var mergedEndTransition: Boolean = false,
             override var activeCancelAnimation: Animator? = null,
             override var dragCancelCallback: Runnable? = null,
+            override var onSplitSelectAnimationStarted: (() -> Unit)? = null,
             var otherRootChanges: MutableList<Change> = mutableListOf(),
         ) : TransitionState()
 
@@ -1163,6 +1249,7 @@ sealed class DragToDesktopTransitionHandler(
             override var mergedEndTransition: Boolean = false,
             override var activeCancelAnimation: Animator? = null,
             override var dragCancelCallback: Runnable? = null,
+            override var onSplitSelectAnimationStarted: (() -> Unit)? = null,
             var splitRootChange: Change? = null,
             var otherSplitTask: Int,
         ) : TransitionState()
@@ -1187,6 +1274,8 @@ sealed class DragToDesktopTransitionHandler(
         NO_CANCEL,
         /** A standard cancel event; should restore task to previous windowing mode. */
         STANDARD_CANCEL,
+        /** A cancel event where the task will enter fullscreen from split. */
+        CANCEL_SPLIT_TO_FULLSCREEN,
         /** A cancel event where the task will request to enter split on the left side. */
         CANCEL_SPLIT_LEFT,
         /** A cancel event where the task will request to enter split on the right side. */
@@ -1233,6 +1322,7 @@ constructor(
     },
     desktopState: DesktopState,
     desktopConfig: DesktopConfig,
+    displayController: DisplayController,
 ) :
     DragToDesktopTransitionHandler(
         context,
@@ -1245,6 +1335,7 @@ constructor(
         transactionSupplier,
         desktopState,
         desktopConfig,
+        displayController,
     ) {
 
     private val positionSpringConfig =

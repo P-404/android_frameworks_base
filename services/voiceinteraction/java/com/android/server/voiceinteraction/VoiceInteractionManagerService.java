@@ -44,7 +44,9 @@ import android.app.admin.DevicePolicyManagerInternal;
 import android.app.role.OnRoleHoldersChangedListener;
 import android.app.role.RoleManager;
 import android.compat.annotation.ChangeId;
+import android.compat.annotation.Disabled;
 import android.compat.annotation.EnabledSince;
+import android.compat.annotation.NoLogging;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
@@ -72,6 +74,8 @@ import android.media.AudioFormat;
 import android.media.permission.Identity;
 import android.media.permission.PermissionUtil;
 import android.media.permission.SafeCloseable;
+import android.media.projection.IMediaProjectionManager;
+import android.media.projection.MediaProjectionInfo;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Handler;
@@ -182,6 +186,16 @@ public class VoiceInteractionManagerService extends SystemService {
     @ChangeId
     @EnabledSince(targetSdkVersion = android.os.Build.VERSION_CODES.CINNAMON_BUN)
     static final long ENABLE_RESTRICT_ASSIST_STRUCTURE = 437416500L;
+
+    /**
+     * Change ID to allow the Voice Interaction Service to bypass the background self-trigger
+     * restriction. This is intended solely for CTS tests to validate legacy behavior or specific
+     * test cases that require programmatic session triggering from the background.
+     */
+    @ChangeId
+    @Disabled
+    @NoLogging
+    static final long BYPASS_SELF_TRIGGER_ASSIST_RESTRICTION = 454889405L;
 
     /**
      * Length of time in milliseconds where the current VIS service can trigger a new session in
@@ -1302,6 +1316,8 @@ public class VoiceInteractionManagerService extends SystemService {
          *   <li>There has been a recent hotword detection event within a specific time window
          *       ({@link #HOTWORD_TRIGGER_WINDOW}).
          *   <li>The voice interaction service's application is already in the foreground.
+         *   <li>The voice interaction service is currently associated with a media projection
+         *       session.
          * </ol>
          *
          * <p>This check prevents the service from starting sessions and potentially accessing
@@ -1310,6 +1326,10 @@ public class VoiceInteractionManagerService extends SystemService {
          * @param callingUid The UID of the triggering caller.
          * @return {@code true} if the self-trigger is allowed, {@code false} otherwise.
          */
+        @RequiresPermission(allOf = {
+                Manifest.permission.LOG_COMPAT_CHANGE,
+                Manifest.permission.READ_COMPAT_CHANGE_CONFIG
+        })
         private boolean isSelfTriggerAllowed(int callingUid) {
 
             if (mImpl == null) {
@@ -1329,6 +1349,21 @@ public class VoiceInteractionManagerService extends SystemService {
                 Slog.d(TAG, "Self-trigger check: not from VIS");
                 // Current caller is not the VIS, so this is not considered a self-trigger.
                 return true;
+            }
+
+            // Allow self-triggering if the caller has enabled the bypass compat change.
+            // This allows CTS tests to proceed by enabling this change for the test app / helper.
+            if (mImpl.mInfo != null) {
+                try {
+                    if (mPlatformCompat.isChangeEnabled(BYPASS_SELF_TRIGGER_ASSIST_RESTRICTION,
+                            mImpl.getApplicationInfo())) {
+                        Slog.d(TAG, "Self-trigger check: bypass enabled for "
+                                + mImpl.mInfo.getServiceInfo().packageName);
+                        return true;
+                    }
+                } catch (RemoteException e) {
+                    Slog.w(TAG, "RemoteException while calling isChangeEnabled", e);
+                }
             }
 
             // Condition 1: There has been a hotword trigger inside the allowable window.
@@ -1352,8 +1387,39 @@ public class VoiceInteractionManagerService extends SystemService {
                 return true;
             }
 
+            // Condition 3: VIS is running an active MediaProjection session
+            if (isActiveMediaProjection(mImpl.mInfo.getServiceInfo().packageName, callingUid)) {
+                Slog.d(TAG, "Self-trigger check: VIS triggering from active MediaProjection");
+                return true;
+            }
+
             // Neither condition has been met, this trigger should be disallowed.
             Slog.d(TAG, "Self-trigger check: VIS self trigger not allowed.");
+            return false;
+        }
+
+        /**
+         * Checks if there is an active Media Projection session running, and if the
+         * package associated with the session is the provided package / uid.
+         */
+        private boolean isActiveMediaProjection(String packageName, int uid) {
+            final long token = Binder.clearCallingIdentity();
+            try {
+                IMediaProjectionManager mediaProjectionManager =
+                        IMediaProjectionManager.Stub.asInterface(
+                                ServiceManager.getService(Context.MEDIA_PROJECTION_SERVICE));
+                MediaProjectionInfo projectionInfo =
+                        mediaProjectionManager.getActiveProjectionInfo();
+                if (projectionInfo != null) {
+                    return Objects.equals(projectionInfo.getPackageName(), packageName)
+                            && projectionInfo.getUserHandle().getIdentifier()
+                            == UserHandle.getUserId(uid);
+                }
+            } catch (RemoteException | NullPointerException e) {
+                Slog.w(TAG, "Failed to get active media projection info", e);
+            } finally {
+                Binder.restoreCallingIdentity(token);
+            }
             return false;
         }
 
@@ -2424,7 +2490,7 @@ public class VoiceInteractionManagerService extends SystemService {
                 @Nullable IBinder activityToken) {
             super.showSessionForActiveService_enforcePermission();
 
-            if (DEBUG_USER) Slog.d(TAG, "showSessionForActiveService()");
+            Slog.d(TAG, "showSessionForActiveService()");
 
             synchronized (this) {
                 if (mImpl == null) {
@@ -3406,6 +3472,8 @@ public class VoiceInteractionManagerService extends SystemService {
                     /* enterResId= */ 0, /* exitResId= */ 0, null, null, null);
             opts.setDisableStartingWindow(true);
             opts.setLaunchWindowingMode(WINDOWING_MODE_FULLSCREEN);
+            opts.setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS);
             int resultCode = mAtmInternal.startActivityWithScreenshot(launchIntent,
                     mContext.getPackageName(), Binder.getCallingUid(), Binder.getCallingPid(), null,
                     opts.toBundle(), userId);

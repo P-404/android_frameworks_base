@@ -16,7 +16,6 @@
 
 <com.android.printspooler.widget.PrintContentView
         xmlns:android="http://schemas.android.com/apk/res/android"
-        xmlns:androidprv="http://schemas.android.com/apk/prv/res/android"
     android:id="@+id/options_content"
     android:layout_width="fill_parent"
     android:layout_height="fill_parent">
@@ -128,7 +127,7 @@
         android:paddingEnd="16dip"
         android:paddingBottom="8dip"
         android:orientation="horizontal"
-        android:gravity="right"
+        android:gravity="end"
         android:elevation="@dimen/preview_controls_elevation"
         style="?android:actionBarStyle"
         android:featureFlag="com.android.printspooler.flags.updated_button_layout">
@@ -142,7 +141,7 @@
             android:paddingBottom="12dip"
             android:elevation="@dimen/preview_controls_elevation"
             android:background="@drawable/cancel_button"
-            android:textColor="@androidprv:color/materialColorPrimary"
+            android:textColor="@color/materialColorPrimary"
             android:text="@string/cancel"
             android:featureFlag="com.android.printspooler.flags.updated_button_layout">
         </Button>

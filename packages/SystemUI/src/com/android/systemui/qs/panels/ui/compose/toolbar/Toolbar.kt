@@ -28,6 +28,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -53,6 +54,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
@@ -198,6 +202,7 @@ private fun IconButton(
                     minHeight = IconButtonDimensions.MinimumSize,
                     minWidth = IconButtonDimensions.MinimumSize,
                 )
+                .semantics { role = Role.Button }
                 .aspectRatio(1.0F)
                 .borderOnFocus(MaterialTheme.colorScheme.secondary, CornerSize(percent = 50))
                 .wrapContentSize(),
@@ -254,7 +259,8 @@ private fun PowerMenuToggleButton(
             modifier
                 .borderOnFocus(MaterialTheme.colorScheme.secondary, CornerSize(percent = 50))
                 .clip(shape)
-                .clickable(onClick = viewModel.onClick)
+                .focusable()
+                .clickable(role = Role.Button, onClick = viewModel.onClick)
                 .background(bgColor)
                 .padding(
                     start = PowerMenuToggleButtonConstants.PaddingStart,

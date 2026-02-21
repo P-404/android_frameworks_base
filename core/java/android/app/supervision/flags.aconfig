@@ -74,16 +74,15 @@ flag {
 }
 
 flag {
-  name: "enable_supervision_auth_controller_updates_bugfix"
+  name: "enable_supervision_pin_ui_updates_bugfix"
   is_exported: false
   namespace: "supervision"
-  description: "Flag that enables supervision auth controller updates to support two pane settings"
-  bug: "459821424"
+  description: "Flag that enables supervision PIN UI updates to match the latest UI mocks"
+  bug: "470290511"
   metadata {
     purpose: PURPOSE_BUGFIX
   }
 }
-
 
 flag {
   name: "enable_supervision_settings_session_updates"
@@ -91,6 +90,17 @@ flag {
   namespace: "supervision"
   description: "Flag that enables supervision settings session updates"
   bug: "472342668"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+  name: "enable_supported_apps_retrieval_updates"
+  is_exported: false
+  namespace: "supervision"
+  description: "Flag that enables the update to retrieve the supported apps"
+  bug: "466388820"
   metadata {
     purpose: PURPOSE_BUGFIX
   }
@@ -160,17 +170,6 @@ flag {
 }
 
 flag {
-  name: "supervision_recovery_improvements"
-  is_exported: false
-  namespace: "supervision"
-  description: "Fixes some performance issues with supervision recovery"
-  bug: "454885259"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
-
-flag {
     name: "enable_supervision_manager_cache"
     is_exported: false
     namespace: "supervision"
@@ -191,3 +190,13 @@ flag {
       purpose: PURPOSE_BUGFIX
     }
 }
+
+flag {
+     name: "app_binding_service_rework"
+     namespace: "supervision"
+     description: "Enables improvements to the AppBinding service connection lifecycle"
+     bug: "475606763"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+ }

@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -38,6 +39,9 @@ import com.android.systemui.flags.EnableSceneContainer
 import com.android.systemui.jank.interactionJankMonitor
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.motion.createSysUiComposeMotionTestRule
+import com.android.systemui.notifications.intelligence.rules.ui.composable.notificationRulesScreen
+import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.notificationRulesScreenViewModelFactory
+import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.notificationRulesShadeStateViewModelFactory
 import com.android.systemui.qs.composefragment.dagger.usingMediaInComposeFragment
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements
 import com.android.systemui.qs.ui.composable.QuickSettingsScene
@@ -64,7 +68,6 @@ import com.android.systemui.statusbar.phone.ui.tintedIconManagerFactory
 import com.android.systemui.testKosmos
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -75,10 +78,10 @@ import platform.test.motion.compose.asDataPoint
 import platform.test.motion.compose.feature
 import platform.test.motion.compose.recordMotion
 import platform.test.motion.compose.runTest
+import platform.test.motion.golden.asDataPoint
 import platform.test.screenshot.DeviceEmulationSpec
 import platform.test.screenshot.Displays.Phone
 
-@Ignore("b/467228678")
 @RunWith(AndroidJUnit4::class)
 @MotionTest
 @LargeTest
@@ -108,6 +111,11 @@ class ShadeSceneToQuickSettingsSceneTest : SysuiTestCase() {
             contentViewModelFactory = kosmos.shadeSceneContentViewModelFactory,
             notificationsPlaceholderViewModelFactory =
                 kosmos.notificationsPlaceholderViewModelFactory,
+            notificationRulesShadeStateViewModelFactory =
+                kosmos.notificationRulesShadeStateViewModelFactory,
+            notificationRulesScreenViewModelFactory =
+                kosmos.notificationRulesScreenViewModelFactory,
+            notificationRulesScreen = kosmos.notificationRulesScreen,
             jankMonitor = kosmos.interactionJankMonitor,
         )
 
@@ -119,6 +127,8 @@ class ShadeSceneToQuickSettingsSceneTest : SysuiTestCase() {
                 kosmos.notificationsPlaceholderViewModelFactory,
             actionsViewModelFactory = kosmos.quickSettingsUserActionsViewModelFactory,
             contentViewModelFactory = kosmos.quickSettingsSceneContentViewModelFactory,
+            notificationRulesShadeStateViewModelFactory =
+                kosmos.notificationRulesShadeStateViewModelFactory,
             jankMonitor = kosmos.interactionJankMonitor,
         )
 
@@ -126,9 +136,9 @@ class ShadeSceneToQuickSettingsSceneTest : SysuiTestCase() {
     @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     fun swipeDownFromShadeToQSScene_recordingQSPanelPosition() {
         motionTestRule.runTest(60.seconds) {
+            kosmos.enableSingleShade()
             kosmos.usingMediaInComposeFragment = true
             kosmos.populateQuickSettings(tileCount = 10)
-            kosmos.enableSingleShade()
             val motion =
                 recordMotion(
                     content = { ShadeSceneToQSSceneContainer() },
@@ -167,11 +177,55 @@ class ShadeSceneToQuickSettingsSceneTest : SysuiTestCase() {
 
     @Test
     @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
-    fun swipeDownFromShadeToQSScene_recordingQSEditModeButtonPosition() {
+    fun swipeDownFromShadeNotCrossingThreshold_recordingQSPanelYCoordinate() {
         motionTestRule.runTest(60.seconds) {
+            kosmos.enableSingleShade()
             kosmos.usingMediaInComposeFragment = true
             kosmos.populateQuickSettings(tileCount = 10)
+            val motion =
+                recordMotion(
+                    content = { ShadeSceneToQSSceneContainer() },
+                    recordingSpec =
+                        ComposeRecordingSpec(
+                            MotionControl(
+                                delayRecording = {
+                                    awaitCondition {
+                                        kosmos.sceneInteractor.transitionStateFlow.value.isIdle()
+                                    }
+                                }
+                            ) {
+                                performTouchInputAsync(onRoot()) {
+                                    swipe(
+                                        start = Offset(x = centerX, y = top),
+                                        end = Offset(x = centerX, y = height * 0.05f),
+                                        durationMillis = 500,
+                                    )
+                                }
+                                awaitCondition {
+                                    kosmos.sceneInteractor.transitionStateFlow.value.isIdle()
+                                }
+                            }
+                        ) {
+                            val qsPanelYCoordinate =
+                                motionTestRule.toolkit.composeContentTestRule
+                                    .onNodeWithTag(Elements.QuickSettingsContent.testTag, true)
+                                    .fetchSemanticsNode()
+                                    .positionInRoot
+                                    .y
+                            feature("qs_panel_position.y") { qsPanelYCoordinate.asDataPoint() }
+                        },
+                )
+            assertThat(motion).timeSeriesMatchesGolden()
+        }
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
+    fun swipeDownFromShadeToQSScene_recordingQSEditModeButtonPosition() {
+        motionTestRule.runTest(60.seconds) {
             kosmos.enableSingleShade()
+            kosmos.usingMediaInComposeFragment = true
+            kosmos.populateQuickSettings(tileCount = 10)
             val motion =
                 recordMotion(
                     content = { ShadeSceneToQSSceneContainer() },
@@ -212,9 +266,9 @@ class ShadeSceneToQuickSettingsSceneTest : SysuiTestCase() {
     @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     fun swipeDownFromShadeToQSScene_recordingSettingButtonContainerPosition() {
         motionTestRule.runTest(60.seconds) {
+            kosmos.enableSingleShade()
             kosmos.usingMediaInComposeFragment = true
             kosmos.populateQuickSettings(tileCount = 10)
-            kosmos.enableSingleShade()
             val motion =
                 recordMotion(
                     content = { ShadeSceneToQSSceneContainer() },
@@ -255,9 +309,9 @@ class ShadeSceneToQuickSettingsSceneTest : SysuiTestCase() {
     @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     fun swipeDownFromShadeToQSScene_recordingExpandedHeaderClockPosition() {
         motionTestRule.runTest(60.seconds) {
+            kosmos.enableSingleShade()
             kosmos.usingMediaInComposeFragment = true
             kosmos.populateQuickSettings(tileCount = 10)
-            kosmos.enableSingleShade()
             val motion =
                 recordMotion(
                     content = { ShadeSceneToQSSceneContainer() },
@@ -298,9 +352,9 @@ class ShadeSceneToQuickSettingsSceneTest : SysuiTestCase() {
     @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     fun swipeDownFromShadeToQSScene_recordingDayDatePosition() {
         motionTestRule.runTest(60.seconds) {
+            kosmos.enableSingleShade()
             kosmos.usingMediaInComposeFragment = true
             kosmos.populateQuickSettings(tileCount = 10)
-            kosmos.enableSingleShade()
             val motion =
                 recordMotion(
                     content = { ShadeSceneToQSSceneContainer() },

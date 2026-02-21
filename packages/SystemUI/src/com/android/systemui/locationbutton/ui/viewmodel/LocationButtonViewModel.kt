@@ -15,6 +15,7 @@
  */
 package com.android.systemui.locationbutton.ui.viewmodel
 
+import androidx.compose.ui.unit.dp
 import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.locationbutton.domain.interactor.LocationButtonInteractor
 import com.android.systemui.locationbutton.shared.model.ButtonModel
@@ -38,12 +39,17 @@ constructor(
 
     private fun ButtonModel.toViewModel(): ButtonViewModel {
         return ButtonViewModel(
-            width = width,
-            height = height,
+            width = (width / density).dp,
+            height = (height / density).dp,
+            paddingLeft = (paddingLeft / density).dp,
+            paddingTop = (paddingTop / density).dp,
+            paddingRight = (paddingRight / density).dp,
+            paddingBottom = (paddingBottom / density).dp,
             backgroundColor = backgroundColor,
             strokeColor = strokeColor,
-            strokeWidth = strokeWidth,
-            cornerRadius = cornerRadius,
+            strokeWidth = (strokeWidth / density).dp,
+            cornerRadius = cornerRadius?.let { (it / density).dp },
+            pressedCornerRadius = pressedCornerRadius?.let { (it / density).dp },
             iconTint = iconTint,
             textResId = textResId,
             textColor = textColor,

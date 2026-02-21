@@ -30,7 +30,6 @@ import com.android.keyguard.KeyguardDisplayManager;
 import com.android.keyguard.KeyguardUpdateMonitor;
 import com.android.keyguard.KeyguardViewController;
 import com.android.keyguard.ViewMediatorCallback;
-import com.android.keyguard.dagger.KeyguardDisplayModule;
 import com.android.keyguard.dagger.KeyguardQsUserSwitchComponent;
 import com.android.keyguard.dagger.KeyguardStatusBarViewComponent;
 import com.android.keyguard.logging.KeyguardLoggerStartable;
@@ -63,6 +62,7 @@ import com.android.systemui.keyguard.WindowManagerOcclusionManager;
 import com.android.systemui.keyguard.data.quickaffordance.KeyguardDataQuickAffordanceModule;
 import com.android.systemui.keyguard.data.repository.DeviceEntryFaceAuthModule;
 import com.android.systemui.keyguard.data.repository.KeyguardRepositoryModule;
+import com.android.systemui.keyguard.domain.interactor.KeyguardEnabledInteractor;
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor;
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionBootInteractor;
 import com.android.systemui.keyguard.domain.interactor.StartKeyguardTransitionModule;
@@ -103,9 +103,9 @@ import dagger.Provides;
 import dagger.multibindings.ClassKey;
 import dagger.multibindings.IntoMap;
 
-import kotlinx.coroutines.CoroutineScope;
-
 import java.util.concurrent.Executor;
+
+import kotlinx.coroutines.CoroutineScope;
 
 /**
  * Dagger Module providing keyguard.
@@ -114,22 +114,24 @@ import java.util.concurrent.Executor;
         KeyguardQsUserSwitchComponent.class,
         KeyguardStatusBarViewComponent.class},
         includes = {
-            DeviceEntryIconTransitionModule.class,
-            FalsingModule.class,
-            GlanceableHubTransitionModule.class,
-            GlanceableHubTransitionImplModule.class,
-            PrimaryBouncerTransitionModule.class,
-            PrimaryBouncerTransitionImplModule.class,
-            KeyguardDataQuickAffordanceModule.class,
-            KeyguardQuickAffordancesCombinedViewModelModule.class,
-            KeyguardRepositoryModule.class,
-            DeviceEntryFaceAuthModule.class,
-            KeyguardDisplayModule.class,
-            StartKeyguardTransitionModule.class,
-            ResourceTrimmerModule.class,
+            // go/keep-sorted start
             BouncerLoggerModule.class,
             CameraSensorPrivacyModule.class,
+            DeviceEntryFaceAuthModule.class,
+            DeviceEntryIconTransitionModule.class,
+            FalsingModule.class,
+            GlanceableHubTransitionImplModule.class,
+            GlanceableHubTransitionModule.class,
             KeyguardConnectedDisplaysModule.class,
+            KeyguardDataQuickAffordanceModule.class,
+            KeyguardEnabledInteractor.Module.class,
+            KeyguardQuickAffordancesCombinedViewModelModule.class,
+            KeyguardRepositoryModule.class,
+            PrimaryBouncerTransitionImplModule.class,
+            PrimaryBouncerTransitionModule.class,
+            ResourceTrimmerModule.class,
+            StartKeyguardTransitionModule.class,
+            // go/keep-sorted end
         })
 public interface KeyguardModule {
     /**

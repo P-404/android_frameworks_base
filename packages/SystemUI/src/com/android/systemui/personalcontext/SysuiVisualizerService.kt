@@ -17,9 +17,10 @@
 package com.android.systemui.personalcontext
 
 import android.content.Context
+import android.service.personalcontext.RenderToken
 import android.service.personalcontext.embedded.InsightSurfaceClientInfo
 import android.service.personalcontext.embedded.InsightSurfaceVisualizerService
-import android.service.personalcontext.insight.ContextInsight
+import android.service.personalcontext.insight.PublishedContextInsight
 import android.util.Log
 import android.view.View
 import androidx.compose.runtime.CompositionLocalProvider
@@ -61,7 +62,8 @@ constructor(
 
     override fun onCreateEmbeddedView(
         context: Context,
-        insights: List<ContextInsight>,
+        publishedInsight: PublishedContextInsight,
+        renderToken: RenderToken?,
         info: InsightSurfaceClientInfo,
     ): View? {
         Log.d(TAG, "onCreateEmbeddedView: ${info.id}")
@@ -71,13 +73,14 @@ constructor(
             return null
         }
 
-        val template = templateFactory.createTemplate(insights, info) ?: return null
+        val insight = publishedInsight.insight
+        val template = templateFactory.createTemplate(insight, info) ?: return null
 
         return composeViewFactory.createComposeView(context).apply {
             viewsAwaitingClientConnection[info.id] = this
             setContent {
                 CompositionLocalProvider(LocalInsightSurfaceClientInfo provides info) {
-                    template.Content(insights)
+                    template.Content(insight)
                 }
             }
         }

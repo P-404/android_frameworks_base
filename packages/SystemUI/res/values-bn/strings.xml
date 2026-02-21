@@ -46,6 +46,7 @@
     <string name="usb_accessory_confirm_prompt" msgid="5728408382798643421">"<xliff:g id="USB_ACCESSORY">%2$s</xliff:g> ব্যবহার করার জন্য <xliff:g id="APPLICATION">%1$s</xliff:g> চালু করবেন?"</string>
     <string name="usb_accessory_uri_prompt" msgid="6756649383432542382">"ইনস্টল থাকা কোনো অ্যাপ্লিকেশান এই USB যন্ত্রাংশের সাথে কাজ করে না৷ <xliff:g id="URL">%1$s</xliff:g> এ এই যন্ত্রাংশের সম্পর্কে আরও জানুন৷"</string>
     <string name="title_usb_accessory" msgid="1236358027511638648">"USB যন্ত্রাংশ"</string>
+    <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"সবসময় অনুমতি দিন"</string>
     <string name="usb_device_dialog_allow_only_this_time_button" msgid="3653881633944232491">"শুধুমাত্র এখন"</string>
     <string name="usb_device_dialog_cancel_button" msgid="9050554648474787233">"বাতিল করুন"</string>
     <string name="label_view" msgid="6815442985276363364">"দেখুন"</string>
@@ -57,6 +58,24 @@
     <string name="usb_debugging_allow" msgid="1722643858015321328">"অনুমতি দিন"</string>
     <string name="usb_debugging_secondary_user_title" msgid="7843050591380107998">"USB ডিবাগিং অনুমোদিত নয়"</string>
     <string name="usb_debugging_secondary_user_message" msgid="1888835696965417845">"বর্তমানে এই ডিভাইসে সাইন-ইন করে থাকা ব্যবহারকারী \'USB ডিবাগিং\' চালু করতে পারবেন না। এই ফিচার ব্যবহার করতে, একজন অ্যাডমিন ব্যবহারকারী হিসেবে সাইন-ইন করুন।"</string>
+    <!-- no translation found for usb_authorization_title (3332796080113535331) -->
+    <skip />
+    <!-- no translation found for usb_authorization_title_multi (1966181648363433366) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message (1107567912094941105) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi (4867596373922923637) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_untrusted (4407977362840907960) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi_untrusted (85055448435495205) -->
+    <skip />
+    <!-- no translation found for usb_authorization_unknown_device (1107933381080189970) -->
+    <skip />
+    <!-- no translation found for usb_authorization_allow (5517449937301874244) -->
+    <skip />
+    <!-- no translation found for usb_authorization_deny (8156333001876101456) -->
+    <skip />
     <string name="hdmi_cec_set_menu_language_title" msgid="1259765420091503742">"আপনি কি সিস্টেমের ভাষা পরিবর্তন করে <xliff:g id="LANGUAGE">%1$s</xliff:g> করতে চান?"</string>
     <string name="hdmi_cec_set_menu_language_description" msgid="8176716678074126619">"অন্য ডিভাইসের দ্বারা সিস্টেমের ভাষা পরিবর্তনের অনুরোধ করা হয়েছে"</string>
     <string name="hdmi_cec_set_menu_language_accept" msgid="2513689457281009578">"ভাষা পরিবর্তন করুন"</string>
@@ -102,6 +121,10 @@
     <string name="screenshot_scroll_label" msgid="2930198809899329367">"আরও বেশি ক্যাপচার করুন"</string>
     <string name="screenshot_dismiss_description" msgid="4702341245899508786">"স্ক্রিনশট বাতিল করুন"</string>
     <string name="screenshot_dismiss_work_profile" msgid="3101530842987697045">"অফিস প্রোফাইল সংক্রান্ত মেসেজ বাতিল করুন"</string>
+    <!-- no translation found for screenshot_open_in_folder_label (7030308792263959983) -->
+    <skip />
+    <!-- no translation found for screenshot_open_in_folder_description (2181459418652236210) -->
+    <skip />
     <string name="screenshot_preview_description" msgid="7606510140714080474">"স্ক্রিনশটের প্রিভিউ"</string>
     <string name="screenshot_top_boundary_pct" msgid="2520148599096479332">"উপরের প্রান্ত থেকে <xliff:g id="PERCENT">%1$d</xliff:g> শতাংশ"</string>
     <string name="screenshot_bottom_boundary_pct" msgid="3880821519814946478">"নিচের প্রান্ত থেকে <xliff:g id="PERCENT">%1$d</xliff:g> শতাংশ"</string>
@@ -137,6 +160,8 @@
     <string name="screenrecord_ongoing_screen_and_audio" msgid="5351133763125180920">"স্ক্রিন এবং অডিও রেকর্ড করা হচ্ছে"</string>
     <string name="screenrecord_taps_label" msgid="1595690528298857649">"স্ক্রিনে টাচ লোকেশন দেখুন"</string>
     <string name="screenrecord_stop_label" msgid="72699670052087989">"বন্ধ করুন"</string>
+    <string name="screenrecord_stop_description" msgid="4656717003438764637">"রেকর্ড করা বন্ধ করুন"</string>
+    <string name="screenrecord_start_description" msgid="8173864933793754995">"রেকর্ডিং শুরু করুন"</string>
     <string name="screenrecord_share_label" msgid="5025590804030086930">"শেয়ার করুন"</string>
     <string name="screenrecord_save_title" msgid="1886652605520893850">"স্ক্রিন রেকর্ডিং সেভ করা হয়েছে"</string>
     <string name="screenrecord_save_text" msgid="3008973099800840163">"দেখতে ট্যাপ করুন"</string>
@@ -161,7 +186,7 @@
     <string name="screen_record_video_saved" msgid="1345283626390232282">"ভিডিও সেভ করা হয়েছে"</string>
     <string name="screen_record_video_deleted" msgid="30786214839944540">"ভিডিও মোছা হয়েছে"</string>
     <string name="screen_record_undo" msgid="7942716736019800870">"আগের অবস্থায় ফিরুন"</string>
-    <string name="screen_record_take_another" msgid="8071412867905614800">"আরেকবার রেকর্ড করুন"</string>
+    <string name="screen_record_take_another" msgid="5877933424208100617">"নতুন"</string>
     <string name="screen_record_edit" msgid="8733014191240769309">"এডিট করুন"</string>
     <string name="screen_record_delete" msgid="1023421937978254537">"মুছুন"</string>
     <string name="screen_record_delete_dialog_title" msgid="5868561491974057044">"এই রেকর্ডিং মুছে দেবেন?"</string>
@@ -178,19 +203,40 @@
     <string name="screen_capture_record_region_selection_button" msgid="3699353194755563053">"বেছে নেওয়া জায়গা রেকর্ড করুন"</string>
     <string name="screen_capture_toolbar_screenshot_button" msgid="5676585348709494125">"স্ক্রিনশট"</string>
     <string name="screen_capture_toolbar_record_button" msgid="7533814143351870339">"রেকর্ড করুন"</string>
+    <string name="screen_capture_region_box_top_left_handle_description" msgid="3619310281612042126">"উপরের বাঁদিকের হ্যান্ডেল - রিসাইজ করতে \'তীরচিহ্ন কী\' ব্যবহার করুন"</string>
+    <string name="screen_capture_region_box_top_right_handle_description" msgid="7732373569053287436">"উপরের-ডানদিকের হ্যান্ডেল - রিসাইজ করতে \'তীরচিহ্ন কী\' ব্যবহার করুন"</string>
+    <string name="screen_capture_region_box_bottom_right_handle_description" msgid="5444943380877006881">"নিচে ডানদিকের হ্যান্ডেল - রিসাইজ করতে \'তীরচিহ্ন কী\' ব্যবহার করুন"</string>
+    <string name="screen_capture_region_box_bottom_left_handle_description" msgid="6095764656409143184">"নিচে বাঁদিকের হ্যান্ডেল - রিসাইজ করতে \'তীরচিহ্ন কী\' ব্যবহার করুন"</string>
     <string name="screen_share_toolbar_share_button" msgid="9182050596136815833">"শেয়ার করুন"</string>
     <string name="screen_share_no_select_app_thumbnail" msgid="1630012401570567430">"শেয়ার করার জন্য একটি অ্যাপ বেছে নিন"</string>
     <string name="screen_share_audio_sharing_text" msgid="7829391478284315787">"অডিও শেয়ার করুন"</string>
     <string name="screen_share_app_window_sharing_title" msgid="2063554880747318383">"অ্যাপ উইন্ডো শেয়ার করুন"</string>
     <string name="screen_share_tab_sharing_title" msgid="1178046793832072728">"ট্যাব শেয়ার করুন"</string>
     <string name="screen_share_entire_screen_sharing_title" msgid="9093580141248337998">"সম্পূর্ণ স্ক্রিন শেয়ার করুন"</string>
-    <!-- no translation found for screen_share_disclaimer_app_sharing (1839029004749224549) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_tab_sharing (3811486274577713101) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_full_screen_sharing (5173795016606926338) -->
-    <skip />
+    <string name="screen_share_disclaimer_app_sharing" msgid="1839029004749224549">"কোনও অ্যাপ শেয়ার করার সময়, সেই অ্যাপে দেখা ও চালানো হয় এমন সব কিছু <xliff:g id="APP_NAME">%1$s</xliff:g> দেখতে পাবে। তাই সংবেদনশীল তথ্য সম্পর্কে সতর্ক থাকুন।"</string>
+    <string name="screen_share_disclaimer_tab_sharing" msgid="3811486274577713101">"আপনি কোনও ট্যাব শেয়ার করার সময়, ট্যাবে থাকা সব কিছু <xliff:g id="APP_NAME">%1$s</xliff:g> দেখতে পাবে। তাই সংবেদনশীল তথ্য সম্পর্কে সতর্ক থাকুন।"</string>
+    <string name="screen_share_disclaimer_full_screen_sharing" msgid="5173795016606926338">"আপনার সম্পূর্ণ স্ক্রিন শেয়ার করার সময়, স্ক্রিনে থাকা সব কিছু <xliff:g id="APP_NAME">%1$s</xliff:g> দেখতে পাবে। তাই সংবেদনশীল তথ্য সম্পর্কে সতর্ক থাকুন।"</string>
     <string name="screen_share_a11y_announcement" msgid="8938007210094494367">"কী শেয়ার করতে চান, তা বেছে নিন ট্যাব, অ্যাপ বা সম্পূর্ণ স্ক্রিন বেছে নিন। তারপর শেয়ার করার বোতামে প্রেস করুন।"</string>
+    <string name="screen_share_cancel_announcement" msgid="5940879227647436383">"স্ক্রিন শেয়ার করার ইনিশিয়েশন শেষ হয়েছে। কারও সাথে স্ক্রিন শেয়ার করা হয়নি।"</string>
+    <string name="screen_share_a11y_sharing_app" msgid="3445421300603336524">"এখন শেয়ার করা অ্যাপ: <xliff:g id="APP_NAME">%1$s</xliff:g>। শেয়ারিং বন্ধ করতে গোপনীয়তা নির্দেশক ব্যবহার করুন।"</string>
+    <string name="screen_share_a11y_sharing_tab" msgid="2963542572740628746">"এখন শেয়ার করা ট্যাব: <xliff:g id="TAB_TITLE">%1$s</xliff:g>। শেয়ারিং বন্ধ করতে গোপনীয়তা নির্দেশক ব্যবহার করুন।"</string>
+    <string name="screen_share_a11y_sharing_display" msgid="5919924998949424031">"এখন শেয়ার করা ডিসপ্লে: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>। শেয়ারিং বন্ধ করতে গোপনীয়তা নির্দেশক ব্যবহার করুন।"</string>
+    <string name="screen_share_a11y_stopped_sharing_app" msgid="6928492106881188404">"অ্যাপ শেয়ার করা বন্ধ করা হয়েছে: <xliff:g id="APP_NAME">%1$s</xliff:g>। কারও সাথে স্ক্রিন শেয়ার করা হয়নি।"</string>
+    <string name="screen_share_a11y_stopped_sharing_tab" msgid="5929089339684027985">"ট্যাব শেয়ারিং বন্ধ করা হয়েছে: <xliff:g id="TAB_TITLE">%1$s</xliff:g>। কারও সাথে স্ক্রিন শেয়ার করা হয়নি।"</string>
+    <string name="screen_share_a11y_stopped_sharing_display" msgid="121502117308433983">"ডিসপ্লে শেয়ারিং বন্ধ করা হয়েছে: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>। কারও সাথে স্ক্রিন শেয়ার করা হয়নি।"</string>
+    <string name="screen_share_a11y_close_button" msgid="8017115316741874857">"\'বন্ধ করুন\' বোতাম। প্রি-শেয়ার ডায়ালগ বন্ধ করতে Enter প্রেস করুন।"</string>
+    <string name="screen_share_a11y_tab_button_unselected" msgid="5363622532939787310">"ট্যাব শেয়ার করার বোতাম। বেছে নেওয়া হয়নি। ট্যাব শেয়ার করতে Enter প্রেস করুন।"</string>
+    <string name="screen_share_a11y_tab_button_selected" msgid="4304681826101817704">"ট্যাব শেয়ার করা হচ্ছে উপলভ্য ট্যাব দেখতে নেভিগেট করুন।"</string>
+    <string name="screen_share_a11y_app_button_unselected" msgid="4539549394242556282">"অ্যাপ শেয়ার করার বোতাম। বেছে নেওয়া হয়নি। অ্যাপ শেয়ার করতে Enter প্রেস করুন।"</string>
+    <string name="screen_share_a11y_app_button_selected" msgid="6049272377472922732">"অ্যাপ শেয়ার করা হচ্ছে। উপলভ্য অ্যাপ দেখতে নেভিগেট করুন।"</string>
+    <string name="screen_share_a11y_fullscreen_button_unselected" msgid="2492516552817892989">"ফুল-স্ক্রিন দেখার বোতাম বেছে নেওয়া হয়নি। ফুল-স্ক্রিন শেয়ার করতে Enter প্রেস করুন।"</string>
+    <string name="screen_share_a11y_fullscreen_button_selected" msgid="6706822615908429473">"ফুল-স্ক্রিন শেয়ার করা হচ্ছে। উপলভ্য ডিসপ্লে দেখতে নেভিগেট করুন।"</string>
+    <string name="screen_share_a11y_share_button_off" msgid="2004866083045967602">"\'শেয়ার করুন\' বোতাম বন্ধ আছে। শেয়ার করার জন্য অ্যাপ, ট্যাব বা ডিসপ্লে বেছে নিন।"</string>
+    <string name="screen_share_a11y_share_button_on" msgid="1311279200212158833">"শেয়ারিং করা চালু আছে <xliff:g id="ITEM">%1$s</xliff:g> বেছে নেওয়া হয়েছে। শেয়ার করা শুরু করতে Enter প্রেস করুন।"</string>
+    <string name="screen_share_a11y_item_unselected" msgid="7479321583507874795">"<xliff:g id="ITEM_NAME">%1$s</xliff:g>. বেছে নেওয়া হয়নি। বেছে নিতে Enter প্রেস করুন।"</string>
+    <string name="screen_share_a11y_item_selected" msgid="2538971376128528640">"<xliff:g id="ITEM_NAME">%1$s</xliff:g> বেছে নেওয়া হয়েছে। শেয়ার করা শুরু করতে \'শেয়ার করুন\' বোতামে নেভিগেট করুন।"</string>
+    <string name="screen_share_a11y_tab_audio_on" msgid="7240792268381508075">"ট্যাব অডিও চালু আছে"</string>
+    <string name="screen_share_a11y_tab_audio_off" msgid="8545238601433952854">"ট্যাব অডিও বন্ধ আছে"</string>
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y" msgid="1357560392667941303">"উইন্ডোর স্ক্রিনশট নিন"</string>
     <string name="screen_capture_toolbar_app_window_button_record_a11y" msgid="8984966592912823394">"উইন্ডো রেকর্ড করুন"</string>
     <string name="screen_capture_toolbar_region_button_screenshot_a11y" msgid="2102262602357521192">"বেছে নেওয়া অংশের স্ক্রিনশট নিন"</string>
@@ -201,13 +247,15 @@
     <string name="screen_capture_post_recording_shelf_share_button_a11y" msgid="2907313384921655711">"স্ক্রিন রেকর্ডিং শেয়ার করুন"</string>
     <string name="screen_capture_post_recording_shelf_folder_button_a11y" msgid="4217075254383938093">"ফাইল ম্যানেজারে স্ক্রিন রেকর্ডিং খুলুন"</string>
     <string name="screen_capture_post_recording_shelf_delete_button_a11y" msgid="8519897681775354217">"স্ক্রিন রেকর্ডিং মুছুন"</string>
-    <string name="screen_capture_post_recording_shelf_thumbnail_a11y" msgid="8342622016203434332">"ভিডিও ভিউয়ারে স্ক্রিন রেকর্ডিং খুলুন"</string>
+    <!-- no translation found for screen_capture_post_recording_shelf_thumbnail_a11y (4764732838982357845) -->
+    <skip />
     <string name="screen_capture_show_clicks_and_keys" msgid="2151690554364148717">"ক্লিক এবং \'কী\' দেখান"</string>
     <string name="screen_capture_device_audio" msgid="1537290197773737349">"ডিভাইস অডিও"</string>
     <string name="screen_capture_microphone_audio" msgid="1698835678818747741">"মাইক্রোফোন"</string>
     <string name="screen_capture_front_camera" msgid="1214647538302639358">"সামনের ক্যামেরা"</string>
     <string name="screen_capture_region_dimensions" msgid="2317064050253056256">"<xliff:g id="WIDTH">%1$d</xliff:g> x <xliff:g id="HEIGHT">%2$d</xliff:g>"</string>
     <string name="screen_share_privacy_indicator_stop_sharing" msgid="2297045039651417274">"শেয়ার করা বন্ধ করুন"</string>
+    <string name="share_screen_privacy_indicator_accessibility_label" msgid="8748931450480306816">"স্ক্রিন শেয়ার করা চালু আছে। শেয়ারিং বন্ধ করতে গোপনীয়তা নির্দেশক ব্যবহার করুন।"</string>
     <string name="share_to_app_chip_accessibility_label" msgid="4210256229976947065">"স্ক্রিন শেয়ার করা হচ্ছে"</string>
     <string name="share_to_app_chip_accessibility_label_generic" msgid="5517431657924536133">"কন্টেন্ট শেয়ার করা হচ্ছে"</string>
     <string name="share_to_app_stop_dialog_title" msgid="9212915050910250438">"স্ক্রিন শেয়ার করা বন্ধ করবেন?"</string>
@@ -393,6 +441,7 @@
     <string name="accessibility_notification_bell" msgid="7149451526721220526">"বিজ্ঞপ্তি"</string>
     <string name="accessibility_status_bar_assistant_icon" msgid="1174898709836451013">"অ্যাসিস্ট্যান্ট"</string>
     <string name="accessibility_status_bar_input_method_indicator" msgid="4911669064186093506">"কীবোর্ড"</string>
+    <string name="input_method_switcher_title_large_screen" msgid="8490419050265486980">"কীবোর্ড"</string>
     <string name="notification_group_overflow_indicator" msgid="7605120293801012648">"+ <xliff:g id="NUMBER">%s</xliff:g>টি"</string>
     <string name="notification_group_overflow_description" msgid="7176322877233433278">"{count,plural, =1{ভিতরে আরও #টি বিজ্ঞপ্তি আছে।}one{ভিতরে আরও #টি বিজ্ঞপ্তি আছে।}other{ভিতরে আরও #টি বিজ্ঞপ্তি আছে।}}"</string>
     <string name="accessibility_rotation_lock_on_landscape" msgid="936972553861524360">"ল্যান্ডস্কেপ সজ্জাতে স্ক্রিন লক করা আছে৷"</string>
@@ -1212,7 +1261,7 @@
     <string name="accessibility_key_gesture_select_to_speak_dialog_content" msgid="2241403419620826861">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"আইকন"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> হল <xliff:g id="ID_4">^4</xliff:g> ব্যবহার করার কীবোর্ড শর্টকাট। এর ফলে আপনি ফন্ট ও স্পেসিং কাস্টমাইজ করতে পারবেন এবং সরাসরি আপনার ডিভাইসে টেক্সট জোরে শুনতে পাবেন।"</string>
     <string name="accessibility_key_gesture_voice_access_dialog_content" msgid="8539054865187379687">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"আইকন"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> প্রেস করলে, অ্যাক্সেসিবিলিটি ফিচার <xliff:g id="ID_4">^4</xliff:g> চালু হয়ে যায়। এটি আপনাকে হ্যান্ডস-ফ্রি সুবিধা ব্যবহার করে ডিভাইস নিয়ন্ত্রণ করতে দেয়।"</string>
     <string name="accessibility_shortcutchooser_toprow_tutorial_dialog_title" msgid="4659318395231105188">"অ্যাক্সেসিবিলিটি কী"</string>
-    <string name="accessibility_shortcutchooser_toprow_tutorial_dialog_content" msgid="7058726404278534674">"অ্যাক্সেসিবিলিটি ফিচার ব্যবহার করা শুরু করতে, আপনি অ্যাক্সেসিবিলিটি কী প্রেস করতে পারবেন।"</string>
+    <string name="accessibility_shortcutchooser_toprow_tutorial_dialog_content" msgid="7058726404278534674">"আপনি অ্যাক্সেসিবিলিটি কী প্রেস করে অ্যাক্সেসিবিলিটি ফিচার ব্যবহার করা শুরু করতে পারবেন।"</string>
     <string name="accessibility_shortcutchooser_toprow_tutorial_dialog_positive_button_text" msgid="7095579813773247709">"ফিচার যোগ করুন"</string>
     <string name="accessibility_shortcutchooser_editor_dialog_title" msgid="7881631878787325869">"<xliff:g id="ID_1">%1$s</xliff:g> সেট-আপ করুন"</string>
     <string name="accessibility_shortcutchooser_done_button" msgid="5288975589451082156">"হয়ে গেছে"</string>
@@ -1792,10 +1841,11 @@
     <string name="accessibility_close_overlay_action" msgid="3581095146209387670">"ফিরে যান"</string>
     <string name="ambient_cue_autofill_action" msgid="9213025887835308128">"অটোফিল"</string>
     <string name="ambient_cue_expand_action" msgid="6803711089932959312">"বড় করুন"</string>
-    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"সুনির্দিষ্ট লোকেশন শেয়ার করুন"</string>
-    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"সুনির্দিষ্ট লোকেশন ব্যবহার করুন"</string>
-    <string name="location_button_text_near_precise_location" msgid="3607275724182981412">"সুনির্দিষ্ট লোকেশনের কাছাকাছি"</string>
     <string name="location_button_text_precise_location" msgid="4441259889842542799">"সুনির্দিষ্ট লোকেশন"</string>
+    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"সুনির্দিষ্ট লোকেশন ব্যবহার করুন"</string>
+    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"সুনির্দিষ্ট লোকেশন শেয়ার করুন"</string>
+    <string name="location_button_text_near_my_precise_location" msgid="7590342799002942963">"আমার সুনির্দিষ্ট লোকেশনের কাছাকাছি"</string>
+    <string name="location_button_text_near_your_precise_location" msgid="3792598666253599055">"আপনার সুনির্দিষ্ট লোকেশনের কাছাকাছি"</string>
     <string name="privacy_chip_use_string" msgid="979159484631969073">"<xliff:g id="SENSOR">%1$s</xliff:g> ব্যবহার হচ্ছে"</string>
     <string name="privacy_chip_use_string_with_app" msgid="6807216002072346877">"<xliff:g id="APP">%2$s</xliff:g>-এ <xliff:g id="SENSOR">%1$s</xliff:g> ব্যবহার করা হচ্ছে"</string>
     <string name="privacy_chip_camera_and_mic_text" msgid="6254449489859255607">"ক্যামেরা ও মাইক"</string>
@@ -1819,10 +1869,23 @@
     <string name="av_camera_blur_light" msgid="5666055368940059418">"হালকা"</string>
     <string name="av_camera_blur_full" msgid="3276351992811619332">"সম্পূর্ণ"</string>
     <string name="av_camera_improve_lighting" msgid="1540549414296669133">"লাইটিং উন্নত করুন"</string>
+    <string name="av_camera_face_retouch" msgid="45890971969486224">"পোর্ট্রেট টাচ-আপ"</string>
     <string name="av_camera_framing" msgid="5108462267843042492">"ক্যামেরা ফ্রেমিং"</string>
     <string name="av_studio_mic" msgid="2614843492629357766">"Studio মাইক"</string>
     <string name="av_studio_look" msgid="621893522645557619">"স্টুডিও লুক"</string>
     <string name="av_studio_look_effects" msgid="4105109585851068415">"%dটি এফেক্ট"</string>
     <string name="av_blur" msgid="405131343487260171">"ব্লার করুন"</string>
     <string name="av_live_captions" msgid="7819416886586903077">"লাইভ ক্যাপশন"</string>
+    <string name="accessibility_hearing_device_battery_level" msgid="1032601787487328432">"ব্যাটারি %s"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level" msgid="5327672450604052979">"বাঁদিকের ব্যাটারি %1$s    ডানদিকের ব্যাটারি %2$s"</string>
+    <string name="accessibility_hearing_device_left_battery_level" msgid="327961080394238636">"বাঁদিকের ব্যাটারি %1$s"</string>
+    <string name="accessibility_hearing_device_right_battery_level" msgid="7598843215226414563">"ডানদিকের ব্যাটারি %1$s"</string>
+    <string name="accessibility_hearing_device_notification_channel_name" msgid="7365020777623709400">"হিয়ারিং ডিভাইসের স্ট্যাটাস"</string>
+    <string name="more_options_edit" msgid="6337988646114341329">"এডিট করুন"</string>
+    <string name="more_options_move" msgid="2226159413422979066">"সরান"</string>
+    <string name="more_options_remove_all" msgid="194855000797536179">"সবকটি সরান"</string>
+    <string name="floating_menu_more_options_label" msgid="7859269790323628599">"আরও বিকল্প"</string>
+    <string name="dream_setup_title" msgid="7996530071414508238">"স্ক্রিন সেভার সেট-আপ করুন"</string>
+    <string name="dream_setup_button_not_now" msgid="8028385323668620805">"এখন নয়"</string>
+    <string name="dream_setup_button_setup" msgid="4755361016017554826">"সেট-আপ করুন"</string>
 </resources>

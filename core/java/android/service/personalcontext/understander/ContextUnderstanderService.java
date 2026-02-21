@@ -22,10 +22,10 @@ import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.app.Service;
 import android.content.Intent;
+import android.os.Bundle;
 import android.os.IBinder;
 import android.os.ParcelUuid;
 import android.os.RemoteException;
-import android.service.personalcontext.ComponentIdProvider;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.PersonalContextManager;
 import android.service.personalcontext.hint.ContextHint;
@@ -33,6 +33,8 @@ import android.service.personalcontext.hint.ContextHintWithSignature;
 import android.service.personalcontext.hint.ContextHintWithSignatureWrapper;
 import android.service.personalcontext.hint.HintFilter;
 import android.service.personalcontext.insight.ContextInsight;
+import android.service.personalcontext.insight.PublishedContextInsight;
+import android.service.personalcontext.insight.PublishedContextInsightWrapper;
 import android.service.personalcontext.insight.interaction.InsightEvent;
 import android.service.personalcontext.refiner.IGetFilterCallback;
 import android.service.personalcontext.refiner.IRefineCallback;
@@ -74,20 +76,11 @@ public abstract class ContextUnderstanderService extends Service {
     }
 
     @NonNull
-    public final UUID getComponentId() {
+    private UUID getComponentId() {
         if (mComponentId == null) {
             throw new IllegalStateException("Service has not been configured yet");
         }
         return mComponentId;
-    }
-
-    /** Returns a {@link ComponentIdProvider} for this component. */
-    @NonNull
-    public final ComponentIdProvider getComponentIdProvider() {
-        if (mComponentId == null) {
-            throw new IllegalStateException("Service has not been configured yet");
-        }
-        return () -> mComponentId;
     }
 
     @Override
@@ -126,20 +119,6 @@ public abstract class ContextUnderstanderService extends Service {
     public abstract void onUnderstand(@NonNull List<ContextHintWithSignature> hints);
 
     /**
-     * @deprecated use {@link #understood(ContextInsight)}
-     */
-    @Deprecated
-    public final void understood(@NonNull List<ContextInsight> insights) {
-        if (mPersonalContextManager == null) {
-            mPersonalContextManager = getSystemService(PersonalContextManager.class);
-        }
-        if (mPersonalContextManager == null) {
-            throw new IllegalStateException("Personal Context Manager service is not running");
-        }
-        mPersonalContextManager.publishInsight(insights);
-    }
-
-    /**
      * Feeds a {@link ContextInsight} into the Personal Context system.
      *
      * <p>Most understanders will want to respond to calls to {@link #onUnderstand} inline when all
@@ -154,11 +133,38 @@ public abstract class ContextUnderstanderService extends Service {
      * can be re-attempted in a few seconds, once system services have started.
      */
     public final void understood(@NonNull ContextInsight insight) {
-        understood(List.of(insight));
+        if (mPersonalContextManager == null) {
+            mPersonalContextManager = getSystemService(PersonalContextManager.class);
+        }
+        if (mPersonalContextManager == null) {
+            throw new IllegalStateException("Personal Context Manager service is not running");
+        }
+        mPersonalContextManager.publishInsight(List.of(insight), getComponentId());
     }
 
-    /** Override this method to receive logging events for actions taken on the insight. */
+    /**
+     * Override this method to receive logging events for actions taken on the insight.
+     *
+     * <p>Invoked when an event has been reported on a {@link ContextInsight} originally
+     * published by this {@link ContextUnderstanderService}.
+     *
+     * @param packageName the package of the application reporting the event.
+     * @param event The reported {@link InsightEvent}.
+     */
     public void onHandleEvent(@NonNull String packageName, @NonNull InsightEvent event) {
+        // Do nothing by default.
+    }
+
+    /**
+     * Override this method to revieve user feedback on an insight.
+     *
+     * @see android.service.personalcontext.insight.interaction.FeedbackRequest
+     *
+     * @param insight {@link ContextInsight} that the user feedback is related to
+     * @param feedback information about the requested feedback and user responses
+     */
+    public void onHandleUserFeedback(@NonNull PublishedContextInsight insight,
+            @NonNull Bundle feedback) {
         // Do nothing by default.
     }
 
@@ -203,6 +209,14 @@ public abstract class ContextUnderstanderService extends Service {
         @Override
         public void handleEvent(String packageName, InsightEvent event) throws RemoteException {
             getServiceOrThrow().onHandleEvent(packageName, event);
+        }
+
+        @Override
+        public void handleFeedback(PublishedContextInsightWrapper insight, Bundle feedback)
+                throws RemoteException {
+            getServiceOrThrow().onHandleUserFeedback(
+                    insight.getPublishedContextInsight(),
+                    feedback);
         }
     }
 }

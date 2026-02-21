@@ -24,7 +24,6 @@ import android.util.Log
 import android.view.Display.INVALID_DISPLAY
 import android.view.accessibility.Flags as AccessibilityFlags
 import androidx.annotation.VisibleForTesting
-import com.android.internal.accessibility.AccessibilityShortcutController.ACCESSIBILITY_HEARING_AIDS_COMPONENT_NAME
 import com.android.internal.accessibility.common.ShortcutChooserDialogConstants
 import com.android.internal.accessibility.common.ShortcutConstants.UserShortcutType
 import com.android.internal.accessibility.util.AccessibilityUtils
@@ -37,6 +36,7 @@ import com.android.systemui.broadcast.BroadcastSender
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.display.data.repository.DisplayRepository
+import com.android.systemui.shared.system.QuickStepContract
 import com.android.systemui.user.data.repository.UserRepository
 import com.android.systemui.user.domain.interactor.HeadlessSystemUserMode
 import javax.inject.Inject
@@ -61,8 +61,9 @@ constructor(
         merge(
                 broadcastDispatcher.broadcastFlow(
                     filter = IntentFilter().apply { addAction(SHORTCUT_CHOOSER_ACTION) },
-                    user = UserHandle.SYSTEM,
-                    flags = Context.RECEIVER_NOT_EXPORTED,
+                    user = UserHandle.ALL,
+                    flags = Context.RECEIVER_EXPORTED,
+                    permission = SHORTCUT_CHOOSER_PERMISSION,
                 ) { intent, _ ->
                     processShortcutChooserIntent(intent)
                 },
@@ -154,7 +155,7 @@ constructor(
             Intent().apply {
                 setPackage(SYSTEMUI_PACKAGE)
                 setAction(QUICK_ACCESS_ACTION)
-                putExtra(ShortcutChooserDialogConstants.DISPLAY_ID, displayId)
+                putExtra(QuickStepContract.EXTRA_ACCESSIBILITY_DISPLAY_ID, displayId)
             },
             UserHandle.SYSTEM,
         )
@@ -175,13 +176,18 @@ constructor(
     fun getAccessibilityServiceInfo(target: AccessibilityTargetModel) =
         repository.getAccessibilityServiceInfo(target)
 
+    val accessibilityButtonTargetComponent = repository.accessibilityButtonTargetComponent
+
+    suspend fun setAccessibilityButtonTargetComponent(target: String) =
+        repository.setAccessibilityButtonTargetComponent(target)
+
     private fun processShortcutChooserIntent(intent: Intent): DialogRequestModel? {
         if (!AccessibilityFlags.enableA11yTopRowShortcut()) {
             return null
         }
         val shortcutType =
             intent.getIntExtra(
-                ShortcutChooserDialogConstants.SHORTCUT_TYPE,
+                QuickStepContract.EXTRA_ACCESSIBILITY_SHORTCUT_TYPE,
                 UserShortcutType.DEFAULT,
             )
         val displayId =
@@ -212,7 +218,7 @@ constructor(
      */
     private suspend fun List<AccessibilityTargetModel>.filterExcludedTargets() =
         if (!isCompletedFullUser()) {
-            filterNot { it.targetName in HSUM_EXCLUDED_TARGETS }
+            filterNot { it.targetName in repository.hsuExcludedTargets }
         } else {
             this
         }
@@ -222,18 +228,16 @@ constructor(
 
         @VisibleForTesting
         const val SHORTCUT_CHOOSER_ACTION =
-            "com.android.systemui.action.LAUNCH_ACCESSIBILITY_SHORTCUT_CHOOSER_DIALOG"
+            QuickStepContract.ACTION_LAUNCH_ACCESSIBILITY_SHORTCUT_CHOOSER_DIALOG
+
+        const val SHORTCUT_CHOOSER_PERMISSION =
+            QuickStepContract.PERMISSION_LAUNCH_ACCESSIBILITY_SHORTCUT_CHOOSER_DIALOG
 
         @VisibleForTesting
         const val QUICK_ACCESS_ACTION =
-            "com.android.systemui.action.LAUNCH_ACCESSIBILITY_QUICK_ACCESS_DIALOG"
+            QuickStepContract.ACTION_LAUNCH_ACCESSIBILITY_QUICK_ACCESS_DIALOG
         const val QUICK_ACCESS_PERMISSION =
-            "com.android.systemui.permission.LAUNCH_ACCESSIBILITY_QUICK_ACCESS_DIALOG"
-        @VisibleForTesting const val SYSTEMUI_PACKAGE = "com.android.systemui"
-
-        /** Targets that we don't want to show for the System user in HSUM or OOBE. */
-        @VisibleForTesting
-        val HSUM_EXCLUDED_TARGETS =
-            setOf(ACCESSIBILITY_HEARING_AIDS_COMPONENT_NAME.flattenToString())
+            QuickStepContract.PERMISSION_LAUNCH_ACCESSIBILITY_QUICK_ACCESS_DIALOG
+        @VisibleForTesting val SYSTEMUI_PACKAGE = QuickStepContract.SYSUI_PACKAGE
     }
 }

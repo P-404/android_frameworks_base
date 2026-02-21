@@ -46,6 +46,7 @@
     <string name="usb_accessory_confirm_prompt" msgid="5728408382798643421">"Buka <xliff:g id="APPLICATION">%1$s</xliff:g> untuk menangani <xliff:g id="USB_ACCESSORY">%2$s</xliff:g>?"</string>
     <string name="usb_accessory_uri_prompt" msgid="6756649383432542382">"Tidak ada apl terpasang yang bekerja dengan aksesori USB ini. Pelajari lebih lanjut tentang aksesori ini di <xliff:g id="URL">%1$s</xliff:g>"</string>
     <string name="title_usb_accessory" msgid="1236358027511638648">"Aksesori USB"</string>
+    <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"Selalu izinkan"</string>
     <string name="usb_device_dialog_allow_only_this_time_button" msgid="3653881633944232491">"Hanya kali ini"</string>
     <string name="usb_device_dialog_cancel_button" msgid="9050554648474787233">"Batal"</string>
     <string name="label_view" msgid="6815442985276363364">"Lihat"</string>
@@ -57,6 +58,24 @@
     <string name="usb_debugging_allow" msgid="1722643858015321328">"Izinkan"</string>
     <string name="usb_debugging_secondary_user_title" msgid="7843050591380107998">"Debug USB tidak diizinkan"</string>
     <string name="usb_debugging_secondary_user_message" msgid="1888835696965417845">"Pengguna yang sedang login ke perangkat ini tidak dapat mengaktifkan proses debug USB. Beralihlah ke pengguna admin untuk menggunakan fitur ini."</string>
+    <!-- no translation found for usb_authorization_title (3332796080113535331) -->
+    <skip />
+    <!-- no translation found for usb_authorization_title_multi (1966181648363433366) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message (1107567912094941105) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi (4867596373922923637) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_untrusted (4407977362840907960) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi_untrusted (85055448435495205) -->
+    <skip />
+    <!-- no translation found for usb_authorization_unknown_device (1107933381080189970) -->
+    <skip />
+    <!-- no translation found for usb_authorization_allow (5517449937301874244) -->
+    <skip />
+    <!-- no translation found for usb_authorization_deny (8156333001876101456) -->
+    <skip />
     <string name="hdmi_cec_set_menu_language_title" msgid="1259765420091503742">"Ingin mengubah bahasa sistem menjadi <xliff:g id="LANGUAGE">%1$s</xliff:g>?"</string>
     <string name="hdmi_cec_set_menu_language_description" msgid="8176716678074126619">"Perubahan bahasa sistem diminta oleh perangkat lain"</string>
     <string name="hdmi_cec_set_menu_language_accept" msgid="2513689457281009578">"Ubah bahasa"</string>
@@ -102,6 +121,10 @@
     <string name="screenshot_scroll_label" msgid="2930198809899329367">"Ambil screenshot lagi"</string>
     <string name="screenshot_dismiss_description" msgid="4702341245899508786">"Menutup screenshot"</string>
     <string name="screenshot_dismiss_work_profile" msgid="3101530842987697045">"Tutup pesan profil kerja"</string>
+    <!-- no translation found for screenshot_open_in_folder_label (7030308792263959983) -->
+    <skip />
+    <!-- no translation found for screenshot_open_in_folder_description (2181459418652236210) -->
+    <skip />
     <string name="screenshot_preview_description" msgid="7606510140714080474">"Pratinjau screenshot"</string>
     <string name="screenshot_top_boundary_pct" msgid="2520148599096479332">"Batas atas <xliff:g id="PERCENT">%1$d</xliff:g>%%"</string>
     <string name="screenshot_bottom_boundary_pct" msgid="3880821519814946478">"Batas bawah <xliff:g id="PERCENT">%1$d</xliff:g>%%"</string>
@@ -119,7 +142,7 @@
     <string name="screenrecord_title" msgid="4257171601439507792">"Perekam Layar"</string>
     <string name="screenrecord_background_processing_label" msgid="7244617554884238898">"Memproses perekaman layar"</string>
     <string name="screenrecord_channel_description" msgid="4147077128486138351">"Notifikasi yang sedang berjalan untuk sesi rekaman layar"</string>
-    <string name="screenrecord_permission_dialog_title" msgid="7415261783188749730">"Rekam layar Anda?"</string>
+    <string name="screenrecord_permission_dialog_title" msgid="7415261783188749730">"Rekam layar?"</string>
     <string name="screenrecord_permission_dialog_option_text_single_app" msgid="1996450687814647583">"Rekam satu aplikasi"</string>
     <string name="screenrecord_permission_dialog_option_text_entire_screen" msgid="4882406311415082016">"Rekam layar ini"</string>
     <string name="screenrecord_permission_dialog_option_text_entire_screen_for_display" msgid="4169494703993148253">"Rekam %s"</string>
@@ -137,6 +160,8 @@
     <string name="screenrecord_ongoing_screen_and_audio" msgid="5351133763125180920">"Merekam layar dan audio"</string>
     <string name="screenrecord_taps_label" msgid="1595690528298857649">"Tampilkan lokasi sentuhan pada layar"</string>
     <string name="screenrecord_stop_label" msgid="72699670052087989">"Berhenti"</string>
+    <string name="screenrecord_stop_description" msgid="4656717003438764637">"Berhenti merekam"</string>
+    <string name="screenrecord_start_description" msgid="8173864933793754995">"Mulai merekam"</string>
     <string name="screenrecord_share_label" msgid="5025590804030086930">"Bagikan"</string>
     <string name="screenrecord_save_title" msgid="1886652605520893850">"Rekaman layar disimpan"</string>
     <string name="screenrecord_save_text" msgid="3008973099800840163">"Ketuk untuk melihat"</string>
@@ -161,7 +186,7 @@
     <string name="screen_record_video_saved" msgid="1345283626390232282">"Video disimpan"</string>
     <string name="screen_record_video_deleted" msgid="30786214839944540">"Video dihapus"</string>
     <string name="screen_record_undo" msgid="7942716736019800870">"Urungkan"</string>
-    <string name="screen_record_take_another" msgid="8071412867905614800">"Rekan lagi"</string>
+    <string name="screen_record_take_another" msgid="5877933424208100617">"Baru"</string>
     <string name="screen_record_edit" msgid="8733014191240769309">"Edit"</string>
     <string name="screen_record_delete" msgid="1023421937978254537">"Hapus"</string>
     <string name="screen_record_delete_dialog_title" msgid="5868561491974057044">"Hapus rekaman ini?"</string>
@@ -178,19 +203,40 @@
     <string name="screen_capture_record_region_selection_button" msgid="3699353194755563053">"Rekam area yang dipilih"</string>
     <string name="screen_capture_toolbar_screenshot_button" msgid="5676585348709494125">"Screenshot"</string>
     <string name="screen_capture_toolbar_record_button" msgid="7533814143351870339">"Rekam"</string>
+    <string name="screen_capture_region_box_top_left_handle_description" msgid="3619310281612042126">"Tuas kiri atas - Gunakan tombol panah untuk mengubah ukuran"</string>
+    <string name="screen_capture_region_box_top_right_handle_description" msgid="7732373569053287436">"Tuas kanan atas - Gunakan tombol panah untuk mengubah ukuran"</string>
+    <string name="screen_capture_region_box_bottom_right_handle_description" msgid="5444943380877006881">"Tuas kanan bawah - Gunakan tombol panah untuk mengubah ukuran"</string>
+    <string name="screen_capture_region_box_bottom_left_handle_description" msgid="6095764656409143184">"Tuas kiri bawah - Gunakan tombol panah untuk mengubah ukuran"</string>
     <string name="screen_share_toolbar_share_button" msgid="9182050596136815833">"Bagikan"</string>
     <string name="screen_share_no_select_app_thumbnail" msgid="1630012401570567430">"Pilih aplikasi yang ingin dibagikan"</string>
     <string name="screen_share_audio_sharing_text" msgid="7829391478284315787">"Bagikan audio"</string>
     <string name="screen_share_app_window_sharing_title" msgid="2063554880747318383">"Bagikan jendela aplikasi"</string>
     <string name="screen_share_tab_sharing_title" msgid="1178046793832072728">"Bagikan tab"</string>
     <string name="screen_share_entire_screen_sharing_title" msgid="9093580141248337998">"Bagikan seluruh layar"</string>
-    <!-- no translation found for screen_share_disclaimer_app_sharing (1839029004749224549) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_tab_sharing (3811486274577713101) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_full_screen_sharing (5173795016606926338) -->
-    <skip />
+    <string name="screen_share_disclaimer_app_sharing" msgid="1839029004749224549">"Jika Anda membagikan aplikasi, apa pun yang ditampilkan atau diputar di aplikasi tersebut akan terlihat oleh <xliff:g id="APP_NAME">%1$s</xliff:g>. Berhati-hatilah dengan informasi sensitif."</string>
+    <string name="screen_share_disclaimer_tab_sharing" msgid="3811486274577713101">"Jika Anda membagikan tab, apa pun yang ada di dalam tab tersebut akan terlihat oleh <xliff:g id="APP_NAME">%1$s</xliff:g>. Berhati-hatilah dengan informasi sensitif."</string>
+    <string name="screen_share_disclaimer_full_screen_sharing" msgid="5173795016606926338">"JIka Anda membagikan seluruh layar, apa pun yang ada di layar Anda akan terlihat oleh <xliff:g id="APP_NAME">%1$s</xliff:g>. Berhati-hatilah dengan informasi sensitif."</string>
     <string name="screen_share_a11y_announcement" msgid="8938007210094494367">"Tentukan hal yang dibagikan. Pilih tab, aplikasi, atau seluruh layar. Lalu tekan bagikan."</string>
+    <string name="screen_share_cancel_announcement" msgid="5940879227647436383">"Inisiasi berbagi layar berakhir. Layar tidak dibagikan kepada siapa pun."</string>
+    <string name="screen_share_a11y_sharing_app" msgid="3445421300603336524">"Berbagi aplikasi sekarang: <xliff:g id="APP_NAME">%1$s</xliff:g>. Gunakan indikator privasi untuk mengakhiri berbagi."</string>
+    <string name="screen_share_a11y_sharing_tab" msgid="2963542572740628746">"Berbagi tab sekarang: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. Gunakan indikator privasi untuk mengakhiri berbagi."</string>
+    <string name="screen_share_a11y_sharing_display" msgid="5919924998949424031">"Berbagi layar sekarang: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. Gunakan indikator privasi untuk mengakhiri berbagi."</string>
+    <string name="screen_share_a11y_stopped_sharing_app" msgid="6928492106881188404">"Berhenti berbagi aplikasi: <xliff:g id="APP_NAME">%1$s</xliff:g>. Layar tidak dibagikan kepada siapa pun."</string>
+    <string name="screen_share_a11y_stopped_sharing_tab" msgid="5929089339684027985">"Berhenti berbagi tab: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. Layar tidak dibagikan kepada siapa pun."</string>
+    <string name="screen_share_a11y_stopped_sharing_display" msgid="121502117308433983">"Berhenti berbagi layar: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. Layar tidak dibagikan kepada siapa pun."</string>
+    <string name="screen_share_a11y_close_button" msgid="8017115316741874857">"Tombol tutup. Tekan Enter untuk menutup dialog pra-berbagi."</string>
+    <string name="screen_share_a11y_tab_button_unselected" msgid="5363622532939787310">"Tombol berbagi tab. Tidak dipilih. Tekan Enter untuk membagikan tab."</string>
+    <string name="screen_share_a11y_tab_button_selected" msgid="4304681826101817704">"Berbagi tab. Buka untuk melihat tab yang tersedia."</string>
+    <string name="screen_share_a11y_app_button_unselected" msgid="4539549394242556282">"Tombol berbagi aplikasi. Tidak dipilih. Tekan Enter untuk membagikan aplikasi."</string>
+    <string name="screen_share_a11y_app_button_selected" msgid="6049272377472922732">"Membagikan aplikasi. Buka untuk melihat aplikasi yang tersedia."</string>
+    <string name="screen_share_a11y_fullscreen_button_unselected" msgid="2492516552817892989">"Tombol layar penuh Tidak dipilih. Tekan Enter untuk membagikan layar penuh."</string>
+    <string name="screen_share_a11y_fullscreen_button_selected" msgid="6706822615908429473">"Berbagi layar penuh. Buka untuk melihat layar yang tersedia."</string>
+    <string name="screen_share_a11y_share_button_off" msgid="2004866083045967602">"Tombol Bagikan Nonaktif. Pilih aplikasi, tab, atau layar untuk dibagikan."</string>
+    <string name="screen_share_a11y_share_button_on" msgid="1311279200212158833">"Berbagi aktif. <xliff:g id="ITEM">%1$s</xliff:g> dipilih. Tekan Enter untuk mulai berbagi."</string>
+    <string name="screen_share_a11y_item_unselected" msgid="7479321583507874795">"<xliff:g id="ITEM_NAME">%1$s</xliff:g>. Tidak dipilih Tekan Enter untuk memilih."</string>
+    <string name="screen_share_a11y_item_selected" msgid="2538971376128528640">"<xliff:g id="ITEM_NAME">%1$s</xliff:g> dipilih. Buka tombol bagikan untuk mulai berbagi."</string>
+    <string name="screen_share_a11y_tab_audio_on" msgid="7240792268381508075">"Audio tab aktif"</string>
+    <string name="screen_share_a11y_tab_audio_off" msgid="8545238601433952854">"Audio tab nonaktif"</string>
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y" msgid="1357560392667941303">"Ambil screenshot jendela"</string>
     <string name="screen_capture_toolbar_app_window_button_record_a11y" msgid="8984966592912823394">"Rekam jendela"</string>
     <string name="screen_capture_toolbar_region_button_screenshot_a11y" msgid="2102262602357521192">"Ambil screenshot area yang dipilih"</string>
@@ -201,13 +247,15 @@
     <string name="screen_capture_post_recording_shelf_share_button_a11y" msgid="2907313384921655711">"Bagikan rekaman layar"</string>
     <string name="screen_capture_post_recording_shelf_folder_button_a11y" msgid="4217075254383938093">"Buka rekaman layar di pengelola file"</string>
     <string name="screen_capture_post_recording_shelf_delete_button_a11y" msgid="8519897681775354217">"Hapus rekaman layar"</string>
-    <string name="screen_capture_post_recording_shelf_thumbnail_a11y" msgid="8342622016203434332">"Buka rekaman layar di penampil video"</string>
+    <!-- no translation found for screen_capture_post_recording_shelf_thumbnail_a11y (4764732838982357845) -->
+    <skip />
     <string name="screen_capture_show_clicks_and_keys" msgid="2151690554364148717">"Tampilkan klik dan tombol"</string>
     <string name="screen_capture_device_audio" msgid="1537290197773737349">"Audio perangkat"</string>
     <string name="screen_capture_microphone_audio" msgid="1698835678818747741">"Mikrofon"</string>
     <string name="screen_capture_front_camera" msgid="1214647538302639358">"Kamera depan"</string>
     <string name="screen_capture_region_dimensions" msgid="2317064050253056256">"<xliff:g id="WIDTH">%1$d</xliff:g> x <xliff:g id="HEIGHT">%2$d</xliff:g>"</string>
     <string name="screen_share_privacy_indicator_stop_sharing" msgid="2297045039651417274">"Berhenti berbagi"</string>
+    <string name="share_screen_privacy_indicator_accessibility_label" msgid="8748931450480306816">"Berbagi layar aktif. Gunakan indikator privasi untuk mengakhiri berbagi."</string>
     <string name="share_to_app_chip_accessibility_label" msgid="4210256229976947065">"Membagikan layar"</string>
     <string name="share_to_app_chip_accessibility_label_generic" msgid="5517431657924536133">"Membagikan konten"</string>
     <string name="share_to_app_stop_dialog_title" msgid="9212915050910250438">"Hentikan berbagi layar?"</string>
@@ -393,6 +441,7 @@
     <string name="accessibility_notification_bell" msgid="7149451526721220526">"Notifikasi"</string>
     <string name="accessibility_status_bar_assistant_icon" msgid="1174898709836451013">"Asisten"</string>
     <string name="accessibility_status_bar_input_method_indicator" msgid="4911669064186093506">"Keyboard"</string>
+    <string name="input_method_switcher_title_large_screen" msgid="8490419050265486980">"Keyboard"</string>
     <string name="notification_group_overflow_indicator" msgid="7605120293801012648">"+ <xliff:g id="NUMBER">%s</xliff:g>"</string>
     <string name="notification_group_overflow_description" msgid="7176322877233433278">"{count,plural, =1{# notifikasi lainnya di dalam.}other{# notifikasi lainnya di dalam.}}"</string>
     <string name="accessibility_rotation_lock_on_landscape" msgid="936972553861524360">"Layar dikunci dalam orientasi lanskap."</string>
@@ -450,7 +499,7 @@
     <string name="quick_settings_casting" msgid="1435880708719268055">"Melakukan transmisi"</string>
     <string name="quick_settings_cast_device_default_name" msgid="6988469571141331700">"Perangkat tanpa nama"</string>
     <string name="quick_settings_cast_detail_empty_text" msgid="2846282280014617785">"Perangkat tak tersedia"</string>
-    <string name="quick_settings_cast_detail_title" msgid="8212426967651562547">"Transmisi layar ke perangkat"</string>
+    <string name="quick_settings_cast_detail_title" msgid="8212426967651562547">"Transmisikan layar ke perangkat"</string>
     <string name="quick_settings_cast_detail_subtitle" msgid="6406833630052788623">"Mencari perangkat..."</string>
     <string name="quick_settings_cast_no_network" msgid="3863016850468559522">"Tidak ada koneksi Ethernet atau Wi-Fi"</string>
     <string name="quick_settings_cast_disconnect" msgid="4836025217838730930">"Berhenti hubungkan"</string>
@@ -473,7 +522,7 @@
     <string name="quick_settings_hotspot_secondary_label_transient" msgid="7585604088079160564">"Mengaktifkan…"</string>
     <string name="quick_settings_hotspot_secondary_label_data_saver_enabled" msgid="1280433136266439372">"Penghemat Data aktif"</string>
     <string name="quick_settings_hotspot_secondary_label_num_devices" msgid="7536823087501239457">"{count,plural, =1{# perangkat}other{# perangkat}}"</string>
-    <string name="quick_settings_flashlight_label" msgid="4904634272006284185">"Lampu Senter"</string>
+    <string name="quick_settings_flashlight_label" msgid="4904634272006284185">"Senter"</string>
     <string name="quick_settings_flashlight_camera_in_use" msgid="4820591564526512571">"Kamera sedang digunakan"</string>
     <string name="flashlight_dialog_title" msgid="4232742718579701241">"Intensitas Cahaya Senter"</string>
     <string name="quick_settings_flashlight_tile_level_percentage" msgid="2071942013174794819">"<xliff:g id="PERCENTAGE">%1$d</xliff:g>%%"</string>
@@ -515,7 +564,7 @@
     <string name="qs_record_issue_dropdown_screenrecord" msgid="6396141928484257626">"Perekaman layar"</string>
     <string name="performance" msgid="6552785217174378320">"Performa"</string>
     <string name="user_interface" msgid="3712869377953950887">"Antarmuka Pengguna"</string>
-    <string name="thermal" msgid="6758074791325414831">"Panas"</string>
+    <string name="thermal" msgid="6758074791325414831">"Suhu"</string>
     <string name="custom" msgid="3337456985275158299">"Kustom"</string>
     <string name="custom_trace_settings_dialog_title" msgid="2608570500144830554">"Setelan Rekaman Aktivitas Kustom"</string>
     <string name="restore_default" msgid="5259420807486239755">"Pulihkan Default"</string>
@@ -1197,7 +1246,7 @@
     <string name="accessibility_key_gesture_shortcut_not_yet_enabled_dialog_title" msgid="5331043821287212071">"Aktifkan pintasan keyboard <xliff:g id="ID_1">%1$s</xliff:g>?"</string>
     <string name="accessibility_key_gesture_shortcut_not_yet_enabled_negative_button_text" msgid="6711239406914231612">"Jangan aktifkan"</string>
     <string name="accessibility_key_gesture_shortcut_not_yet_enabled_positive_button_text" msgid="7748487028569821131">"Aktifkan pintasan"</string>
-    <string name="accessibility_key_gesture_color_inversion_dialog_content" msgid="8831745570619953566"><annotation id="action_key_icon">"Ikon"</annotation>" <xliff:g id="ID_1">^1</xliff:g> + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> adalah pintasan keyboard untuk menggunakan inversi warna. Inversi warna mengubah layar terang menjadi gelap. Fitur ini juga mengubah layar gelap menjadi terang."</string>
+    <string name="accessibility_key_gesture_color_inversion_dialog_content" msgid="8831745570619953566">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"Ikon"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> adalah pintasan keyboard untuk menggunakan inversi warna. Inversi warna mengubah layar terang menjadi gelap. Fitur ini juga mengubah layar gelap menjadi terang."</string>
     <string name="accessibility_key_gesture_magnification_dialog_title" msgid="5770691510738701250">"Pintasan keyboard <xliff:g id="ID_1">%1$s</xliff:g> diaktifkan"</string>
     <string name="accessibility_key_gesture_magnification_dialog_content" msgid="1647246652170256645"><annotation id="action_key_icon">"Ikon"</annotation>" <xliff:g id="ID_1">^1</xliff:g> + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> adalah pintasan keyboard untuk menggunakan fitur aksesibilitas <xliff:g id="ID_4">^4</xliff:g>. Tindakan ini memungkinkan Anda memperbesar layar dengan cepat untuk membuat konten terlihat lebih besar. Setelah pembesaran aktif, tekan "<annotation id="action_key_icon">"ikon"</annotation>" <xliff:g id="ID_5">^1</xliff:g> + <xliff:g id="ID_6">^2</xliff:g> dan \"+\" atau \"-\" untuk menyesuaikan zoom."</string>
     <string name="accessibility_key_gesture_magnification_dialog_negative_button_text" msgid="8393469413785600834">"Nonaktifkan pintasan"</string>
@@ -1213,7 +1262,7 @@
     <string name="accessibility_key_gesture_voice_access_dialog_content" msgid="8539054865187379687">"Menekan "<annotation id="action_key_icon">"ikon"</annotation>" <xliff:g id="ID_1">^1</xliff:g> + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> akan mengaktifkan fitur aksesibilitas <xliff:g id="ID_4">^4</xliff:g>. Tindakan ini memungkinkan Anda mengontrol perangkat secara handsfree."</string>
     <string name="accessibility_shortcutchooser_toprow_tutorial_dialog_title" msgid="4659318395231105188">"Tombol aksesibilitas"</string>
     <string name="accessibility_shortcutchooser_toprow_tutorial_dialog_content" msgid="7058726404278534674">"Anda dapat menekan tombol aksesibilitas untuk mulai menggunakan fitur aksesibilitas."</string>
-    <string name="accessibility_shortcutchooser_toprow_tutorial_dialog_positive_button_text" msgid="7095579813773247709">"Menambahkan fitur"</string>
+    <string name="accessibility_shortcutchooser_toprow_tutorial_dialog_positive_button_text" msgid="7095579813773247709">"Tambahkan fitur"</string>
     <string name="accessibility_shortcutchooser_editor_dialog_title" msgid="7881631878787325869">"Siapkan <xliff:g id="ID_1">%1$s</xliff:g>"</string>
     <string name="accessibility_shortcutchooser_done_button" msgid="5288975589451082156">"Selesai"</string>
     <string name="accessibility_shortcutchooser_picker_dialog_title" msgid="6067291073174568750">"Pilih fitur"</string>
@@ -1792,10 +1841,11 @@
     <string name="accessibility_close_overlay_action" msgid="3581095146209387670">"kembali"</string>
     <string name="ambient_cue_autofill_action" msgid="9213025887835308128">"isi otomatis"</string>
     <string name="ambient_cue_expand_action" msgid="6803711089932959312">"luaskan"</string>
-    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"Bagikan lokasi presisi"</string>
-    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"Gunakan lokasi presisi"</string>
-    <string name="location_button_text_near_precise_location" msgid="3607275724182981412">"Dekat lokasi presisi"</string>
     <string name="location_button_text_precise_location" msgid="4441259889842542799">"Lokasi presisi"</string>
+    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"Gunakan lokasi presisi"</string>
+    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"Bagikan lokasi presisi"</string>
+    <string name="location_button_text_near_my_precise_location" msgid="7590342799002942963">"Dekat lokasi presisi saya"</string>
+    <string name="location_button_text_near_your_precise_location" msgid="3792598666253599055">"Dekat lokasi presisi Anda"</string>
     <string name="privacy_chip_use_string" msgid="979159484631969073">"<xliff:g id="SENSOR">%1$s</xliff:g> sedang digunakan"</string>
     <string name="privacy_chip_use_string_with_app" msgid="6807216002072346877">"<xliff:g id="SENSOR">%1$s</xliff:g> sedang digunakan oleh <xliff:g id="APP">%2$s</xliff:g>"</string>
     <string name="privacy_chip_camera_and_mic_text" msgid="6254449489859255607">"Kamera dan mikrofon"</string>
@@ -1819,10 +1869,23 @@
     <string name="av_camera_blur_light" msgid="5666055368940059418">"Terang"</string>
     <string name="av_camera_blur_full" msgid="3276351992811619332">"Penuh"</string>
     <string name="av_camera_improve_lighting" msgid="1540549414296669133">"Koreksi pencahayaan"</string>
+    <string name="av_camera_face_retouch" msgid="45890971969486224">"Sempurnakan penampilan"</string>
     <string name="av_camera_framing" msgid="5108462267843042492">"Framing Kamera"</string>
     <string name="av_studio_mic" msgid="2614843492629357766">"Mikrofon Studio"</string>
     <string name="av_studio_look" msgid="621893522645557619">"Tampilan Studio"</string>
     <string name="av_studio_look_effects" msgid="4105109585851068415">"%d efek"</string>
     <string name="av_blur" msgid="405131343487260171">"Blur"</string>
     <string name="av_live_captions" msgid="7819416886586903077">"Teks Otomatis"</string>
+    <string name="accessibility_hearing_device_battery_level" msgid="1032601787487328432">"Baterai %s"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level" msgid="5327672450604052979">"Baterai L %1$s    Baterai R %2$s"</string>
+    <string name="accessibility_hearing_device_left_battery_level" msgid="327961080394238636">"Baterai L %1$s"</string>
+    <string name="accessibility_hearing_device_right_battery_level" msgid="7598843215226414563">"Baterai R %1$s"</string>
+    <string name="accessibility_hearing_device_notification_channel_name" msgid="7365020777623709400">"Status Alat Bantu Dengar"</string>
+    <string name="more_options_edit" msgid="6337988646114341329">"Edit"</string>
+    <string name="more_options_move" msgid="2226159413422979066">"Pindahkan"</string>
+    <string name="more_options_remove_all" msgid="194855000797536179">"Hapus semua"</string>
+    <string name="floating_menu_more_options_label" msgid="7859269790323628599">"Opsi lainnya"</string>
+    <string name="dream_setup_title" msgid="7996530071414508238">"Siapkan screensaver"</string>
+    <string name="dream_setup_button_not_now" msgid="8028385323668620805">"Lain kali"</string>
+    <string name="dream_setup_button_setup" msgid="4755361016017554826">"Siapkan"</string>
 </resources>

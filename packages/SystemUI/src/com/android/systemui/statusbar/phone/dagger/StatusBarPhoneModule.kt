@@ -15,6 +15,7 @@
  */
 package com.android.systemui.statusbar.phone.dagger
 
+import android.content.Context
 import android.view.Display
 import com.android.app.displaylib.PerDisplayInstanceRepositoryImpl
 import com.android.app.displaylib.PerDisplayRepository
@@ -32,10 +33,10 @@ import com.android.systemui.statusbar.core.StatusBarInitializerImpl
 import com.android.systemui.statusbar.core.StatusBarInitializerStore
 import com.android.systemui.statusbar.data.repository.PrivacyDotViewControllerStoreModule
 import com.android.systemui.statusbar.data.repository.PrivacyDotWindowControllerStoreModule
-import com.android.systemui.statusbar.data.repository.StatusBarModeRepositoryStore
 import com.android.systemui.statusbar.domain.interactor.StatusBarIconRefreshInteractor
 import com.android.systemui.statusbar.domain.interactor.StatusBarIconRefreshPerDisplayInstanceProvider
 import com.android.systemui.statusbar.events.PrivacyDotViewControllerModule
+import com.android.systemui.statusbar.gesture.StatusBarLongPressGestureDetector
 import com.android.systemui.statusbar.phone.AutoHideControllerStore
 import com.android.systemui.statusbar.phone.CentralSurfacesCommandQueueCallbacks
 import com.android.systemui.statusbar.phone.MultiDisplayAutoHideControllerStore
@@ -125,17 +126,26 @@ interface StatusBarPhoneModule {
         fun statusBarInitializerImpl(
             implFactory: StatusBarInitializerImpl.Factory,
             statusBarWindowControllerStore: StatusBarWindowControllerStore,
-            statusBarModeRepositoryStore: StatusBarModeRepositoryStore,
             displayComponentRepo: PerDisplayRepository<ReferenceSysUIDisplaySubcomponent>,
         ): StatusBarInitializerImpl {
             val systemUIDisplaySubcomponent = displayComponentRepo[Display.DEFAULT_DISPLAY]!!
             return implFactory.create(
                 Display.DEFAULT_DISPLAY,
                 statusBarWindowControllerStore.defaultDisplay,
-                statusBarModeRepositoryStore.defaultDisplay,
+                systemUIDisplaySubcomponent.statusBarModeRepo,
                 systemUIDisplaySubcomponent.statusBarRootFactory,
                 systemUIDisplaySubcomponent.homeStatusBarComponentFactory,
             )
+        }
+
+        @Provides
+        @Default
+        @SysUISingleton
+        fun defaultLongPressGestureDetector(
+            context: Context,
+            factory: StatusBarLongPressGestureDetector.Factory,
+        ): StatusBarLongPressGestureDetector {
+            return factory.create(context)
         }
 
         /**

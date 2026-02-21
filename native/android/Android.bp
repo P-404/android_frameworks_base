@@ -104,12 +104,11 @@ cc_library_shared {
         "libEGL",
         "libGLESv2",
         "libpowermanager",
-        "android.hardware.configstore@1.0",
-        "android.hardware.configstore-utils",
         "android.os.flags-aconfig-cc",
         "dynamic_instrumentation_manager_aidl-cpp",
         "libnativedisplay",
         "libfmq",
+        "libcom.android.tethering.connectivity_native",
     ],
 
     static_libs: [
@@ -122,9 +121,15 @@ cc_library_shared {
         "libandroid_headers_private",
     ],
 
-    whole_static_libs: ["libnativewindow"],
+    whole_static_libs: [
+        "libandroid_com.android.npumanager",
+        "libnativewindow",
+    ],
 
-    export_static_lib_headers: ["libarect"],
+    export_static_lib_headers: [
+        "libarect",
+        "libandroid_com.android.npumanager",
+    ],
 
     include_dirs: ["bionic/libc/dns/include"],
 
@@ -153,7 +158,10 @@ cc_library_shared {
     },
     srcs: ["net.c"],
 
-    shared_libs: ["libnetd_client"],
+    shared_libs: [
+        "libnetd_client",
+        "libcom.android.tethering.connectivity_native",
+    ],
 
     include_dirs: ["bionic/libc/dns/include"],
 }

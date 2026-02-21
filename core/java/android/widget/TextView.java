@@ -171,6 +171,7 @@ import android.util.DisplayMetrics;
 import android.util.IntArray;
 import android.util.Log;
 import android.util.SparseIntArray;
+import android.util.TimeUtils;
 import android.util.TypedValue;
 import android.view.AccessibilityIterators.TextSegmentIterator;
 import android.view.ActionMode;
@@ -5556,35 +5557,30 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
         }
 
         boolean effective;
-        if (Flags.typefaceRedesignReadonly()) {
-            if (mFontWeightAdjustment != 0
-                    && mFontWeightAdjustment != Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED) {
-                List<FontVariationAxis> axes = FontVariationAxis.fromFontVariationSettingsForList(
-                        fontVariationSettings);
-                if (axes == null) {
-                    return false;  // invalid format of the font variation settings.
-                }
-                boolean wghtAdjusted = false;
-                for (int i = 0; i < axes.size(); ++i) {
-                    FontVariationAxis axis = axes.get(i);
-                    if (axis.getOpenTypeTagValue() == 0x77676874 /* wght */) {
-                        axes.set(i, new FontVariationAxis("wght",
-                                Math.clamp(axis.getStyleValue() + mFontWeightAdjustment,
-                                        FontStyle.FONT_WEIGHT_MIN, FontStyle.FONT_WEIGHT_MAX)));
-                        wghtAdjusted = true;
-                    }
-                }
-                if (!wghtAdjusted) {
-                    axes.add(new FontVariationAxis("wght",
-                            Math.clamp(400 + mFontWeightAdjustment,
-                                    FontStyle.FONT_WEIGHT_MIN, FontStyle.FONT_WEIGHT_MAX)));
-                }
-                mTextPaint.setFontVariationSettings(
-                        FontVariationAxis.toFontVariationSettings(axes));
-            } else {
-                mTextPaint.setFontVariationSettings(fontVariationSettings);
+        if (mFontWeightAdjustment != 0
+                && mFontWeightAdjustment != Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED) {
+            List<FontVariationAxis> axes = FontVariationAxis.fromFontVariationSettingsForList(
+                    fontVariationSettings);
+            if (axes == null) {
+                return false;  // invalid format of the font variation settings.
             }
-            effective = true;
+            boolean wghtAdjusted = false;
+            for (int i = 0; i < axes.size(); ++i) {
+                FontVariationAxis axis = axes.get(i);
+                if (axis.getOpenTypeTagValue() == 0x77676874 /* wght */) {
+                    axes.set(i, new FontVariationAxis("wght",
+                            Math.clamp(axis.getStyleValue() + mFontWeightAdjustment,
+                                    FontStyle.FONT_WEIGHT_MIN, FontStyle.FONT_WEIGHT_MAX)));
+                    wghtAdjusted = true;
+                }
+            }
+            if (!wghtAdjusted) {
+                axes.add(new FontVariationAxis("wght",
+                        Math.clamp(400 + mFontWeightAdjustment,
+                                FontStyle.FONT_WEIGHT_MIN, FontStyle.FONT_WEIGHT_MAX)));
+            }
+            effective = mTextPaint.setFontVariationSettings(
+                    FontVariationAxis.toFontVariationSettings(axes));
         } else {
             effective = mTextPaint.setFontVariationSettings(fontVariationSettings);
         }
@@ -9496,8 +9492,15 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
             paddingTop += getVerticalOffset(false);
         }
         r.offset(paddingLeft, paddingTop);
-        int paddingBottom = getExtendedPaddingBottom();
-        r.bottom += paddingBottom;
+
+        int lineStart = mLayout.getLineForOffset(selStart >= 0 ? selStart : selEnd);
+        int lineEnd = mLayout.getLineForOffset(selEnd);
+        if (lineStart == 0) {
+            r.top -= getExtendedPaddingTop();
+        }
+        if (lineEnd == mLayout.getLineCount() - 1) {
+            r.bottom += getExtendedPaddingBottom();
+        }
     }
 
     /**
@@ -12121,15 +12124,8 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
             getInterestingRect(mTempRect, line);
             mTempRect.offset(mScrollX, mScrollY);
 
-            boolean requestRectangleOnScreenResult;
-            if (android.view.accessibility.Flags.requestRectangleWithSource()) {
-                requestRectangleOnScreenResult = requestRectangleOnScreen(mTempRect, false,
-                        View.RECTANGLE_ON_SCREEN_REQUEST_SOURCE_TEXT_CURSOR);
-            } else {
-                requestRectangleOnScreenResult = requestRectangleOnScreen(mTempRect);
-            }
-
-            if (requestRectangleOnScreenResult) {
+            if (requestRectangleOnScreen(mTempRect, false,
+                    View.RECTANGLE_ON_SCREEN_REQUEST_SOURCE_TEXT_CURSOR)) {
                 changed = true;
             }
         }
@@ -16585,7 +16581,7 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
         private Choreographer.FrameCallback mTickCallback = new Choreographer.FrameCallback() {
             @Override
             public void doFrame(long frameTimeNanos) {
-                tick();
+                tick(frameTimeNanos);
             }
         };
 
@@ -16593,8 +16589,8 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
             @Override
             public void doFrame(long frameTimeNanos) {
                 mStatus = MARQUEE_RUNNING;
-                mLastAnimationMs = mChoreographer.getFrameTime();
-                tick();
+                mLastAnimationMs = frameTimeNanos / TimeUtils.NANOS_PER_MS;
+                tick(frameTimeNanos);
             }
         };
 
@@ -16610,7 +16606,7 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
             }
         };
 
-        void tick() {
+        void tick(long frameTimeNanos) {
             if (mStatus != MARQUEE_RUNNING) {
                 return;
             }
@@ -16620,7 +16616,7 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
             final TextView textView = mView.get();
             if (textView != null && textView.isAggregatedVisible()
                     && (textView.isFocused() || textView.isSelected())) {
-                long currentMs = mChoreographer.getFrameTime();
+                long currentMs = frameTimeNanos / TimeUtils.NANOS_PER_MS;
                 long deltaMs = currentMs - mLastAnimationMs;
                 mLastAnimationMs = currentMs;
                 float deltaPx = deltaMs * mPixelsPerMs;

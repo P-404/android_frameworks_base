@@ -16,16 +16,17 @@
 
 package android.service.personalcontext.insight;
 
+import static java.util.Objects.requireNonNull;
+
 import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.annotation.SystemApi;
 import android.os.Bundle;
-import android.service.personalcontext.ComponentIdProvider;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.Token;
 import android.service.personalcontext.hint.ContextHint;
 import android.service.personalcontext.hint.ContextHintWithSignature;
+import android.service.personalcontext.insight.interaction.AttributionDetails;
 
 import java.util.Objects;
 
@@ -42,8 +43,8 @@ public final class DisplayInsight extends ContextInsight {
     private DisplayInsight(
             @NonNull ContextInsight.ConstructorParams baseParams,
             @NonNull InsightDisplayDetails displayDetails) {
-        super(baseParams);
-        mDisplayDetails = Objects.requireNonNull(displayDetails);
+        super(requireNonNull(baseParams));
+        mDisplayDetails = requireNonNull(displayDetails);
     }
 
     /**
@@ -51,8 +52,8 @@ public final class DisplayInsight extends ContextInsight {
      */
     DisplayInsight(@NonNull ContextInsight.ConstructorParams baseParams, @NonNull Bundle bundle) {
         this(
-                baseParams,
-                Objects.requireNonNull(
+                requireNonNull(baseParams),
+                requireNonNull(
                         bundle.getParcelable(KEY_DISPLAY_DETAILS, InsightDisplayDetails.class)));
     }
 
@@ -121,17 +122,20 @@ public final class DisplayInsight extends ContextInsight {
          */
         public Builder(
                 @NonNull InsightDisplayDetails displayDetails) {
-            mDisplayDetails = Objects.requireNonNull(displayDetails);
+            mDisplayDetails = requireNonNull(displayDetails);
         }
 
         /**
-         * Adds an origin {@link ContextHint} to the resulting {@link BundleInsight}.
+         * Adds an origin {@link ContextHint} to the resulting {@link DisplayInsight}. This hint
+         * will be used in determining how the insight should be delivered based on present
+         * {@link android.service.personalcontext.RenderToken}. It can also be potentially used
+         * to determine how the insight was formulated (attribution).
          *
          * @param hint the origin {@link ContextHint} to add
          */
         @NonNull
         public Builder addOriginHint(@NonNull ContextHintWithSignature hint) {
-            mBaseBuilder.addOriginHint(hint);
+            mBaseBuilder.addOriginHint(requireNonNull(hint));
             return this;
         }
 
@@ -142,23 +146,19 @@ public final class DisplayInsight extends ContextInsight {
          */
         @NonNull
         public Builder addToken(@NonNull Token token) {
-            mBaseBuilder.addToken(token);
+            mBaseBuilder.addToken(requireNonNull(token));
             return this;
         }
 
         /**
-         * Sets the originating component in the resulting {@link ContextInsight}, allowing events
-         * to be routed back to the understander that created this {@link ContextInsight}.
+         * Sets the attribution details that can be shown to the user.
          *
-         * @param originatingComponent the component that is creating this insight
-         *
-         * @hide
+         * @param attributionDetails Details to show user when they ask for how this insight was
+         *                           generated.
          */
-        @SystemApi
         @NonNull
-        public Builder setOriginatingComponentId(
-                @Nullable ComponentIdProvider originatingComponent) {
-            mBaseBuilder.setOriginatingComponentId(originatingComponent);
+        Builder setAttributionDetails(@Nullable AttributionDetails attributionDetails) {
+            mBaseBuilder.setAttributionDetails(attributionDetails);
             return this;
         }
 

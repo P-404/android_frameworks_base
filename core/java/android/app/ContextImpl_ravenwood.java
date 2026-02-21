@@ -15,15 +15,14 @@
  */
 package android.app;
 
-import static android.content.pm.PackageManager.PERMISSION_GRANTED;
-import static android.platform.test.ravenwood.RavenwoodExperimentalApiChecker.onExperimentalApiCalled;
+import static android.content.pm.PackageManager.PERMISSION_DENIED;
 
 import android.content.Context;
 import android.content.IContentProvider;
-import android.content.pm.PackageManager;
 import android.os.FileUtils;
-import android.os.IBinder;
 import android.os.SystemProperties;
+import android.platform.test.ravenwood.RavenwoodExperimentalApiChecker;
+import android.view.Display;
 
 import java.io.File;
 
@@ -37,8 +36,21 @@ public class ContextImpl_ravenwood {
         return SystemProperties.getBoolean(IS_SYSTEM_OR_SYSUI_PROP, false);
     }
 
-    static PackageManager getPackageManagerInner(ContextImpl contextImpl) {
-        return new ApplicationPackageManager(contextImpl, null);
+    /**
+     * Implements {@link Context#getDisplayNoVerify()}.
+     *
+     * It's exposed as an exp-API, but unlike others, it returns null even if exp-APIs are
+     * disabled, just like @RavenwoodIgnore.
+     */
+    static Display getDisplayNoVerify(ContextImpl context) {
+        if (RavenwoodExperimentalApiChecker.isExperimentalApiEnabled()) {
+            return context.getDisplayNoVerifyInner();
+        }
+        return null;
+    }
+
+    static int checkPermission(ContextImpl ctx, String permission, int pid, int uid) {
+        return PERMISSION_DENIED;
     }
 
     static File ensurePrivateDirExists(File file, int mode, int gid, String xattr) {
@@ -52,19 +64,6 @@ public class ContextImpl_ravenwood {
             FileUtils.setPermissions(path, mode, -1, -1);
         }
         return file;
-    }
-
-    /** Experimental implementation */
-    static int checkPermission(ContextImpl self, String permission, int pid, int uid) {
-        onExperimentalApiCalled(2);
-        return PERMISSION_GRANTED;
-    }
-
-    /** Experimental implementation */
-    static int checkPermission(ContextImpl self, String permission, int pid, int uid,
-            IBinder callerToken) {
-        onExperimentalApiCalled(2);
-        return PERMISSION_GRANTED;
     }
 
     public static class ContentResolver {

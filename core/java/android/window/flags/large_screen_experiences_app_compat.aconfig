@@ -53,6 +53,16 @@ flag {
 }
 
 flag {
+    name: "camera_compat_ignore_requested_orientation_allowed"
+    namespace: "large_screen_experiences_app_compat"
+    description: "Whether to ignore requested orientation when camera compat which simulates requested orientation is active."
+    bug: "479086789"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
   name: "camera_compat_update_treatment_on_rotation"
   namespace: "large_screen_experiences_app_compat"
   description: "Update the camera compatibility treatment when the display rotates, as it needs different rotate and crop amount."
@@ -70,14 +80,13 @@ flag {
 }
 
 flag {
-  name: "app_compat_refactoring"
+  name: "app_compat_enable_blur_wallpaper_in_shell"
   namespace: "large_screen_experiences_app_compat"
-  description: "Whether the changes about app compat refactoring are enabled./n"
-                 "The goal is to simplify code readability unblocking the implementation of /n"
-                 "app compat feature like reachability, animations and others related to/n"
-                 "freeform windowing mode."
-  bug: "309593314"
-  is_fixed_read_only: true
+  description: "Enables blur wallpaper in the letterbox implementation in Shell."
+  bug: "480962329"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
 }
 
 flag {

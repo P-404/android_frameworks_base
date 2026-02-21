@@ -28,9 +28,9 @@ import android.os.ParcelUuid;
 import android.os.RemoteException;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.RenderToken;
-import android.service.personalcontext.insight.ContextInsight;
-import android.service.personalcontext.insight.ContextInsightWrapper;
 import android.service.personalcontext.insight.InsightFilter;
+import android.service.personalcontext.insight.PublishedContextInsight;
+import android.service.personalcontext.insight.PublishedContextInsightWrapper;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -41,11 +41,12 @@ import java.util.UUID;
 
 /**
  * The base insight renderer service, which is a service responsible for rendering
- * {@link ContextInsight}s to the user as suggestions or other actionable items. This is an abstract
- * class intended to be subclassed by concrete renderer services. Subclasses need to implement
- * {@link #onConnected()} (which should return a {@link RendererFilter} indicating what types of
- * hints and insights the renderer will accept), and {@link #onRender} (which the
- * personal context engine will call with a list of {@link ContextInsight}s to be rendered).
+ * {@link PublishedContextInsight}s to the user as suggestions or other actionable items. This is an
+ * abstract class intended to be subclassed by concrete renderer services. Subclasses need to
+ * implement {@link #onConnected()} (which should return a {@link RendererFilter} indicating what
+ * types of hints and insights the renderer will accept), and {@link #onRender} (which the
+ * personal context engine will call with a list of {@link PublishedContextInsight}s to be
+ * rendered).
  *
  * <p>You must declare the service in the AndroidManifest of the app hosting the service with the
  * {@link android.Manifest.permission#BIND_INSIGHT_RENDERER_SERVICE} permission,
@@ -98,6 +99,24 @@ public abstract class InsightRendererService extends Service {
      * those hints are meant to be rendered by the renderer that minted that token. This method
      * will throw an error if it is called before {@link #onConnected} is called.
      *
+     * @param tag An optional {@link String} value that can be associated with the token for future
+     *            identification.
+     *
+     * @return a token that uniquely identifies this renderer
+     */
+    @NonNull
+    public final RenderToken mintRenderToken(@Nullable String tag) {
+        if (mComponentId == null) {
+            throw new IllegalStateException(
+                    "RenderTokens can not be minted until after onConnected has been called");
+        }
+        return new RenderToken(mComponentId, tag);
+    }
+
+    /**
+     * Mint and return a new {@link RenderToken} without a specified tag.
+     *
+     * @see #mintRenderToken(String)
      * @return a token that uniquely identifies this renderer
      */
     @NonNull
@@ -106,7 +125,7 @@ public abstract class InsightRendererService extends Service {
             throw new IllegalStateException(
                     "RenderTokens can not be minted until after onConnected has been called");
         }
-        return new RenderToken.RenderTokenBuilder().setRendererComponentId(mComponentId).build();
+        return new RenderToken(mComponentId, null);
     }
 
     private void configure(UUID componentId) {
@@ -126,19 +145,22 @@ public abstract class InsightRendererService extends Service {
      * The result of this method will be cached and re-used between service bindings. If the filter
      * returned by this method changes, the changes will be ignored.
      *
-     * @return a filter that restricts the {@link ContextInsight}s this renderer will receive
+     * @return a filter that restricts the {@link PublishedContextInsight}s this renderer will
+     * receive
      */
     @NonNull
     public abstract InsightFilter onInitializeFilter();
 
     /**
-     * This method will be called when the given {@link ContextInsight} needs to be rendered.
+     * This method will be called when the given
+     * {@link android.service.personalcontext.insight.PublishedContextInsight} needs to be rendered.
      *
-     * @param insight the {@link ContextInsight} to render
+     * @param insight the {@link android.service.personalcontext.insight.PublishedContextInsight}
+     *                to render
      * @param renderToken the {@link RenderToken} that was used to select this renderer
      */
     public abstract void onRender(
-            @NonNull ContextInsight insight, @NonNull RenderToken renderToken);
+            @NonNull PublishedContextInsight insight, @NonNull RenderToken renderToken);
 
     private static final class Binder extends IInsightRenderer.Stub {
         private final WeakReference<InsightRendererService> mService;
@@ -159,9 +181,9 @@ public abstract class InsightRendererService extends Service {
         }
 
         @Override
-        public void render(ContextInsightWrapper insight, RenderToken renderToken)
+        public void render(PublishedContextInsightWrapper insight, RenderToken renderToken)
                 throws RemoteException {
-            getServiceOrThrow().onRender(insight.getContextInsight(), renderToken);
+            getServiceOrThrow().onRender(insight.getPublishedContextInsight(), renderToken);
         }
 
         @Override

@@ -35,9 +35,7 @@ import static android.view.Surface.FRAME_RATE_COMPATIBILITY_AT_LEAST;
 import static android.view.WindowManager.LayoutParams.TYPE_INPUT_METHOD;
 import static android.view.accessibility.AccessibilityEvent.CONTENT_CHANGE_TYPE_UNDEFINED;
 import static android.view.accessibility.Flags.a11yExtraRenderingInfoColorAdditions;
-import static android.view.accessibility.Flags.a11ySequentialFocusStartingPoint;
 import static android.view.accessibility.Flags.FLAG_DEPRECATE_ACCESSIBILITY_ANNOUNCEMENT_APIS;
-import static android.view.accessibility.Flags.FLAG_REQUEST_RECTANGLE_WITH_SOURCE;
 import static android.view.accessibility.Flags.FLAG_SUPPLEMENTAL_DESCRIPTION;
 import static android.view.accessibility.Flags.removeChildHoverCheckForTouchExploration;
 import static android.view.accessibility.Flags.supplementalDescription;
@@ -52,6 +50,7 @@ import static android.view.displayhash.DisplayHashResultCallback.EXTRA_DISPLAY_H
 import static android.view.displayhash.DisplayHashResultCallback.EXTRA_DISPLAY_HASH_ERROR_CODE;
 import static android.view.flags.Flags.FLAG_CALLED_FROM_WRONG_THREAD_LISTENER_API;
 import static android.view.flags.Flags.FLAG_SENSITIVE_CONTENT_APP_PROTECTION_API;
+import static android.view.flags.Flags.FLAG_SCROLL_TO_TOP;
 import static android.view.flags.Flags.FLAG_TOOLKIT_SET_FRAME_RATE_READ_ONLY;
 import static android.view.flags.Flags.FLAG_VIEW_VELOCITY_API;
 import static android.view.flags.Flags.enableUseMeasureCacheDuringForceLayout;
@@ -5987,7 +5986,6 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
      * RECTANGLE_ON_SCREEN_REQUEST_SOURCE_UNDEFINED should be reserved for backward
      * compatibility and should only be provided from calls to the original API.
      */
-    @FlaggedApi(FLAG_REQUEST_RECTANGLE_WITH_SOURCE)
     public static final int RECTANGLE_ON_SCREEN_REQUEST_SOURCE_UNDEFINED = 0x00000000;
 
     /**
@@ -5995,21 +5993,18 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
      * only to scroll the View on screen, and the rectangle is not associated with a text cursor or
      * keyboard focus.
      */
-    @FlaggedApi(FLAG_REQUEST_RECTANGLE_WITH_SOURCE)
     public static final int RECTANGLE_ON_SCREEN_REQUEST_SOURCE_SCROLL_ONLY = 0x00000001;
 
     /**
      * Represents that the user interaction that is requesting a rectangle on screen is
      * doing so because the View contains a text cursor (caret).
      */
-    @FlaggedApi(FLAG_REQUEST_RECTANGLE_WITH_SOURCE)
     public static final int RECTANGLE_ON_SCREEN_REQUEST_SOURCE_TEXT_CURSOR = 0x00000002;
 
     /**
      * Represents that the user interaction that is requesting a rectangle on screen is
      * doing so because the View has input/keyboard focus.
      */
-    @FlaggedApi(FLAG_REQUEST_RECTANGLE_WITH_SOURCE)
     public static final int RECTANGLE_ON_SCREEN_REQUEST_SOURCE_INPUT_FOCUS = 0x00000003;
 
     /**
@@ -8737,7 +8732,6 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
      * @param source The type of user interaction that requested this rectangle
      * @return Whether any parent scrolled.
      */
-    @FlaggedApi(FLAG_REQUEST_RECTANGLE_WITH_SOURCE)
     public boolean requestRectangleOnScreen(@NonNull Rect rectangle, boolean immediate,
             @RectangleOnScreenRequestSource int source) {
         if (mParent == null) {
@@ -8787,8 +8781,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
         }
 
         ViewRootImpl viewRoot = getViewRootImpl();
-        final boolean accessibilityFocusPresent = a11ySequentialFocusStartingPoint()
-                && viewRoot != null
+        final boolean accessibilityFocusPresent = viewRoot != null
                 && viewRoot.getAccessibilityFocusedHost() != null;
         final boolean refocus = sAlwaysAssignFocus
                                 || (!isInTouchMode() && !accessibilityFocusPresent);
@@ -8985,13 +8978,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
                 }
             }
 
-            if (android.view.accessibility.Flags.requestRectangleWithSource()) {
-                if (mAttachInfo != null) {
-                    final Rect r = mAttachInfo.mTmpInvalRect;
-                    getLocalVisibleRect(r);
-                    requestRectangleOnScreen(r, false,
-                            RECTANGLE_ON_SCREEN_REQUEST_SOURCE_INPUT_FOCUS);
-                }
+            if (mAttachInfo != null) {
+                final Rect r = mAttachInfo.mTmpInvalRect;
+                getLocalVisibleRect(r);
+                requestRectangleOnScreen(r, false,
+                        RECTANGLE_ON_SCREEN_REQUEST_SOURCE_INPUT_FOCUS);
             }
         }
 
@@ -16904,6 +16895,19 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
     }
 
     /**
+     * Dispatches a command to scroll the main content to the top.
+     *
+     * @param x The x-coordinate of the scroll-to-top command, in the coordinate
+     *          space of this view.
+     * @return true if the event was consumed and should not be propagated to other
+     * potential handlers.
+     */
+    @FlaggedApi(FLAG_SCROLL_TO_TOP)
+    public boolean dispatchScrollToTop(int x) {
+        return false;
+    }
+
+    /**
      * Pass the touch screen motion event down to the target view, or this
      * view if it is the target.
      *
@@ -21323,7 +21327,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
 
             // Tell mScrollCache when we should start fading. This may
             // extend the fade start time if one was already scheduled
-            long fadeStartTime = AnimationUtils.currentAnimationTimeMillis() + startDelay;
+            long fadeStartTime = SystemClock.uptimeMillis() + startDelay;
             scrollCache.fadeStartTime = fadeStartTime;
             scrollCache.state = ScrollabilityCache.ON;
 
@@ -23016,7 +23020,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
     }
 
     /**
-     * A listener that is notiied when certain View APIs are called from the wrong thread.
+     * A listener that is notified when certain View APIs are called from the wrong thread.
      *
      * <p>Example use case:
      * <pre><code>
@@ -23049,9 +23053,6 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
      * then an exception may not be thrown, subject to App Compatibility settings. Instead,
      * applications may be notified when a call to such an API is made from the wrong thread by
      * registering a {@link CalledFromWrongThreadListener} using this method.
-     *
-     * <p>Since {@link android.os.Build.VERSION_CODES#CINNAMON_BUN} this listener may be notified
-     * for calls to {@link #invalidate()} that are made on the wrong thread.
      *
      * @param listener The listener to register.
      *
@@ -31510,8 +31511,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
      * MotionEvent#AXIS_RELATIVE_X} and {@link MotionEvent#AXIS_RELATIVE_Y}. If the touchpad
      * supports them, touch dimension information may be available through the {@link
      * MotionEvent#AXIS_PRESSURE}, {@link MotionEvent#AXIS_TOUCH_MAJOR}, {@link
-     * MotionEvent#AXIS_TOUCH_MINOR}, {@link MotionEvent#AXIS_TOOL_MAJOR}, and {@link
-     * MotionEvent#AXIS_TOOL_MINOR} axes.
+     * MotionEvent#AXIS_TOUCH_MINOR}, {@link MotionEvent#AXIS_TOOL_MAJOR}, {@link
+     * MotionEvent#AXIS_TOOL_MINOR}, and {@link MotionEvent#AXIS_ORIENTATION} axes.
      * <p>
      * Events from mice are always reported in the same way regardless of capture mode.
      *
@@ -31563,48 +31564,62 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
     public @interface PointerCaptureMode {}
 
     /**
-     * Requests pointer capture mode.
-     * <p>
-     * When the window has pointer capture, the mouse pointer icon will disappear and will not
-     * change its position. Enabling pointer capture will change the behavior of input devices in
-     * the following ways:
-     * <ul>
-     *     <li>Events from a mouse will be delivered with the source
-     *     {@link InputDevice#SOURCE_MOUSE_RELATIVE}, and relative position changes will be
-     *     available through {@link MotionEvent#getX} and {@link MotionEvent#getY}.</li>
+     * {@if (flag(com.android.hardware.input.Flags.FLAG_POINTER_CAPTURE_MODES)) {
+     *     Requests pointer capture in
+     *     {@if (flag(com.android.hardware.input.Flags.FLAG_RELATIVE_CAPTURE_MODE_BY_DEFAULT))
+     *         {relative}
+     *     else
+     *         {absolute}
+     *     } mode.
+     *     <p>
+     *     Equivalent to calling {@link #requestPointerCapture(int)} with
+     *     {@if (flag(com.android.hardware.input.Flags.FLAG_RELATIVE_CAPTURE_MODE_BY_DEFAULT))
+     *         {{@link #POINTER_CAPTURE_MODE_RELATIVE}}
+     *     else
+     *         {{@link #POINTER_CAPTURE_MODE_ABSOLUTE}}
+     *     }.
+     * } else {
+     *     Requests pointer capture mode.
+     *     <p>
+     *     When the window has pointer capture, the mouse pointer icon will disappear and will not
+     *     change its position. Enabling pointer capture will change the behavior of input devices
+     *     in the following ways:
+     *     <ul>
+     *         <li>Events from a mouse will be delivered with the source
+     *         {@link InputDevice#SOURCE_MOUSE_RELATIVE}, and relative position changes will be
+     *         available through {@link MotionEvent#getX} and {@link MotionEvent#getY}.</li>
      *
-     *     <li>Events from a touchpad or trackpad will be delivered with the source
-     *     {@link InputDevice#SOURCE_TOUCHPAD}, where the absolute position of each of the pointers
-     *     on the touchpad will be available through {@link MotionEvent#getX(int)} and
-     *     {@link MotionEvent#getY(int)}, and their relative movements are stored in
-     *     {@link MotionEvent#AXIS_RELATIVE_X} and {@link MotionEvent#AXIS_RELATIVE_Y}.</li>
+     *         <li>Events from a touchpad or trackpad will be delivered with the source {@link
+     *         InputDevice#SOURCE_TOUCHPAD}, where the absolute position of each of the pointers on
+     *         the touchpad will be available through {@link MotionEvent#getX(int)} and {@link
+     *         MotionEvent#getY(int)}, and their relative movements are stored in {@link
+     *         MotionEvent#AXIS_RELATIVE_X} and {@link MotionEvent#AXIS_RELATIVE_Y}.</li>
      *
-     *     <li>Events from other types of devices, such as touchscreens, will not be affected.</li>
-     * </ul>
-     * <p>
-     * When pointer capture changes, connected mouse and trackpad devices may be reconfigured,
-     * and their properties (such as their sources or motion ranges) may change. Use an
-     * {@link android.hardware.input.InputManager.InputDeviceListener} to be notified when a device
-     * changes (which may happen after enabling or disabling pointer capture), and use
-     * {@link InputDevice#getDevice(int)} to get the updated {@link InputDevice}.
-     * <p>
-     * Events captured through pointer capture will be dispatched to
-     * {@link OnCapturedPointerListener#onCapturedPointer(View, MotionEvent)} if an
-     * {@link OnCapturedPointerListener} is set, and otherwise to
-     * {@link #onCapturedPointerEvent(MotionEvent)}.
-     * <p>
-     * If the window already has pointer capture, this call does nothing.
-     * <p>
-     * The capture may be released through {@link #releasePointerCapture()}, or will be lost
-     * automatically when the window loses focus.
+     *         <li>Events from other types of devices, such as touchscreens, will not be
+     *         affected.</li>
+     *     </ul>
+     *     <p>
+     *     When pointer capture changes, connected mouse and trackpad devices may be reconfigured,
+     *     and their properties (such as their sources or motion ranges) may change. Use an {@link
+     *     android.hardware.input.InputManager.InputDeviceListener} to be notified when a device
+     *     changes (which may happen after enabling or disabling pointer capture), and use {@link
+     *     InputDevice#getDevice(int)} to get the updated {@link InputDevice}.
+     *     <p>
+     *     Events captured through pointer capture will be dispatched to
+     *     {@link OnCapturedPointerListener#onCapturedPointer(View, MotionEvent)} if an
+     *     {@link OnCapturedPointerListener} is set, and otherwise to
+     *     {@link #onCapturedPointerEvent(MotionEvent)}.
+     *     <p>
+     *     If the window already has pointer capture, this call does nothing.
+     *     <p>
+     *     The capture may be released through {@link #releasePointerCapture()}, or will be lost
+     *     automatically when the window loses focus.
+     * }}
      *
      * @see #releasePointerCapture()
      * @see #hasPointerCapture()
      * @see #onPointerCaptureChange(boolean)
      */
-    // TODO(b/403531245): when the flag launches, update this JavaDoc to say that calling this
-    //  method is equivalent to calling requestPointerCapture(int) with a particular mode, and
-    //  update the paragraph on what happens if the window already has pointer capture.
     public void requestPointerCapture() {
         final ViewRootImpl viewRootImpl = getViewRootImpl();
         if (viewRootImpl != null) {
@@ -31661,6 +31676,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
      * @see #hasPointerCapture()
      * @see #onPointerCaptureChange(boolean)
      */
+    // TODO(b/403531245): update the paragraph on what happens if the window already has pointer
+    //   capture in a different mode.
     @FlaggedApi(com.android.hardware.input.Flags.FLAG_POINTER_CAPTURE_MODES)
     public void requestPointerCapture(@PointerCaptureMode int mode) {
         final ViewRootImpl viewRootImpl = getViewRootImpl();
@@ -33339,7 +33356,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
         }
 
         public void run() {
-            long now = AnimationUtils.currentAnimationTimeMillis();
+            long now = SystemClock.uptimeMillis();
             if (now >= fadeStartTime) {
                 fadeScrollBarsScheduled = false;
                 handler = null;
@@ -33347,7 +33364,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
                 // the animation fades the scrollbars out by changing
                 // the opacity (alpha) from fully opaque to fully
                 // transparent
-                int nextFrame = (int) now;
+                int nextFrame = (int) AnimationUtils.currentAnimationTimeMillis();
                 int framesCount = 0;
 
                 Interpolator interpolator = scrollBarInterpolator;

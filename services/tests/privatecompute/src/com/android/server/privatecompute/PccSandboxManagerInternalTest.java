@@ -24,10 +24,15 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import android.app.privatecompute.IPccService;
@@ -134,8 +139,9 @@ public class PccSandboxManagerInternalTest {
         when(mMockUserManager.getUserHandles(anyBoolean())).thenReturn(
                 Arrays.asList(UserHandle.of(USER_ID_1), UserHandle.of(USER_ID_2)));
 
-        mPccSandboxManagerInternal = new PccSandboxManagerInternal(
+        PccSandboxManagerInternal realInstance = new PccSandboxManagerInternal(
                 context, mMockPccSandboxManagerService);
+        mPccSandboxManagerInternal = spy(realInstance);
         mRealBinder = new IPccService.Stub() {
             @Override
             public void sendData(Bundle data, String packageName, IResultCallback callback) {
@@ -150,6 +156,7 @@ public class PccSandboxManagerInternalTest {
         };
         mServiceName = new ComponentName("com.example.test", "com.example.test.MyPccService");
         mIntent = new Intent().setComponent(mServiceName);
+        mPccSandboxManagerInternal.awaitPccInitialization();
     }
 
     @After
@@ -171,6 +178,8 @@ public class PccSandboxManagerInternalTest {
         AndroidPackage mockAndroidPackage = mock(AndroidPackage.class);
         doReturn(TRUSTED_PACKAGE).when(mockAndroidPackage).getPackageName();
         doReturn(mockAndroidPackage).when(mPackageManagerInternal).getPackage(TRUSTED_PACKAGE_UID);
+        // Mock isSameApp for trusted packages used in tests
+        when(mPackageManagerInternal.isSameApp(any(), anyInt(), anyInt())).thenReturn(true);
 
         IBinder returnedBinder = mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0,
                 mIntent, mRealBinder, TRUSTED_PACKAGE_UID);
@@ -435,6 +444,8 @@ public class PccSandboxManagerInternalTest {
     public void testValidateAssociationAllowed_pccAndPcs_isAllowed()
             throws android.os.RemoteException {
         when(mMockPccSandboxManagerService.isPrivateComputeServicesUid(PCS_UID)).thenReturn(true);
+        // Mock isSameApp for trusted packages used in tests
+        when(mPackageManagerInternal.isSameApp(any(), anyInt(), anyInt())).thenReturn(true);
 
         boolean allowed = mPccSandboxManagerInternal.validateAssociationAllowed(
                 PCC_UID_1, PCC_PACKAGE_1, PCS_UID, PCS_PACKAGE,
@@ -484,6 +495,13 @@ public class PccSandboxManagerInternalTest {
                     ActivityManagerService.ASSOCIATION_TYPE_SERVICE, new Bundle());
             assertTrue("Association between a PCC UID and a trusted UID should be"
                     + " allowed", allowed);
+
+            int trustedUidUser2 = UserHandle.getUid(USER_ID_2, trustedUid);
+            allowed = mPccSandboxManagerInternal.validateAssociationAllowed(
+                    PCC_UID_1, PCC_PACKAGE_1, trustedUidUser2, REGULAR_PACKAGE,
+                    ActivityManagerService.ASSOCIATION_TYPE_SERVICE, new Bundle());
+            assertTrue("Association between a PCC UID and a trusted UID (user 2) should be"
+                    + " allowed", allowed);
         }
     }
 
@@ -491,6 +509,8 @@ public class PccSandboxManagerInternalTest {
     @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testValidateAssociationAllowed_pccToTrustedPackage_isAllowed() {
         mPccSandboxManagerInternal.populatePccTrustedPackages();
+        // Mock isSameApp for trusted packages used in tests
+        when(mPackageManagerInternal.isSameApp(any(), anyInt(), anyInt())).thenReturn(true);
         for (String trustedPackage : mPccSandboxManagerInternal.mPccTrustedPackages) {
             boolean allowed = mPccSandboxManagerInternal.validateAssociationAllowed(
                     PCC_UID_1, PCC_PACKAGE_1, REGULAR_UID, trustedPackage,
@@ -499,12 +519,15 @@ public class PccSandboxManagerInternalTest {
                     allowed);
         }
     }
+
     @Test
     @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testValidateAssociationAllowed_regularToPcc_Provider_isDenied()
             throws android.os.RemoteException {
         when(mMockPccSandboxManagerService.isPrivateComputeServicesUid(REGULAR_UID))
                 .thenReturn(false);
+        // Mock isSameApp for trusted packages used in tests
+        when(mPackageManagerInternal.isSameApp(any(), anyInt(), anyInt())).thenReturn(true);
 
         boolean allowed = mPccSandboxManagerInternal.validateAssociationAllowed(
                 REGULAR_UID, REGULAR_PACKAGE, PCC_UID_1, PCC_PACKAGE_1,
@@ -518,6 +541,8 @@ public class PccSandboxManagerInternalTest {
     @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testValidateAssociationAllowed_trustedToPcc_Provider_isAllowed() {
         mPccSandboxManagerInternal.populatePccTrustedPackages();
+        // Mock isSameApp for trusted packages used in tests
+        when(mPackageManagerInternal.isSameApp(any(), anyInt(), anyInt())).thenReturn(true);
         for (String trustedPackage : mPccSandboxManagerInternal.mPccTrustedPackages) {
             boolean allowed = mPccSandboxManagerInternal.validateAssociationAllowed(
                     TRUSTED_PACKAGE_UID, trustedPackage, PCC_UID_1, PCC_PACKAGE_1,
@@ -530,7 +555,9 @@ public class PccSandboxManagerInternalTest {
 
     @Test
     @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testValidateAssociationAllowed_bundleWithBinder_isDenied() {
+    public void testValidateAssociationAllowed_receiver_bundleWithBinder_isDenied() {
+        // Mock isSameApp for trusted packages used in tests
+        when(mPackageManagerInternal.isSameApp(any(), anyInt(), anyInt())).thenReturn(true);
         Bundle extras = new Bundle();
         extras.putBinder("binder", new Binder());
 
@@ -539,11 +566,14 @@ public class PccSandboxManagerInternalTest {
                 ActivityManagerService.ASSOCIATION_TYPE_RECEIVER, extras);
 
         assertFalse("Association with a Bundle containing a Binder should be denied", allowed);
+        verify(mMockPccSandboxManagerService, times(1)).isPrivateComputeServicesUid(REGULAR_UID);
     }
 
     @Test
     @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testValidateAssociationAllowed_service_bundleWithBinder_isDenied() {
+        // Mock isSameApp for trusted packages used in tests
+        when(mPackageManagerInternal.isSameApp(any(), anyInt(), anyInt())).thenReturn(true);
         Bundle extras = new Bundle();
         extras.putBinder("binder", new Binder());
 
@@ -553,6 +583,29 @@ public class PccSandboxManagerInternalTest {
 
         assertFalse("Service association with a Bundle containing a Binder should be denied",
                 allowed);
+        verify(mMockPccSandboxManagerService, times(1)).isPrivateComputeServicesUid(REGULAR_UID);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    public void testValidateAssociationAllowed_service_pccToTrustedPkg_binderBundle_isAllowed() {
+        // Reset the mock to clear any previous stubs
+        reset(mPackageManagerInternal);
+        // Mock isSameApp for trusted packages used in tests
+        doReturn(true).when(mPackageManagerInternal).isSameApp(any(), anyInt(), anyInt());
+
+        mPccSandboxManagerInternal.populatePccTrustedPackages();
+        Bundle bundle = new Bundle();
+        bundle.putBinder("binder", new Binder());
+
+        for (String trustedPackage : mPccSandboxManagerInternal.mPccTrustedPackages) {
+            boolean allowed = mPccSandboxManagerInternal.validateAssociationAllowed(
+                    PCC_UID_1, PCC_PACKAGE_1, REGULAR_UID, trustedPackage,
+                    ActivityManagerService.ASSOCIATION_TYPE_SERVICE, bundle);
+            assertTrue("Association between a PCC UID and a trusted package with "
+                    + "binders should be allowed", allowed);
+            verify(mMockPccSandboxManagerService, times(0)).isPrivateComputeServicesUid(PCC_UID_1);
+        }
     }
 
     @Test
@@ -563,6 +616,13 @@ public class PccSandboxManagerInternalTest {
         String testRole = "android.app.role.ASSISTANT";
         when(mMockRoleManager.getRoleHoldersAsUser(eq(testRole), any(UserHandle.class)))
                 .thenReturn(Collections.singletonList(rolePackage));
+
+        doReturn(android.content.pm.PackageManager.PERMISSION_GRANTED)
+                .when(mPccSandboxManagerInternal)
+                .checkPermission(
+                        eq(android.Manifest.permission.MANAGE_HOTWORD_DETECTION),
+                        eq(rolePackage),
+                        anyInt());
 
         // Call populate
         mPccSandboxManagerInternal.populatePccAllowedPackages();
@@ -582,12 +642,21 @@ public class PccSandboxManagerInternalTest {
         when(mMockRoleManager.getRoleHoldersAsUser(eq(testRole), eq(UserHandle.of(USER_ID_1))))
                 .thenReturn(Collections.singletonList(rolePackage));
 
+        doReturn(android.content.pm.PackageManager.PERMISSION_GRANTED)
+                .when(mPccSandboxManagerInternal)
+                .checkPermission(
+                        eq(android.Manifest.permission.MANAGE_HOTWORD_DETECTION),
+                        anyString(),
+                        anyInt());
+
         // Initial populate
         mPccSandboxManagerInternal.updateAllowedPackagesForUser(USER_ID_1);
         assertTrue(mPccSandboxManagerInternal.isPccAllowedPackage(rolePackage, USER_ID_1));
 
         // Change role holder
         String newRolePackage = "com.example.newrole";
+        // Resetting mock to ensure no interference
+        reset(mMockRoleManager);
         when(mMockRoleManager.getRoleHoldersAsUser(eq(testRole), eq(UserHandle.of(USER_ID_1))))
                 .thenReturn(Collections.singletonList(newRolePackage));
 
@@ -608,6 +677,51 @@ public class PccSandboxManagerInternalTest {
 
         mPccSandboxManagerInternal.removeTestAllowedPackage(testPackage);
         assertFalse(mPccSandboxManagerInternal.isPccAllowedPackage(testPackage, USER_ID_1));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    public void testPopulatePccAllowedPackages_AssistantRole_WithPermission_IsAllowed() {
+        String assistantPackage = "com.example.assistant";
+
+        when(mMockRoleManager.getRoleHoldersAsUser(
+                eq(android.app.role.RoleManager.ROLE_ASSISTANT), any(UserHandle.class)))
+                .thenReturn(Collections.singletonList(assistantPackage));
+
+        doReturn(android.content.pm.PackageManager.PERMISSION_GRANTED)
+                .when(mPccSandboxManagerInternal)
+                .checkPermission(
+                        eq(android.Manifest.permission.MANAGE_HOTWORD_DETECTION),
+                        eq(assistantPackage),
+                        eq(USER_ID_1));
+
+        mPccSandboxManagerInternal.populatePccAllowedPackages();
+
+        assertTrue("Assistant package with permission should be allowed",
+                mPccSandboxManagerInternal.isPccAllowedPackage(assistantPackage, USER_ID_1));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    public void testPopulatePccAllowedPackages_AssistantRole_NoPermission_IsDenied() {
+        String assistantPackage = "com.example.assistant.noperm";
+
+        when(mMockRoleManager.getRoleHoldersAsUser(
+                eq(android.app.role.RoleManager.ROLE_ASSISTANT), any(UserHandle.class)))
+                .thenReturn(Collections.singletonList(assistantPackage));
+
+
+        doReturn(android.content.pm.PackageManager.PERMISSION_DENIED)
+                .when(mPccSandboxManagerInternal)
+                .checkPermission(
+                        eq(android.Manifest.permission.MANAGE_HOTWORD_DETECTION),
+                        eq(assistantPackage),
+                        eq(USER_ID_1));
+
+        mPccSandboxManagerInternal.populatePccAllowedPackages();
+
+        assertFalse("Assistant package without permission should be denied",
+                mPccSandboxManagerInternal.isPccAllowedPackage(assistantPackage, USER_ID_1));
     }
 }
 

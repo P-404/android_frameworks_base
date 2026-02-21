@@ -46,6 +46,7 @@
     <string name="usb_accessory_confirm_prompt" msgid="5728408382798643421">"ਕੀ <xliff:g id="USB_ACCESSORY">%2$s</xliff:g> ਨੂੰ ਵਰਤਣ ਲਈ <xliff:g id="APPLICATION">%1$s</xliff:g> ਖੋਲ੍ਹਣੀ ਹੈ?"</string>
     <string name="usb_accessory_uri_prompt" msgid="6756649383432542382">"ਕੋਈ ਇੰਸਟੌਲ ਕੀਤੇ ਐਪਸ ਇਸ USB ਐਕਸੈਸਰੀ ਨਾਲ ਕੰਮ ਨਹੀਂ ਕਰਦੇ। <xliff:g id="URL">%1$s</xliff:g> ਤੇ ਇਸ ਐਕਸੈਸਰੀ ਬਾਰੇ ਹੋਰ ਜਾਣੋ"</string>
     <string name="title_usb_accessory" msgid="1236358027511638648">"USB ਐਕਸੈਸਰੀ"</string>
+    <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"ਹਮੇਸ਼ਾਂ ਇਜਾਜ਼ਤ ਦਿਓ"</string>
     <string name="usb_device_dialog_allow_only_this_time_button" msgid="3653881633944232491">"ਸਿਰਫ਼ ਇਸ ਵਾਰ"</string>
     <string name="usb_device_dialog_cancel_button" msgid="9050554648474787233">"ਰੱਦ ਕਰੋ"</string>
     <string name="label_view" msgid="6815442985276363364">"ਦੇਖੋ"</string>
@@ -57,6 +58,24 @@
     <string name="usb_debugging_allow" msgid="1722643858015321328">"ਕਰਨ ਦਿਓ"</string>
     <string name="usb_debugging_secondary_user_title" msgid="7843050591380107998">"USB ਡਿਬੱਗਿੰਗ ਦੀ ਆਗਿਆ ਨਹੀਂ"</string>
     <string name="usb_debugging_secondary_user_message" msgid="1888835696965417845">"ਫ਼ਿਲਹਾਲ ਇਸ ਡੀਵਾਈਸ \'ਤੇ ਸਾਈਨ-ਇਨ ਕੀਤਾ ਵਰਤੋਂਕਾਰ USB ਡੀਬੱਗਿੰਗ ਨੂੰ ਚਾਲੂ ਨਹੀਂ ਕਰ ਸਕਦਾ ਹੈ। ਇਸ ਵਿਸ਼ੇਸ਼ਤਾ ਦੀ ਵਰਤੋਂ ਕਰਨ ਲਈ, ਪ੍ਰਸ਼ਾਸਕ ਵਰਤੋਂਕਾਰ \'ਤੇ ਸਵਿੱਚ ਕਰੋ।"</string>
+    <!-- no translation found for usb_authorization_title (3332796080113535331) -->
+    <skip />
+    <!-- no translation found for usb_authorization_title_multi (1966181648363433366) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message (1107567912094941105) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi (4867596373922923637) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_untrusted (4407977362840907960) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi_untrusted (85055448435495205) -->
+    <skip />
+    <!-- no translation found for usb_authorization_unknown_device (1107933381080189970) -->
+    <skip />
+    <!-- no translation found for usb_authorization_allow (5517449937301874244) -->
+    <skip />
+    <!-- no translation found for usb_authorization_deny (8156333001876101456) -->
+    <skip />
     <string name="hdmi_cec_set_menu_language_title" msgid="1259765420091503742">"ਕੀ ਤੁਸੀਂ ਸਿਸਟਮ ਦੀ ਭਾਸ਼ਾ ਬਦਲ ਕੇ <xliff:g id="LANGUAGE">%1$s</xliff:g> ਕਰਨਾ ਚਾਹੁੰਦੇ ਹੋ?"</string>
     <string name="hdmi_cec_set_menu_language_description" msgid="8176716678074126619">"ਕਿਸੇ ਹੋਰ ਡੀਵਾਈਸ ਵੱਲੋਂ ਸਿਸਟਮ ਦੀ ਭਾਸ਼ਾ ਬਦਲਣ ਦੀ ਬੇਨਤੀ ਕੀਤੀ ਗਈ"</string>
     <string name="hdmi_cec_set_menu_language_accept" msgid="2513689457281009578">"ਭਾਸ਼ਾ ਬਦਲੋ"</string>
@@ -102,6 +121,10 @@
     <string name="screenshot_scroll_label" msgid="2930198809899329367">"ਹੋਰ ਕੈਪਚਰ ਕਰੋ"</string>
     <string name="screenshot_dismiss_description" msgid="4702341245899508786">"ਸਕ੍ਰੀਨਸ਼ਾਟ ਖਾਰਜ ਕਰੋ"</string>
     <string name="screenshot_dismiss_work_profile" msgid="3101530842987697045">"ਕਾਰਜ ਪ੍ਰੋਫਾਈਲ ਦੇ ਸੁਨੇਹੇ ਨੂੰ ਖਾਰਜ ਕਰੋ"</string>
+    <!-- no translation found for screenshot_open_in_folder_label (7030308792263959983) -->
+    <skip />
+    <!-- no translation found for screenshot_open_in_folder_description (2181459418652236210) -->
+    <skip />
     <string name="screenshot_preview_description" msgid="7606510140714080474">"ਸਕ੍ਰੀਨਸ਼ਾਟ ਪੂਰਵ-ਝਲਕ"</string>
     <string name="screenshot_top_boundary_pct" msgid="2520148599096479332">"ਉੱਪਰ ਦੀ ਸੀਮਾ <xliff:g id="PERCENT">%1$d</xliff:g> ਫ਼ੀਸਦ"</string>
     <string name="screenshot_bottom_boundary_pct" msgid="3880821519814946478">"ਹੇਠਾਂ ਦੀ ਸੀਮਾ <xliff:g id="PERCENT">%1$d</xliff:g> ਫ਼ੀਸਦ"</string>
@@ -137,6 +160,8 @@
     <string name="screenrecord_ongoing_screen_and_audio" msgid="5351133763125180920">"ਸਕ੍ਰੀਨ ਅਤੇ ਆਡੀਓ ਨੂੰ ਰਿਕਾਰਡ ਕੀਤਾ ਜਾ ਰਿਹਾ ਹੈ"</string>
     <string name="screenrecord_taps_label" msgid="1595690528298857649">"ਸਕ੍ਰੀਨ \'ਤੇ ਸਪਰਸ਼ਾਂ ਨੂੰ ਦਿਖਾਓ"</string>
     <string name="screenrecord_stop_label" msgid="72699670052087989">"ਬੰਦ ਕਰੋ"</string>
+    <string name="screenrecord_stop_description" msgid="4656717003438764637">"ਰਿਕਾਰਡਿੰਗ ਬੰਦ ਕਰੋ"</string>
+    <string name="screenrecord_start_description" msgid="8173864933793754995">"ਰਿਕਾਰਡਿੰਗ ਸ਼ੁਰੂ ਕਰੋ"</string>
     <string name="screenrecord_share_label" msgid="5025590804030086930">"ਸਾਂਝਾ ਕਰੋ"</string>
     <string name="screenrecord_save_title" msgid="1886652605520893850">"ਸਕ੍ਰੀਨ ਰਿਕਾਰਡਿੰਗ ਰੱਖਿਅਤ ਕੀਤੀ ਗਈ"</string>
     <string name="screenrecord_save_text" msgid="3008973099800840163">"ਦੇਖਣ ਲਈ ਟੈਪ ਕਰੋ"</string>
@@ -161,7 +186,7 @@
     <string name="screen_record_video_saved" msgid="1345283626390232282">"ਵੀਡੀਓ ਨੂੰ ਰੱਖਿਅਤ ਕੀਤਾ ਗਿਆ"</string>
     <string name="screen_record_video_deleted" msgid="30786214839944540">"ਵੀਡੀਓ ਮਿਟਾਇਆ ਗਿਆ"</string>
     <string name="screen_record_undo" msgid="7942716736019800870">"ਅਣਕੀਤਾ ਕਰੋ"</string>
-    <string name="screen_record_take_another" msgid="8071412867905614800">"ਮੁੜ-ਰਿਕਾਰਡ ਕਰੋ"</string>
+    <string name="screen_record_take_another" msgid="5877933424208100617">"ਨਵੇਂ"</string>
     <string name="screen_record_edit" msgid="8733014191240769309">"ਸੰਪਾਦਨ ਕਰੋ"</string>
     <string name="screen_record_delete" msgid="1023421937978254537">"ਮਿਟਾਓ"</string>
     <string name="screen_record_delete_dialog_title" msgid="5868561491974057044">"ਕੀ ਇਸ ਰਿਕਾਰਡਿੰਗ ਨੂੰ ਮਿਟਾਉਣਾ ਹੈ?"</string>
@@ -178,19 +203,40 @@
     <string name="screen_capture_record_region_selection_button" msgid="3699353194755563053">"ਚੁਣਿਆ ਹੋਇਆ ਖੇਤਰ ਰਿਕਾਰਡ ਕਰੋ"</string>
     <string name="screen_capture_toolbar_screenshot_button" msgid="5676585348709494125">"ਸਕ੍ਰੀਨਸ਼ਾਟ"</string>
     <string name="screen_capture_toolbar_record_button" msgid="7533814143351870339">"ਰਿਕਾਰਡ ਕਰੋ"</string>
+    <string name="screen_capture_region_box_top_left_handle_description" msgid="3619310281612042126">"ਸਿਖਰਲਾ-ਖੱਬਾ ਹੈਂਡਲ - ਆਕਾਰ ਬਦਲਣ ਲਈ ਤੀਰ ਕੁੰਜੀਆਂ ਦੀ ਵਰਤੋਂ ਕਰੋ"</string>
+    <string name="screen_capture_region_box_top_right_handle_description" msgid="7732373569053287436">"ਸਿਖਰਲਾ-ਸੱਜਾ ਹੈਂਡਲ - ਆਕਾਰ ਬਦਲਣ ਲਈ ਤੀਰ ਕੁੰਜੀਆਂ ਦੀ ਵਰਤੋਂ ਕਰੋ"</string>
+    <string name="screen_capture_region_box_bottom_right_handle_description" msgid="5444943380877006881">"ਹੇਠਾਂ-ਸੱਜੇ ਪਾਸੇ ਵਾਲਾ ਹੈਂਡਲ - ਆਕਾਰ ਬਦਲਣ ਲਈ ਤੀਰ ਕੁੰਜੀਆਂ ਦੀ ਵਰਤੋਂ ਕਰੋ"</string>
+    <string name="screen_capture_region_box_bottom_left_handle_description" msgid="6095764656409143184">"ਹੇਠਾਂ-ਖੱਬੇ ਪਾਸੇ ਵਾਲਾ ਹੈਂਡਲ - ਆਕਾਰ ਬਦਲਣ ਲਈ ਤੀਰ ਕੁੰਜੀਆਂ ਦੀ ਵਰਤੋਂ ਕਰੋ"</string>
     <string name="screen_share_toolbar_share_button" msgid="9182050596136815833">"ਸਾਂਝਾ ਕਰੋ"</string>
     <string name="screen_share_no_select_app_thumbnail" msgid="1630012401570567430">"ਸਾਂਝੀ ਕਰਨ ਲਈ ਕੋਈ ਐਪ ਚੁਣੋ"</string>
     <string name="screen_share_audio_sharing_text" msgid="7829391478284315787">"ਆਡੀਓ ਨੂੰ ਸਾਂਝਾ ਕਰੋ"</string>
     <string name="screen_share_app_window_sharing_title" msgid="2063554880747318383">"ਐਪ ਵਿੰਡੋ ਨੂੰ ਸਾਂਝਾ ਕਰੋ"</string>
     <string name="screen_share_tab_sharing_title" msgid="1178046793832072728">"ਟੈਬ ਸਾਂਝੀ ਕਰੋ"</string>
     <string name="screen_share_entire_screen_sharing_title" msgid="9093580141248337998">"ਪੂਰੀ ਸਕ੍ਰੀਨ ਸਾਂਝੀ ਕਰੋ"</string>
-    <!-- no translation found for screen_share_disclaimer_app_sharing (1839029004749224549) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_tab_sharing (3811486274577713101) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_full_screen_sharing (5173795016606926338) -->
-    <skip />
+    <string name="screen_share_disclaimer_app_sharing" msgid="1839029004749224549">"ਕਿਸੇ ਐਪ ਨੂੰ ਸਾਂਝਾ ਕਰਨ ਦੌਰਾਨ, ਉਸ ਐਪ \'ਤੇ ਦਿਖ ਰਹੀ ਜਾਂ ਚਲਾਈ ਗਈ ਹਰੇਕ ਚੀਜ਼ <xliff:g id="APP_NAME">%1$s</xliff:g> ਨੂੰ ਦਿਖਣਯੋਗ ਹੁੰਦੀ ਹੈ। ਇਸ ਲਈ ਸੰਵੇਦਨਸ਼ੀਲ ਜਾਣਕਾਰੀ ਸੰਬੰਧੀ ਸਾਵਧਾਨ ਰਹੋ।"</string>
+    <string name="screen_share_disclaimer_tab_sharing" msgid="3811486274577713101">"ਜਦੋਂ ਤੁਸੀਂ ਕੋਈ ਟੈਬ ਸਾਂਝੀ ਕਰ ਰਹੇ ਹੁੰਦੇ ਹੋ, ਤਾਂ ਟੈਬ ਵਿਚਲੀ ਹਰ ਚੀਜ਼ <xliff:g id="APP_NAME">%1$s</xliff:g> ਨੂੰ ਦਿਖਣਯੋਗ ਹੁੰਦੀ ਹੈ। ਇਸ ਲਈ ਸੰਵੇਦਨਸ਼ੀਲ ਜਾਣਕਾਰੀ ਸੰਬੰਧੀ ਸਾਵਧਾਨ ਰਹੋ।"</string>
+    <string name="screen_share_disclaimer_full_screen_sharing" msgid="5173795016606926338">"ਪੂਰੀ ਸਕ੍ਰੀਨ ਨੂੰ ਸਾਂਝਾ ਕਰਨ ਦੌਰਾਨ, ਤੁਹਾਡੀ ਸਕ੍ਰੀਨ \'ਤੇ ਦਿਖ ਰਹੀ ਹਰੇਕ ਚੀਜ਼ <xliff:g id="APP_NAME">%1$s</xliff:g> \'ਤੇ ਵੀ ਦਿਖਣਯੋਗ ਹੁੰਦੀ ਹੈ। ਇਸ ਲਈ ਸੰਵੇਦਨਸ਼ੀਲ ਜਾਣਕਾਰੀ ਸੰਬੰਧੀ ਸਾਵਧਾਨ ਰਹੋ।"</string>
     <string name="screen_share_a11y_announcement" msgid="8938007210094494367">"ਇਹ ਚੁਣੋ ਕਿ ਕੀ ਸਾਂਝਾ ਕਰਨਾ ਹੈ। ਟੈਬ, ਐਪ ਜਾਂ ਪੂਰੀ ਸਕ੍ਰੀਨ ਚੁਣੋ। ਫਿਰ ਸਾਂਝਾ ਕਰੋ ਦਬਾਓ।"</string>
+    <string name="screen_share_cancel_announcement" msgid="5940879227647436383">"ਸਕ੍ਰੀਨ ਸਾਂਝਾਕਰਨ ਦੀ ਸ਼ੁਰੂਆਤ ਸਮਾਪਤ ਹੋ ਗਈ। ਸਕ੍ਰੀਨ ਕਿਸੇ ਨਾਲ ਸਾਂਝੀ ਨਹੀਂ ਕੀਤੀ ਗਈ।"</string>
+    <string name="screen_share_a11y_sharing_app" msgid="3445421300603336524">"ਹੁਣ ਐਪ ਸਾਂਝੀ ਕੀਤੀ ਜਾ ਰਹੀ ਹੈ: <xliff:g id="APP_NAME">%1$s</xliff:g>. ਸਾਂਝਾਕਰਨ ਨੂੰ ਸਮਾਪਤ ਕਰਨ ਲਈ ਪਰਦੇਦਾਰੀ ਸੂਚਕ ਦੀ ਵਰਤੋਂ ਕਰੋ।"</string>
+    <string name="screen_share_a11y_sharing_tab" msgid="2963542572740628746">"ਹੁਣ ਟੈਬ ਸਾਂਝੀ ਕੀਤੀ ਜਾ ਰਹੀ ਹੈ: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. ਸਾਂਝਾਕਰਨ ਨੂੰ ਸਮਾਪਤ ਕਰਨ ਲਈ ਪਰਦੇਦਾਰੀ ਸੂਚਕ ਦੀ ਵਰਤੋਂ ਕਰੋ।"</string>
+    <string name="screen_share_a11y_sharing_display" msgid="5919924998949424031">"ਹੁਣ ਡਿਸਪਲੇ ਸਾਂਝੀ ਕੀਤੀ ਜਾ ਰਹੀ ਹੈ: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. ਸਾਂਝਾਕਰਨ ਨੂੰ ਸਮਾਪਤ ਕਰਨ ਲਈ ਪਰਦੇਦਾਰੀ ਸੂਚਕ ਦੀ ਵਰਤੋਂ ਕਰੋ।"</string>
+    <string name="screen_share_a11y_stopped_sharing_app" msgid="6928492106881188404">"ਐਪ ਨੂੰ ਸਾਂਝਾ ਕਰਨਾ ਬੰਦ ਕੀਤਾ ਗਿਆ: <xliff:g id="APP_NAME">%1$s</xliff:g>. ਸਕ੍ਰੀਨ ਕਿਸੇ ਨਾਲ ਸਾਂਝੀ ਨਹੀਂ ਕੀਤੀ ਗਈ।"</string>
+    <string name="screen_share_a11y_stopped_sharing_tab" msgid="5929089339684027985">"ਟੈਬ ਨੂੰ ਸਾਂਝਾ ਕਰਨਾ ਬੰਦ ਕੀਤਾ ਗਿਆ: <xliff:g id="TAB_TITLE">%1$s</xliff:g>। ਸਕ੍ਰੀਨ ਕਿਸੇ ਨਾਲ ਸਾਂਝੀ ਨਹੀਂ ਕੀਤੀ ਗਈ।"</string>
+    <string name="screen_share_a11y_stopped_sharing_display" msgid="121502117308433983">"ਡਿਸਪਲੇ ਨੂੰ ਸਾਂਝਾ ਕਰਨਾ ਬੰਦ ਕੀਤਾ ਗਿਆ: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. ਸਕ੍ਰੀਨ ਕਿਸੇ ਨਾਲ ਸਾਂਝੀ ਨਹੀਂ ਕੀਤੀ ਗਈ।"</string>
+    <string name="screen_share_a11y_close_button" msgid="8017115316741874857">"\'ਬੰਦ ਕਰੋ\' ਬਟਨ। ਸਾਂਝਾ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਦਿਖਣ ਵਾਲੀ ਵਿੰਡੋ ਨੂੰ ਬੰਦ ਕਰਨ ਲਈ Enter ਦਬਾਓ।"</string>
+    <string name="screen_share_a11y_tab_button_unselected" msgid="5363622532939787310">"ਟੈਬ ਸਾਂਝਾਕਰਨ ਬਟਨ। ਨਹੀਂ ਚੁਣਿਆ ਗਿਆ। ਟੈਬ ਨੂੰ ਸਾਂਝਾ ਕਰਨ ਲਈ Enter ਦਬਾਓ।"</string>
+    <string name="screen_share_a11y_tab_button_selected" msgid="4304681826101817704">"ਸਾਂਝਾਕਰਨ ਟੈਬ। ਉਪਲਬਧ ਟੈਬਾਂ ਦੇਖਣ ਲਈ ਨੈਵੀਗੇਟ ਕਰੋ।"</string>
+    <string name="screen_share_a11y_app_button_unselected" msgid="4539549394242556282">"ਐਪ ਸਾਂਝਾਕਰਨ ਬਟਨ। ਨਹੀਂ ਚੁਣਿਆ ਗਿਆ। ਐਪ ਸਾਂਝੀ ਕਰਨ ਲਈ Enter ਦਬਾਓ।"</string>
+    <string name="screen_share_a11y_app_button_selected" msgid="6049272377472922732">"ਐਪ ਸਾਂਝੀ ਕੀਤੀ ਜਾ ਰਹੀ ਹੈ। ਉਪਲਬਧ ਐਪਾਂ ਦੇਖਣ ਲਈ ਨੈਵੀਗੇਟ ਕਰੋ।"</string>
+    <string name="screen_share_a11y_fullscreen_button_unselected" msgid="2492516552817892989">"ਪੂਰੀ-ਸਕ੍ਰੀਨ ਸੰਬੰਧੀ ਬਟਨ। ਨਹੀਂ ਚੁਣਿਆ ਗਿਆ। ਪੂਰੀ-ਸਕ੍ਰੀਨ ਸਾਂਝੀ ਕਰਨ ਲਈ Enter ਦਬਾਓ।"</string>
+    <string name="screen_share_a11y_fullscreen_button_selected" msgid="6706822615908429473">"ਪੂਰੀ-ਸਕ੍ਰੀਨ ਸਾਂਝੀ ਕੀਤੀ ਜਾ ਰਹੀ ਹੈ। ਉਪਲਬਧ ਡਿਸਪਲੇਆਂ ਨੂੰ ਦੇਖਣ ਲਈ ਨੈਵੀਗੇਟ ਕਰੋ।"</string>
+    <string name="screen_share_a11y_share_button_off" msgid="2004866083045967602">"\'ਸਾਂਝਾ ਕਰੋ\' ਬਟਨ। ਬੰਦ ਹੈ। ਸਾਂਝਾ ਕਰਨ ਲਈ ਐਪ, ਟੈਬ ਜਾਂ ਡਿਸਪਲੇ ਚੁਣੋ।"</string>
+    <string name="screen_share_a11y_share_button_on" msgid="1311279200212158833">"ਸਾਂਝਾਕਰਨ ਦੀ ਸੁਵਿਧਾ ਚਾਲੂ ਹੈ। <xliff:g id="ITEM">%1$s</xliff:g> ਨੂੰ ਚੁਣਿਆ ਗਿਆ। ਸਾਂਝਾਕਰਨ ਸ਼ੁਰੂ ਕਰਨ ਲਈ Enter ਦਬਾਓ।"</string>
+    <string name="screen_share_a11y_item_unselected" msgid="7479321583507874795">"<xliff:g id="ITEM_NAME">%1$s</xliff:g>. ਨਹੀਂ ਚੁਣਿਆ ਗਿਆ। ਚੁਣਨ ਲਈ Enter ਦਬਾਓ।"</string>
+    <string name="screen_share_a11y_item_selected" msgid="2538971376128528640">"<xliff:g id="ITEM_NAME">%1$s</xliff:g> ਨੂੰ ਚੁਣਿਆ ਗਿਆ। ਸਾਂਝਾਕਰਨ ਸ਼ੁਰੂ ਕਰਨ ਲਈ \'ਸਾਂਝਾ ਕਰੋ\' ਬਟਨ \'ਤੇ ਨੈਵੀਗੇਟ ਕਰੋ।"</string>
+    <string name="screen_share_a11y_tab_audio_on" msgid="7240792268381508075">"ਟੈਬ ਆਡੀਓ ਚਾਲੂ ਹੈ"</string>
+    <string name="screen_share_a11y_tab_audio_off" msgid="8545238601433952854">"ਟੈਬ ਆਡੀਓ ਬੰਦ ਹੈ"</string>
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y" msgid="1357560392667941303">"ਵਿੰਡੋ ਦਾ ਸਕ੍ਰੀਨਸ਼ਾਟ ਲਓ"</string>
     <string name="screen_capture_toolbar_app_window_button_record_a11y" msgid="8984966592912823394">"ਵਿੰਡੋ ਰਿਕਾਰਡ ਕਰੋ"</string>
     <string name="screen_capture_toolbar_region_button_screenshot_a11y" msgid="2102262602357521192">"ਚੁਣੇ ਹੋਏ ਖੇਤਰ ਦਾ ਸਕ੍ਰੀਨਸ਼ਾਟ ਲਓ"</string>
@@ -201,13 +247,15 @@
     <string name="screen_capture_post_recording_shelf_share_button_a11y" msgid="2907313384921655711">"ਸਕ੍ਰੀਨ ਰਿਕਾਰਡਿੰਗ ਸਾਂਝੀ ਕਰੋ"</string>
     <string name="screen_capture_post_recording_shelf_folder_button_a11y" msgid="4217075254383938093">"ਫ਼ਾਈਲ ਪ੍ਰਬੰਧਕ ਵਿੱਚ ਸਕ੍ਰੀਨ ਰਿਕਾਰਡਿੰਗ ਖੋਲ੍ਹੋ"</string>
     <string name="screen_capture_post_recording_shelf_delete_button_a11y" msgid="8519897681775354217">"ਸਕ੍ਰੀਨ ਰਿਕਾਰਡਿੰਗ ਮਿਟਾਓ"</string>
-    <string name="screen_capture_post_recording_shelf_thumbnail_a11y" msgid="8342622016203434332">"ਵੀਡੀਓ ਵਿਊਅਰ ਵਿੱਚ ਸਕ੍ਰੀਨ ਰਿਕਾਰਡਿੰਗ ਖੋਲ੍ਹੋ"</string>
+    <!-- no translation found for screen_capture_post_recording_shelf_thumbnail_a11y (4764732838982357845) -->
+    <skip />
     <string name="screen_capture_show_clicks_and_keys" msgid="2151690554364148717">"ਕਲਿੱਕ ਅਤੇ ਕੁੰਜੀਆਂ ਦਿਖਾਓ"</string>
     <string name="screen_capture_device_audio" msgid="1537290197773737349">"ਡੀਵਾਈਸ ਆਡੀਓ"</string>
     <string name="screen_capture_microphone_audio" msgid="1698835678818747741">"ਮਾਈਕ੍ਰੋਫ਼ੋਨ"</string>
     <string name="screen_capture_front_camera" msgid="1214647538302639358">"ਅਗਲਾ ਕੈਮਰਾ"</string>
     <string name="screen_capture_region_dimensions" msgid="2317064050253056256">"<xliff:g id="WIDTH">%1$d</xliff:g> x <xliff:g id="HEIGHT">%2$d</xliff:g>"</string>
     <string name="screen_share_privacy_indicator_stop_sharing" msgid="2297045039651417274">"ਸਾਂਝਾਕਰਨ ਬੰਦ ਕਰੋ"</string>
+    <string name="share_screen_privacy_indicator_accessibility_label" msgid="8748931450480306816">"ਸਕ੍ਰੀਨ ਸਾਂਝਾਕਰਨ ਚਾਲੂ ਹੈ। ਸਾਂਝਾਕਰਨ ਨੂੰ ਸਮਾਪਤ ਕਰਨ ਲਈ ਪਰਦੇਦਾਰੀ ਸੂਚਕ ਦੀ ਵਰਤੋਂ ਕਰੋ।"</string>
     <string name="share_to_app_chip_accessibility_label" msgid="4210256229976947065">"ਸਕ੍ਰੀਨ ਸਾਂਝੀ ਕੀਤੀ ਜਾ ਰਹੀ ਹੈ"</string>
     <string name="share_to_app_chip_accessibility_label_generic" msgid="5517431657924536133">"ਸਮੱਗਰੀ ਸਾਂਝੀ ਕੀਤੀ ਜਾ ਰਹੀ ਹੈ"</string>
     <string name="share_to_app_stop_dialog_title" msgid="9212915050910250438">"ਕੀ ਸਕ੍ਰੀਨ ਨੂੰ ਸਾਂਝਾ ਕਰਨਾ ਬੰਦ ਕਰਨਾ ਹੈ?"</string>
@@ -393,6 +441,7 @@
     <string name="accessibility_notification_bell" msgid="7149451526721220526">"ਸੂਚਨਾਵਾਂ"</string>
     <string name="accessibility_status_bar_assistant_icon" msgid="1174898709836451013">"Assistant"</string>
     <string name="accessibility_status_bar_input_method_indicator" msgid="4911669064186093506">"ਕੀ-ਬੋਰਡ"</string>
+    <string name="input_method_switcher_title_large_screen" msgid="8490419050265486980">"ਕੀ-ਬੋਰਡ"</string>
     <string name="notification_group_overflow_indicator" msgid="7605120293801012648">"+ <xliff:g id="NUMBER">%s</xliff:g>"</string>
     <string name="notification_group_overflow_description" msgid="7176322877233433278">"{count,plural, =1{ਗਰੁੱਪ ਵਿੱਚ # ਹੋਰ ਸੂਚਨਾ ਹੈ।}one{ਗਰੁੱਪ ਵਿੱਚ # ਹੋਰ ਸੂਚਨਾ ਹੈ।}other{ਗਰੁੱਪ ਵਿੱਚ # ਹੋਰ ਸੂਚਨਾਵਾਂ ਹਨ।}}"</string>
     <string name="accessibility_rotation_lock_on_landscape" msgid="936972553861524360">"ਸਕ੍ਰੀਨ ਲੈਂਡਸਕੇਪ ਅਨੁਕੂਲਨ ਵਿੱਚ  ਲਾਕ  ਕੀਤੀ ਹੈ।"</string>
@@ -554,7 +603,7 @@
     <string name="sensor_privacy_start_use_mic_camera_dialog_title" msgid="4316471859905020023">"ਕੀ ਡੀਵਾਈਸ ਦੇ ਕੈਮਰੇ ਅਤੇ ਮਾਈਕ੍ਰੋਫ਼ੋਨ ਨੂੰ ਅਣਬਲਾਕ ਕਰਨਾ ਹੈ?"</string>
     <string name="sensor_privacy_start_use_mic_dialog_content" msgid="1624701280680913717">"ਇਹ ਉਨ੍ਹਾਂ ਐਪਾਂ ਅਤੇ ਸੇਵਾਵਾਂ ਲਈ ਪਹੁੰਚ ਨੂੰ ਅਣਬਲਾਕ ਕਰਦਾ ਹੈ ਜਿਨ੍ਹਾਂ ਨੂੰ ਤੁਹਾਡਾ ਮਾਈਕ੍ਰੋਫ਼ੋਨ ਵਰਤਣ ਦੀ ਆਗਿਆ ਦਿੱਤੀ ਗਈ ਹੈ।"</string>
     <string name="sensor_privacy_start_use_camera_dialog_content" msgid="4704948062372435963">"ਇਹ ਉਨ੍ਹਾਂ ਐਪਾਂ ਅਤੇ ਸੇਵਾਵਾਂ ਲਈ ਪਹੁੰਚ ਨੂੰ ਅਣਬਲਾਕ ਕਰਦਾ ਹੈ ਜਿਨ੍ਹਾਂ ਨੂੰ ਤੁਹਾਡਾ ਕੈਮਰਾ ਵਰਤਣ ਦੀ ਆਗਿਆ ਦਿੱਤੀ ਗਈ ਹੈ।"</string>
-    <string name="sensor_privacy_start_use_mic_camera_dialog_content" msgid="3577642558418404919">"ਇਹ ਉਹਨਾਂ ਐਪਾਂ ਅਤੇ ਸੇਵਾਵਾਂ ਲਈ ਪਹੁੰਚ ਨੂੰ ਅਣਬਲਾਕ ਕਰਦਾ ਹੈ ਜਿਨ੍ਹਾਂ ਨੂੰ ਤੁਹਾਡਾ ਕੈਮਰਾ ਜਾਂ ਮਾਈਕ੍ਰੋਫ਼ੋਨ ਵਰਤਣ ਦੀ ਆਗਿਆ ਦਿੱਤੀ ਗਈ ਹੈ।"</string>
+    <string name="sensor_privacy_start_use_mic_camera_dialog_content" msgid="3577642558418404919">"ਇਹ ਉਨ੍ਹਾਂ ਐਪਾਂ ਅਤੇ ਸੇਵਾਵਾਂ ਲਈ ਪਹੁੰਚ ਨੂੰ ਅਣਬਲਾਕ ਕਰਦਾ ਹੈ ਜਿਨ੍ਹਾਂ ਨੂੰ ਤੁਹਾਡਾ ਕੈਮਰਾ ਜਾਂ ਮਾਈਕ੍ਰੋਫ਼ੋਨ ਵਰਤਣ ਦੀ ਆਗਿਆ ਦਿੱਤੀ ਗਈ ਹੈ।"</string>
     <string name="sensor_privacy_start_use_mic_blocked_dialog_title" msgid="2640140287496469689">"ਮਾਈਕ੍ਰੋਫ਼ੋਨ ਬਲਾਕ ਕੀਤਾ ਗਿਆ ਹੈ"</string>
     <string name="sensor_privacy_start_use_camera_blocked_dialog_title" msgid="7398084286822440384">"ਕੈਮਰਾ ਬਲਾਕ ਕੀਤਾ ਗਿਆ ਹੈ"</string>
     <string name="sensor_privacy_start_use_mic_camera_blocked_dialog_title" msgid="195236134743281973">"ਮਾਈਕ ਅਤੇ ਕੈਮਰਾ ਬਲਾਕ ਕੀਤੇ ਗਏ ਹਨ"</string>
@@ -1792,10 +1841,11 @@
     <string name="accessibility_close_overlay_action" msgid="3581095146209387670">"ਵਾਪਸ ਜਾਓ"</string>
     <string name="ambient_cue_autofill_action" msgid="9213025887835308128">"ਆਟੋਫਿਲ ਕਰੋ"</string>
     <string name="ambient_cue_expand_action" msgid="6803711089932959312">"ਵਿਸਤਾਰ ਕਰੋ"</string>
-    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"ਸਟੀਕ ਟਿਕਾਣਾ ਸਾਂਝਾ ਕਰੋ"</string>
-    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"ਸਟੀਕ ਟਿਕਾਣਾ ਵਰਤੋ"</string>
-    <string name="location_button_text_near_precise_location" msgid="3607275724182981412">"ਸਟੀਕ ਟਿਕਾਣੇ ਦੇ ਨਜ਼ਦੀਕ"</string>
     <string name="location_button_text_precise_location" msgid="4441259889842542799">"ਸਟੀਕ ਟਿਕਾਣਾ"</string>
+    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"ਸਟੀਕ ਟਿਕਾਣਾ ਵਰਤੋ"</string>
+    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"ਸਟੀਕ ਟਿਕਾਣਾ ਸਾਂਝਾ ਕਰੋ"</string>
+    <string name="location_button_text_near_my_precise_location" msgid="7590342799002942963">"ਮੇਰੇ ਸਟੀਕ ਟਿਕਾਣੇ ਦੇ ਨਜ਼ਦੀਕ"</string>
+    <string name="location_button_text_near_your_precise_location" msgid="3792598666253599055">"ਤੁਹਾਡੇ ਸਟੀਕ ਟਿਕਾਣੇ ਦੇ ਨਜ਼ਦੀਕ"</string>
     <string name="privacy_chip_use_string" msgid="979159484631969073">"<xliff:g id="SENSOR">%1$s</xliff:g> ਵਰਤੋਂ ਵਿੱਚ ਹੈ"</string>
     <string name="privacy_chip_use_string_with_app" msgid="6807216002072346877">"<xliff:g id="APP">%2$s</xliff:g> ਵੱਲੋਂ <xliff:g id="SENSOR">%1$s</xliff:g> ਦੀ ਵਰਤੋਂ ਕੀਤੀ ਜਾ ਰਹੀ ਹੈ"</string>
     <string name="privacy_chip_camera_and_mic_text" msgid="6254449489859255607">"ਕੈਮਰਾ ਅਤੇ ਮਾਈਕ"</string>
@@ -1819,10 +1869,23 @@
     <string name="av_camera_blur_light" msgid="5666055368940059418">"ਹਲਕਾ"</string>
     <string name="av_camera_blur_full" msgid="3276351992811619332">"ਪੂਰੀ"</string>
     <string name="av_camera_improve_lighting" msgid="1540549414296669133">"ਬਿਹਤਰ ਲਾਈਟਿੰਗ"</string>
+    <string name="av_camera_face_retouch" msgid="45890971969486224">"ਪੋਰਟਰੇਟ ਟੱਚ-ਅੱਪ"</string>
     <string name="av_camera_framing" msgid="5108462267843042492">"ਕੈਮਰਾ ਫ੍ਰੇਮਿੰਗ"</string>
     <string name="av_studio_mic" msgid="2614843492629357766">"Studio ਮਾਈਕ"</string>
     <string name="av_studio_look" msgid="621893522645557619">"ਸਟੂਡੀਓ ਲੁੱਕ"</string>
     <string name="av_studio_look_effects" msgid="4105109585851068415">"%d ਪ੍ਰਭਾਵ"</string>
     <string name="av_blur" msgid="405131343487260171">"ਧੁੰਦਲਾ ਕਰੋ"</string>
     <string name="av_live_captions" msgid="7819416886586903077">"ਲਾਈਵ ਸੁਰਖੀਆਂ"</string>
+    <string name="accessibility_hearing_device_battery_level" msgid="1032601787487328432">"ਬੈਟਰੀ %s"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level" msgid="5327672450604052979">"ਖੱਬੀ ਬੈਟਰੀ %1$s    ਸੱਜੀ ਬੈਟਰੀ %2$s"</string>
+    <string name="accessibility_hearing_device_left_battery_level" msgid="327961080394238636">"ਖੱਬੀ ਬੈਟਰੀ %1$s"</string>
+    <string name="accessibility_hearing_device_right_battery_level" msgid="7598843215226414563">"ਸੱਜੀ ਬੈਟਰੀ %1$s"</string>
+    <string name="accessibility_hearing_device_notification_channel_name" msgid="7365020777623709400">"ਸੁਣਨ ਵਾਲੇ ਡੀਵਾਈਸ ਦੀ ਸਥਿਤੀ"</string>
+    <string name="more_options_edit" msgid="6337988646114341329">"ਸੰਪਾਦਨ ਕਰੋ"</string>
+    <string name="more_options_move" msgid="2226159413422979066">"ਲਿਜਾਓ"</string>
+    <string name="more_options_remove_all" msgid="194855000797536179">"ਸਭ ਹਟਾਓ"</string>
+    <string name="floating_menu_more_options_label" msgid="7859269790323628599">"ਹੋਰ ਵਿਕਲਪ"</string>
+    <string name="dream_setup_title" msgid="7996530071414508238">"ਸਕ੍ਰੀਨ ਸੇਵਰ ਦਾ ਸੈੱਟਅੱਪ ਕਰੋ"</string>
+    <string name="dream_setup_button_not_now" msgid="8028385323668620805">"ਹੁਣੇ ਨਹੀਂ"</string>
+    <string name="dream_setup_button_setup" msgid="4755361016017554826">"ਸੈੱਟਅੱਪ ਕਰੋ"</string>
 </resources>

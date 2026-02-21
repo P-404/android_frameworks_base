@@ -38,6 +38,8 @@ import com.android.systemui.statusbar.chips.ui.viewmodel.OngoingActivityChipsVie
 import com.android.systemui.statusbar.chips.ui.viewmodel.ongoingActivityChipsViewModel
 import com.android.systemui.statusbar.core.statusBarIconRefreshInteractor
 import com.android.systemui.statusbar.data.repository.StatusBarConfigurationController
+import com.android.systemui.statusbar.data.repository.StatusBarModePerDisplayRepository
+import com.android.systemui.statusbar.data.repository.fakeStatusBarModePerDisplayRepository
 import com.android.systemui.statusbar.disableflags.domain.interactor.DisableFlagsInteractor
 import com.android.systemui.statusbar.disableflags.domain.interactor.disableFlagsInteractor
 import com.android.systemui.statusbar.domain.interactor.StatusBarIconRefreshInteractor
@@ -45,7 +47,9 @@ import com.android.systemui.statusbar.events.SystemStatusAnimationScheduler
 import com.android.systemui.statusbar.events.domain.interactor.SystemStatusEventAnimationInteractor
 import com.android.systemui.statusbar.events.domain.interactor.systemStatusEventAnimationInteractor
 import com.android.systemui.statusbar.events.systemStatusAnimationScheduler
+import com.android.systemui.statusbar.gesture.StatusBarLongPressGestureDetector
 import com.android.systemui.statusbar.gesture.SwipeStatusBarAwayGestureHandler
+import com.android.systemui.statusbar.gesture.statusBarLongPressGestureDetector
 import com.android.systemui.statusbar.gesture.swipeStatusBarAwayGestureHandler
 import com.android.systemui.statusbar.layout.StatusBarContentInsetsProvider
 import com.android.systemui.statusbar.layout.mockStatusBarContentInsetsProvider
@@ -113,8 +117,14 @@ fun Kosmos.createFakeDisplaySubcomponent(
     systemStatusEventAnimationInteractor: () -> SystemStatusEventAnimationInteractor = {
         this.systemStatusEventAnimationInteractor
     },
+    statusBarModeRepo: () -> StatusBarModePerDisplayRepository = {
+        this.fakeStatusBarModePerDisplayRepository
+    },
     statusBarWindowStateRepository: () -> StatusBarWindowStatePerDisplayRepository = {
         this.fakeStatusBarWindowStatePerDisplayRepository
+    },
+    statusBarLongPressGestureDetector: () -> StatusBarLongPressGestureDetector = {
+        this.statusBarLongPressGestureDetector
     },
 ): ReferenceSysUIDisplaySubcomponent {
     return object : ReferenceSysUIDisplaySubcomponent {
@@ -145,6 +155,9 @@ fun Kosmos.createFakeDisplaySubcomponent(
         override val systemBarUtilsState: SystemBarUtilsState
             get() = systemBarUtilsState()
 
+        override val statusBarModeRepo: StatusBarModePerDisplayRepository
+            get() = statusBarModeRepo()
+
         override val statusBarConfigurationController: StatusBarConfigurationController
             get() = statusBarConfigurationController()
 
@@ -174,6 +187,9 @@ fun Kosmos.createFakeDisplaySubcomponent(
 
         override val sysuiDarkIconDispatcher: SysuiDarkIconDispatcher
             get() = sysUiDarkIconDispatcher()
+
+        override val statusBarLongPressGestureDetector: StatusBarLongPressGestureDetector
+            get() = statusBarLongPressGestureDetector()
 
         override val homeStatusBarViewModelFactory: HomeStatusBarViewModelFactory
             get() =
@@ -225,6 +241,7 @@ val Kosmos.mockDisplayManager by Fixture { mock<DisplayManager>() }
 val Kosmos.displayRepositoryFromDisplayLib by Fixture {
     com.android.app.displaylib.DisplayRepositoryImpl(
         mockDisplayManager,
+        testableContext.contentResolver,
         fakeHandler,
         testScope.backgroundScope,
         UnconfinedTestDispatcher(),

@@ -70,4 +70,7 @@
     <string name="finder_active" product="tablet" msgid="8045583079989970505">"Možete da locirate ovaj tablet pomoću usluge Pronađi moj uređaj čak i kada je isključen"</string>
     <string name="find_hub_active" product="default" msgid="8884083861904230143">"Možete da locirate ovaj telefon pomoću Centra za pronalaženje čak i kada je isključen"</string>
     <string name="find_hub_active" product="tablet" msgid="7422713080929515642">"Možete da locirate ovaj tablet pomoću Centra za pronalaženje čak i kada je isključen"</string>
+    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"Prikazuje sat, slike ili vreme dok se telefon puni"</string>
+    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"Prikazuje sat, slike ili vreme dok se tablet puni"</string>
+    <string name="dream_setup_description" product="device" msgid="3098487756905462324">"Prikazuje sat, slike ili vreme dok se uređaj puni"</string>
 </resources>

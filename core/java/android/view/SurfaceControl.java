@@ -79,6 +79,7 @@ import android.util.Slog;
 import android.util.SparseIntArray;
 import android.util.proto.ProtoOutputStream;
 import android.view.Surface.OutOfResourcesException;
+import android.window.ScreenCapture;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.util.Preconditions;
@@ -354,6 +355,10 @@ public final class SurfaceControl implements Parcelable {
             long transactionObj, long nativeObject, int priority);
     private static native String nativeGetName(long nativeObject);
 
+    private static native void nativeSetCompositionFilterFlag(long transactionObj,
+            long nativeObject,
+            int flag);
+
     /**
      * Transforms that can be applied to buffers as they are displayed to a window.
      *
@@ -467,9 +472,9 @@ public final class SurfaceControl implements Parcelable {
      * Jank information to be fed back via {@link OnJankDataListener}.
      * <p>
      * Apps may register a {@link OnJankDataListener} to get periodic batches of jank classification
-     * data from the (<a
-     * href="https://source.android.com/docs/core/graphics/surfaceflinger-windowmanagersystem">
-     * composer</a> regarding rendered frames. A frame is considered janky if it did not reach the
+     * data from the
+     * <a href="https://source.android.com/docs/core/graphics/surfaceflinger-windowmanager">composer</a>
+     * regarding rendered frames. A frame is considered janky if it did not reach the
      * display at the intended time, typically due to missing a rendering deadline. This API
      * provides information that can be used to identify the root cause of the scheduling misses
      * and provides overall frame scheduling statistics.
@@ -642,7 +647,7 @@ public final class SurfaceControl implements Parcelable {
      * surface.
      *
      * @see JankData
-     * @see #addOnJankDataListener
+     * @see AttachedSurfaceControl#registerOnJankDataListener
      */
     @FlaggedApi(Flags.FLAG_JANK_API)
     public interface OnJankDataListener {
@@ -1039,6 +1044,14 @@ public final class SurfaceControl implements Parcelable {
      * @hide
      */
     public static final int DISPLAY_RECEIVES_INPUT = 0x01;
+
+    /**
+     * DisplayDevice flag: Request compositor to optimize for power instead of performance when
+     * compositing this display.
+     *
+     * @hide
+     */
+    public static final int DISPLAY_OPTIMIZATION_POWER = 0x02;
 
     // Display power modes.
     /**
@@ -5394,6 +5407,27 @@ public final class SurfaceControl implements Parcelable {
         public Transaction setDestinationFrame(SurfaceControl sc, int width, int height) {
             checkPreconditions(sc);
             nativeSetDestinationFrame(mNativeObject, sc.mNativeObject, 0, 0, width, height);
+            return this;
+        }
+
+        /**
+         * Sets the composition filter flag for the given surface.
+         *
+         * <p>A Composition filter flag defines the category of the surfaces and it can affect the
+         * visibility of the surface in the screenshots or screen recording.
+         *
+         * @hide
+         */
+        public Transaction setCompositionFilterFlag(
+                SurfaceControl sc,
+                @ScreenCapture.ScreenCaptureParams.CompositionFilterFlag
+                        int compositionFilterFlag) {
+            if (!Flags.screenCaptureExclusionFlags()) {
+                Log.w(TAG, "setCompositionFilterFlag was called but flag is disabled.");
+                return this;
+            }
+            checkPreconditions(sc);
+            nativeSetCompositionFilterFlag(mNativeObject, sc.mNativeObject, compositionFilterFlag);
             return this;
         }
 

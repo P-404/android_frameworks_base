@@ -37,6 +37,8 @@ import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.TestShellExecutor
 import com.android.wm.shell.apptoweb.data.AppToWebDatastoreRepository
+import com.android.wm.shell.sysui.ShellCommandHandler
+import com.android.wm.shell.sysui.ShellController
 import com.android.wm.shell.sysui.ShellInit
 import com.android.wm.shell.util.createTaskInfo
 import kotlin.test.assertEquals
@@ -77,6 +79,8 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
     @Mock private lateinit var mockResources: Resources
     @Mock private lateinit var appToWebDatastoreRepository: AppToWebDatastoreRepository
     @Mock private lateinit var launcherApps: LauncherApps
+    @Mock private lateinit var shellController: ShellController
+    @Mock private lateinit var shellCommandHandler: ShellCommandHandler
     private val testScope = TestScope()
 
     private lateinit var mockInit: AutoCloseable
@@ -117,6 +121,8 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
                 shellTaskOrganizer,
                 launcherApps,
                 shellInit,
+                shellController,
+                shellCommandHandler,
             )
         shellInit.init()
 
@@ -124,6 +130,12 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
             val callbackCaptor = argumentCaptor<LauncherApps.Callback>()
             verify(launcherApps).registerCallback(callbackCaptor.capture())
             launcherAppsCallback = callbackCaptor.firstValue
+            whenever(
+                    mockResources.getStringArray(
+                        R.array.config_appToWebFirstRunPromptExemptPackages
+                    )
+                )
+                .thenReturn(emptyArray<String>())
         }
     }
 
@@ -369,6 +381,32 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_ENHANCED_APP_TO_WEB_TRANSITION)
+    fun firstRunPrompt_exemptPackage() {
+        val exemptPackageName = "exempt.package"
+        whenever(mockResources.getStringArray(R.array.config_appToWebFirstRunPromptExemptPackages))
+            .thenReturn(arrayOf(exemptPackageName))
+
+        val exemptTaskInfo =
+            createTaskInfo().apply {
+                taskId = taskInfo.taskId + 1
+                baseActivity = ComponentName(exemptPackageName, "")
+                topActivity = baseActivity
+                capturedLink = TEST_CAPTURED_URI
+            }
+        val nonExemptTaskInfo =
+            createTaskInfo().apply {
+                taskId = taskInfo.taskId + 2
+                baseActivity = ComponentName("non.exempt.package", "")
+                topActivity = baseActivity
+                capturedLink = TEST_CAPTURED_URI
+            }
+
+        assertFalse(appToWebRepository.shouldShowFirstRunPrompt(exemptTaskInfo))
+        assertTrue(appToWebRepository.shouldShowFirstRunPrompt(nonExemptTaskInfo))
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_ENHANCED_APP_TO_WEB_TRANSITION)
     fun shouldShowFirstRunPrompt_returnsFalse_withRequireNonBrowserFlag() {
         val taskInfoWithFlag =
             createTaskInfo().apply {
@@ -399,6 +437,8 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
             shellTaskOrganizer,
             launcherApps,
             newShellInit,
+            shellController,
+            shellCommandHandler,
         )
         newShellInit.init()
 
@@ -425,6 +465,8 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
             shellTaskOrganizer,
             launcherApps,
             newShellInit,
+            shellController,
+            shellCommandHandler,
         )
         newShellInit.init()
 

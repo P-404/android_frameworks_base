@@ -24,7 +24,6 @@ import static android.view.WindowManager.TRANSIT_TO_BACK;
 import static android.view.WindowManager.TRANSIT_TO_FRONT;
 
 import static com.android.window.flags.Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK;
-import static com.android.window.flags.Flags.FLAG_ENABLE_SEE_THROUGH_TASK_FRAGMENTS;
 import static com.android.window.flags.Flags.enableHandlersDebuggingMode;
 import static com.android.wm.shell.Flags.FLAG_ENABLE_CREATE_ANY_BUBBLE;
 import static com.android.wm.shell.Flags.FLAG_TASK_VIEW_TRANSITIONS_REFACTOR;
@@ -66,7 +65,7 @@ import com.android.wm.shell.ShellTaskOrganizer;
 import com.android.wm.shell.ShellTestCase;
 import com.android.wm.shell.bubbles.BubbleHelper;
 import com.android.wm.shell.common.ShellExecutor;
-import com.android.wm.shell.shared.bubbles.BubbleAnythingFlagHelper;
+import com.android.wm.shell.shared.bubbles.BubbleFlagHelper;
 import com.android.wm.shell.transition.TransitionDispatchState;
 import com.android.wm.shell.transition.Transitions;
 
@@ -107,7 +106,6 @@ public class TaskViewTransitionStartAnimationTest extends ShellTestCase {
         return FlagsParameterization.progressionOf(
                 FLAG_TASK_VIEW_TRANSITIONS_REFACTOR,
                 FLAG_ENABLE_CREATE_ANY_BUBBLE,
-                FLAG_ENABLE_SEE_THROUGH_TASK_FRAGMENTS,
                 FLAG_ENABLE_BUBBLE_ROOT_TASK);
     }
 
@@ -333,7 +331,7 @@ public class TaskViewTransitionStartAnimationTest extends ShellTestCase {
         final WindowContainerTransaction wct = wctCaptor.getValue();
         assertOpenAnimationPreparation(mTokenBinder, pending, wct, true /* newTask */,
                 false /* shouldInterceptBack */,
-                !BubbleAnythingFlagHelper.enableRootTaskForBubble() /* shouldCorpWindow */);
+                !BubbleFlagHelper.enableRootTaskForBubble() /* shouldCorpWindow */);
     }
 
     @Test
@@ -390,7 +388,7 @@ public class TaskViewTransitionStartAnimationTest extends ShellTestCase {
 
     @Test
     public void taskToTaskViewHandled() {
-        assumeTrue(BubbleAnythingFlagHelper.enableCreateAnyBubble());
+        assumeTrue(BubbleFlagHelper.enableCreateAnyBubble());
 
         final TaskViewTransitions.PendingTransition pending =
                 setPendingTransaction(true /* visible*/, false /* opening */);
@@ -412,7 +410,7 @@ public class TaskViewTransitionStartAnimationTest extends ShellTestCase {
 
     @Test
     public void taskToTaskView_withParentTask_doesNotInterceptBack() {
-        assumeTrue(BubbleAnythingFlagHelper.enableCreateAnyBubble());
+        assumeTrue(BubbleFlagHelper.enableCreateAnyBubble());
 
         mTaskInfo.parentTaskId = 3;  // Simulate bubble root task
         final TaskViewTransitions.PendingTransition pending =
@@ -429,7 +427,7 @@ public class TaskViewTransitionStartAnimationTest extends ShellTestCase {
         final WindowContainerTransaction wct = wctCaptor.getValue();
         assertOpenAnimationPreparation(mUnregisteredTokenBinder, pending, wct, true /* newTask */,
                 false /* shouldInterceptBack */,
-                !BubbleAnythingFlagHelper.enableRootTaskForBubble() /* shouldCorpWindow */);
+                !BubbleFlagHelper.enableRootTaskForBubble() /* shouldCorpWindow */);
     }
 
     @Test

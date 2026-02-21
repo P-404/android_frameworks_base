@@ -35,6 +35,7 @@ aconfig_declarations_group {
         "android.app.lskfreset.flags-aconfig-java",
         "android.app.ondeviceintelligence-aconfig-java",
         "android.app.privatecompute.flags-aconfig-java",
+        "android.app.search.flags-aconfig-java",
         "android.app.smartspace.flags-aconfig-java",
         "android.app.supervision.flags-aconfig-java",
         "android.app.usage.flags-aconfig-java",
@@ -74,6 +75,7 @@ aconfig_declarations_group {
         "android.provider.flags-aconfig-java",
         "android.sdk.flags-aconfig-java",
         "android.security.flags-aconfig-java",
+        "android.security.identity.flags-aconfig-java",
         "android.service.appprediction.flags-aconfig-java",
         "android.service.autofill.flags-aconfig-java",
         "android.service.chooser.flags-aconfig-java",
@@ -537,6 +539,7 @@ aconfig_declarations {
     container: "system",
     srcs: [
         "core/java/android/security/flags.aconfig",
+        "core/java/android/security/keychain_flags.aconfig",
         "core/java/android/security/responsible_apis_flags.aconfig",
     ] + select(release_flag("RELEASE_CONSCRYPT_NSC"), {
         true: [
@@ -546,6 +549,21 @@ aconfig_declarations {
             "core/java/android/security/conscrypt_nsc_off.aconfig",
         ],
     }),
+}
+
+aconfig_declarations {
+    name: "android.security.identity.flags-aconfig",
+    package: "android.security.identity",
+    container: "system",
+    exportable: true,
+    srcs: ["identity/identity.aconfig"],
+}
+
+java_aconfig_library {
+    name: "android.security.identity.flags-aconfig-java",
+    aconfig_declarations: "android.security.identity.flags-aconfig",
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+    mode: "exported",
 }
 
 java_aconfig_library {
@@ -1850,6 +1868,21 @@ java_aconfig_library {
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
 }
 
+// Search
+aconfig_declarations {
+    name: "android.app.search.flags-aconfig",
+    exportable: true,
+    package: "android.app.search.flags",
+    container: "system",
+    srcs: ["core/java/android/app/search/flags.aconfig"],
+}
+
+java_aconfig_library {
+    name: "android.app.search.flags-aconfig-java",
+    aconfig_declarations: "android.app.search.flags-aconfig",
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+}
+
 // Smartspace
 aconfig_declarations {
     name: "android.app.smartspace.flags-aconfig",
@@ -2314,6 +2347,12 @@ java_aconfig_library {
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
 }
 
+rust_aconfig_library {
+    name: "libbackstage_power_flags_rust",
+    crate_name: "backstage_power_flags",
+    aconfig_declarations: "backstage_power_flags",
+}
+
 // Dropbox data
 aconfig_declarations {
     name: "dropbox_flags",
@@ -2508,6 +2547,10 @@ java_aconfig_library {
     min_sdk_version: "30",
     apex_available: [
         "//apex_available:platform",
+        // ART needs access to PCC flags to include PCC along with isolated processes
+        // in the shared-app logic
+        "com.android.art",
+        "com.android.art.debug",
         "com.android.appsearch",
     ],
 }

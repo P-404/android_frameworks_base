@@ -78,6 +78,7 @@ import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
+import android.icu.number.Notation;
 import android.icu.number.NumberFormatter;
 import android.icu.number.Precision;
 import android.media.AudioAttributes;
@@ -4812,6 +4813,8 @@ public class Notification implements Parcelable
      * Returns the metadata associated with a notification originating on another device.
      * A copy of the original notification is sent to this device by a bridging app. This
      * metadata is used for displaying the notification as a bridged notification to the user.
+     *
+     * @return the metadata associated with the notification.
      */
     @Nullable
     @FlaggedApi(FLAG_BRIDGED_NOTIFICATIONS)
@@ -5027,6 +5030,7 @@ public class Notification implements Parcelable
         private ContrastColorUtil mColorUtil;
         private boolean mIsLegacy;
         private boolean mIsLegacyInitialized;
+        @Nullable private UserProfileBadgeProvider mUserProfileBadgeProvider;
 
         /**
          * Caches an instance of StandardTemplateParams. Note that this may have been used before,
@@ -6425,6 +6429,19 @@ public class Notification implements Parcelable
             return this;
         }
 
+        /**
+         * Sets the profile badge provider for this notification.
+         *
+         * @param provider the profile badge provider for this notification.
+         * @return the same Builder
+         * @hide
+         */
+        @VisibleForTesting
+        public Builder setUserProfileBadgeProvider(@Nullable UserProfileBadgeProvider provider) {
+            mUserProfileBadgeProvider = provider;
+            return this;
+        }
+
         private void bindPhishingAlertIcon(RemoteViews contentView, StandardTemplateParams p) {
             contentView.setDrawableTint(
                     R.id.phishing_alert,
@@ -6433,12 +6450,25 @@ public class Notification implements Parcelable
                     PorterDuff.Mode.SRC_ATOP);
         }
 
+        /**
+         * Returns the profile badge for this notification.
+         *
+         * @hide
+         */
+        public Bitmap getProfileBadge() {
+            if (mUserProfileBadgeProvider != null) {
+                return mUserProfileBadgeProvider.getProfileBadge(mContext);
+            } else {
+                return Notification.getProfileBadge(mContext);
+            }
+        }
+
         private void bindProfileBadge(RemoteViews contentView, StandardTemplateParams p) {
             if (richOngoingImprovements() && p.mHideProfileBadge) {
                 return;
             }
 
-            Bitmap profileBadge = Notification.getProfileBadge(mContext);
+            final Bitmap profileBadge = getProfileBadge();
 
             if (profileBadge != null) {
                 contentView.setImageViewBitmap(R.id.profile_badge, profileBadge);
@@ -6447,10 +6477,16 @@ public class Notification implements Parcelable
                     contentView.setDrawableTint(R.id.profile_badge, false,
                             getTextColor(p), PorterDuff.Mode.SRC_ATOP);
                 }
-                contentView.setContentDescription(
-                        R.id.profile_badge,
-                        mContext.getSystemService(UserManager.class)
-                                .getProfileAccessibilityString(mContext.getUserId()));
+                final String profileAccessibilityString;
+                if (mUserProfileBadgeProvider != null) {
+                    profileAccessibilityString =
+                            mUserProfileBadgeProvider.getProfileAccessibilityString(mContext);
+                } else {
+                    profileAccessibilityString =
+                            mContext.getSystemService(UserManager.class)
+                                    .getProfileAccessibilityString(mContext.getUserId());
+                }
+                contentView.setContentDescription(R.id.profile_badge, profileAccessibilityString);
             }
         }
 
@@ -7279,10 +7315,16 @@ public class Notification implements Parcelable
          */
         private record ActionButton(Action action, int originalIndex) { }
 
+        /**
+         * @param supportCustomColors whether colors set via full-width style or semantic annotation
+         *     spans in the action text will be used to color the button background (or border)
+         *     if the action is emphasized.
+         */
         private record ActionButtons(
-                List<ActionButton> actions, boolean edgeToEdge, boolean emphasized) {
+                List<ActionButton> actions, boolean edgeToEdge, boolean emphasized,
+                boolean supportCustomColors) {
             private static final ActionButtons EMPTY =
-                    new ActionButtons(List.of(), false, false);
+                    new ActionButtons(List.of(), false, false, false);
         }
 
         /**
@@ -7360,7 +7402,9 @@ public class Notification implements Parcelable
             }
 
             boolean emphasizedEdgeToEdge = isPromotedOngoing || isPseudoFsi || isCallStyle;
-            return new ActionButtons(candidates, emphasizedEdgeToEdge, emphasizedEdgeToEdge);
+            boolean supportCustomColors = isPseudoFsi || isCallStyle; // but not other RONs.
+            return new ActionButtons(candidates, emphasizedEdgeToEdge, emphasizedEdgeToEdge,
+                    supportCustomColors);
         }
 
         @FlaggedApi(Flags.FLAG_API_NOTIFICATION_ACTION_CUSTOM)
@@ -7371,7 +7415,8 @@ public class Notification implements Parcelable
                 boolean actionHasValidInput = hasValidRemoteInput(action.action);
                 validRemoteInput |= actionHasValidInput;
 
-                final RemoteViews button = createActionButtonView(action, actions.emphasized(), p);
+                final RemoteViews button = createActionButtonView(action, actions.emphasized(),
+                        actions.supportCustomColors(), p);
                 if (actionHasValidInput && !actions.emphasized()) {
                     // Clear the drawable
                     button.setInt(R.id.action0, "setBackgroundResource", 0);
@@ -7388,7 +7433,7 @@ public class Notification implements Parcelable
 
         @FlaggedApi(Flags.FLAG_API_NOTIFICATION_ACTION_CUSTOM)
         private RemoteViews createActionButtonView(ActionButton actionButton,
-                boolean emphasizedMode, StandardTemplateParams p) {
+                boolean emphasizedMode, boolean supportCustomColor, StandardTemplateParams p) {
             Action action = actionButton.action;
             final boolean tombstone = (action.actionIntent == null);
             final boolean showIcon =
@@ -7410,9 +7455,8 @@ public class Notification implements Parcelable
             if (emphasizedMode) {
                 button.setBoolean(R.id.action0, "setEnabled", !tombstone);
 
-                // TODO: b/461472579 - useColorFromActionTitle should always be true?
                 EmphasizedButtonColors colors = resolveEmphasisColors(action, p,
-                        /* useColorFromActionTitle= */ true, tombstone);
+                        supportCustomColor, tombstone);
 
                 button.setColorStateList(R.id.action0, "setButtonBackground",
                         ColorStateList.valueOf(colors.background));
@@ -7498,8 +7542,10 @@ public class Notification implements Parcelable
                 if (customColor != null) {
                     backgroundColor = Colors.ensureMinimalContrast(customColor,
                             notifBackgroundColor);
-                    textColor = Colors.ensureTextContrast(colors.getPrimaryEmphasisText(),
-                            backgroundColor);
+                    // For custom color background, use white/black-ish for text. This will also
+                    // ensure necessary contrast.
+                    textColor = ContrastColorUtil.resolvePrimaryColor(mContext,
+                            backgroundColor, mInNightMode);
                 } else {
                     backgroundColor = colors.getPrimaryEmphasisBackground();
                     textColor = colors.getPrimaryEmphasisText();
@@ -8995,8 +9041,7 @@ public class Notification implements Parcelable
      * @hide
      */
     public boolean isColorized() {
-        return isColorizedRequested()
-                && (hasColorizedPermission() || isFgsOrUij() || isPromotedOngoing());
+        return isColorizedRequested() && (hasColorizedPermission() || isFgsOrUij());
     }
 
     /**
@@ -12545,7 +12590,7 @@ public class Notification implements Parcelable
             bindMetricStyleMetrics(contentView, p, metricsToBind, isExpandedView);
 
             if (useLabelAsTitle) {
-                contentView.setTextViewText(MetricView.VIEWS.getFirst().labelId(), "");
+                contentView.setViewVisibility(MetricView.VIEWS.getFirst().labelId(), View.GONE);
             }
 
             return contentView;
@@ -12566,6 +12611,7 @@ public class Notification implements Parcelable
                     final CharSequence metricLabel = getMetricLabel(metric, isExpandedView);
 
                     mBuilder.setTextColor(contentView, metricView.labelId(), p);
+                    contentView.setViewVisibility(metricView.labelId(), View.VISIBLE);
                     contentView.setTextViewText(metricView.labelId(), metricLabel);
 
                     // Choose the view (text/chronometer) to show and its visual appearance.
@@ -12855,13 +12901,37 @@ public class Notification implements Parcelable
             /** @hide */
             protected abstract void toBundle(Bundle bundle);
 
-            /** @hide */
-            public record ValueString(String text, @Nullable String subtext) {
+            /**
+             * Text representation of a {@link MetricValue}.
+             *
+             * @param textAlternatives options for the text representation of a {@link MetricValue}.
+             *     The first one is required and must be the "canonical" (i.e. preferred)
+             *     representation. Any further items in the collection are alternative (presumably
+             *     shorter and less precise) versions of the same value.
+             * @param subtext optional subtext. Usually the "unit" of the associated value.
+
+             * @hide
+             */
+            public record ValueString(List<String> textAlternatives, @Nullable String subtext) {
+                public ValueString {
+                    checkArgument(!textAlternatives.isEmpty());
+                    textAlternatives = textAlternatives.stream().distinct().toList();
+                }
+
                 public ValueString(String text) {
                     this(text, null);
                 }
 
-                private static final ValueString EMPTY = new ValueString("", null);
+                public ValueString(String text, @Nullable String subtext) {
+                    this(List.of(text), subtext);
+                }
+
+                /** Default (preferred) text representation. */
+                public String text() {
+                    return textAlternatives.get(0);
+                }
+
+                private static final ValueString EMPTY = new ValueString("");
             }
 
             /**
@@ -13209,6 +13279,8 @@ public class Notification implements Parcelable
             /**
              * Creates a {@link FixedDate} where the {@link LocalDate} will be displayed in the
              * specified formatting option.
+             *
+             * <p>Note that the formatting option might be ignored to make the text fit.
              */
             public FixedDate(@NonNull LocalDate value, @Format int format) {
                 mValue = requireNonNull(value);
@@ -13273,12 +13345,32 @@ public class Notification implements Parcelable
             public ValueString toValueString(Context context) {
                 // DateUtils.formatDateTime expects epoch millis, so make up a time.
                 LocalDateTime localDateTime = mValue.atStartOfDay();
+                long epochMillis = localDateTime.atZone(ZoneId.systemDefault()).toInstant()
+                        .toEpochMilli();
 
-                String formatted = DateUtils.formatDateTime(context,
-                        localDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-                        getFormatFlags(mFormat, mValue));
+                if (Flags.metricValueAlternativeStrings()) {
+                    int formatFlags = getFormatFlags(mFormat, mValue);
+                    ArrayList<String> alternatives = new ArrayList<>();
+                    // Requested formatting.
+                    alternatives.add(DateUtils.formatDateTime(context, epochMillis, formatFlags));
+                    // Same general format (short/long) but without year if suitable.
+                    if ((formatFlags & DateUtils.FORMAT_SHOW_YEAR) != 0
+                            && isDateCloseToToday(mValue)) {
+                        alternatives.add(DateUtils.formatDateTime(context, epochMillis,
+                                (formatFlags & ~DateUtils.FORMAT_SHOW_YEAR)
+                                        | DateUtils.FORMAT_NO_YEAR));
+                    }
+                    // Automatic is often shorter than Long and removes year if suitable.
+                    if (mFormat == FORMAT_LONG_DATE) {
+                        alternatives.add(DateUtils.formatDateTime(context, epochMillis,
+                                getAutomaticFormatFlags(mValue)));
+                    }
 
-                return new ValueString(formatted, null);
+                    return new ValueString(alternatives, null);
+                } else {
+                    return new ValueString(DateUtils.formatDateTime(context, epochMillis,
+                            getFormatFlags(mFormat, mValue)), null);
+                }
             }
 
             private static int getFormatFlags(@Format int format, LocalDate date) {
@@ -13295,17 +13387,8 @@ public class Notification implements Parcelable
                 }
             }
 
-            // Whole-month interval in either direction of the current month in which a date is
-            // considered "close to today" (e.g. if today is Feb 10 2025 then any date in
-            // Nov 1 2024 .. May 31 2025 is considered "close").
-            private static final int CLOSE_DATE_MONTH_SPAN = 3;
-
             private static int getAutomaticFormatFlags(LocalDate date) {
-                YearMonth currentMonth = YearMonth.from(getToday());
-                YearMonth dateMonth = YearMonth.from(date);
-                long monthsBetween = Math.abs(ChronoUnit.MONTHS.between(currentMonth, dateMonth));
-
-                if (monthsBetween <= CLOSE_DATE_MONTH_SPAN) {
+                if (isDateCloseToToday(date)) {
                     // Date is "close" to today -> FORMAT_SHORT_DATE but without year
                     return DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_NUMERIC_DATE
                             | DateUtils.FORMAT_NO_YEAR;
@@ -13314,6 +13397,19 @@ public class Notification implements Parcelable
                     return DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_NUMERIC_DATE
                             | DateUtils.FORMAT_SHOW_YEAR;
                 }
+            }
+
+            // Whole-month interval in either direction of the current month in which a date is
+            // considered "close to today" (e.g. if today is Feb 10 2025 then any date in
+            // Nov 1 2024 .. May 31 2025 is considered "close").
+            private static final int CLOSE_DATE_MONTH_SPAN = 3;
+
+            private static boolean isDateCloseToToday(LocalDate date) {
+                YearMonth currentMonth = YearMonth.from(getToday());
+                YearMonth dateMonth = YearMonth.from(date);
+                long monthsBetween = Math.abs(ChronoUnit.MONTHS.between(currentMonth, dateMonth));
+
+                return monthsBetween <= CLOSE_DATE_MONTH_SPAN;
             }
         }
 
@@ -13330,6 +13426,10 @@ public class Notification implements Parcelable
         public static final class FixedTime extends MetricValue {
 
             private static final String KEY_VALUE = "value";
+
+            private static final int NORMAL_FORMAT = DateUtils.FORMAT_SHOW_TIME
+                    | DateUtils.FORMAT_NO_NOON | DateUtils.FORMAT_NO_MIDNIGHT;
+            private static final int ABBREV_FORMAT = NORMAL_FORMAT | DateUtils.FORMAT_ABBREV_TIME;
 
             private final LocalTime mValue;
 
@@ -13387,13 +13487,20 @@ public class Notification implements Parcelable
             public ValueString toValueString(Context context) {
                 // DateUtils.formatDateTime expects epoch millis, so make up a date.
                 LocalDateTime localDateTime = mValue.atDate(getToday());
+                long epochMillis = localDateTime.atZone(ZoneId.systemDefault()).toInstant()
+                        .toEpochMilli();
 
-                String formatted = DateUtils.formatDateTime(context,
-                        localDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-                        DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_NO_NOON
-                                | DateUtils.FORMAT_NO_MIDNIGHT);
+                if (Flags.metricValueAlternativeStrings()) {
+                    return new ValueString(
+                            List.of(
+                                    DateUtils.formatDateTime(context, epochMillis, NORMAL_FORMAT),
+                                    DateUtils.formatDateTime(context, epochMillis, ABBREV_FORMAT)),
+                            null);
 
-                return new ValueString(formatted, null);
+                } else {
+                    return new ValueString(
+                            DateUtils.formatDateTime(context, epochMillis, NORMAL_FORMAT), null);
+                }
             }
         }
 
@@ -13479,7 +13586,24 @@ public class Notification implements Parcelable
             @Override
             @NonNull
             public ValueString toValueString(Context context) {
-                return new ValueString(String.valueOf(mValue), mUnit);
+                if (Flags.metricValueAlternativeStrings()) {
+                    return new ValueString(
+                            List.of(
+                                    NumberFormatter.withLocale(Locale.getDefault())
+                                            .format(mValue)
+                                            .toString(),
+                                    NumberFormatter.withLocale(Locale.getDefault())
+                                            .notation(Notation.compactShort())
+                                            .format(mValue)
+                                            .toString()),
+                            mUnit);
+                } else {
+                    return new ValueString(
+                            NumberFormatter.withLocale(Locale.getDefault())
+                                    .format(mValue)
+                                    .toString(),
+                            mUnit);
+                }
             }
         }
 
@@ -13502,7 +13626,7 @@ public class Notification implements Parcelable
             private final int mMaxFractionDigits;
 
             /**
-             * Creates a {@link FixedFloat} instance with no unit and 0 minimum and 3 maximum
+             * Creates a {@link FixedFloat} instance with no unit and 0 minimum and 2 maximum
              * fractional digits.
              */
             public FixedFloat(float value) {
@@ -13519,6 +13643,9 @@ public class Notification implements Parcelable
 
             /**
              * Creates a {@link FixedFloat} instance.
+             *
+             * <p>Note that the specified fraction digits might be ignored to make the text fit.
+             *
              * @param unit optional unit for the value. Limit this to a few characters.
              * @param minFractionDigits minimum number of factional digits to display (0-6)
              * @param maxFractionDigits maximum number of factional digits to display (0-6 and
@@ -13624,11 +13751,30 @@ public class Notification implements Parcelable
             @Override
             @NonNull
             public ValueString toValueString(Context context) {
-                String formatted = NumberFormatter.withLocale(Locale.getDefault())
-                        .precision(Precision.minMaxFraction(mMinFractionDigits, mMaxFractionDigits))
-                        .format(mValue)
-                        .toString();
-                return new ValueString(formatted, mUnit);
+                if (Flags.metricValueAlternativeStrings()) {
+                    return new ValueString(
+                            List.of(
+                                    // First with requested precision, then compact (with default
+                                    // precision).
+                                    NumberFormatter.withLocale(Locale.getDefault())
+                                            .precision(Precision.minMaxFraction(mMinFractionDigits,
+                                                    mMaxFractionDigits))
+                                            .format(mValue)
+                                            .toString(),
+                                    NumberFormatter.withLocale(Locale.getDefault())
+                                            .notation(Notation.compactShort())
+                                            .format(mValue)
+                                            .toString()),
+                            mUnit);
+                } else {
+                    return new ValueString(
+                            NumberFormatter.withLocale(Locale.getDefault())
+                                    .precision(Precision.minMaxFraction(mMinFractionDigits,
+                                            mMaxFractionDigits))
+                                    .format(mValue)
+                                    .toString(),
+                            mUnit);
+                }
             }
         }
 
@@ -16285,6 +16431,7 @@ public class Notification implements Parcelable
         public static final int BRIDGED_METADATA_TYPE_LAPTOP = 3;
         public static final int BRIDGED_METADATA_TYPE_WATCH = 4;
         public static final int BRIDGED_METADATA_TYPE_TV = 5;
+        public static final int BRIDGED_METADATA_TYPE_XR = 6;
 
         /** @hide */
         @IntDef(prefix = { "BRIDGED_METADATA_TYPE_" }, value = {
@@ -16293,7 +16440,8 @@ public class Notification implements Parcelable
                 BRIDGED_METADATA_TYPE_TABLET,
                 BRIDGED_METADATA_TYPE_LAPTOP,
                 BRIDGED_METADATA_TYPE_WATCH,
-                BRIDGED_METADATA_TYPE_TV
+                BRIDGED_METADATA_TYPE_TV,
+                BRIDGED_METADATA_TYPE_XR
         })
         @Retention(RetentionPolicy.SOURCE)
         public @interface BridgedMetadataType {}
@@ -18524,6 +18672,31 @@ public class Notification implements Parcelable
     }
 
     /**
+     * A provider for the profile badge.
+     * @hide
+     */
+    public interface UserProfileBadgeProvider {
+        /**
+         * Returns the profile badge for the user of the given context.
+         *
+         * @param context The context of the app that is to be badged.
+         * @return The profile badge for the given user, or null if no badge is available.
+         */
+        @Nullable
+        Bitmap getProfileBadge(@NonNull Context context);
+
+        /**
+         * Returns the profile badge accessibility string for the user of the given context.
+         *
+         * @param context The context of the app that is to be badged.
+         * @return The profile badge accessibility string for the given user, or null if no badge is
+         *     available.
+         */
+        @Nullable
+        String getProfileAccessibilityString(@NonNull Context context);
+    }
+
+    /**
      * A utility which stores and calculates the palette of colors used to color notifications.
      * @hide
      */
@@ -18875,7 +19048,7 @@ public class Notification implements Parcelable
 
         @FlaggedApi(Flags.FLAG_API_NOTIFICATION_ACTION_CUSTOM)
         @ColorInt
-        int getPrimaryEmphasisBackground() {
+        public int getPrimaryEmphasisBackground() {
             return mPrimaryEmphasisBackground;
         }
 

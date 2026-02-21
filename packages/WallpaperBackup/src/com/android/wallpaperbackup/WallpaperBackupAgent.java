@@ -16,6 +16,7 @@
 
 package com.android.wallpaperbackup;
 
+import static android.app.Flags.fixLargeScreenWallpaperCropsOnRestore;
 import static android.app.WallpaperManager.FLAG_LOCK;
 import static android.app.WallpaperManager.FLAG_SYSTEM;
 import static android.app.WallpaperManager.ORIENTATION_LANDSCAPE;
@@ -28,6 +29,8 @@ import static com.android.wallpaperbackup.WallpaperEventLogger.ERROR_NO_METADATA
 import static com.android.wallpaperbackup.WallpaperEventLogger.ERROR_NO_WALLPAPER;
 import static com.android.wallpaperbackup.WallpaperEventLogger.ERROR_QUOTA_EXCEEDED;
 
+import android.annotation.FlaggedApi;
+import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.AppGlobals;
 import android.app.WallpaperManager;
@@ -36,6 +39,7 @@ import android.app.backup.BackupDataInput;
 import android.app.backup.BackupDataOutput;
 import android.app.backup.BackupManager;
 import android.app.backup.BackupRestoreEventLogger.BackupRestoreError;
+import android.app.backup.DelayedRestoreRequest;
 import android.app.backup.FullBackupDataOutput;
 import android.app.wallpaper.WallpaperDescription;
 import android.content.ComponentName;
@@ -65,6 +69,7 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.content.PackageMonitor;
 import com.android.modules.utils.TypedXmlPullParser;
 import com.android.modules.utils.TypedXmlSerializer;
+import com.android.server.backup.Flags;
 
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserException;
@@ -74,8 +79,10 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Backs up and restores wallpaper and metadata related to it.
@@ -135,6 +142,7 @@ public class WallpaperBackupAgent extends BackupAgent {
     static final String DEVICE_CONFIG_SECONDARY_HEIGHT = "device_config_secondary_height";
 
     static final float DEFAULT_ACCEPTABLE_PARALLAX = 0.2f;
+    private static final float SIGNIFICANT_ASPECT_RATIO_CHANGE_FACTOR = 1.5f;
 
     // If this file exists, it means we exceeded our quota last time
     private File mQuotaFile;
@@ -505,6 +513,8 @@ public class WallpaperBackupAgent extends BackupAgent {
         final File lockImageStage = new File(filesDir, LOCK_WALLPAPER_STAGE);
         final File deviceDimensionsStage = new File(filesDir, WALLPAPER_BACKUP_DEVICE_INFO_STAGE);
         boolean lockImageStageExists = lockImageStage.exists();
+        boolean finishedProcessingLiveWallpaper = true;
+        Set<String> scheduledPackageRestores = new HashSet<>();
 
         try {
             // Parse the device dimensions of the source device
@@ -536,17 +546,28 @@ public class WallpaperBackupAgent extends BackupAgent {
 
             // And reset to the wallpaper service we should be using
             if (mLockHasLiveComponent) {
-                updateWallpaperComponent(kwpService, FLAG_LOCK);
+                finishedProcessingLiveWallpaper &= updateWallpaperComponent(kwpService, FLAG_LOCK,
+                        scheduledPackageRestores);
             }
-            updateWallpaperComponent(wpService, sysWhich);
+            finishedProcessingLiveWallpaper &= updateWallpaperComponent(wpService, sysWhich,
+                    scheduledPackageRestores);
         } catch (Exception e) {
             Slog.e(TAG, "Unable to restore wallpaper: " + e.getMessage());
             mEventLogger.onRestoreException(e);
         } finally {
             Slog.v(TAG, "Restore finished; clearing backup bookkeeping");
-            infoStage.delete();
+            if (Flags.enableDelayedRestoreApi()) {
+                // Only delete the info stage and lock image stage if we've successfully restored
+                // the live wallpaper, otherwise we'll need it for the delayed restore.
+                if (finishedProcessingLiveWallpaper) {
+                    infoStage.delete();
+                    lockImageStage.delete();
+                }
+            } else {
+                infoStage.delete();
+                lockImageStage.delete();
+            }
             imageStage.delete();
-            lockImageStage.delete();
             deviceDimensionsStage.delete();
 
             SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -555,6 +576,42 @@ public class WallpaperBackupAgent extends BackupAgent {
                     .putInt(LOCK_GENERATION, -1)
                     .commit();
         }
+    }
+
+    // Returns true if all dependency packages were installed so that we can delete the info stage.
+    private boolean setLiveWallpapers(File infoStage, String dependencyPackageName,
+            boolean lockImageStageExists) throws Exception {
+        Pair<ComponentName, WallpaperDescription> wpService =
+                parseWallpaperComponent(infoStage, "wp");
+        boolean systemHasLiveComponent = wpService.first != null;
+
+        Pair<ComponentName, WallpaperDescription> kwpService =
+                parseWallpaperComponent(infoStage, "kwp");
+        boolean lockHasLiveComponent = kwpService.first != null;
+
+        ComponentName lockComponent = null;
+        if (lockHasLiveComponent) {
+            WallpaperDescription description = kwpService.second;
+            boolean hasDescription = description != null;
+            lockComponent = hasDescription ? description.getComponent() : kwpService.first;
+
+            applyDelayedRestore(lockComponent, FLAG_LOCK, dependencyPackageName);
+        }
+        ComponentName systemComponent = null;
+        if (systemHasLiveComponent) {
+            WallpaperDescription description = wpService.second;
+            boolean hasDescription = description != null;
+            systemComponent =
+                    hasDescription ? description.getComponent() : wpService.first;
+            int which =
+                    lockHasLiveComponent || lockImageStageExists
+                            ? FLAG_SYSTEM
+                            : FLAG_SYSTEM | FLAG_LOCK;
+            applyDelayedRestore(systemComponent, which, dependencyPackageName);
+        }
+
+        return (!systemHasLiveComponent || servicePackageExists(systemComponent))
+                && (!lockHasLiveComponent || servicePackageExists(lockComponent));
     }
 
     /**
@@ -608,7 +665,8 @@ public class WallpaperBackupAgent extends BackupAgent {
     }
 
     @VisibleForTesting
-    void updateWallpaperComponent(Pair<ComponentName, WallpaperDescription> wpService, int which)
+    boolean updateWallpaperComponent(Pair<ComponentName, WallpaperDescription> wpService, int which,
+            Set<String> scheduledPackageRestores)
             throws IOException {
         WallpaperDescription description = wpService.second;
         boolean hasDescription = description != null;
@@ -639,10 +697,45 @@ public class WallpaperBackupAgent extends BackupAgent {
             // in reports from users
             if (component != null) {
                 // TODO(b/268471749): Handle delayed case
-                applyComponentAtInstall(component, description, which);
+                if (Flags.enableDelayedRestoreApi()) {
+                    String packageName = component.getPackageName();
+                    if (!scheduledPackageRestores.contains(packageName)) {
+                        DelayedRestoreRequest request = new DelayedRestoreRequest.Builder(
+                                DelayedRestoreRequest.TYPE_APP_INSTALL)
+                                .setPackageName(packageName)
+                                .build();
+                        mBackupManager.scheduleDelayedRestore(request);
+                        scheduledPackageRestores.add(packageName);
+                    }
+                } else {
+                    applyComponentAtInstall(component, description, which);
+                }
                 Slog.w(TAG, "Wallpaper service " + component + " isn't available. "
                         + " Will try to apply later");
+                return false;
             }
+        }
+        return true;
+    }
+
+    @Override
+    @FlaggedApi(Flags.FLAG_ENABLE_DELAYED_RESTORE_API)
+    public void onDelayedFullRestore(@NonNull DelayedRestoreRequest request) {
+        // App is installed. Apply live wallpaper now
+        final File filesDir = getFilesDir();
+        final File infoStage = new File(filesDir, WALLPAPER_INFO_STAGE);
+        final File lockImageStage = new File(filesDir, LOCK_WALLPAPER_STAGE);
+        try {
+            Slog.d(TAG, "onDelayedFullRestore WallpaperBackupAgent");
+            boolean canDeleteInfoStage =
+                    setLiveWallpapers(infoStage, request.getPackageName(), lockImageStage.exists());
+
+            if (!isDeviceInRestore() || canDeleteInfoStage) {
+                infoStage.delete();
+                lockImageStage.delete();
+            }
+        } catch (Exception e) {
+            Slog.e(TAG, e.toString());
         }
     }
 
@@ -715,15 +808,25 @@ public class WallpaperBackupAgent extends BackupAgent {
         boolean rtl = TextUtils.getLayoutDirectionFromLocale(Locale.getDefault())
                 == View.LAYOUT_DIRECTION_RTL;
 
+        // No crops is equivalent to an overall crop of the whole bitmap
+        if (fixLargeScreenWallpaperCropsOnRestore() && cropHints.size() == 0) {
+            cropHints = new SparseArray<>();
+            cropHints.put(ORIENTATION_UNKNOWN, new Rect(0, 0, bitmapSize.x, bitmapSize.y));
+        }
+
         // If the map contains ORIENTATION_UNKNOWN, the map is a singleton and only an overall crop
-        // is specified. Adjust this overall crop based on the largest screens of both devices.
+        // is specified. Interpret it as the crop for the largest screen of the source device.
         Rect totalCropHint = cropHints.get(ORIENTATION_UNKNOWN);
         if (totalCropHint != null) {
-            SparseArray<Rect> result = new SparseArray<>();
-            Rect adjustedTotalCropHint = findNewCropfromOldCrop(totalCropHint,
-                    sourceDeviceDimensions.first, getScreenDimensions(), bitmapSize, rtl);
-            result.put(ORIENTATION_UNKNOWN, adjustedTotalCropHint);
-            return result;
+            if (!fixLargeScreenWallpaperCropsOnRestore()) {
+                SparseArray<Rect> result = new SparseArray<>();
+                Rect adjustedTotalCropHint = findNewCropfromOldCrop(totalCropHint,
+                        sourceDeviceDimensions.first, getScreenDimensions(), bitmapSize, rtl);
+                result.put(ORIENTATION_UNKNOWN, adjustedTotalCropHint);
+                return result;
+            }
+            cropHints = new SparseArray<>();
+            cropHints.put(getOrientation(sourceDeviceDimensions.first), totalCropHint);
         }
 
         boolean hasLargeScreen = false;
@@ -737,23 +840,36 @@ public class WallpaperBackupAgent extends BackupAgent {
         }
 
         SparseArray<Point> allSourceDimensions = new SparseArray<>();
+        Rect largestSourceCrop = null;
+        Point largestSourceCropDisplaySize = null;
         for (Point size: List.of(sourceDeviceDimensions.first, sourceDeviceDimensions.second)) {
             if (size == null || size.x == 0 || size.y == 0) {
                 continue;
             }
-            allSourceDimensions.put(getOrientation(size), size);
+            int orientation = getOrientation(size);
+            allSourceDimensions.put(orientation, size);
             Point rotated = new Point(size.y, size.x);
-            allSourceDimensions.put(getOrientation(rotated), rotated);
+            int rotatedOrientation = getOrientation(rotated);
+            allSourceDimensions.put(rotatedOrientation, rotated);
+            if (largestSourceCrop == null) {
+                largestSourceCrop = cropHints.get(orientation);
+                largestSourceCropDisplaySize = size;
+            }
+            if (largestSourceCrop == null) {
+                largestSourceCrop = cropHints.get(rotatedOrientation);
+                largestSourceCropDisplaySize = rotated;
+            }
         }
 
         SparseArray<Rect> adjustedCropHints = new SparseArray<>();
         for (int i = 0; i < cropHints.size(); i++) {
             int orientation = cropHints.keyAt(i);
 
-            // Drop the LANDSCAPE crop hint unless the device has a large screen.
+            // Don't restore the LANDSCAPE crop hint unless the device has a large screen.
             if (!hasLargeScreen && orientation == ORIENTATION_LANDSCAPE) {
                 continue;
             }
+
             Point currentDimensions = allCurrentDimensions.get(orientation);
             Point sourceDimensions = allSourceDimensions.get(orientation);
             if (currentDimensions == null || sourceDimensions == null) {
@@ -769,6 +885,15 @@ public class WallpaperBackupAgent extends BackupAgent {
             Rect newCrop = findNewCropfromOldCrop(oldCrop, sourceDimensions,
                     currentDimensions, bitmapSize, rtl);
             adjustedCropHints.put(orientation, newCrop);
+        }
+
+        // If we didn't manage to restore any crops, use the largest source crop and restore it
+        // on the largest target display size. This is still better than left-aligning the bitmap.
+        if (fixLargeScreenWallpaperCropsOnRestore() && adjustedCropHints.size() == 0) {
+            Point newLargestScreenSize = getScreenDimensions();
+            Rect newLargestCrop = findNewCropfromOldCrop(largestSourceCrop,
+                    largestSourceCropDisplaySize, newLargestScreenSize, bitmapSize, rtl);
+            adjustedCropHints.put(getOrientation(newLargestScreenSize), newLargestCrop);
         }
         return adjustedCropHints;
     }
@@ -882,14 +1007,15 @@ public class WallpaperBackupAgent extends BackupAgent {
     /**
      * This method adjusts a given crop to match the aspect ratio of a new displaySize. The rules
      * are, in order of priority:
-     * <ul>
+     * <ol>
      *   <li> Preserve the same horizontal center: if the crop needs to be enlarged horizontally,
      *   always add the same amount of width on both sides of the crop.</li>
      *   <li> Do not remove content: when possible, adjust by making the crop wider or taller, not
      *   shorter. Only make the crop shorter when it reaches the border of the image.
      *   <li> Preserve the same vertical center: if the crop needs to be enlarged vertically, add
      *   the same amount of height on both sides when possible.
-     * </ul>
+     * </ol>
+     * One exception: if displaySize is much wider (1.5 factor) than crop, prioritize 2 over 1.
      */
     Rect sameCenter(Point displaySize, Point bitmapSize, Rect crop) {
 
@@ -957,11 +1083,21 @@ public class WallpaperBackupAgent extends BackupAgent {
             // sides to make sure we preserve the center horizontally.
             int widthToAdd = (int) (crop.height() * screenRatio - crop.width());
 
-            // In this case, the available width is twice the width available on the shorter side
-            int availableWidth = 2 * Math.min(crop.left, bitmapSize.x - crop.right);
+            // Unless the new display size is much wider, preserve the horizontal alignment.
+            boolean preserveHorizontalAlignment = !fixLargeScreenWallpaperCropsOnRestore()
+                    || screenRatio / cropRatio < SIGNIFICANT_ASPECT_RATIO_CHANGE_FACTOR;
+            int availableWidth = preserveHorizontalAlignment
+                    ? 2 * Math.min(crop.left, bitmapSize.x - crop.right)
+                    : bitmapSize.x - crop.width();
             int actualWidthToAdd = Math.min(widthToAdd, availableWidth);
             adjustedCrop.left -= actualWidthToAdd / 2 + actualWidthToAdd % 2;
             adjustedCrop.right += actualWidthToAdd / 2;
+
+            if (adjustedCrop.left < 0) {
+                adjustedCrop.offset(-adjustedCrop.left, 0);
+            } else if (adjustedCrop.right > bitmapSize.x) {
+                adjustedCrop.offset(adjustedCrop.right - bitmapSize.x, 0);
+            }
 
             // If we couldn't add enough width to match the new aspect ratio, remove height
             int heightToRemove = (int) (0.5f + crop.height() - adjustedCrop.width() / screenRatio);
@@ -1169,6 +1305,51 @@ public class WallpaperBackupAgent extends BackupAgent {
         PackageMonitor packageMonitor = getWallpaperPackageMonitor(componentName, description,
                 which);
         packageMonitor.register(getBaseContext(), null, true);
+    }
+
+    private void applyDelayedRestore(
+            ComponentName componentName, int which, String dependencyPackageName) {
+        if (!isDeviceInRestore()) {
+            // We don't want to reapply the wallpaper outside a restore.
+            // We have finished restore and not succeeded, so let's log that as an error.
+            WallpaperEventLogger logger = new WallpaperEventLogger(
+                    mBackupManager.getDelayedRestoreLogger());
+            if ((which & FLAG_SYSTEM) != 0) {
+                logger.onSystemLiveWallpaperRestoreFailed(
+                        WallpaperEventLogger.ERROR_LIVE_PACKAGE_NOT_INSTALLED);
+            }
+            if ((which & FLAG_LOCK) != 0) {
+                logger.onLockLiveWallpaperRestoreFailed(
+                        WallpaperEventLogger.ERROR_LIVE_PACKAGE_NOT_INSTALLED);
+            }
+            mBackupManager.reportDelayedRestoreResult(logger.getBackupRestoreLogger());
+            return;
+        }
+        if (componentName.getPackageName().equals(dependencyPackageName)) {
+            Slog.d(TAG, "Applying component " + componentName);
+            boolean success = mWallpaperManager.setWallpaperComponentWithFlags(
+                    componentName, which);
+            WallpaperEventLogger logger = new WallpaperEventLogger(
+                    mBackupManager.getDelayedRestoreLogger());
+            if (success) {
+                if ((which & FLAG_SYSTEM) != 0) {
+                    logger.onSystemLiveWallpaperRestored(componentName);
+                }
+                if ((which & FLAG_LOCK) != 0) {
+                    logger.onLockLiveWallpaperRestored(componentName);
+                }
+            } else {
+                if ((which & FLAG_SYSTEM) != 0) {
+                    logger.onSystemLiveWallpaperRestoreFailed(
+                            WallpaperEventLogger.ERROR_SET_COMPONENT_EXCEPTION);
+                }
+                if ((which & FLAG_LOCK) != 0) {
+                    logger.onLockLiveWallpaperRestoreFailed(
+                            WallpaperEventLogger.ERROR_SET_COMPONENT_EXCEPTION);
+                }
+            }
+            mBackupManager.reportDelayedRestoreResult(logger.getBackupRestoreLogger());
+        }
     }
 
     @VisibleForTesting

@@ -21,12 +21,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.compose.animation.scene.ObservableTransitionState
 import com.android.compose.animation.scene.ObservableTransitionState.Transition
+import com.android.compose.animation.scene.OverlayKey
 import com.android.compose.animation.scene.SceneKey
+import com.android.compose.animation.scene.TransitionKey
+import com.android.systemui.Flags
 import com.android.systemui.Flags.FLAG_DUAL_SHADE
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.brightness.domain.interactor.brightnessMirrorShowingInteractor
 import com.android.systemui.deviceentry.data.repository.deviceEntryRepository
 import com.android.systemui.deviceentry.shared.model.DeviceUnlockStatus
-import com.android.systemui.brightness.domain.interactor.brightnessMirrorShowingInteractor
 import com.android.systemui.flags.EnableSceneContainer
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.collectLastValue
@@ -40,6 +43,7 @@ import com.android.systemui.scene.domain.interactor.sceneInteractor
 import com.android.systemui.scene.domain.startable.sceneContainerStartable
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
+import com.android.systemui.scene.shared.model.TransitionKeys.ToAlwaysOnDisplay
 import com.android.systemui.shade.domain.interactor.disableDualShade
 import com.android.systemui.shade.domain.interactor.enableDualShade
 import com.android.systemui.shade.domain.interactor.enableSingleShade
@@ -56,6 +60,7 @@ import com.android.systemui.testKosmos
 import com.android.systemui.util.state.SynchronouslyObservableState
 import com.android.systemui.util.state.observableStateOf
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Before
@@ -248,6 +253,31 @@ class NotificationScrollViewModelTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(Flags.FLAG_FIX_NSSL_BLOCKING_QS)
+    fun interactive_whenOnLockscreenAndQsOverlayIsShowing_isFalse() =
+        kosmos.runTest {
+            val interactive by collectLastValue(underTest.interactive)
+            brightnessMirrorShowingInteractor.setMirrorShowing(false)
+            setBlur(false)
+            setHunIsPinned(false)
+
+            // GIVEN we are on Lockscreen
+            sceneInteractor.changeScene(Scenes.Lockscreen, "setup")
+            sceneInteractor.setTransitionState(
+                MutableStateFlow(ObservableTransitionState.Idle(Scenes.Lockscreen))
+            )
+
+            // AND QS Overlay is showing
+            sceneInteractor.showOverlay(Overlays.QuickSettingsShade, "show")
+            // On desktop dual shade, showing QS overlay implies full expansion
+            setBlur(true)
+            runCurrent()
+
+            // THEN the notification stack is NOT interactive
+            assertThat(interactive).isFalse()
+        }
+
+    @Test
     fun allowScrimClipping_toNotifOverlay_false() =
         kosmos.runTest {
             val allowScrimClipping by collectLastValue(underTest.allowScrimClipping)
@@ -273,68 +303,6 @@ class NotificationScrollViewModelTest : SysuiTestCase() {
 
             // THEN allowScrimClipping is false
             assertThat(allowScrimClipping).isFalse()
-        }
-
-    @Test
-    fun expandOccluded_toNotifStack() =
-        kosmos.runTest {
-            val expectedFraction: Float = 0.5f
-            val expandFraction by collectLastValue(underTest.expandFraction)
-
-            enableSingleShade()
-            runCurrent()
-
-            // GIVEN a transition from Occluded to Shade scene
-            sceneContainerRepository.setTransitionState(
-                flowOf(
-                    Transition.ChangeScene(
-                        fromScene = Scenes.Occluded,
-                        toScene = Scenes.Shade,
-                        currentScene = flowOf(Scenes.Occluded),
-                        currentOverlays = emptySet(),
-                        progress = MutableStateFlow(expectedFraction),
-                        isInitiatedByUserInput = true,
-                        isUserInputOngoing = flowOf(true),
-                        previewProgress = flowOf(0f),
-                        isInPreviewStage = flowOf(false),
-                    )
-                )
-            )
-            runCurrent()
-
-            // THEN expandFraction is expectedFraction
-            assertThat(expandFraction).isEqualTo(expectedFraction)
-        }
-
-    @Test
-    fun expandNotifStack_toOccluded() =
-        kosmos.runTest {
-            val expectedFraction: Float = 0.5f
-            val expandFraction by collectLastValue(underTest.expandFraction)
-
-            enableSingleShade()
-            runCurrent()
-
-            // GIVEN a transition from Shade scene to Occluded
-            sceneContainerRepository.setTransitionState(
-                flowOf(
-                    Transition.ChangeScene(
-                        fromScene = Scenes.Shade,
-                        toScene = Scenes.Occluded,
-                        currentScene = flowOf(Scenes.Shade),
-                        currentOverlays = emptySet(),
-                        progress = MutableStateFlow(expectedFraction),
-                        isInitiatedByUserInput = true,
-                        isUserInputOngoing = flowOf(true),
-                        previewProgress = flowOf(0f),
-                        isInPreviewStage = flowOf(false),
-                    )
-                )
-            )
-            runCurrent()
-
-            // THEN expandFraction is expectedFraction
-            assertThat(expandFraction).isEqualTo(expectedFraction)
         }
 
     @Test
@@ -760,6 +728,72 @@ class NotificationScrollViewModelTest : SysuiTestCase() {
         }
 
     @Test
+    fun shadeExpansion_shadeToAod() =
+        kosmos.runTest {
+            val expandFraction by collectLastValue(notificationScrollViewModel.expandFraction)
+
+            enableSingleShade()
+            driveSceneTransition(
+                transitionKey = ToAlwaysOnDisplay,
+                currentScene = Scenes.Shade,
+                targetScene = Scenes.Lockscreen,
+                verifyIdleOnCurrentScene = { assertThat(expandFraction).isEqualTo(1f) },
+                verifyTransitionStep = { assertThat(expandFraction).isEqualTo(1f) },
+                verifyIdleOnTargetScene = { assertThat(expandFraction).isEqualTo(1f) },
+            )
+        }
+
+    @Test
+    fun shadeExpansion_qsToAod() =
+        kosmos.runTest {
+            val expandFraction by collectLastValue(notificationScrollViewModel.expandFraction)
+
+            enableSingleShade()
+            driveSceneTransition(
+                transitionKey = ToAlwaysOnDisplay,
+                currentScene = Scenes.Shade,
+                targetScene = Scenes.Lockscreen,
+                verifyIdleOnCurrentScene = { assertThat(expandFraction).isEqualTo(1f) },
+                verifyTransitionStep = { assertThat(expandFraction).isEqualTo(1f) },
+                verifyIdleOnTargetScene = { assertThat(expandFraction).isEqualTo(1f) },
+            )
+        }
+
+    @Test
+    fun shadeExpansion_occludedToShade() =
+        kosmos.runTest {
+            val expandFraction by collectLastValue(notificationScrollViewModel.expandFraction)
+
+            enableSingleShade()
+            driveSceneTransition(
+                currentScene = Scenes.Occluded,
+                targetScene = Scenes.Shade,
+                verifyIdleOnCurrentScene = { assertThat(expandFraction).isEqualTo(0f) },
+                verifyTransitionStep = { progress ->
+                    assertThat(expandFraction).isEqualTo(progress)
+                },
+                verifyIdleOnTargetScene = { assertThat(expandFraction).isEqualTo(1f) },
+            )
+        }
+
+    @Test
+    fun shadeExpansion_shadeToOccluded() =
+        kosmos.runTest {
+            val expandFraction by collectLastValue(notificationScrollViewModel.expandFraction)
+
+            enableSingleShade()
+            driveSceneTransition(
+                currentScene = Scenes.Shade,
+                targetScene = Scenes.Occluded,
+                verifyIdleOnCurrentScene = { assertThat(expandFraction).isEqualTo(1f) },
+                verifyTransitionStep = { progress ->
+                    assertThat(expandFraction).isWithin(0.01f).of(1f - progress)
+                },
+                verifyIdleOnTargetScene = { assertThat(expandFraction).isEqualTo(0f) },
+            )
+        }
+
+    @Test
     fun shadeExpansion_lockscreenToOccluded() =
         kosmos.runTest {
             val expandFraction by collectLastValue(notificationScrollViewModel.expandFraction)
@@ -819,6 +853,69 @@ class NotificationScrollViewModelTest : SysuiTestCase() {
             )
         }
 
+    @Test
+    fun expandFraction_showBouncerOverlay_mustRemainExpanded() =
+        kosmos.runTest {
+            val expandFraction by collectLastValue(notificationScrollViewModel.expandFraction)
+
+            enableSingleShade()
+
+            // Same as NotificationScrollViewModel SceneKey.showsNotifications
+            listOf(Scenes.Shade, Scenes.Lockscreen, Scenes.QuickSettings).forEach {
+                sceneWithStackExpanded ->
+                driveShowOverlayTransition(
+                    currentScene = sceneWithStackExpanded,
+                    overlay = Overlays.Bouncer,
+                    verifyOverlayHidden = {
+                        assertWithMessage("on ${sceneWithStackExpanded.debugName}")
+                            .that(expandFraction)
+                            .isEqualTo(1f)
+                    },
+                    verifyTransitionStep = { _ ->
+                        assertWithMessage("on ${sceneWithStackExpanded.debugName}")
+                            .that(expandFraction)
+                            .isEqualTo(1f)
+                    },
+                    verifyOverlayShown = {
+                        assertWithMessage("on ${sceneWithStackExpanded.debugName}")
+                            .that(expandFraction)
+                            .isEqualTo(1f)
+                    },
+                )
+            }
+        }
+
+    @Test
+    fun expandFraction_showBouncerOverlay_mustRemainCollapsed() =
+        kosmos.runTest {
+            val expandFraction by collectLastValue(notificationScrollViewModel.expandFraction)
+
+            enableSingleShade()
+
+            listOf(Scenes.Communal, Scenes.Dream, Scenes.Occluded).forEach { sceneWithStackCollapsed
+                ->
+                driveShowOverlayTransition(
+                    currentScene = sceneWithStackCollapsed,
+                    overlay = Overlays.Bouncer,
+                    verifyOverlayHidden = {
+                        assertWithMessage("on ${sceneWithStackCollapsed.debugName}")
+                            .that(expandFraction)
+                            .isEqualTo(0f)
+                    },
+                    verifyTransitionStep = { _ ->
+                        assertWithMessage("on ${sceneWithStackCollapsed.debugName}")
+                            .that(expandFraction)
+                            .isEqualTo(0f)
+                    },
+                    verifyOverlayShown = {
+                        assertWithMessage("on ${sceneWithStackCollapsed.debugName}")
+                            .that(expandFraction)
+                            .isEqualTo(0f)
+                    },
+                )
+            }
+        }
+
     private fun Kosmos.unlockDevice() {
         deviceEntryRepository.deviceUnlockStatus.value =
             DeviceUnlockStatus(isUnlocked = true, deviceUnlockSource = null)
@@ -830,6 +927,7 @@ class NotificationScrollViewModelTest : SysuiTestCase() {
         verifyIdleOnCurrentScene: () -> Unit,
         verifyTransitionStep: (progress: Float) -> Unit,
         verifyIdleOnTargetScene: () -> Unit,
+        transitionKey: TransitionKey? = null,
     ) {
         // Idle on current Scene
         val transitionState =
@@ -843,13 +941,14 @@ class NotificationScrollViewModelTest : SysuiTestCase() {
         sceneInteractor.changeScene(targetScene, "Switch to targetScene.")
         val transitionProgress = MutableStateFlow(0f)
         transitionState.value =
-            ObservableTransitionState.Transition(
+            Transition(
                 fromScene = currentScene,
                 toScene = targetScene,
                 currentScene = flowOf(targetScene),
                 progress = transitionProgress,
                 isInitiatedByUserInput = true,
                 isUserInputOngoing = flowOf(false),
+                key = transitionKey,
             )
         val steps = 10
         repeat(steps) { repetition ->
@@ -862,6 +961,52 @@ class NotificationScrollViewModelTest : SysuiTestCase() {
         // Idle on the target Scene
         transitionState.value = ObservableTransitionState.Idle(currentScene = targetScene)
         verifyIdleOnTargetScene()
+    }
+
+    private fun Kosmos.driveShowOverlayTransition(
+        currentScene: SceneKey,
+        overlay: OverlayKey,
+        verifyOverlayHidden: () -> Unit,
+        verifyTransitionStep: (progress: Float) -> Unit,
+        verifyOverlayShown: () -> Unit,
+        transitionKey: TransitionKey? = null,
+    ) {
+        // Idle on current Scene (without overlay)
+        val transitionState =
+            MutableStateFlow<ObservableTransitionState>(
+                ObservableTransitionState.Idle(currentScene = currentScene)
+            )
+        sceneInteractor.snapToScene(currentScene, "Setup currentScene.")
+        sceneInteractor.setTransitionState(transitionState)
+        verifyOverlayHidden()
+
+        sceneInteractor.showOverlay(overlay, "show overlay.")
+        val transitionProgress = MutableStateFlow(0f)
+        transitionState.value =
+            Transition.showOverlay(
+                overlay = overlay,
+                fromScene = currentScene,
+                progress = transitionProgress,
+                isInitiatedByUserInput = true,
+                isUserInputOngoing = flowOf(false),
+                currentOverlays = flowOf(emptySet()),
+                key = transitionKey,
+            )
+        val steps = 10
+        repeat(steps) { repetition ->
+            // Transitioning to show verlay
+            val progress = (1f / steps) * (repetition + 1)
+            transitionProgress.value = progress
+            verifyTransitionStep(progress)
+        }
+
+        // Idle on currentScene (with overlay)
+        transitionState.value =
+            ObservableTransitionState.Idle(
+                currentScene = currentScene,
+                currentOverlays = setOf(overlay),
+            )
+        verifyOverlayShown()
     }
 
     private fun Kosmos.setBlur(isBlurred: Boolean) {

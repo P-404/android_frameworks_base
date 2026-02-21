@@ -48,6 +48,7 @@ import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.Truth.assertWithMessage;
 
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
@@ -1976,6 +1977,51 @@ public class PowerManagerServiceTest {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_REMOVE_CACHED_UIDS_FROM_WAKELOCK)
+    public void testSetWakeLockDisabledStateLocked_viaListener() {
+        final String tag = "testWakelock";
+        final String packageName = "pkg.name";
+        final IBinder token = new Binder();
+        final int flags = PowerManager.PARTIAL_WAKE_LOCK;
+
+        createService();
+        startSystem();
+
+        // Capture the listener registered with Notifier
+        ArgumentCaptor<Notifier.WakeLockChangedListener> listenerCaptor =
+                ArgumentCaptor.forClass(Notifier.WakeLockChangedListener.class);
+        verify(mNotifierMock).registerWakeLockChangedListener(listenerCaptor.capture());
+        Notifier.WakeLockChangedListener listener = listenerCaptor.getValue();
+        assertNotNull(listener);
+
+        // Acquire a wakelock
+        mService.getBinderServiceInstance().acquireWakeLock(token, flags, tag, packageName,
+                null /* workSource */, null /* historyTag */, Display.INVALID_DISPLAY,
+                null /* callback */);
+
+        // Find the wakelock in PowerManagerService
+        WakeLock wakeLock = mService.findWakeLockLocked(token);
+        assertNotNull(wakeLock);
+        assertFalse(wakeLock.mDisabled);
+
+        // Simulate Notifier invoking the listener to disable the wakelock
+        wakeLock.setAttributedUidCached(true);
+        listener.onWakeLockStateChanged(wakeLock);
+        mTestLooper.moveTimeForward(100);
+        mTestLooper.dispatchAll();
+
+        assertTrue(wakeLock.mDisabled);
+
+        // Simulate Notifier invoking the listener to enable the wakelock
+        wakeLock.setAttributedUidCached(false);
+        listener.onWakeLockStateChanged(wakeLock);
+        mTestLooper.moveTimeForward(100);
+        mTestLooper.dispatchAll();
+
+        assertFalse(wakeLock.mDisabled);
+    }
+
+    @Test
     public void testForceSuspend_forceSuspendFailurePropagated() {
         createService();
         startSystem();
@@ -2243,7 +2289,6 @@ public class PowerManagerServiceTest {
         assertThat(mService.getGlobalWakefulnessLocked()).isEqualTo(WAKEFULNESS_AWAKE);
     }
 
-    @EnableFlags(android.companion.virtualdevice.flags.Flags.FLAG_DEVICE_AWARE_DISPLAY_POWER)
     @SuppressWarnings("GuardedBy")
     @Test
     public void testNonDefaultDisplayGroupWithCustomTimeout_afterTimeout_goesToDozing() {
@@ -2296,7 +2341,6 @@ public class PowerManagerServiceTest {
                 .isEqualTo(WAKEFULNESS_ASLEEP);
     }
 
-    @EnableFlags(android.companion.virtualdevice.flags.Flags.FLAG_DEVICE_AWARE_DISPLAY_POWER)
     @Test
     public void getBrightnessConstraint_valuesMatchDisplayInfo() {
         final int displayId = 7;

@@ -20,6 +20,7 @@ import android.app.ActivityManager.RunningTaskInfo
 import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
 import android.platform.test.annotations.EnableFlags
 import android.testing.AndroidTestingRunner
 import android.view.Display.DEFAULT_DISPLAY
@@ -53,7 +54,9 @@ import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.ArgumentMatchers.isA
 import org.mockito.Mockito.verify
+import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.stub
 import org.mockito.kotlin.whenever
 
 /** Tests for [PackageUpdateController] */
@@ -89,10 +92,14 @@ class PackageUpdateControllerTest : ShellTestCase() {
         whenever(userProfileContexts[anyInt()]).thenReturn(context)
         whenever(userProfileContexts.getOrCreate(anyInt())).thenReturn(context)
         whenever(viewModel.hasWindowDecoration(anyInt())).thenReturn(true)
+        taskResourceLoader.stub {
+            onBlocking { getVeilIcon(any()) }.thenReturn(mock<Bitmap>())
+            onBlocking { getNameAndHeaderIcon(any()) }.thenReturn(Pair("appName", mock<Bitmap>()))
+        }
     }
 
     @Test
-    fun onPackageUpdateRequested_visibleTask_launchesPlaceholder() {
+    fun onPackageUpdateRequested_launchesPlaceholder() {
         runTest(testDispatcher) {
             val task = createTaskInfo(1)
 
@@ -111,21 +118,7 @@ class PackageUpdateControllerTest : ShellTestCase() {
     }
 
     @Test
-    fun onPackageUpdateRequested_invisibleTask_doesNotLaunchPlaceholder() {
-        runTest(testDispatcher) {
-            val task = createTaskInfo(id = 1, visible = false)
-            packageUpdateController.onPackageUpdateRequested(listOf(task))
-            testScope.testScheduler.advanceUntilIdle()
-
-            val wct = getLatestWct(type = TRANSIT_OPEN)
-            assertThat(wct.hierarchyOps.map { it.type })
-                .containsExactly(HIERARCHY_OP_TYPE_CONTINUE_PACKAGE_UPDATE)
-            wct.assertContinuePackageUpdate(task)
-        }
-    }
-
-    @Test
-    fun onPackageUpdateFinished_visibleTask_launchesBaseIntent() {
+    fun onPackageUpdateFinished_launchesBaseIntent() {
         val task = createTaskInfo(1)
         packageUpdateController.onPackageUpdateRequested(listOf(task))
 
@@ -135,20 +128,6 @@ class PackageUpdateControllerTest : ShellTestCase() {
         assertThat(wct.hierarchyOps.map { it.type })
             .containsExactly(HIERARCHY_OP_TYPE_PENDING_INTENT)
         wct.assertPendingIntent(task.baseIntent)
-    }
-
-    @Test
-    fun onPackageUpdateFinished_invisibleTask_removesTaskAndKeepsInRecents() {
-        val task = createTaskInfo(1, visible = true)
-        packageUpdateController.onPackageUpdateRequested(listOf(task))
-        task.isVisible = false
-        task.isVisibleRequested = false
-
-        packageUpdateController.onPackageUpdateFinished(listOf(task))
-
-        val wct = getLatestWct(type = TRANSIT_CHANGE)
-        assertThat(wct.hierarchyOps.map { it.type }).containsExactly(HIERARCHY_OP_TYPE_REMOVE_TASK)
-        wct.assertRemoveTask(task, removeFromRecents = false)
     }
 
     @Test
