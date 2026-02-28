@@ -16,8 +16,9 @@
 
 package com.android.server.personalcontext.component;
 
+import android.annotation.Nullable;
 import android.service.personalcontext.RenderToken;
-import android.service.personalcontext.insight.ContextInsight;
+import android.service.personalcontext.insight.PublishedContextInsight;
 
 import androidx.annotation.NonNull;
 
@@ -28,15 +29,18 @@ import androidx.annotation.NonNull;
  */
 public interface Renderer extends Component {
     /** Gets the insights this renderer is interested in. */
-    boolean isInterestedInInsight(ContextInsight insight);
+    boolean isInterestedInInsight(PublishedContextInsight insight);
 
     /** Renders an insight. */
-    void render(@NonNull ContextInsight insight, RenderToken renderToken);
+    void render(@NonNull PublishedContextInsight insight, RenderToken renderToken);
 
     /** Mints a RenderToken for this renderer. */
     default RenderToken mintRenderToken() {
-        return new RenderToken.RenderTokenBuilder()
-                .setRendererComponentId(getComponentId())
-                .build();
+        return new RenderToken(getComponentId(), null);
+    }
+
+    /** Mints a RenderToken with given tag for this renderer. */
+    default RenderToken mintRenderToken(@Nullable String tag) {
+        return new RenderToken(getComponentId(), tag);
     }
 }

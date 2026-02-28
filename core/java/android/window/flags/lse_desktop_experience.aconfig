@@ -76,6 +76,36 @@ flag {
 }
 
 flag {
+   name: "desktop_homescreen_icons_applaunch_transitions"
+    namespace: "lse_desktop_experience"
+    description: "Use Desktop applaunch transitions for desktop homescreen icons."
+    bug: "466370523"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "desktop_minimize_last_task_bugfix"
+    namespace: "lse_desktop_experience"
+    description: "Fixes a bug where minimizing the last task on a desk is not animated."
+    bug: "481352259"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+   name: "desktop_overview_rotation_task_resize_bugfix"
+    namespace: "lse_desktop_experience"
+    description: "Does not resize task due to rotation only display changes when in overview."
+    bug: "452131033"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "dimming_wallpaper_for_maximized_and_tiled"
     namespace: "lse_desktop_experience"
     description: "Dim the wallpaper to make maximized and tiled window looks immersive."
@@ -123,6 +153,13 @@ flag {
     metadata {
             purpose: PURPOSE_BUGFIX
     }
+}
+
+flag {
+    name: "enable_animation_on_back_navigation_interception"
+    namespace: "lse_desktop_experience"
+    description: "Adds a new animation when minimization on back navigation is prevented"
+    bug: "347165603"
 }
 
 flag {
@@ -226,13 +263,6 @@ flag {
     name: "enable_caption_compat_inset_conversion"
     namespace: "lse_desktop_experience"
     description: "Enables compatibility mitigation for apps that don't support caption insets well"
-    bug: "316231589"
-}
-
-flag {
-    name: "enable_caption_compat_inset_force_consumption"
-    namespace: "lse_desktop_experience"
-    description: "Enables force-consumption of caption bar insets for immersive apps in freeform"
     bug: "316231589"
 }
 
@@ -343,6 +373,16 @@ flag {
     namespace: "lse_desktop_experience"
     description: "Fix a task launch with FLAG_ACTIVITY_LAUNCH_ADJACENT on desktop-first displays."
     bug: "440254150"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_desktop_first_multiple_launch_root_bugfix"
+    namespace: "lse_desktop_experience"
+    description: "Fixes an issue where multiple launch roots are detected for desktop-first tasks."
+    bug: "481612837"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
@@ -540,16 +580,6 @@ flag {
 }
 
 flag {
-    name: "enable_desktop_windowing_scvh_cache_bug_fix"
-    namespace: "lse_desktop_experience"
-    description: "Enables a SurfaceControlViewHost cache for window decorations"
-    bug: "360452034"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "enable_desktop_windowing_size_constraints"
     namespace: "lse_desktop_experience"
     description: "Whether to enable min/max window size constraints when resizing a window in desktop windowing mode"
@@ -699,23 +729,10 @@ flag {
 }
 
 flag {
-    name: "enable_hold_to_drag_app_handle"
+    name: "enable_home_screen_peeking"
     namespace: "lse_desktop_experience"
-    description: "Requires hold-to-drag the App Handle when using touchscreen input"
-    bug: "356409496"
-    metadata {
-      purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "enable_input_layer_transition_fix"
-    namespace: "lse_desktop_experience"
-    description: "Enables a bugfix for input layer disposal during certain transitions."
-    bug: "371473978"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
+    description: "Enables peeking the home screen behind desktop tasks."
+    bug: "447218327"
 }
 
 flag {
@@ -746,13 +763,6 @@ flag {
 }
 
 flag {
-    name: "enable_key_gesture_handler_for_sysui"
-    namespace: "lse_desktop_experience"
-    description: "Enables the key gesture handler for listening to SysUi interested key events."
-    bug: "406740557"
-}
-
-flag {
     name: "enable_launcher_handle_go_home_keyboard_shortcut"
     namespace: "lse_desktop_experience"
     description: "Enables handling the go home keyboard shortcut on the Launcher side."
@@ -767,6 +777,7 @@ flag {
     namespace: "lse_desktop_experience"
     description: "Prevent activity recreation on less supported config changes."
     bug: "454795633"
+    is_exported: true
 }
 
 flag {
@@ -876,6 +887,16 @@ flag {
 }
 
 flag {
+    name: "enable_privileged_app_transparent_windowing_exemptions"
+    namespace: "lse_desktop_experience"
+    description: "Enables transparent activity windowing exemptions for privileged apps."
+    bug: "413348299"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "enable_projected_display_desktop_mode"
     namespace: "lse_desktop_experience"
     description: "Enable Desktop Mode on Projected Mode devices but constrained to the external display."
@@ -887,16 +908,6 @@ flag {
     namespace: "lse_desktop_experience"
     description: "Enable the remembered launch bounds feature."
     bug: "391869747"
-}
-
-flag {
-    name: "enable_remove_status_bar_input_layer"
-    namespace: "lse_desktop_experience"
-    description: "Removes app handle bounds from the status bar's touchable region so that input is sent directly to the app handle."
-    bug: "412444139"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
 }
 
 flag {
@@ -935,16 +946,6 @@ flag {
 }
 
 flag {
-    name: "enable_see_through_task_fragments"
-    namespace: "lse_desktop_experience"
-    description: "Let see-through TaskFragments keep their siblings (in lower Z order) resumed"
-    bug: "407602007"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "enable_shell_thread_lint_check"
     namespace: "lse_desktop_experience"
     description: "Enables annotation to check invoking thread in Shell."
@@ -952,6 +953,13 @@ flag {
     metadata {
         purpose: PURPOSE_BUGFIX
     }
+}
+
+flag {
+    name: "enable_stepped_cascading"
+    namespace: "lse_desktop_experience"
+    description: "Enable traditional stepped cascading for desktop windowing."
+    bug: "410787173"
 }
 
 flag {
@@ -978,6 +986,16 @@ flag {
     name: "enable_task_positioner_refactor_clank"
     namespace: "lse_desktop_experience"
     description: "Enables refactoring the TaskPositioner to separate task move and resize for Clank only."
+    bug: "465979009"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_task_positioner_refactor_for_listed_apps"
+    namespace: "lse_desktop_experience"
+    description: "Enables refactoring the TaskPositioner to separate task move and resize for apps controlled by app compatibility framework."
     bug: "465979009"
     metadata {
         purpose: PURPOSE_BUGFIX
@@ -1198,16 +1216,6 @@ flag {
 }
 
 flag {
-    name: "remove_desk_on_last_task_removal"
-    namespace: "lse_desktop_experience"
-    description: "Removes the desk when its last task is removed in touch-first displays"
-    bug: "414845396"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "reparent_desk_leaf_tasks_if_relaunched"
     namespace: "lse_desktop_experience"
     description: "Reparents the leaf tasks of a desk to the task display area if they are /n"
@@ -1233,6 +1241,16 @@ flag {
     namespace: "lse_desktop_experience"
     description: "Enables repository based persistence to run on background thread."
     bug: "436785583"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "respect_system_default_min_size"
+    namespace: "lse_desktop_experience"
+    description: "Enables the bug fix to respect system-default min size over app-requested."
+    bug: "478712811"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
@@ -1288,10 +1306,10 @@ flag {
 }
 
 flag {
-    name: "toggle_fullscreen_state_via_fullscreen_key"
+    name: "skip_kill_process_for_desktop_task_core_close_transition"
     namespace: "lse_desktop_experience"
-    description: "Toggles the focused task's fullscreen state when the fullscreen key is pressed."
-    bug: "396483171"
+    description: "Don't force-kill processes of Desktop tasks closed through core transitions."
+    bug: "438483836"
     metadata {
         purpose: PURPOSE_BUGFIX
     }

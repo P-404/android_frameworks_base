@@ -35,6 +35,7 @@ import static android.view.accessibility.AccessibilityNodeInfo.ACTION_CLEAR_ACCE
 import static android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK;
 import static android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK;
 
+import static com.android.server.accessibility.Flags.keyEventDispatcherFixFlushRaceCondition;
 import static com.android.server.pm.UserManagerService.enforceCurrentUserIfVisibleBackgroundEnabled;
 import static com.android.window.flags.Flags.scvhSurfaceControlLifetimeFix;
 
@@ -529,6 +530,9 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
             Slog.e(LOG_TAG, "Observing motion events requires permission "
                     + ACCESSIBILITY_MOTION_EVENT_OBSERVING);
             info.setObservedMotionEventSources(0);
+            if (Flags.resetMotionEventSourcesOnDeniedPermission()) {
+                info.setMotionEventSources(0);
+            }
         }
         final long identity = Binder.clearCallingIdentity();
         try {
@@ -1778,7 +1782,9 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
 
     public void resetLocked() {
         mAccessibilityServiceInfo.resetDynamicallyConfigurableProperties();
-        mSystemSupport.getKeyEventDispatcher().flush(this);
+        if (!keyEventDispatcherFixFlushRaceCondition()) {
+            mSystemSupport.getKeyEventDispatcher().flush(this);
+        }
         try {
             // Clear the proxy in the other process so this
             // IAccessibilityServiceConnection can be garbage collected.

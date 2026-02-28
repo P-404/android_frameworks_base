@@ -104,7 +104,6 @@ import static android.app.admin.DevicePolicyManager.DELEGATION_NETWORK_LOGGING;
 import static android.app.admin.DevicePolicyManager.DELEGATION_PACKAGE_ACCESS;
 import static android.app.admin.DevicePolicyManager.DELEGATION_PERMISSION_GRANT;
 import static android.app.admin.DevicePolicyManager.DELEGATION_SECURITY_LOGGING;
-import static android.app.admin.DevicePolicyManager.DEVICE_OWNER;
 import static android.app.admin.DevicePolicyManager.DEVICE_OWNER_TYPE_DEFAULT;
 import static android.app.admin.DevicePolicyManager.DEVICE_OWNER_TYPE_FINANCED;
 import static android.app.admin.DevicePolicyManager.ENCRYPTION_STATUS_ACTIVE_PER_USER;
@@ -133,8 +132,6 @@ import static android.app.admin.DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATI
 import static android.app.admin.DevicePolicyManager.LOCK_TASK_FEATURE_OVERVIEW;
 import static android.app.admin.DevicePolicyManager.LOCK_TASK_FEATURE_QUICK_SETTINGS;
 import static android.app.admin.DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO;
-import static android.app.admin.DevicePolicyManager.MANAGED_PROFILE_OWNER_OF_ORGANIZATION_OWNED_DEVICE;
-import static android.app.admin.DevicePolicyManager.MANAGED_PROFILE_OWNER_OF_PERSONAL_OWNED_DEVICE;
 import static android.app.admin.DevicePolicyManager.NEARBY_STREAMING_NOT_CONTROLLED_BY_POLICY;
 import static android.app.admin.DevicePolicyManager.NON_ORG_OWNED_PROFILE_KEYGUARD_FEATURES_AFFECT_OWNER;
 import static android.app.admin.DevicePolicyManager.OPERATION_SAFETY_REASON_NONE;
@@ -191,7 +188,6 @@ import static android.app.admin.DevicePolicyManager.STATUS_USER_HAS_PROFILE;
 import static android.app.admin.DevicePolicyManager.STATUS_USER_HAS_PROFILE_OWNER;
 import static android.app.admin.DevicePolicyManager.STATUS_USER_NOT_RUNNING;
 import static android.app.admin.DevicePolicyManager.STATUS_USER_SETUP_COMPLETED;
-import static android.app.admin.DevicePolicyManager.UNAFFILIATED_FULL_USER_PROFILE_OWNER;
 import static android.app.admin.DevicePolicyManager.WIPE_EUICC;
 import static android.app.admin.DevicePolicyManager.WIPE_EXTERNAL_STORAGE;
 import static android.app.admin.DevicePolicyManager.WIPE_RESET_PROTECTION_DATA;
@@ -343,12 +339,12 @@ import android.app.admin.LockTaskPolicy;
 import android.app.admin.LongPolicyValue;
 import android.app.admin.ManagedProfileProvisioningParams;
 import android.app.admin.ManagedSubscriptionsPolicy;
-import android.app.admin.MultiUserDeviceProvisioningParams;
-import android.app.admin.MultiUserDeviceProvisioningParamsTransport;
+import android.app.admin.MultiuserManagedDeviceProvisioningParamsTransport;
 import android.app.admin.MultiUserManagedUserProvisioningParams;
 import android.app.admin.MultiUserManagedUserProvisioningParamsTransport;
 import android.app.admin.NetworkEvent;
 import android.app.admin.PackagePolicy;
+import android.app.admin.PackagePolicyKey;
 import android.app.admin.PackageSetPolicyValue;
 import android.app.admin.ParcelableGranteeMap;
 import android.app.admin.ParcelableResource;
@@ -492,6 +488,7 @@ import android.view.inputmethod.InputMethodInfo;
 
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.SystemServerLock;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.app.LocalePicker;
 import com.android.internal.infra.AndroidFuture;
@@ -514,11 +511,13 @@ import com.android.modules.utils.TypedXmlSerializer;
 import com.android.net.module.util.ProxyUtils;
 import com.android.server.AccessibilityManagerInternal;
 import com.android.server.LocalServices;
+import com.android.server.LockGuard;
 import com.android.server.SystemService;
 import com.android.server.SystemServiceManager;
 import com.android.server.accounts.AccountManagerService;
 import com.android.server.devicepolicy.ActiveAdmin.TrustAgentInfo;
 import com.android.server.devicepolicy.handlers.PolicyHandler;
+import com.android.server.devicepolicy.handlers.PolicyHandlerList;
 import com.android.server.inputmethod.InputMethodManagerInternal;
 import com.android.server.locksettings.LockSettingsInternal;
 import com.android.server.pdb.PersistentDataBlockManagerInternal;
@@ -877,12 +876,12 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
     ){
         List<PolicyHandler<?>> handlers = new ArrayList<PolicyHandler<?>>();
 
-        // NEW HANDLERS SHOULD GO IN {@link PolicyHandler.HANDLERS}, NOT HERE!
+        // NEW HANDLERS SHOULD GO IN {@link PolicyHandlerList.HANDLERS}, NOT HERE!
         //
         // Handlers should only be added here if you are migrating a pre-existing policy and your
         // handler invokes the pre-existing hand-written code for this policy.
         //
-        // NEW HANDLERS SHOULD GO IN {@link PolicyHandler.HANDLERS}, NOT HERE!
+        // NEW HANDLERS SHOULD GO IN {@link PolicyHandlerList.HANDLERS}, NOT HERE!
 
         return handlers;
     }
@@ -927,6 +926,19 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
     @EnabledSince(targetSdkVersion = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     static final long ENABLE_COEXISTENCE_CHANGE = 260560985L;
 
+    /**
+     * Extends {@link #isDeviceManaged()} to include COPE and MUM devices.
+     *
+     * <p>For apps targeting {@link android.os.Build.VERSION_CODES#CINNAMON_BUN} and above,
+     * this change includes COPE and MUM as managed states. Apps targeting older SDKs
+     * will only consider DO as managed.
+     *
+     * @hide
+     */
+    @ChangeId
+    @EnabledSince(targetSdkVersion = Build.VERSION_CODES.CINNAMON_BUN)
+    public static final long EXPAND_DEVICE_MANAGED_SCOPE = 451607072L;
+
     final Context mContext;
     final Injector mInjector;
     final PermissionChecker mPermissions;
@@ -941,6 +953,7 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
     final RoleManager mRoleManager;
     final SupervisionManagerInternal mSupervisionManagerInternal;
     final PolicyDefinitionMap mPolicyDefinitionMap;
+    final RcsArchivalAppTracker mRcsArchivalAppTracker;
 
     private final LockPatternUtils mLockPatternUtils;
     private final LockSettingsInternal mLockSettingsInternal;
@@ -1024,8 +1037,7 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
     private final DevicePolicyEngine mDevicePolicyEngine;
 
     // {@link PolicyHandler}s, keyed by their policy name ({@link PolicyIdentifier}).
-    // Lazily initialized by calling `maybeInitializePolicyHandlers()` when the code needs them.
-    private Map<String, PolicyHandler<?>> mPolicyHandlers = null;
+    private Map<String, PolicyHandler<?>> mPolicyHandlers;
 
     /**
      * Pair of magic hash and package name strings used as an enterprise management marker in the
@@ -1053,6 +1065,7 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
 
     private final Lock mLock = new Lock();
 
+    @SystemServerLock(LockGuard.INDEX_DPMS)
     final Object getLockObject() {
         return mLock.getLockObject();
     }
@@ -1218,6 +1231,7 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
                     }
                 }
                 mDevicePolicyEngine.handleUserRemoved(userHandle);
+                mRcsArchivalAppTracker.onUserRemoved(userHandle);
             } else if (Intent.ACTION_USER_STARTED.equals(action)) {
                 sendDeviceOwnerUserCommand(DeviceAdminReceiver.ACTION_USER_STARTED, userHandle);
                 synchronized (getLockObject()) {
@@ -1429,19 +1443,23 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
      * post a notification if at least one private space profile is removed.
      */
     private void removePrivateSpaceWithinUserGroupIfExists(int userId) {
-        boolean removed = false;
-        if (mUserManager.isProfile(userId)) return;
-        for (int profileId : mUserManager.getProfileIdsWithDisabled(userId)) {
-            if (profileId == userId) continue;
-            if (mUserManager.getUserInfo(profileId).isPrivateProfile()) {
-                Slogf.i(LOG_TAG, "Removing private space %d due to DISALLOW_ADD_PRIVATE_PROFILE",
-                        profileId);
-                removed |= mUserManager.removeUserEvenWhenDisallowed(profileId);
+        mBackgroundHandler.post(() -> {
+            boolean removed = false;
+            if (mUserManager.isProfile(userId)) return;
+            for (int profileId : mUserManager.getProfileIdsWithDisabled(userId)) {
+                if (profileId == userId) continue;
+                UserInfo userInfo = mUserManager.getUserInfo(profileId);
+                if (userInfo != null && userInfo.isPrivateProfile()) {
+                    Slogf.i(LOG_TAG, "Removing private space %d due to "
+                                    + "DISALLOW_ADD_PRIVATE_PROFILE",
+                            profileId);
+                    removed |= mUserManager.removeUserEvenWhenDisallowed(profileId);
+                }
             }
-        }
-        if (removed) {
-            mHandler.post(() -> sendPrivateSpaceRemovedNotification(userId));
-        }
+            if (removed) {
+                mHandler.post(() -> sendPrivateSpaceRemovedNotification(userId));
+            }
+        });
     }
 
     private void sendPrivateSpaceRemovedNotification(int parentUserId) {
@@ -1710,7 +1728,10 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
         mContext = Objects.requireNonNull(injector.mContext);
         mPermissions = new PermissionChecker(mContext, new PermissionCheckerDelegate());
         mHandler = new Handler(Objects.requireNonNull(injector.getMyLooper()));
-        mPolicyDefinitionMap = new PolicyDefinitionMap();
+
+        mPolicyHandlers = createPolicyHandlers(this);
+        mPolicyDefinitionMap =
+                new PolicyDefinitionMap(getPolicyDefinitionsCreatedByPolicyHandlers());
 
         mConstantsObserver = new DevicePolicyConstantsObserver(mHandler);
         mConstantsObserver.register();
@@ -1782,6 +1803,7 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
                 mPathProvider,
                 mPolicyDefinitionMap
         );
+        mRcsArchivalAppTracker = new RcsArchivalAppTracker(injector, mDevicePolicyEngine, mHandler);
 
         if (isDeviceAdminFeatureDisabled()) {
             // Skip the rest of the initialization
@@ -1836,6 +1858,9 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
 
         mDeviceManagementResourcesProvider.load();
         mDevicePolicyEngine.load();
+        if (com.android.internal.telephony.flags.Flags.secureAccessToRestrictedRcsMessages()) {
+            mRcsArchivalAppTracker.start();
+        }
 
         mContactSystemRoleHolders = fetchOemSystemHolders(/* roleResIds...= */
                 R.string.config_defaultSms,
@@ -1964,8 +1989,8 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
     /**
      * Load information about device and profile owners of the device, populating mDeviceAdmins and
      * pushing owner info to other system services. This is called at a fairly early stage of
-     * system server initialiation (via DevicePolicyManagerService's ctor), so care should to
-     * be taken to not interact with system services that are initialiated after DPMS.
+     * system server initialization (via DevicePolicyManagerService's ctor), so care should
+     * be taken to not interact with system services that are initialized after DPMS.
      * onLockSettingsReady() is a safer place to do initialization work not critical during
      * the first boot stage.
      * Note this only loads the list of owners, and not their actual policy (DevicePolicyData).
@@ -1986,36 +2011,34 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
     /**
      * Initializes the policy handlers by collecting them from the hard coded list(s), setting their
      * delegate and combining them in a map keyed by the policy identifier string.
-     *
-     * <p>A no-op if the policy handlers have already been initialized.
-     *
-     * <p>After this function finishes, {@link mPolicyHandlers} is guaranteed to be not null.
-     *
-     * TODO(445663366): Actually track the impact of this method on the boot time, so we can
-     * intervene if it ever becomes a problem.
      */
-    void maybeInitializePolicyHandlers() {
-        if (mPolicyHandlers != null) {
-            return;
-        }
-
-        var delegate = new PolicyHandlerDelegate();
+    static Map<String, PolicyHandler<?>> createPolicyHandlers(DevicePolicyManagerService dpms) {
+        var delegate = dpms.new PolicyHandlerDelegate();
         var allHandlers =
                 Stream.concat(
-                        PolicyHandler.HANDLERS.stream(),
-                        createPolicyHandlersDependingOnDpms(this).stream());
-        mPolicyHandlers =
-                allHandlers
-                        .peek(
-                                (handler) -> {
-                                    handler.setDelegate(delegate);
-                                })
-                        .collect(
-                                // `toMap` will throw an IllegalStateException when encountering
-                                // duplicate keys, which nicely prevents mistakes.
-                                Collectors.toMap(
-                                        (handler) -> handler.getKey().getId(),
-                                        (handler) -> handler));
+                        PolicyHandlerList.HANDLERS.stream(),
+                        createPolicyHandlersDependingOnDpms(dpms).stream());
+        return allHandlers
+                .peek(
+                        (handler) -> {
+                            handler.setDelegate(delegate);
+                        })
+                .collect(
+                        // `toMap` will throw an IllegalStateException when encountering
+                        // duplicate keys, which nicely prevents mistakes.
+                        Collectors.toMap(
+                                (handler) -> handler.getKey().getId(), (handler) -> handler));
+    }
+
+    /**
+     * Returns the {@link PolicyDefinition}s that are created by the {@link PolicyHandler}s based on
+     * the information in the policy definition annotations.
+     */
+    private Set<PolicyDefinition<?>> getPolicyDefinitionsCreatedByPolicyHandlers() {
+        return mPolicyHandlers.values().stream()
+                .filter((h) -> { return h.hasPolicyDefinition(); })
+                .map((h) -> { return h.getPolicyDefinition(); })
+                .collect(Collectors.toSet());
     }
 
     /**
@@ -2479,6 +2502,20 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
                 am.set(AlarmManager.RTC, alarmTime, pi);
             }
         });
+    }
+
+    @Override
+    @NonNull
+    public <T> PolicyDefinition<T> getPolicyDefinitionForIdentifier(
+            @NonNull PolicyIdentifier<T> policyIdentifier) {
+        // This cast is safe since the type of the PolicyIdentifier is checked when creating the
+        // PolicyHandler.
+        var handler = (PolicyHandler<T>) mPolicyHandlers.get(policyIdentifier.getId());
+        if (handler == null) {
+            throw new IllegalArgumentException("Unknown policy " + policyIdentifier);
+        }
+
+        return handler.getPolicyDefinition();
     }
 
     @NonNull ActiveAdmin getParentOfAdminIfRequired(ActiveAdmin admin, boolean parent) {
@@ -7805,7 +7842,8 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
 
             // Only check if system user has set global proxy. We don't allow other users to set it.
             DevicePolicyData policy = mDeviceAdmins.getUserData(UserHandle.USER_SYSTEM);
-            ActiveAdmin admin = mDeviceAdmins.getActiveAdminForCaller(getCallerIdentity(who),
+            CallerIdentity caller = getCallerIdentity(who);
+            ActiveAdmin admin = mDeviceAdmins.getActiveAdminForCaller(caller,
                     DeviceAdminInfo.USES_POLICY_SETS_GLOBAL_PROXY);
 
             // Scan through active admins and find if anyone has already
@@ -7821,9 +7859,9 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
             }
 
             // If the user is not system, don't set the global proxy. Fail silently.
-            if (UserHandle.getCallingUserId() != UserHandle.USER_SYSTEM) {
+            if (caller.getUserId() != UserHandle.USER_SYSTEM) {
                 Slogf.w(LOG_TAG, "Only the owner is allowed to set the global proxy. User "
-                        + UserHandle.getCallingUserId() + " is not permitted.");
+                        + caller.getUserId() + " is not permitted.");
                 return null;
             }
             if (proxySpec == null) {
@@ -7831,7 +7869,10 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
                 admin.globalProxySpec = null;
                 admin.globalProxyExclusionList = null;
             } else {
-
+                PolicySizeVerifier.enforceMaxStringLength(proxySpec, "proxySpec");
+                if (exclusionList != null) {
+                    PolicySizeVerifier.enforceMaxStringLength(exclusionList, "exclusionList");
+                }
                 admin.specifiesGlobalProxy = true;
                 admin.globalProxySpec = proxySpec;
                 admin.globalProxyExclusionList = exclusionList;
@@ -8368,7 +8409,8 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
                 IntegerPolicyValue.createIfNotDefault(
                      policy, DevicePolicyManager.AUTO_TIME_NOT_CONTROLLED_BY_POLICY);
         mDevicePolicyEngine.setOrRemoveGlobalPolicy(
-                PolicyDefinition.AUTO_TIME, enforcingAdmin, value);
+                getPolicyDefinitionForIdentifier(PolicyIdentifier.AUTO_TIME),
+                enforcingAdmin, value);
         if (value != null) {
             DevicePolicyEventLogger.createEvent(DevicePolicyEnums.SET_AUTO_TIME)
                     .setAdmin(caller.getPackageName())
@@ -8391,7 +8433,8 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
         mPermissions.enforce(SET_TIME, caller, UserHandle.USER_ALL);
         EnforcingAdmin enforcingAdmin = getEnforcingAdmin(caller);
         Integer state = mDevicePolicyEngine.getGlobalPolicySetByAdmin(
-                PolicyDefinition.AUTO_TIME, enforcingAdmin);
+                getPolicyDefinitionForIdentifier(PolicyIdentifier.AUTO_TIME),
+                enforcingAdmin);
         return state != null ? state : DevicePolicyManager.AUTO_TIME_NOT_CONTROLLED_BY_POLICY;
     }
 
@@ -9005,6 +9048,9 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
 
             mDeviceAdmins.getOwners().setDeviceOwner(admin, userId);
             mDeviceAdmins.getOwners().writeDeviceOwner();
+            if (Flags.managedDeviceDefinitionExtended()) {
+                invalidateBinderCaches();
+            }
 
             //TODO(b/180371154): when provisionFullyManagedDevice is used in tests, remove this
             // hard-coded default value setting.
@@ -9104,33 +9150,69 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
         return mDeviceAdmins.hasDeviceOwner();
     }
 
+    /**
+     * This API is cached: invalidate with invalidateBinderCaches().
+     */
     @Override
-    public boolean isDeviceManaged() {
-        final CallerIdentity caller = getCallerIdentity();
+    public boolean isDeviceManaged(String callerPackage) {
+        final CallerIdentity caller = Flags.managedDeviceDefinitionExtended()
+                ? getCallerIdentity(callerPackage)
+                : getCallerIdentity();
+        boolean isDeviceManagedScopeExpanded = false;
+
+        if (Flags.managedDeviceDefinitionExtended()) {
+            isDeviceManagedScopeExpanded =  mInjector.isChangeEnabled(
+                    EXPAND_DEVICE_MANAGED_SCOPE,
+                    caller.getPackageName(),
+                    caller.getUserId()
+            );
+        }
+
         Preconditions.checkCallAuthorization(
                 mDeviceAdmins.isDefaultDeviceOwner(caller)
+                || mDeviceAdmins.isProfileOwner(caller)
                 || canManageUsers(caller)
                 || mDeviceAdmins.isFinancedDeviceOwner(caller)
                 || hasCallingOrSelfPermission(MANAGE_PROFILE_AND_DEVICE_OWNERS));
-        return isDeviceManagedUnchecked();
+
+        return isDeviceManagedUnchecked(isDeviceManagedScopeExpanded);
     }
 
     private boolean isDeviceManagedUnchecked() {
-        return Flags.multiUserManagementDeviceProvisioning()
-                ? mStateCache.isDeviceManaged() || mDeviceAdmins.hasDeviceOwner()
-                : mDeviceAdmins.hasDeviceOwner();
+        // By default, treat DO, COPE and MUM devices as all managed.
+        return isDeviceManagedUnchecked(true);
+    }
+
+    private boolean isDeviceManagedUnchecked(boolean isDeviceManagedScopeExpanded) {
+        boolean isDeviceManaged = mDeviceAdmins.hasDeviceOwner();
+
+        if (isDeviceManagedScopeExpanded) {
+            isDeviceManaged = isDeviceManaged || isOrganizationOwnedDeviceWithManagedProfile();
+            if (Flags.multiUserManagementDeviceProvisioning()) {
+                isDeviceManaged = isDeviceManaged || mStateCache.isDeviceManaged();
+            }
+        }
+
+        return isDeviceManaged;
     }
 
     @Override
-    public void clearMultiUserDeviceManagement(ComponentName adminReceiver) {
-        Objects.requireNonNull(adminReceiver, "ComponentName is null");
-        Preconditions.checkCallAuthorization(isAdb(getCallerIdentity())
+    public void clearMultiuserDeviceManagement(String deviceControllerPackageName) {
+        Objects.requireNonNull(deviceControllerPackageName, "deviceControllerPackageName is null");
+        ComponentName adminReceiver = findDeviceAdminComponent(deviceControllerPackageName);
+        Objects.requireNonNull(
+                adminReceiver, "Admin receiver not found for " + deviceControllerPackageName);
+        Preconditions.checkCallAuthorization(
+                isAdb(getCallerIdentity())
                         || hasCallingOrSelfPermission(MANAGE_PROFILE_AND_DEVICE_OWNERS),
                 "Caller must be shell or hold MANAGE_PROFILE_AND_DEVICE_OWNERS to call "
-                        + "clearMultiUserDeviceManagement");
+                        + "clearMultiuserDeviceManagement");
         synchronized (getLockObject()) {
             mDeviceAdmins.getOwners().setDeviceManaged(false);
             mDeviceAdmins.getOwners().writeDeviceOwner();
+            if (Flags.managedDeviceDefinitionExtended()) {
+                invalidateBinderCaches();
+            }
             forceRemoveActiveAdminUnchecked(adminReceiver, UserHandle.USER_SYSTEM);
         }
     }
@@ -9549,17 +9631,11 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
 
         synchronized (getLockObject()) {
             final EnforcingAdmin admin = getEnforcingAdmin(caller);
-            if (info != null && !info.isEmpty()) {
-                final CompletableFuture<Integer> unused = mDevicePolicyEngine.setGlobalPolicy(
-                        PolicyDefinition.LOCKSCREEN_MESSAGE,
-                        admin,
-                        new StringPolicyValue(info.toString())
-                );
-            } else {
-                final CompletableFuture<Integer> unused = mDevicePolicyEngine.removeGlobalPolicy(
-                        PolicyDefinition.LOCKSCREEN_MESSAGE,
-                        admin);
-            }
+            final CompletableFuture<Integer> unused = mDevicePolicyEngine.setOrRemoveGlobalPolicy(
+                    getPolicyDefinitionForIdentifier(PolicyIdentifier.LOCKSCREEN_MESSAGE),
+                    admin,
+                    StringPolicyValue.createIfNotNullOrEmpty(info)
+            );
         }
     }
 
@@ -9580,7 +9656,8 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
         final CallerIdentity caller = getCallerIdentity();
         mPermissions.enforce(MANAGE_DEVICE_POLICY_LOCKSCREEN_MESSAGE, caller, UserHandle.USER_ALL);
         return mDevicePolicyEngine.getResolvedPolicy(
-                PolicyDefinition.LOCKSCREEN_MESSAGE, UserHandle.USER_ALL);
+                getPolicyDefinitionForIdentifier(PolicyIdentifier.LOCKSCREEN_MESSAGE),
+                UserHandle.USER_ALL);
     }
 
     private void clearUserPoliciesLocked(int userId) {
@@ -9655,21 +9732,21 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
         final long id = mInjector.binderClearCallingIdentity();
         try {
             boolean isDeviceOwner = mDeviceAdmins.isDeviceOwnerUserId(userId);
-            boolean isMultiUserDevice = Flags.multiUserManagementDeviceProvisioning()
+            boolean isMultiuserManagedDevice = Flags.multiUserManagementDeviceProvisioning()
                     && mInjector.userManagerIsHeadlessSystemUserMode()
                     && mDeviceAdmins.isDeviceManaged()
                     && !isDeviceOwner;
             boolean isProfileOwner = mDeviceAdmins.hasProfileOwner(userId);
             boolean hasManagedProfile = getManagedUserId(userId) >= 0;
-            if (!isDeviceOwner && !isMultiUserDevice && !isProfileOwner && !hasManagedProfile
+            if (!isDeviceOwner && !isMultiuserManagedDevice && !isProfileOwner && !hasManagedProfile
                     && newState != STATE_USER_UNMANAGED) {
                 // No managed device, user or profile, so setting provisioning state makes no sense.
                 String error = "Not allowed to change provisioning state unless a device, user or "
                         + "profile is managed.";
                 Slogf.w(LOG_TAG, "setUserProvisioningState(newState=%d, userId=%d) failed: "
-                        + "isDeviceOwner=%b, isMultiUserDevice=%b, isProfileOwner=%b, "
+                        + "isDeviceOwner=%b, isMultiuserManagedDevice=%b, isProfileOwner=%b, "
                         + "hasManagedProfile=%b, err=%s",
-                        newState, userId, isDeviceOwner, isMultiUserDevice, isProfileOwner,
+                        newState, userId, isDeviceOwner, isMultiuserManagedDevice, isProfileOwner,
                         hasManagedProfile, error);
                 throw new IllegalStateException(error);
             }
@@ -10859,11 +10936,17 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
         if (!isCallerDevicePolicyManagementRoleHolder(caller)) {
             mPermissions.enforce(MANAGE_DEVICE_POLICY_APP_RESTRICTIONS, caller);
         }
-        EnforcingAdmin enforcingAdmin =  getEnforcingAdmin(caller);
+        EnforcingAdmin enforcingAdmin = getEnforcingAdmin(caller);
 
         mDevicePolicyEngine.setOrRemoveLocalPolicy(
                 PolicyDefinition.APPLICATION_RESTRICTIONS(packageName), enforcingAdmin,
-                affectedUserId, BundlePolicyValue.createIfNotNullOrEmpty(restrictions));
+                affectedUserId, BundlePolicyValue.createIfNotNullOrEmpty(restrictions))
+                .thenAccept((result) -> {
+                    if (com.android.internal.telephony.flags.Flags.secureAccessToRestrictedRcsMessages()
+                            && (result == RESULT_POLICY_SET || result == RESULT_POLICY_CLEARED)) {
+                        mRcsArchivalAppTracker.onRestrictionsChanged(packageName, affectedUserId);
+                    }
+                });
 
         DevicePolicyEventLogger
                 .createEvent(DevicePolicyEnums.SET_APPLICATION_RESTRICTIONS)
@@ -10946,15 +11029,6 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
                 .setBoolean(/* isDelegate */ isCallerDelegate(caller))
                 .setStrings(packageName)
                 .write();
-    }
-
-    private Bundle getAppRestrictionsSetByAnyAdmin(String packageName, UserHandle userHandle) {
-        LinkedHashMap<EnforcingAdmin, PolicyValue<Bundle>> policies =
-                mDevicePolicyEngine.getLocalPoliciesSetByAdmins(
-                        PolicyDefinition.APPLICATION_RESTRICTIONS(packageName),
-                        userHandle.getIdentifier());
-        return policies.isEmpty()
-                ? null : policies.entrySet().stream().findAny().get().getValue().getValue();
     }
 
     private int getUidForPackage(String packageName, int userId) {
@@ -13054,6 +13128,55 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
         }
     }
 
+    private void clearHiddenApplicationsForRole(
+            @NonNull String roleName, @UserIdInt int targetUser) {
+        List<String> roleHolders =
+                mInjector.binderWithCleanCallingIdentity(
+                        () ->
+                                mRoleManager.getRoleHoldersAsUser(
+                                        roleName, UserHandle.of(targetUser)));
+
+        if (roleHolders.isEmpty()) {
+            return;
+        }
+
+        synchronized (getLockObject()) {
+            for (String roleHolderPackage : roleHolders) {
+                final EnforcingAdmin admin =
+                        EnforcingAdmin.createRoleEnforcingAdmin(roleHolderPackage, targetUser);
+
+                // Query for ALL "Application Hidden" policy keys set for matching admins.
+                // Admins with the same (user, package) have equal AdminKeys, so this should match
+                // other admins regardless of their authority (e.g. Role or Enterprise).
+                final Set<PolicyKey> keys =
+                        mDevicePolicyEngine.getLocalPolicyKeysSetByAdmin(
+                                PolicyDefinition.GENERIC_APPLICATION_HIDDEN, admin, targetUser);
+
+                for (PolicyKey key : keys) {
+                    if (!(key instanceof PackagePolicyKey)) {
+                        Slogf.w(
+                                LOG_TAG,
+                                "Unexpected key type in clearHiddenApplicationsForRole: %s",
+                                key);
+                        continue;
+                    }
+
+                    final String targetPkg = ((PackagePolicyKey) key).getPackageName();
+                    final PolicyDefinition<Boolean> policyDef =
+                            PolicyDefinition.APPLICATION_HIDDEN(targetPkg);
+                    Slogf.i(
+                            LOG_TAG,
+                            "Clearing APPLICATION_HIDDEN for %s set by %s (Role: %s)",
+                            targetPkg,
+                            admin.getPackageName(),
+                            roleName);
+
+                    mDevicePolicyEngine.removeLocalPolicy(policyDef, admin, targetUser);
+                }
+            }
+        }
+    }
+
     private void enforcePackageIsSystemPackage(String packageName, int userId)
             throws RemoteException {
         boolean isSystem;
@@ -14976,6 +15099,11 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
         }
 
         @Override
+        public void clearHiddenApplicationsForRole(@NonNull String roleName, int targetUser) {
+            DevicePolicyManagerService.this.clearHiddenApplicationsForRole(roleName, targetUser);
+        }
+
+        @Override
         public void broadcastIntentToManifestReceivers(
                 Intent intent, UserHandle parentHandle, boolean requiresPermission) {
             Objects.requireNonNull(intent);
@@ -15193,11 +15321,12 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
         @Override
         public List<Bundle> getApplicationRestrictionsPerAdminForUser(
                 String packageName, @UserIdInt int userId) {
+            final int callingUid = Binder.getCallingUid();
             if (UserHandle.getCallingUserId() != userId
-                    || !UserHandle.isSameApp(
-                    Binder.getCallingUid(), getUidForPackage(packageName, userId))) {
-                final int uid = Binder.getCallingUid();
-                if (!UserHandle.isSameApp(uid, Process.SYSTEM_UID) && uid != Process.ROOT_UID) {
+                    || !mInjector.getPackageManagerInternal().isSameApp(packageName, callingUid,
+                            UserHandle.getUserId(callingUid))) {
+                if (!UserHandle.isSameApp(callingUid, Process.SYSTEM_UID)
+                        && callingUid != Process.ROOT_UID) {
                     throw new SecurityException("Only system may: get application restrictions for "
                             + "other user/app " + packageName);
                 }
@@ -15472,7 +15601,7 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
 
         long ident = mInjector.binderClearCallingIdentity();
         try {
-            final PolicyDefinition<V> policyDefinition = getPolicyDefinitionForIdentifier(
+            final PolicyDefinition<V> policyDefinition = getPolicyDefinitionForIdentifierLegacy(
                     identifier);
             V value = mDevicePolicyEngine.getResolvedPolicy(policyDefinition, userId);
             if (value == null) {
@@ -15511,8 +15640,8 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
         } else {
             long ident = mInjector.binderClearCallingIdentity();
             try {
-                PolicyDefinition<Boolean> policyDefinition = getPolicyDefinitionForRestriction(
-                        restriction);
+                PolicyDefinition<Boolean> policyDefinition =
+                    getPolicyDefinitionForRestrictionLegacy(restriction);
                 Boolean value = mDevicePolicyEngine.getResolvedPolicy(policyDefinition, userId);
                 if (value != null && value) {
                     Map<EnforcingAdmin, PolicyValue<Boolean>> globalPolicies =
@@ -15542,7 +15671,7 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
         return admins;
     }
 
-    private PolicyDefinition<Boolean> getPolicyDefinitionForRestriction(
+    private PolicyDefinition<Boolean> getPolicyDefinitionForRestrictionLegacy(
             @NonNull String restriction) {
         Objects.requireNonNull(restriction);
         if (DevicePolicyManager.POLICY_DISABLE_CAMERA.equals(restriction)) {
@@ -15555,13 +15684,13 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
         }
     }
 
-    private <V> PolicyDefinition<V> getPolicyDefinitionForIdentifier(
+    private <V> PolicyDefinition<V> getPolicyDefinitionForIdentifierLegacy(
             @NonNull String identifier) {
         Objects.requireNonNull(identifier);
         if (MEMORY_TAGGING_POLICY.equals(identifier)) {
             return (PolicyDefinition<V>) PolicyDefinition.MEMORY_TAGGING;
         } else {
-            return (PolicyDefinition<V>) getPolicyDefinitionForRestriction(identifier);
+            return (PolicyDefinition<V>) getPolicyDefinitionForRestrictionLegacy(identifier);
         }
     }
 
@@ -16411,7 +16540,7 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
             String action, String packageName, @Nullable ComponentName componentName, int userId) {
         if (Flags.multiUserManagementDeviceProvisioning()
                 && DevicePolicyManager.ACTION_PROVISION_MULTI_USER_DEVICE.equals(action)) {
-            return checkMultiUserDeviceProvisioningPreCondition(userId);
+            return checkMultiuserManagedDeviceProvisioningPreCondition(userId);
         }
         if (Flags.multiUserManagementUserProvisioning()
                 && DevicePolicyManager.ACTION_PROVISION_MULTI_USER_MANAGED_USER.equals(action)) {
@@ -16705,10 +16834,10 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
         }
     }
 
-    private int checkMultiUserDeviceProvisioningPreCondition(@UserIdInt int callingUserId) {
+    private int checkMultiuserManagedDeviceProvisioningPreCondition(@UserIdInt int callingUserId) {
         synchronized (getLockObject()) {
             // Device needs to support multi-user management.
-            if (!multiUserManagementSupported()) {
+            if (!isMultiuserManagementEnabledUnchecked()) {
                 return STATUS_MULTI_USER_MANAGEMENT_NOT_SUPPORTED;
             }
             if (!mInjector.userManagerIsHeadlessSystemUserMode()) {
@@ -16723,7 +16852,7 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
             // There must be no users that have completed setup.
             int userId = mDeviceAdmins.getUserWithSetupCompleted();
             if (userId != UserHandle.USER_NULL) {
-                Slogf.d(LOG_TAG, "checkMultiUserDeviceProvisioningPreCondition: User %d has "
+                Slogf.d(LOG_TAG, "checkMultiuserManagedDeviceProvisioningPreCondition: User %d has "
                         + "completed setup", userId);
                 return STATUS_USER_SETUP_COMPLETED;
             }
@@ -16789,7 +16918,7 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
 
     private int checkMultiUserManagedUserProvisioningPreCondition(@UserIdInt int userId) {
         // Device needs to support multi-user management.
-        if (!multiUserManagementSupported()) {
+        if (!isMultiuserManagementEnabledUnchecked()) {
             return STATUS_MULTI_USER_MANAGEMENT_NOT_SUPPORTED;
         }
 
@@ -16851,9 +16980,9 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
         }
     }
 
-    private boolean multiUserManagementSupported() {
+    private boolean isMultiuserManagementEnabledUnchecked() {
         final boolean multiUserManagementEnabled = mContext.getResources()
-                .getBoolean(com.android.internal.R.bool.config_enableMultiUserManagement);
+                .getBoolean(com.android.internal.R.bool.config_enableMultiuserManagement);
         return multiUserManagementEnabled;
     }
 
@@ -17418,6 +17547,9 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
         // data, no need to do it manually.
         mDeviceAdmins.getOwners().setProfileOwnerOfOrganizationOwnedDevice(userId,
                 isProfileOwnerOnOrganizationOwnedDevice);
+        if (Flags.managedDeviceDefinitionExtended()) {
+            invalidateBinderCaches();
+        }
     }
 
     private boolean isBootToUser0Enabled() {
@@ -21626,50 +21758,86 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
     private void onProvisionFullyManagedDeviceCompleted(
             FullyManagedDeviceProvisioningParams provisioningParams) {}
 
+    private @Nullable ComponentName findDeviceAdminComponent(String deviceControllerPackageName) {
+        final PackageInfo packageInfo = mInjector.binderWithCleanCallingIdentity(() -> {
+            try {
+                return mIPackageManager.getPackageInfo(
+                        deviceControllerPackageName,
+                        PackageManager.GET_RECEIVERS,
+                        UserHandle.USER_SYSTEM);
+            } catch (RemoteException e) {
+                // shouldn't happen.
+                Slogf.wtf(LOG_TAG, "Error getting receiver info", e);
+                return null;
+            }
+        });
+        if (packageInfo == null || packageInfo.receivers == null) {
+            return null;
+        }
+        for (ActivityInfo receiverInfo : packageInfo.receivers) {
+            try {
+                DeviceAdminInfo adminInfo =
+                        findAdmin(
+                                receiverInfo.getComponentName(),
+                                UserHandle.USER_SYSTEM,
+                                /* throwForMissingPermission= */ true);
+                if (adminInfo == null) {
+                    continue;
+                }
+                return adminInfo.getComponent();
+            } catch (IllegalArgumentException e) {
+                continue;
+            }
+        }
+        return null;
+    }
+
     @Override
-    public void provisionMultiUserDevice(
-            @NonNull MultiUserDeviceProvisioningParamsTransport provisioningParamsTransport,
+    public void provisionMultiuserManagedDevice(
+            @NonNull MultiuserManagedDeviceProvisioningParamsTransport provisioningParams,
             @NonNull String callerPackage) {
-        Objects.requireNonNull(provisioningParamsTransport, "provisioningParams is null.");
+        Objects.requireNonNull(provisioningParams, "provisioningParams is null.");
         Objects.requireNonNull(callerPackage, "callerPackage is null.");
+        Objects.requireNonNull(
+                provisioningParams.deviceControllerPackageName,
+                "deviceControllerPackageName is null.");
 
-        MultiUserDeviceProvisioningParams provisioningParams =
-                new MultiUserDeviceProvisioningParams(provisioningParamsTransport);
-
-        // TODO(b/390162247): Remove this requirement once we decide where to
-        // store provisioning-related data instead of ActiveAdmin.
-        ComponentName deviceAdmin = provisioningParams.getDeviceAdminComponentName();
-        Objects.requireNonNull(deviceAdmin, "admin is null.");
+        // TODO(b/390162247): Remove this after fully migrating to AdminRecord.
+        ComponentName deviceAdmin =
+                findDeviceAdminComponent(provisioningParams.deviceControllerPackageName);
+        Objects.requireNonNull(
+                deviceAdmin,
+                "device admin component not found for deviceControllerPackageName package");
 
         final CallerIdentity caller = getCallerIdentity(callerPackage);
         Preconditions.checkCallAuthorization(
                 hasCallingOrSelfPermission(MANAGE_PROFILE_AND_DEVICE_OWNERS));
 
-        provisioningParams.logParams(callerPackage);
-
         final long identity = Binder.clearCallingIdentity();
         try {
-            int result = checkProvisioningPreconditionSkipPermission(
-                    ACTION_PROVISION_MULTI_USER_DEVICE, deviceAdmin, caller.getUserId());
+            int result = checkMultiuserManagedDeviceProvisioningPreCondition(caller.getUserId());
             if (result != STATUS_OK) {
-                Slogf.d(LOG_TAG, "provisionMultiUserDevice(" + deviceAdmin.getPackageName()
-                        + ") pre-conditions failed: " + computeProvisioningErrorString(
-                                result, caller.getUserId()));
+                Slogf.d(LOG_TAG, "provisionMultiuserManagedDevice("
+                        + provisioningParams.deviceControllerPackageName
+                        + ") pre-conditions failed: "
+                        + computeProvisioningErrorString(result, caller.getUserId()));
                 throw new ServiceSpecificException(
                         ERROR_PRE_CONDITION_FAILED,
                         "Provisioning preconditions failed with result: " + result);
             }
 
-            onProvisionMultiUserDeviceStarted(provisioningParams);
+            onProvisionMultiuserManagedDeviceStarted(provisioningParams);
 
-            // TODO(b/390162247): Remove this once we decide where to store
-            // provisioning-related data instead of ActiveAdmin.
+            // TODO(b/390162247): Remove this after fully migrating to AdminRecord.
             enableAndSetActiveAdmin(UserHandle.USER_SYSTEM, UserHandle.USER_SYSTEM, deviceAdmin);
 
             mDeviceAdmins.getOwners().setDeviceManaged(true);
             mDeviceAdmins.getOwners().writeDeviceOwner();
+            if (Flags.managedDeviceDefinitionExtended()) {
+                invalidateBinderCaches();
+            }
 
-            onProvisionMultiUserDeviceCompleted(provisioningParams);
+            onProvisionMultiuserManagedDeviceCompleted(provisioningParams);
         } catch (Exception e) {
             DevicePolicyEventLogger.createEvent(DevicePolicyEnums.PLATFORM_PROVISIONING_ERROR)
                     .setStrings(callerPackage)
@@ -21681,12 +21849,12 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
     }
 
     @SuppressWarnings("UnusedVariable")
-    private void onProvisionMultiUserDeviceStarted(
-            MultiUserDeviceProvisioningParams provisioningParams) {}
+    private void onProvisionMultiuserManagedDeviceStarted(
+            MultiuserManagedDeviceProvisioningParamsTransport provisioningParams) {}
 
     @SuppressWarnings("UnusedVariable")
-    private void onProvisionMultiUserDeviceCompleted(
-            MultiUserDeviceProvisioningParams provisioningParams) {}
+    private void onProvisionMultiuserManagedDeviceCompleted(
+            MultiuserManagedDeviceProvisioningParamsTransport provisioningParams) {}
 
     private void setTimeAndTimezone(String timeZone, long localTime) {
         try {
@@ -23400,7 +23568,10 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
                 @NonNull PolicyValue<T> value) {
             EnforcingAdmin admin = getEnforcingAdmin(caller);
 
-            Slogf.d(LOG_TAG, "Storing policy %s with scope %d in policy engine", key, scope);
+            if (VERBOSE_LOG) {
+                Slogf.d(LOG_TAG, "Storing value %s for policy %s with scope %d in policy engine",
+                        value, key, scope);
+            }
             switch (scope) {
                 case POLICY_SCOPE_DEVICE:
                     mDevicePolicyEngine.setGlobalPolicy(key, admin, value);
@@ -23424,7 +23595,9 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
                 @PolicyScope int scope) {
             EnforcingAdmin admin = getEnforcingAdmin(caller);
 
-            Slogf.d(LOG_TAG, "Removing policy %s with scope %d from policy engine", key, scope);
+            if (VERBOSE_LOG) {
+                Slogf.d(LOG_TAG, "Removing policy %s with scope %d from policy engine", key, scope);
+            }
             switch (scope) {
                 case POLICY_SCOPE_DEVICE:
                     mDevicePolicyEngine.removeGlobalPolicy(key, admin);
@@ -23449,45 +23622,50 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
                 @PolicyScope int scope) {
             EnforcingAdmin admin = getEnforcingAdmin(caller);
 
-            Slogf.d(LOG_TAG, "Retrieving policy %s with scope %d from policy engine", key, scope);
-            switch (scope) {
-                case POLICY_SCOPE_DEVICE:
-                    return mDevicePolicyEngine.getGlobalPolicySetByAdmin(key, admin);
-                case POLICY_SCOPE_USER:
-                    return mDevicePolicyEngine.getLocalPolicySetByAdmin(
-                            key, admin, caller.getUserId());
-                case POLICY_SCOPE_PARENT_USER:
-                    return mDevicePolicyEngine.getLocalPolicySetByAdmin(
-                            key, admin, getProfileParentId(caller.getUserId()));
-                default:
-                    throw new IllegalArgumentException("Invalid scope " + scope);
+            var result =
+                    switch (scope) {
+                        case POLICY_SCOPE_DEVICE ->
+                                mDevicePolicyEngine.getGlobalPolicySetByAdmin(key, admin);
+                        case POLICY_SCOPE_USER ->
+                                mDevicePolicyEngine.getLocalPolicySetByAdmin(
+                                        key, admin, caller.getUserId());
+                        case POLICY_SCOPE_PARENT_USER ->
+                                mDevicePolicyEngine.getLocalPolicySetByAdmin(
+                                        key, admin, getProfileParentId(caller.getUserId()));
+                        default -> throw new IllegalArgumentException("Invalid scope " + scope);
+                    };
+
+            if (VERBOSE_LOG) {
+                Slogf.d(LOG_TAG, "Retrieved value %s of policy %s with scope %d from policy engine",
+                        result, key, scope);
             }
+            return result;
         }
 
         @Override
         @Nullable
         public <T> T getResolvedDeviceWidePolicy(@NonNull PolicyDefinition<T> key) {
-            if (VERBOSE_LOG) {
-                Slogf.d(LOG_TAG, "Retrieving effective policy %s from policy engine", key);
-            }
-
             // TODO(b/455504405): Add real support for device-wide policies.
-            return mDevicePolicyEngine.getResolvedPolicy(key, USER_ALL);
+            var result = mDevicePolicyEngine.getResolvedPolicy(key, USER_ALL);
+
+            if (VERBOSE_LOG) {
+                Slogf.d(LOG_TAG, "Retrieved effective device wide policy value %s of policy %s",
+                        result, key);
+            }
+            return result;
         }
 
         @Override
         @Nullable
         public <T> T getResolvedPerUserPolicy(
                 @UserIdInt int userId, @NonNull PolicyDefinition<T> key) {
-            if (VERBOSE_LOG) {
-                Slogf.d(
-                        LOG_TAG,
-                        "Retrieving effective policy %s from policy engine for user %d",
-                        key,
-                        userId);
-            }
+            var result = mDevicePolicyEngine.getResolvedPolicy(key, userId);
 
-            return mDevicePolicyEngine.getResolvedPolicy(key, userId);
+            if (VERBOSE_LOG) {
+                Slogf.d(LOG_TAG, "Retrieved effective policy value %s of policy %s for user %d",
+                        result, key, userId);
+            }
+            return result;
         }
     }
 
@@ -23510,7 +23688,6 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
         requirePolicyScopeIsOneOf(scope, POLICY_SCOPE_USER, POLICY_SCOPE_DEVICE,
                 POLICY_SCOPE_PARENT_USER);
 
-        maybeInitializePolicyHandlers();
         PolicyHandler<?> handler = mPolicyHandlers.get(id);
         if (handler == null) {
             throw new IllegalArgumentException("Unknown policy " + id);
@@ -23537,11 +23714,12 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
 
     private @Nullable PolicyValueTransport getPolicy(CallerIdentity caller, String id, int scope)
     {
-        Slogf.d(LOG_TAG, "Retrieving policy %s with scope %d through generic API", id, scope);
+        if (VERBOSE_LOG) {
+            Slogf.d(LOG_TAG, "Retrieving policy %s with scope %d through generic API", id, scope);
+        }
         requirePolicyScopeIsOneOf(scope, POLICY_SCOPE_USER, POLICY_SCOPE_DEVICE,
                 POLICY_SCOPE_PARENT_USER);
 
-        maybeInitializePolicyHandlers();
         PolicyHandler<?> handler = mPolicyHandlers.get(id);
         if (handler == null) {
             throw new IllegalArgumentException("Unknown policy " + id);
@@ -23567,7 +23745,6 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
             );
         }
 
-        maybeInitializePolicyHandlers();
         PolicyHandler<?> handler = mPolicyHandlers.get(id);
         if (handler == null) {
             throw new IllegalArgumentException("Unknown policy " + id);
@@ -23600,7 +23777,6 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
             );
         }
 
-        maybeInitializePolicyHandlers();
         PolicyHandler<?> handler = mPolicyHandlers.get(id);
         if (handler == null) {
             throw new IllegalArgumentException("Unknown policy " + id);

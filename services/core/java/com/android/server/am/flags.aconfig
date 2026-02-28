@@ -2,10 +2,13 @@ package: "com.android.server.am"
 container: "system"
 
 flag {
-    name: "fgs_abuse_detection"
-    namespace: "backstage_power"
-    description: "Detect abusive FGS behavior for certain types (camera, mic, media, location)."
-    bug: "295545575"
+    name: "fgs_wiu_qs_tile_clicked"
+    namespace: "responsible_apis"
+    description: "Whether to allow while-in-use permissions in FGS when QS tile is clicked"
+    bug: "299952896"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -137,6 +140,16 @@ flag {
     namespace: "backstage_power"
     description: "Enable capability controller computation with no side-effect"
     bug: "466961280"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_procstate_controller_computation"
+    namespace: "backstage_power"
+    description: "Enable ProcStateController computation with no side-effect"
+    bug: "479360024"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
@@ -352,3 +365,26 @@ flag {
     }
 }
 
+flag {
+    name: "psc_auto_update_broadcast_state"
+    namespace: "backstage_power"
+    description: "Automatically trigger OomAdjuster updates from ProcessStateController on Broadcast state changes."
+    bug: "450079190"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "wear_use_default_max_cache_process"
+    namespace: "watch_software_performance"
+    description: "Use the default limit for max. number of cached apps (1024) instead of 32."
+    bug: "478278155"
+}
+
+flag {
+    name: "defer_service_restart_when_frozen"
+    namespace: "backstage_power"
+    description: "Defer service restart if all its binding clients are frozen."
+    bug: "478967958"
+}

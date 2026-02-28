@@ -274,6 +274,7 @@ android.media.MediaMetrics
 android.media.Utils
 android.media.VolumeInfo
 android.metrics.LogMaker
+android.net.NetworkPolicyManager
 android.os.AggregateBatteryConsumer
 android.os.AsyncTask
 android.os.BadParcelableException
@@ -352,6 +353,10 @@ android.os.WorkSource
 android.os.connectivity.CellularBatteryStats
 android.os.connectivity.WifiActivityEnergyInfo
 android.os.connectivity.WifiBatteryStats
+android.os.storage.operations.sources.AppDataFileSource
+android.os.storage.operations.sources.OperationSource
+android.os.storage.operations.targets.OperationTarget
+android.os.storage.operations.targets.PccTarget
 android.os.vibrator.BasicPwleSegment
 android.os.vibrator.HapticFeedbackRequest
 android.os.vibrator.MultiVibratorInfo
@@ -678,6 +683,7 @@ com.android.internal.util.BitUtils
 com.android.internal.util.BitwiseInputStream
 com.android.internal.util.BitwiseOutputStream
 com.android.internal.util.CallbackRegistry
+com.android.internal.util.ClientListenerMultiplexer
 com.android.internal.util.CollectionUtils
 com.android.internal.util.ContrastColorUtil
 com.android.internal.util.DumpUtils

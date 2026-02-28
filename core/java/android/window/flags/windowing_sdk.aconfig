@@ -117,16 +117,6 @@ flag {
 
 flag {
     namespace: "windowing_sdk"
-    name: "fix_tf_adjacent_visibility"
-    description: "Fix the incorrect visibility calculation on adjacent TaskFragments."
-    bug: "444352552"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    namespace: "windowing_sdk"
     name: "fix_tf_adjacent_focus"
     description: "Fix ANR issue caused by one TaskFragment being non-focusable in an adjacent pair."
     bug: "454729152"
@@ -217,6 +207,26 @@ flag {
     name: "enable_preserve_leaf_task_if_relaunch"
     description: "Enable preserving the leaf task in the current root task if the relaunch originates from other source task"
     bug: "432604687"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    namespace: "windowing_sdk"
+    name: "log_start_activity_intent"
+    description: "DO NOT MOVE TO TRUNK. Debug log for start activity Intent."
+    bug: "457486147"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    namespace: "large_screen_experiences_app_compat"
+    name: "defer_resume_end_before_ensure_activity_configuration_bugfix"
+    description: "End defer resume before ensureActivityConfiguration()."
+    bug: "477215847"
     metadata {
         purpose: PURPOSE_BUGFIX
     }

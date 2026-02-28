@@ -66,6 +66,7 @@ class ParameterizationConfig {
 
     internal val parameters = mutableMapOf<String, ApiParameterDefinition>()
     internal var prepareScreenExtras: ((ValidatedKeyParameters, Bundle) -> Unit)? = null
+    internal var prepareSpaRoute: ((ValidatedKeyParameters) -> String)? = null
 
     /**
      * Defines a parameter and adds it to the schema.
@@ -98,6 +99,16 @@ class ParameterizationConfig {
             throw IllegalStateException(getExceptionMessageMultipleDefines("prepareScreenExtras"))
         }
         prepareScreenExtras = lambda
+    }
+
+    /**
+     * Declares how to generate the SPA route from the API-First parameters.
+     */
+    fun prepareSpaRoute(lambda: (ValidatedKeyParameters) -> String) {
+        if (prepareSpaRoute != null) {
+            throw IllegalStateException(getExceptionMessageMultipleDefines("prepareSpaRoute"))
+        }
+        prepareSpaRoute = lambda
     }
 
     /**
@@ -146,7 +157,8 @@ abstract class PreferencesApiScreen private constructor(
     ) : this(key, topLevelSettingsCategory, fragment, purpose, alreadyPartiallyMigrated, null)
 
     /**
-     * Constructor for screens implemented using the Settings Platform Architecture (SPA).
+     * Constructor for screens implemented using the Settings Platform Architecture (SPA) with a
+     * static route.
      */
     constructor(
         key: String,
@@ -156,10 +168,32 @@ abstract class PreferencesApiScreen private constructor(
         alreadyPartiallyMigrated: KClass<*>? = null,
     ) : this(key, topLevelSettingsCategory, null, purpose, alreadyPartiallyMigrated, spaRoutePrefix)
 
-    override fun fragmentClass(): Class<out Fragment>? = fragment?.java
+    /**
+     * Constructor for screens implemented using the Settings Platform Architecture (SPA) with a
+     * dynamic route generated from parameters.
+     */
+    constructor(
+        key: String,
+        topLevelSettingsCategory: Category,
+        purpose: Int,
+        alreadyPartiallyMigrated: KClass<*>? = null,
+    ) : this(key, topLevelSettingsCategory, null, purpose, alreadyPartiallyMigrated, null)
+
+    override fun fragmentClass(): Class<out Fragment>? {
+        // If it's a valid fragment screen, return the class
+        if (fragment != null) return fragment.java
+
+        // If it's a valid SPA screen (static or dynamic), it's correct to return null.
+        if (spaRoutePrefix != null || prepareSpaRoute != null) return null
+
+        // Otherwise, the developer used the dynamic SPA constructor but didn't define parameters.
+        throw IllegalStateException(
+            "A screen must have a destination. It must either be a Fragment screen, or define a `spaRoutePrefix` for a static SPA screen, or use the `parameters` block to define a `prepareSpaRoute` for a dynamic SPA screen."
+        )
+    }
 
     override fun isFlagEnabled(context: Context): Boolean =
-        flag?.check() ?: super.isFlagEnabled(context)
+        flag?.check(FlagContext(context)) ?: super.isFlagEnabled(context)
 
     override fun getPreferenceHierarchy(
         context: Context,
@@ -167,7 +201,7 @@ abstract class PreferencesApiScreen private constructor(
     ): PreferenceHierarchy =
         preferenceHierarchy(context) {
             for (preference in preferences) {
-                if (preference.isFlagEnabled) {
+                if (preference.isFlagEnabled(context)) {
                     +preference
                 }
             }
@@ -194,6 +228,7 @@ abstract class PreferencesApiScreen private constructor(
     var parametersSchema: KeyParametersSchema? = null
     var screenPermissions: Permissions? = null
     var screenPreconditions: PreconditionsConfig? = null
+    var screenTags: List<String>? = null
 
     override val keyParameters: ValidatedKeyParameters?
         get() = if (::screenParameters.isInitialized) screenParameters else super.keyParameters
@@ -217,6 +252,7 @@ abstract class PreferencesApiScreen private constructor(
 
     private lateinit var screenParameters: ValidatedKeyParameters
     private var prepareScreenExtras: ((ValidatedKeyParameters, Bundle) -> Unit)? = null
+    private var prepareSpaRoute: ((ValidatedKeyParameters) -> String)? = null
     private var allPossibleParameters: ((Context) -> Collection<ValidatedKeyParameters>) = { emptyList() }
 
     val preferencesPermissions = mutableListOf<String>()
@@ -324,16 +360,39 @@ abstract class PreferencesApiScreen private constructor(
      */
     override fun getAllPossibleParameters(context: Context) = allPossibleParameters(context).asFlow()
 
+    /**
+     * Returns the SPA route for this screen, generating it dynamically if parameters are present.
+     */
+    fun getSpaRoute(): String? {
+        val keyParams = keyParameters ?: return spaRoutePrefix
+        return prepareSpaRoute?.invoke(keyParams) ?: spaRoutePrefix
+    }
+
+    override fun tags(context: Context): Array<String> {
+        val tags = (screenTags ?: emptyList()).toMutableList()
+        tags.add("api-first")
+
+        if (tags.none { it in deviceStateTags }) {
+            tags.add(APP_FUNCTION_UNCATEGORIZED)
+        }
+        return tags.toTypedArray()
+    }
+
     protected fun flag(lambda: () -> Boolean) {
         if (flag != null) {
             error(getExceptionMessageMultipleDefines("flag"))
         }
 
-        if (parametersSchema != null || preferences.isNotEmpty() || screenPermissions != null || screenPreconditions != null) {
+        if (parametersSchema != null || preferences.isNotEmpty() || screenPermissions != null || screenPreconditions != null || screenTags != null) {
             error(getExceptionMessageWrongOrder("flag"))
         }
 
-        flag = FlagConfig(lambda)
+        flag = FlagConfig {
+            if (shouldSkipFlagCheck(context)) {
+                return@FlagConfig true
+            }
+            lambda()
+        }
     }
 
     /**
@@ -369,6 +428,7 @@ abstract class PreferencesApiScreen private constructor(
             scope.lambda()
             parametersSchema = scope.buildSchema()
             prepareScreenExtras = scope.prepareScreenExtras
+            prepareSpaRoute = scope.prepareSpaRoute
 
             val parametersSize = scope.parameters.size
             if (parametersSize == 0) {
@@ -377,6 +437,19 @@ abstract class PreferencesApiScreen private constructor(
             if (parametersSize > 1) {
                 throw IllegalStateException(
                     getExceptionMessageMultipleParametersDefined(parametersSize)
+                )
+            }
+
+            if (spaRoutePrefix != null && prepareSpaRoute != null) {
+                throw IllegalStateException(
+                    "A screen cannot have both a static `spaRoutePrefix` and a dynamic `prepareSpaRoute`."
+                )
+            }
+
+            // A screen with a dynamic SPA route must define how to prepare it.
+            if (fragment == null && spaRoutePrefix == null && prepareSpaRoute == null) {
+                throw IllegalStateException(
+                    "A screen with a dynamic SPA route must define a `prepareSpaRoute`."
                 )
             }
 
@@ -392,6 +465,24 @@ abstract class PreferencesApiScreen private constructor(
         } else {
             throw IllegalStateException(getExceptionMessageWrongOrder("parameters"))
         }
+    }
+
+    /**
+     * Configure arbitrary tags related to this screen.
+     *
+     * These tags are visible in the API surface for clients to identify groups
+     * of screens and preferences.
+     */
+    protected fun tags(vararg tags: String) {
+        if (screenTags != null) {
+            error(getExceptionMessageMultipleDefines("tags"))
+        }
+
+        if (preferences.isNotEmpty()) {
+            error(getExceptionMessageWrongOrder("tags"))
+        }
+
+        screenTags = tags.toList()
     }
 
     /**
@@ -456,5 +547,24 @@ abstract class PreferencesApiScreen private constructor(
 
     companion object {
         const val PARTIALLY_MIGRATED_PREFIX = "api_"
+
+        // Matches DeviceStateConfig.DeviceStateAppFunctionType
+        const val APP_FUNCTION_UNCATEGORIZED = "getUncategorizedDeviceState"
+        const val APP_FUNCTION_STORAGE = "getStorageDeviceState"
+        const val APP_FUNCTION_BATTERY = "getBatteryDeviceState"
+        const val APP_FUNCTION_MOBILE_DATA = "getMobileDataUsageDeviceState"
+        const val APP_FUNCTION_NOTIFICATIONS = "getNotificationsDeviceState"
+        const val APP_FUNCTION_APPS = "getAppsDeviceState"
+        const val APP_FUNCTION_NONE = "excludedFromAppFunctions"
+
+        private val deviceStateTags =
+            setOf(
+                APP_FUNCTION_UNCATEGORIZED,
+                APP_FUNCTION_STORAGE,
+                APP_FUNCTION_BATTERY,
+                APP_FUNCTION_MOBILE_DATA,
+                APP_FUNCTION_NOTIFICATIONS,
+                APP_FUNCTION_APPS,
+            )
     }
 }

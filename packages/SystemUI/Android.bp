@@ -115,7 +115,6 @@ filegroup {
         "tests/src/**/systemui/graphics/ImageLoaderContentProviderTest.kt",
         "tests/src/**/systemui/flags/FakeFeatureFlagsTest.kt",
         "tests/src/**/systemui/communal/data/backup/CommunalBackupUtilsTest.kt",
-        "tests/src/**/AAAPlusPlusVerifySysuiRequiredTestPropertiesTest.java",
         "tests/src/**/systemui/accessibility/AccessibilityGestureTargetsObserverTest.java",
         "tests/src/**/systemui/accessibility/floatingmenu/AccessibilityFloatingMenuControllerTest.java",
         "tests/src/**/systemui/screenshot/appclips/AppClipsActivityTest.java",
@@ -429,6 +428,8 @@ android_library {
         "androidx.leanback_leanback",
         "androidx.slice_slice-core",
         "androidx.slice_slice-view",
+        "dynamiccolors",
+        "AccessibilityFloatingMenu-res",
     ],
     manifest: "AndroidManifest-res.xml",
     flags_packages: [
@@ -459,6 +460,20 @@ java_defaults {
         warning_checks: ["MissingApacheLicenseDetector"],
         baseline_filename: "lint-baseline.xml",
     },
+}
+
+java_defaults {
+    name: "SystemUI_compile_dagger",
+
+    plugins: ["dagger2-compiler"],
+
+    annotation_processor_flags: [
+        "dagger.fastInit=ENABLED",
+        "dagger.explicitBindingConflictsWithInject=ERROR",
+        "dagger.useBindingGraphFix=ENABLED",
+    ],
+
+    defaults_visibility: ["//visibility:public"],
 }
 
 // The set of sources that instantiate the AOSP System UI Application (including Dagger graph)
@@ -608,6 +623,7 @@ android_library {
         "SystemUI-core",
         "com.android.systemui.pods-api-aosp-handheld",
         "com.android.systemui.pods-impl-aosp-handheld",
+        "com.android.systemui.bundle.phone_dagger",
         "dagger2",
     ],
     enable_ksp: true,
@@ -618,12 +634,6 @@ android_library {
         "dagger.useBindingGraphFix=ENABLED",
     ],
     manifest: "AndroidManifest.xml",
-}
-
-filegroup {
-    name: "AAA-src",
-    srcs: ["tests/src/com/android/AAAPlusPlusVerifySysuiRequiredTestPropertiesTest.java"],
-    path: "tests/src",
 }
 
 java_library {
@@ -787,7 +797,6 @@ android_library {
         "aconfig_settings_flags_lib",
         "kairos",
         "displaylib",
-        "device_policy_aconfig_flags_lib",
         "dynamiccolors",
         "SurfaceEffectsComposeLib",
     ],
@@ -810,6 +819,7 @@ android_library {
         "//frameworks/libs/systemui:compilelib",
         "com.android.systemui.pods-api-aosp-handheld",
         "com.android.systemui.pods-impl-aosp-handheld",
+        "com.android.systemui.bundle.phone_dagger",
         "SystemUI_test_fixtures",
         "SystemUI-tests-base",
         "SystemUI_pod_tests",
@@ -874,7 +884,7 @@ android_app {
         "platform_app_defaults",
         "SystemUI_optimized_defaults",
     ],
-    package_name: "com.android.systemui.tests.robo",
+    manifest: "AndroidManifest-robo.xml",
 
     static_libs: [
         "//frameworks/libs/systemui:compilelib",

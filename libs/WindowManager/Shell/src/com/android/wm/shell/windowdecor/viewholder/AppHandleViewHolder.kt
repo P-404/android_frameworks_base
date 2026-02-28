@@ -48,7 +48,7 @@ import com.android.wm.shell.R
 import com.android.wm.shell.desktopmode.DesktopModeUiEventLogger
 import com.android.wm.shell.desktopmode.DesktopModeUiEventLogger.DesktopUiEventEnum.A11Y_APP_HANDLE_MENU_OPENED
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_WINDOW_DECORATION
-import com.android.wm.shell.shared.bubbles.BubbleAnythingFlagHelper
+import com.android.wm.shell.shared.bubbles.BubbleFlagHelper
 import com.android.wm.shell.windowdecor.WindowDecorLinearLayout
 import com.android.wm.shell.windowdecor.WindowDecorationActions
 import com.android.wm.shell.windowdecor.WindowManagerWrapper
@@ -103,8 +103,7 @@ class AppHandleViewHolder(
     private var statusBarInputLayer: AdditionalSystemViewContainer? = null
     // TODO: b/444730302 - remove config once status bar input layer can be removed for all devices
     private val shouldAddStatusBarInputLayer =
-        !DesktopExperienceFlags.ENABLE_REMOVE_STATUS_BAR_INPUT_LAYER.isTrue ||
-            !context.resources.getBoolean(R.bool.config_removeStatusBarInputLayer)
+        !context.resources.getBoolean(R.bool.config_removeStatusBarInputLayer)
 
     init {
         captionView.setOnTouchListener(onCaptionTouchListener)
@@ -201,6 +200,8 @@ class AppHandleViewHolder(
         handleHeight: Int,
     ) {
         if (!DesktopModeFlags.ENABLE_HANDLE_INPUT_FIX.isTrue()) return
+        val ignoreCutouts =
+            Flags.showAppHandleLargeScreens() || BubbleFlagHelper.enableBubbleToFullscreen()
         statusBarInputLayer =
             AdditionalSystemViewContainer(
                 context,
@@ -211,9 +212,7 @@ class AppHandleViewHolder(
                 handleWidth,
                 handleHeight,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                ignoreCutouts =
-                    Flags.showAppHandleLargeScreens() ||
-                        BubbleAnythingFlagHelper.enableBubbleToFullscreen(),
+                ignoreCutouts,
             )
         val view = statusBarInputLayer?.view ?: error("Unable to find statusBarInputLayer View")
         val lp =
@@ -345,14 +344,14 @@ class AppHandleViewHolder(
             when (decorThemeUtil.getAppTheme(description)) {
                 Theme.LIGHT -> {
                     logD(
-                        "color calculation: using light color, reason: light app theme (bgColor=%s)",
+                        "color calculation: using light color, reason: light app theme (bgColor=%d)",
                         bgColor,
                     )
                     return false
                 }
                 Theme.DARK -> {
                     logD(
-                        "color calculation: using dark color, reason: dark app theme (bgColor=%s)",
+                        "color calculation: using dark color, reason: dark app theme (bgColor=%d)",
                         bgColor,
                     )
                     return true

@@ -20,12 +20,12 @@ import static com.android.server.appfunctions.AppFunctionExecutors.THREAD_POOL_E
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.NonNull;
+import android.app.appfunctions.AppFunctionName;
 import android.app.appfunctions.AppFunctionSearchSpec;
 import android.app.appfunctions.IObserveAppFunctionChangesCallback;
 import android.app.appsearch.AppSearchManager;
 import android.app.appsearch.observer.ObserverSpec;
 import android.content.Context;
-import android.os.ParcelableException;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.util.Slog;
@@ -35,6 +35,7 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.server.SystemService;
 
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.Executors;
 
 /**
@@ -55,14 +56,17 @@ public class AppFunctionMetadataObserver {
             new SparseArray<>();
 
     @NonNull private final AppFunctionMetadataReader mAppFunctionMetadataReader;
+    @NonNull private final ServiceConfig mServiceConfig;
 
     @NonNull private final Context mContext;
 
     AppFunctionMetadataObserver(
             @NonNull Context context,
-            @NonNull AppFunctionMetadataReader appFunctionMetadataReader) {
+            @NonNull AppFunctionMetadataReader appFunctionMetadataReader,
+            @NonNull ServiceConfig serviceConfig) {
         mAppFunctionMetadataReader = Objects.requireNonNull(appFunctionMetadataReader);
         mContext = Objects.requireNonNull(context);
+        mServiceConfig = Objects.requireNonNull(serviceConfig);
     }
 
     /** Registers a new {@link AppFunctionMetadataObserver} for {@code targetUser}. */
@@ -82,9 +86,7 @@ public class AppFunctionMetadataObserver {
                 new FutureGlobalSearchSession(perUserAppSearchManager, THREAD_POOL_EXECUTOR);
 
         InternalObserverCallbackRouter userCallbackRouter =
-                new InternalObserverCallbackRouter(
-                        Executors.newSingleThreadExecutor(
-                                new NamedThreadFactory("InternalCallbackRouterExecutors")));
+                new InternalObserverCallbackRouter(mServiceConfig);
         AppFunctionMetadataObserverCallback2 observerCallback =
                 new AppFunctionMetadataObserverCallback2(
                         mPerUserMetadataSyncAdapter,
@@ -134,26 +136,53 @@ public class AppFunctionMetadataObserver {
     void registerClientAppCallback(
             @NonNull UserHandle userHandle,
             @NonNull AppFunctionSearchSpec searchSpec,
-            @NonNull IObserveAppFunctionChangesCallback proxyCallback) {
+            @NonNull IObserveAppFunctionChangesCallback proxyCallback)
+            throws RemoteException {
         requireNonNull(userHandle);
         requireNonNull(searchSpec);
         requireNonNull(proxyCallback);
+
         InternalObserverCallbackRouter router;
         synchronized (mRoutersLock) {
             router = mInternalCallbackRouters.get(userHandle.getIdentifier());
         }
-        if (router == null) {
-            try {
-                proxyCallback.onRegistrationError(
-                        new ParcelableException(
-                                new IllegalStateException(
-                                        "Unable to register callback for user "
-                                                + userHandle.toString())));
-            } catch (RemoteException e) {
-                Slog.e(TAG, "Failed to execute callback#onRegistrationError.", e);
-            }
-            return;
+        if (router != null) {
+            router.addCallback(proxyCallback, searchSpec);
+        } else {
+            throw new IllegalStateException(
+                    "Unable to register callback for user " + userHandle.toString());
         }
-        router.addCallback(proxyCallback, searchSpec);
+    }
+
+    void unregisterClientAppCallback(
+            @NonNull UserHandle userHandle,
+            @NonNull IObserveAppFunctionChangesCallback proxyCallback) {
+        requireNonNull(userHandle);
+        requireNonNull(proxyCallback);
+
+        InternalObserverCallbackRouter router;
+        synchronized (mRoutersLock) {
+            router = mInternalCallbackRouters.get(userHandle.getIdentifier());
+        }
+        if (router != null) {
+            router.removeCallback(proxyCallback);
+        }
+    }
+
+    /** Notifies observers of a change to an app function's enabled state. */
+    void onEnabledStatesChanged(
+            @NonNull UserHandle userHandle, @NonNull Set<AppFunctionName> functionNames) {
+        requireNonNull(userHandle);
+        requireNonNull(functionNames);
+
+        InternalObserverCallbackRouter router;
+
+        synchronized (mRoutersLock) {
+            router = mInternalCallbackRouters.get(userHandle.getIdentifier());
+        }
+
+        if (router != null) {
+            router.onEnabledStatesChanged(functionNames);
+        }
     }
 }

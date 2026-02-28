@@ -861,7 +861,10 @@
     <protected-broadcast android:name="android.intent.action.STOP_VOICE_COMMAND" />
 
     <!-- Added in 26Q2 -->
+    <protected-broadcast android:name="android.app.action.ALLOWED_NAS_ADJUSTMENT_KEYS_CHANGED" />
+    <protected-broadcast android:name="android.app.action.SUPPORTED_NAS_ADJUSTMENT_KEYS_CHANGED" />
     <protected-broadcast android:name="android.telephony.action.STK_SETUP_EVENT_LIST" />
+    <protected-broadcast android:name="android.intent.action.PERSONAL_CONTEXT_MODE_CHANGED" />
 
     <!-- Added in 26Q4 -->
     <protected-broadcast android:name="android.app.action.DYNAMIC_BUNDLE_MODIFIED" />
@@ -2593,7 +2596,8 @@
         android:permissionGroup="android.permission-group.UNDEFINED"
         android:description="@string/permdesc_bluetooth_scan"
         android:label="@string/permlab_bluetooth_scan"
-        android:protectionLevel="dangerous" />
+        android:protectionLevel="dangerous"
+        android:permissionFlags="allowedInPrivateComputeCore" />
 
     <!-- Required to be able to connect to paired Bluetooth devices.
          <p>Protection level: dangerous -->
@@ -2666,6 +2670,17 @@
          @FlaggedApi(android.security.Flags.FLAG_APP_LOCK_APIS) -->
     <permission android:name="android.permission.LOCK_APPS"
         android:protectionLevel="internal|role|recents"
+        android:featureFlag="android.security.app_lock_apis" />
+
+    <!-- @TestApi
+         Allows a test application to set App Lock enablement state for other applications.
+         Intended for test only.
+         <p>Protection level: signature
+         @hide
+         @FlaggedApi(android.security.Flags.FLAG_APP_LOCK_APIS)
+    -->
+    <permission android:name="android.permission.TEST_LOCK_APPS"
+        android:protectionLevel="signature"
         android:featureFlag="android.security.app_lock_apis" />
 
     <!-- @SystemApi
@@ -2896,6 +2911,14 @@
         android:label="@string/permlab_changeWifiMulticastState"
         android:protectionLevel="normal" />
 
+    <!-- Allows registration of a remote player of multisensory feedback.
+      <p>Protection level: signature|privileged
+      @hide
+    -->
+    <permission android:name="android.permission.REMOTE_MULTISENSORY_PLAYBACK"
+      android:protectionLevel="signature|privileged"
+      android:featureFlag="android.os.multisensory.enable_multisensory_feedback" />
+
     <!-- Allows access to the vibrator.
          <p>Protection level: normal
     -->
@@ -2921,21 +2944,17 @@
 
     <!-- @SystemApi Allows access to perform vendor effects in the vibrator.
          <p>Protection level: signature
-         @FlaggedApi(android.os.vibrator.Flags.FLAG_VENDOR_VIBRATION_EFFECTS)
          @hide
     -->
     <permission android:name="android.permission.VIBRATE_VENDOR_EFFECTS"
-        android:protectionLevel="signature|privileged"
-        android:featureFlag="android.os.vibrator.vendor_vibration_effects" />
+        android:protectionLevel="signature|privileged" />
 
     <!-- @SystemApi Allows access to start a vendor vibration session.
          <p>Protection level: signature
-        @FlaggedApi(android.os.vibrator.Flags.FLAG_VENDOR_VIBRATION_EFFECTS)
         @hide
     -->
     <permission android:name="android.permission.START_VIBRATION_SESSIONS"
-        android:protectionLevel="signature|privileged"
-        android:featureFlag="android.os.vibrator.vendor_vibration_effects" />
+        android:protectionLevel="signature|privileged" />
 
     <!-- @SystemApi Allows access to start a haptic generator session.
          <p>Protection level: signature|privileged|vendor privileged
@@ -3075,6 +3094,20 @@
         android:name="android.permission.MANAGE_READ_SCREEN_CONTEXT_REQUEST"
         android:protectionLevel="signature|installer"
         android:featureFlag="android.permission.flags.assist_settings_privacy_improvements_enabled" />
+
+    <!-- Allows an application to change an application's personal context mode setting.
+
+        <p>This permission is needed to enable or disable personal context data for an application
+        through the {@link android.service.personalcontext.PersonalContextManager
+        #setPersonalContextModeEnabled(String, boolean)} API.
+
+         <p>Protection level: signature
+         @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+     -->
+    <permission
+        android:name="android.permission.CHANGE_PERSONAL_CONTEXT_MODE"
+        android:protectionLevel="signature"
+        android:featureFlag="android.service.personalcontext.enable_personal_context_service" />
 
     <!-- ======================================== -->
     <!-- Permissions for factory reset protection -->
@@ -5415,6 +5448,14 @@
         android:protectionLevel="signature" />
     <uses-permission android:name="android.permission.BIND_JOB_SERVICE"/>
 
+    <!-- Allows the system to bind to an application's data migration service for Private Compute.
+         <p>Protection level: signature
+         @FlaggedApi(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    -->
+    <permission android:name="android.permission.BIND_DATA_MIGRATION_FOR_PRIVATECOMPUTE"
+      android:protectionLevel="signature" />
+    <uses-permission android:name="android.permission.BIND_DATA_MIGRATION_FOR_PRIVATECOMPUTE"/>
+
     <!-- Allows an application to initiate configuration updates
          <p>An application requesting this permission is responsible for
          verifying the source and integrity of any update before passing
@@ -7712,6 +7753,14 @@
     <permission android:name="android.permission.CONFIRM_FULL_BACKUP"
         android:protectionLevel="signature" />
 
+    <!-- @SystemApi Allows an application to request a delayed restore of their app data
+         <p>Not for use by third-party applications.
+         @FlaggedApi(com.android.server.backup.Flags.FLAG_ENABLE_DELAYED_RESTORE_API)
+         @hide -->
+    <permission android:name="android.permission.SCHEDULE_DELAYED_RESTORE"
+        android:protectionLevel="signature|privileged"
+        android:featureFlag="com.android.server.backup.enable_delayed_restore_api" />
+
     <!-- Must be required by a {@link android.widget.RemoteViewsService},
          to ensure that only the system can bind to it.
          <p>Protection level: signature|privileged -->
@@ -7864,12 +7913,9 @@
     <permission android:name="android.permission.MANAGE_SUBSCRIPTION_PLANS"
         android:protectionLevel="signature|privileged" />
 
-    <!-- @SystemApi @hide Allows for reading subscription plan fields for status and end date.
-         @FlaggedApi(com.android.internal.telephony.flags.Flags.FLAG_SUBSCRIPTION_PLAN_ALLOW_STATUS_AND_END_DATE)
-    -->
+    <!-- @SystemApi @hide Allows for reading subscription plan fields for status and end date. -->
     <permission android:name="android.permission.READ_SUBSCRIPTION_PLANS"
         android:protectionLevel="signature|privileged"
-        android:featureFlag="com.android.internal.telephony.flags.subscription_plan_allow_status_and_end_date"
         android:permissionFlags="allowedInPrivateComputeCore" />
 
     <!-- C2DM permission.
@@ -7945,6 +7991,10 @@
 
     <!-- @SystemApi @hide Allows an application to query domain verification.
          <p>Not for use by third-party applications.
+         <p>This is used to gate APIs in {@link DomainVerificationManager}, e.g.
+         {@link DomainVerificationManager#getVerifiedOwnersForDomain()},
+         {@link DomainVerificationManager#getDomainVerificationInfo()}. In particular, this is
+         only intended to be used for internal packages and ExtService in mainline module.
          @FlaggedApi(android.view.flags.Flags.FLAG_REDACT_WEB_OTP_SMS_API)
     -->
     <permission
@@ -9233,6 +9283,10 @@
         android:permissionFlags="allowedInPrivateComputeCore" />
 
     <!-- @SystemApi Allows an application to query AppFunction metadata stored within platform.
+
+         <p>This permission is granted to SYSTEM_UI_INTELLIGENCE and SYSTEM_VENDOR_INTELLIGENCE
+         roles.
+         <p>Protection level: internal|role
          @hide
          @FlaggedApi(android.app.appfunctions.flags.Flags.FLAG_ENABLE_APP_FUNCTION_PERMISSION_V2) -->
     <permission android:name="android.permission.DISCOVER_APP_FUNCTIONS"
@@ -9282,8 +9336,11 @@
         android:featureFlag="android.permission.flags.app_function_access_api_enabled"
         android:protectionLevel="normal" />
 
-     <!-- @SystemApi Allows recents component and certain roles to perform actions on behalf of
+     <!-- @SystemApi Allows recents component and SYSTEM_UI role to perform actions on behalf of
          users inside of applications.
+
+         <p> This permission allows the application to both execute and discover app functions.
+
          <p>Protection level: internal|recents|role
          @hide
          @FlaggedApi(android.app.appfunctions.flags.Flags.FLAG_ENABLE_APP_FUNCTION_PERMISSION_V2)
@@ -10187,6 +10244,18 @@
         android:protectionLevel="signature"
         android:featureFlag="android.permission.flags.content_restriction_role_enabled" />
 
+    <!-- Must be required by any
+         {@link android.service.personalcontext.refiner.HintRefinerService},
+         {@link android.service.personalcontext.undedrstander.ContextUnderstanderService}, or
+         {@link android.service.personalcontext.renderer.InsightRendererService} to ensure that
+         only the system can bind to it.
+         <p>Protection level: signature
+         @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+    -->
+    <permission android:name="android.permission.BIND_CONTEXT_COMPONENT_SERVICE"
+        android:protectionLevel="signature"
+        android:featureFlag="android.service.personalcontext.enable_personal_context_service" />
+
     <!-- Must be required by a
          {@link android.service.personalcontext.renderer.InsightRendererService}, to ensure that
          only the system can bind to it.
@@ -10201,7 +10270,9 @@
          {@link android.service.personalcontext.embedded.InsightSurfaceVisualizerService}, to ensure
          that only the system can bind to it.
          <p>Protection level: signature
+         @SystemApi
          @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+         @hide
     -->
     <permission android:name="android.permission.BIND_INSIGHT_SURFACE_VISUALIZER_SERVICE"
         android:protectionLevel="signature"
@@ -10293,6 +10364,24 @@
             android:protectionLevel="signature"
             android:featureFlag="android.service.notification.enable_dnd_sync">
     </permission>
+
+    <!-- @SystemApi Required to bind to the {@link AllowlistProviderService}
+         <p> Protection level: internal
+         @FlaggedApi(android.app.appfunctions.flags.Flags.FLAG_ENABLE_APP_FUNCTION_PERMISSION_V2)
+         @hide
+    -->
+    <permission android:name="android.permission.BIND_ALLOWLIST_PROVIDER_SERVICE"
+        android:protectionLevel="internal"
+        android:featureFlag="android.app.appfunctions.flags.enable_app_function_permission_v2" />
+
+    <!-- @SystemApi Required to query through {@link AllowlistManager}
+         <p> Protection level: signature|module
+         @FlaggedApi(android.app.appfunctions.flags.Flags.FLAG_ENABLE_APP_FUNCTION_PERMISSION_V2)
+         @hide
+    -->
+    <permission android:name="android.permission.QUERY_ALLOWLIST"
+        android:protectionLevel="signature|module"
+        android:featureFlag="android.app.appfunctions.flags.enable_app_function_permission_v2" />
 
     <!-- Allows an application to register listener with user attention service.
          This permission is associated with the
@@ -10797,6 +10886,10 @@
         </service>
 
         <service android:name="com.android.server.backup.KeyValueBackupJob"
+                 android:permission="android.permission.BIND_JOB_SERVICE" >
+        </service>
+
+        <service android:name="com.android.server.backup.DelayedRestoreCleanupJobService"
                  android:permission="android.permission.BIND_JOB_SERVICE" >
         </service>
 

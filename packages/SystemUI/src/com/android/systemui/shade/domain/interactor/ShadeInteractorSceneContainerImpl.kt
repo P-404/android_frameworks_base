@@ -24,12 +24,14 @@ import com.android.compose.animation.scene.SceneKey
 import com.android.compose.animation.scene.TransitionKey
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.keyguard.shared.model.KeyguardTransitionKeys.WithAnimationOverLockscreen
 import com.android.systemui.scene.domain.interactor.SceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.SceneFamilies
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.shared.model.TransitionKeys.Instant
+import com.android.systemui.scene.shared.model.TransitionKeys.ToAlwaysOnDisplay
 import com.android.systemui.scene.shared.model.TransitionKeys.ToSplitShade
 import com.android.systemui.shade.ShadeOverlayBoundsListener
 import com.android.systemui.shade.data.repository.ShadeRepository
@@ -352,18 +354,25 @@ constructor(
                     .flatMapLatestConflated { state ->
                         when (state) {
                             is ObservableTransitionState.Idle ->
-                                if (state.currentScene == resolvedSceneKey) {
-                                    flowOf(1f)
-                                } else {
-                                    flowOf(0f)
-                                }
-                            is ObservableTransitionState.Transition ->
-                                if (state.toContent == resolvedSceneKey) {
-                                    state.progress
-                                } else if (state.fromContent == resolvedSceneKey) {
-                                    state.progress.map { progress -> 1 - progress }
-                                } else {
-                                    flowOf(0f)
+                                flowOf(if (state.currentScene == resolvedSceneKey) 1f else 0f)
+                            is ObservableTransitionState.Transition.OverlayTransition ->
+                                flowOf(if (state.currentScene == resolvedSceneKey) 1f else 0f)
+                            is ObservableTransitionState.Transition.ChangeScene ->
+                                when (resolvedSceneKey) {
+                                    state.toContent -> state.progress
+                                    state.fromContent ->
+                                        if (
+                                            state.key == ToAlwaysOnDisplay ||
+                                                state.key == WithAnimationOverLockscreen
+                                        ) {
+                                            // Keep the scene expanded during a transition to AOD to
+                                            // fake out in place, or while running a notification
+                                            // animation to unlock
+                                            flowOf(1f)
+                                        } else {
+                                            state.progress.map { progress -> 1 - progress }
+                                        }
+                                    else -> flowOf(0f)
                                 }
                         }
                     }
@@ -404,7 +413,17 @@ constructor(
                         if (state.toContent == overlay) {
                             state.progress
                         } else if (state.fromContent == overlay) {
-                            state.progress.map { progress -> 1 - progress }
+                            if (
+                                state.key == ToAlwaysOnDisplay ||
+                                    state.key == WithAnimationOverLockscreen
+                            ) {
+                                // Keep the scene expanded during a transition to AOD to
+                                // fake out in place, or while running a notification
+                                // animation to unlock
+                                flowOf(1f)
+                            } else {
+                                state.progress.map { progress -> 1 - progress }
+                            }
                         } else {
                             state.currentOverlays().map { if (overlay in it) 1f else 0f }
                         }

@@ -1123,6 +1123,7 @@
     <string name="lockscreen_access_pattern_cell_added_verbose" msgid="2931364927622563465">"ସେଲ୍‍ <xliff:g id="CELL_INDEX">%1$s</xliff:g> ଯୋଡ଼ାଗଲା"</string>
     <string name="lockscreen_access_pattern_detected" msgid="3931150554035194012">"ପାଟର୍ନ ସମ୍ପୂର୍ଣ୍ଣ ହେଲା"</string>
     <string name="lockscreen_access_pattern_area" msgid="1288780416685002841">"ପାଟର୍ନ କ୍ଷେତ୍ର।"</string>
+    <string name="lockscreen_access_pattern_cell_verbose" msgid="6670905066468035137">"ସେଲ <xliff:g id="CELL_INDEX">%1$s</xliff:g>"</string>
     <string name="keyguard_accessibility_widget_changed" msgid="7298011259508200234">"%1$s। %3$dରୁ %2$d ୱିଜେଟ୍‍।"</string>
     <string name="keyguard_accessibility_add_widget" msgid="8245795023551343672">"ୱିଜେଟ୍ ଯୋଡ଼ନ୍ତୁ।"</string>
     <string name="keyguard_accessibility_widget_empty_slot" msgid="544239307077644480">"ଖାଲି କରନ୍ତୁ"</string>
@@ -1498,6 +1499,14 @@
     <string name="usb_contaminant_detected_message" msgid="7346100585390795743">"USB ପୋର୍ଟ ସ୍ୱଚାଳିତ ଭାବେ ଅକ୍ଷମ ହୋଇଛି। ଅଧିକ ଜାଣିବା ପାଇଁ ଟାପ୍ କରନ୍ତୁ।"</string>
     <string name="usb_contaminant_not_detected_title" msgid="2651167729563264053">"USB ପୋର୍ଟ ବ୍ୟବହାର କରିବା ପାଇଁ ଠିକ୍ ଅଟେ"</string>
     <string name="usb_contaminant_not_detected_message" msgid="892863190942660462">"ଫୋନ୍ ଆଉ ତରଳ ପଦାର୍ଥ କିମ୍ବା ଧୂଳିର ଚିହ୍ନଟ କରୁନାହିଁ।"</string>
+    <string name="usb_authorization_notify_on_screenlock_title" msgid="4219670768084927681">"ନୂଆ USB ଡିଭାଇସ କନେକ୍ଟ କରାଯାଇଛି"</string>
+    <string name="usb_authorization_notify_on_screenlock_message" msgid="3391658768099414499">"ଏହି USB ଡିଭାଇସକୁ ବିଶ୍ୱାସ କରିବା ପାଇଁ ସାଇନ ଇନ କରି ଏହାକୁ ବ୍ୟବହାର କରିବା ଆରମ୍ଭ କରନ୍ତୁ।"</string>
+    <string name="usb_authorization_notify_on_screenlock_message_multiple" msgid="1722575755931059980">"ଏହି USB ଡିଭାଇସଗୁଡ଼ିକୁ ବିଶ୍ୱାସ କରିବା ପାଇଁ ସାଇନ ଇନ କରି ସେଗୁଡ଼ିକୁ ବ୍ୟବହାର କରିବା ଆରମ୍ଭ କରନ୍ତୁ।"</string>
+    <string name="usb_authorization_notify_finish_logging_in_title" msgid="3417036506115006412">"ନୂଆ USB ଡିଭାଇସ କନେକ୍ଟ କରାଯାଇଛି"</string>
+    <string name="usb_authorization_notify_finish_logging_in_message" msgid="7996802340128367690">"ଏହି USB ଡିଭାଇସକୁ ସମ୍ପୂର୍ଣ୍ଣ ବିଶ୍ୱାସ କରିବା ପାଇଁ <xliff:g id="NUM_SECONDS">%1$d</xliff:g> ସେକେଣ୍ଡରେ ସାଇନ ଇନ କରନ୍ତୁ। ଯଦି ଆପଣ ଏହା କରନ୍ତି ନାହିଁ, ତେବେ ଆପଣଙ୍କୁ ଏହାକୁ ଡିସକନେକ୍ଟ କରି ପୁଣି କନେକ୍ଟ କରିବାକୁ ହେବ।"</string>
+    <string name="usb_authorization_notify_finish_logging_in_title_multiple" msgid="3184839817149193434">"ନୂଆ USB ଡିଭାଇସ କନେକ୍ଟ କରାଯାଇଛି"</string>
+    <string name="usb_authorization_notify_finish_logging_in_message_multiple" msgid="6745916608298736853">"ଏହି USB ଡିଭାଇସଗୁଡ଼ିକୁ ସମ୍ପୂର୍ଣ୍ଣ ବିଶ୍ୱାସ କରିବା ପାଇଁ <xliff:g id="NUM_SECONDS">%1$d</xliff:g> ସେକେଣ୍ଡରେ ସାଇନ ଇନ କରନ୍ତୁ। ଯଦି ଆପଣ ଏହା କରନ୍ତି ନାହିଁ, ତେବେ ଆପଣଙ୍କୁ ସେଗୁଡ଼ିକୁ ଡିସକନେକ୍ଟ କରି ପୁଣି କନେକ୍ଟ କରିବାକୁ ହେବ।"</string>
+    <string name="notification_channel_usb_authorization" msgid="7567851967410736399">"USB ଡିଭାଇସ ଅଥୋରାଇଜେସନ"</string>
     <string name="taking_remote_bugreport_notification_title" msgid="1582531382166919850">"ବଗ୍ ରିପୋର୍ଟ ନିଆଯାଉଛି…"</string>
     <string name="share_remote_bugreport_notification_title" msgid="6708897723753334999">"ବଗ୍‍ ରିପୋର୍ଟ ସେୟାର୍‌ କରିବେ?"</string>
     <string name="sharing_remote_bugreport_notification_title" msgid="3077385149217638550">"ବଗ୍‍ ରିପୋର୍ଟ ସେୟାର୍‌ କରାଯାଉଛି…"</string>
@@ -1818,9 +1827,9 @@
     <string name="accessibility_shortcut_menu_item_status_off" msgid="6274512913017713543">"ବନ୍ଦ ଅଛି"</string>
     <string name="accessibility_enable_service_title" msgid="3931558336268541484">"ଆପଣଙ୍କ ଡିଭାଇସର ସମ୍ପୂର୍ଣ୍ଣ ନିୟନ୍ତ୍ରଣ କରିବାକୁ <xliff:g id="SERVICE">%1$s</xliff:g>କୁ ଅନୁମତି ଦେବେ?"</string>
     <string name="accessibility_service_warning_description" msgid="291674995220940133">"ଯେଉଁ ଆପ୍ସ ଆପଣଙ୍କୁ ଆକ୍ସେସିବିଲିଟୀ ଆବଶ୍ୟକତାରେ ସହାୟତା କରେ, ସେହି ଆପ୍ସ ପାଇଁ ସମ୍ପୂର୍ଣ୍ଣ ନିୟନ୍ତ୍ରଣ ଉପଯୁକ୍ତ ଅଟେ, କିନ୍ତୁ ଅଧିକାଂଶ ଆପ୍ସ ପାଇଁ ଉପଯୁକ୍ତ ନୁହେଁ।"</string>
-    <string name="accessibility_service_screen_control_title" msgid="190017412626919776">"ଭ୍ୟୁ ଏବଂ ସ୍କ୍ରିନ୍‍ ନିୟନ୍ତ୍ରଣ"</string>
+    <string name="accessibility_service_screen_control_title" msgid="190017412626919776">"ଭ୍ୟୁ ଏବଂ ସ୍କ୍ରିନ ନିୟନ୍ତ୍ରଣ"</string>
     <string name="accessibility_service_screen_control_description" msgid="6946315917771791525">"ଏହା ସ୍କ୍ରିନ୍‍ର ସମସ୍ତ ବିଷୟବସ୍ତୁ ପଢ଼ିପାରେ ଏବଂ ଅନ୍ୟ ଆପ୍ସରେ ବିଷୟବସ୍ତୁ ପ୍ରଦର୍ଶନ କରିପାରେ।"</string>
-    <string name="accessibility_service_action_perform_title" msgid="779670378951658160">"ଦେଖନ୍ତୁ ଏବଂ କାର୍ଯ୍ୟ ସମ୍ପାଦନ କରନ୍ତୁ"</string>
+    <string name="accessibility_service_action_perform_title" msgid="779670378951658160">"ଭ୍ୟୁ କରନ୍ତୁ ଏବଂ କାର୍ଯ୍ୟ ଏଡିଟ କରନ୍ତୁ"</string>
     <string name="accessibility_service_action_perform_description" msgid="2718852014003170558">"ଏହା କୌଣସି ଆପ କିମ୍ବା ହାର୍ଡୱେର ସେନ୍ସର ସହ ଆପଣଙ୍କର ଇଣ୍ଟେରାକ୍ସନକୁ ଟ୍ରାକ କରିପାରେ ଏବଂ ଆପଣଙ୍କ ତରଫରୁ ଆପ୍ସ ସହ ଇଣ୍ଟରାକ୍ଟ କରିପାରେ।"</string>
     <string name="accessibility_dialog_button_allow" msgid="2092558122987144530">"ଅନୁମତି"</string>
     <string name="accessibility_dialog_button_deny" msgid="4129575637812472671">"ଅଗ୍ରାହ୍ୟ"</string>
@@ -1842,7 +1851,7 @@
     <string name="leave_accessibility_shortcut_on" msgid="6543362062336990814">"ଶର୍ଟକଟ୍‍ ବ୍ୟବହାର କରନ୍ତୁ"</string>
     <string name="color_inversion_feature_name" msgid="2672824491933264951">"କଲର ଇନଭର୍ସନ"</string>
     <string name="color_correction_feature_name" msgid="7975133554160979214">"ରଙ୍ଗ ସଂଶୋଧନ"</string>
-    <string name="one_handed_mode_feature_name" msgid="2334330034828094891">"ଏକ-ହାତ ମୋଡ୍"</string>
+    <string name="one_handed_mode_feature_name" msgid="2334330034828094891">"ଏକ-ହାତ ମୋଡ"</string>
     <string name="reduce_bright_colors_feature_name" msgid="3222994553174604132">"ଅତ୍ୟଧିକ ଡିମ"</string>
     <string name="hearing_aids_feature_name" msgid="1125892105105852542">"ଶ୍ରବଣ ଡିଭାଇସଗୁଡ଼ିକ"</string>
     <string name="autoclick_feature_name" msgid="4056260617171267864">"ଅଟୋକ୍ଲିକ (ଡ୍ୱେଲ ଟାଇମିଂ)"</string>
@@ -2006,6 +2015,7 @@
     <string name="managed_profile_label_badge_3" msgid="6882151970556391957">"3ୟ କାର୍ଯ୍ୟ <xliff:g id="LABEL">%1$s</xliff:g>"</string>
     <string name="clone_profile_label_badge" msgid="1871997694718793964">"<xliff:g id="LABEL">%1$s</xliff:g> କ୍ଲୋନ"</string>
     <string name="private_profile_label_badge" msgid="1712086003787839183">"ପ୍ରାଇଭେଟ <xliff:g id="LABEL">%1$s</xliff:g>"</string>
+    <string name="hsu_label_badge" msgid="1357272000281944932">"ସିଷ୍ଟମ <xliff:g id="LABEL">%1$s</xliff:g>"</string>
     <string name="lock_to_app_unlock_pin" msgid="3890940811866290782">"ଅନପିନ୍‌ କରିବା ପୂର୍ବରୁ PIN ପଚାରନ୍ତୁ"</string>
     <string name="lock_to_app_unlock_pattern" msgid="2694204070499712503">"ଅନପିନ୍‌ କରିବା ପୂର୍ବରୁ ଲକ୍‌ ଖୋଲିବା ପାଟର୍ନ ପଚାରନ୍ତୁ"</string>
     <string name="lock_to_app_unlock_password" msgid="9126722403506560473">"ଅନପିନ୍‌ କରିବା ପୂର୍ବରୁ ପାସ୍‌ୱର୍ଡ ପଚାରନ୍ତୁ"</string>
@@ -2114,50 +2124,32 @@
     <string name="app_lock_add_screen_lock_button_text" msgid="9209013414563206600">"ସ୍କ୍ରିନ ଲକ ଯୋଗ କରନ୍ତୁ"</string>
     <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"ଆପଣଙ୍କ ସ୍କ୍ରିନ ଲକ ଏକ PIN, ପାଟର୍ନ କିମ୍ବା ପାସୱାର୍ଡ ହୋଇପାରେ। ଆପଣଙ୍କ ଡିଭାଇସକୁ ଅନଲକ କରିବା ଏବଂ ଲକ ହୋଇଥିବା ଆପ୍ସକୁ ଆକ୍ସେସ କରିବା ପାଇଁ ଆପଣ ଏହାକୁ ବ୍ୟବହାର କରିବେ।"</string>
     <string name="app_lock_add_screen_lock_title" msgid="6905612843620128689">"ପ୍ରଥମେ ଏକ ସ୍କ୍ରିନ ଲକ ଯୋଗ କରନ୍ତୁ"</string>
-    <!-- no translation found for enable_app_lock_success_toast_message (3339622779190529987) -->
+    <string name="enable_app_lock_success_toast_message" msgid="3339622779190529987">"<xliff:g id="APP_NAME">%1$s</xliff:g> ଲକ କରାଯାଇଛି"</string>
+    <string name="enable_app_lock_failure_toast_message" msgid="1055838896510445566">"<xliff:g id="APP_NAME">%1$s</xliff:g>କୁ ଲକ କରାଯାଇପାରିବ ନାହିଁ"</string>
+    <string name="disable_app_lock_success_toast_message" msgid="70733620589071266">"<xliff:g id="APP_NAME">%1$s</xliff:g>ରୁ ଆପ ଲକକୁ କାଢ଼ି ଦିଆଯାଇଛି"</string>
+    <!-- no translation found for locked_app_biometric_prompt_description (5892653396104581919) -->
     <skip />
-    <!-- no translation found for enable_app_lock_failure_toast_message (1055838896510445566) -->
-    <skip />
-    <!-- no translation found for disable_app_lock_success_toast_message (70733620589071266) -->
-    <skip />
-    <string name="locked_app_biometric_prompt_description" msgid="6853122652400451464">"<xliff:g id="APP_NAME">%1$s</xliff:g> ଲକ କରାଯାଇଛି"</string>
     <string name="locked_app_external_display_message" msgid="5483884799685545338">"ଏହି ଡିସପ୍ଲେରେ ଆପକୁ ଆକ୍ସେସ କରିବା ପାଇଁ ପ୍ରଥମେ ଆପଣଙ୍କ ଅନ୍ୟ ଡିଭାଇସରେ ଏହା ଆପଣ ଅଟନ୍ତି ବୋଲି ଯାଞ୍ଚ କରନ୍ତୁ"</string>
-    <!-- no translation found for app_lock_edu_dialog_enable_app_lock_title (283314042336592322) -->
+    <string name="app_lock_edu_dialog_enable_app_lock_title" msgid="283314042336592322">"<xliff:g id="APP_NAME">%1$s</xliff:g>ରେ ଆପ ଲକ ଯୋଗ କରିବେ?"</string>
+    <string name="app_lock_edu_dialog_description" msgid="8176807243219769518">"ଆପଣଙ୍କ ସିକ୍ୟୁରିଟି ପାଇଁ କେବଳ ଆପଣ ଫିଙ୍ଗରପ୍ରିଣ୍ଟ ଏବଂ ଫେସ ଅନଲକ କିମ୍ବା ଆପଣଙ୍କ PIN ମାଧ୍ୟମରେ ଏହି ଆପକୁ ଆକ୍ସେସ କରିପାରିବେ"</string>
+    <string name="app_lock_edu_dialog_description_template" msgid="8563718120753342530">"ଆପଣଙ୍କ ସିକ୍ୟୁରିଟି ପାଇଁ କେବଳ ଆପଣ %1$s କିମ୍ବା ଆପଣଙ୍କ %2$s ମାଧ୍ୟମରେ ଏହି ଆପକୁ ଆକ୍ସେସ କରିପାରିବେ"</string>
+    <string name="app_lock_edu_dialog_description_template_no_biometrics" msgid="7122017109150633691">"ଆପଣଙ୍କ ସିକ୍ୟୁରିଟି ପାଇଁ କେବଳ ଆପଣ ଆପଣଙ୍କ %1$s ମାଧ୍ୟମରେ ଏହି ଆପକୁ ଆକ୍ସେସ କରିପାରିବେ"</string>
+    <string name="app_lock_edu_dialog_info_header" msgid="5876120209204270990">"ଆପ ଲକ ସହ"</string>
+    <string name="app_lock_edu_dialog_info_notifications" msgid="1124438392204873305">"ବିଜ୍ଞପ୍ତି ବିଷୟବସ୍ତୁକୁ ଲୁଚାଯିବ"</string>
+    <string name="app_lock_edu_dialog_info_widgets" msgid="8809009414650740872">"ୱିଜେଟ ଏବଂ ସର୍ଟକଟଗୁଡ଼ିକୁ କାଢ଼ି ଦିଆଯିବ"</string>
+    <!-- no translation found for app_lock_edu_dialog_info_ai_disclaimer (5623615653703542050) -->
     <skip />
-    <!-- no translation found for app_lock_edu_dialog_description (8176807243219769518) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_description_template (8563718120753342530) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_description_template_no_biometrics (7122017109150633691) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_info_header (5876120209204270990) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_info_notifications (1124438392204873305) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_info_widgets (8809009414650740872) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_button_lock (3914687128135704801) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_biometric_description_has_face (1348151645996748654) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_biometric_description_has_fingerprint (5206107469561561455) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_biometric_description_has_fingerprint_and_face (7895807411323811641) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_lockscreen_password_name (8487096457702445059) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_lockscreen_pattern_name (991436996281983547) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_lockscreen_pin_name (6458607126966304795) -->
-    <skip />
-    <!-- no translation found for app_lock_permission_review_dialog_title (5030286398974840579) -->
-    <skip />
-    <!-- no translation found for app_lock_permission_review_dialog_sub_title (310758587817184145) -->
-    <skip />
-    <!-- no translation found for app_lock_permission_review_expand_app_list_button (3214809707125223273) -->
-    <skip />
-    <!-- no translation found for app_lock_permission_review_continue_button (4045066724173414043) -->
-    <skip />
+    <string name="app_lock_edu_dialog_button_lock" msgid="3914687128135704801">"ଆପ ଲକ ଯୋଗ କରନ୍ତୁ"</string>
+    <string name="app_lock_edu_dialog_biometric_description_has_face" msgid="1348151645996748654">"ଫେସ ଅନଲକ"</string>
+    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint" msgid="5206107469561561455">"ଫିଙ୍ଗରପ୍ରିଣ୍ଟ ଅନଲକ"</string>
+    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" msgid="7895807411323811641">"ଫିଙ୍ଗରପ୍ରିଣ୍ଟ କିମ୍ବା ଫେସ ଅନଲକ"</string>
+    <string name="app_lock_edu_dialog_lockscreen_password_name" msgid="8487096457702445059">"ପାସୱାର୍ଡ"</string>
+    <string name="app_lock_edu_dialog_lockscreen_pattern_name" msgid="991436996281983547">"ପାଟର୍ନ"</string>
+    <string name="app_lock_edu_dialog_lockscreen_pin_name" msgid="6458607126966304795">"PIN"</string>
+    <string name="app_lock_permission_review_dialog_title" msgid="5030286398974840579">"ଆପଣଙ୍କ ଫଟୋଗୁଡ଼ିକ ଏବେ ବି ଅନ୍ୟ ଆପ୍ସରେ ଦେଖାଯାଇପାରେ"</string>
+    <string name="app_lock_permission_review_dialog_sub_title" msgid="310758587817184145">"ଆପଣଙ୍କ ଫଟୋକୁ ଆକ୍ସେସ ଥିବା ଆପ୍ସ"</string>
+    <string name="app_lock_permission_review_expand_app_list_button" msgid="3214809707125223273">"ସବୁ ଭ୍ୟୁ କରନ୍ତୁ"</string>
+    <string name="app_lock_permission_review_continue_button" msgid="4045066724173414043">"ଜାରି ରଖନ୍ତୁ"</string>
     <string name="work_mode_off_title" msgid="6367463960165135829">"ୱାର୍କ ଆପ୍ସକୁ ପୁଣି ଚାଲୁ କରିବେ?"</string>
     <string name="work_mode_turn_on" msgid="5316648862401307800">"ପୁଣି ଚାଲୁ କରନ୍ତୁ"</string>
     <string name="work_mode_emergency_call_button" msgid="6818855962881612322">"ଜରୁରୀକାଳୀନ"</string>
@@ -2251,7 +2243,7 @@
     <string name="autofill_update_title_with_2types_expressive" msgid="1911825941498393471"><b>"<xliff:g id="LABEL">%3$s</xliff:g>"</b>"ରେ <xliff:g id="TYPE_0">%1$s</xliff:g> ଏବଂ <xliff:g id="TYPE_1">%2$s</xliff:g> ଅପଡେଟ କରନ୍ତୁ"</string>
     <string name="autofill_update_title_with_3types" msgid="8285767070604652626"><b>"<xliff:g id="LABEL">%4$s</xliff:g>"</b>"ରେ ଏହି ଆଇଟମଗୁଡ଼ିକୁ ଅପଡେଟ କରିବେ: <xliff:g id="TYPE_0">%1$s</xliff:g>, <xliff:g id="TYPE_1">%2$s</xliff:g> ଏବଂ <xliff:g id="TYPE_2">%3$s</xliff:g>?"</string>
     <string name="autofill_update_title_with_3types_expressive" msgid="6040725201378429027"><b>"<xliff:g id="LABEL">%4$s</xliff:g>"</b>"ରେ ଏହି ଆଇଟମଗୁଡ଼ିକୁ ଅପଡେଟ କରନ୍ତୁ: <xliff:g id="TYPE_0">%1$s</xliff:g>, <xliff:g id="TYPE_1">%2$s</xliff:g> ଏବଂ <xliff:g id="TYPE_2">%3$s</xliff:g>"</string>
-    <string name="autofill_save_yes" msgid="8035743017382012850">"ସେଭ୍‌ କରନ୍ତୁ"</string>
+    <string name="autofill_save_yes" msgid="8035743017382012850">"ସେଭ କରନ୍ତୁ"</string>
     <string name="autofill_save_no" msgid="9212826374207023544">"ନାଁ, ପଚାରିଥିବାରୁ ଧନ୍ୟବାଦ"</string>
     <string name="autofill_save_notnow" msgid="2853932672029024195">"ଏବେ ନୁହେଁ"</string>
     <string name="autofill_save_never" msgid="6821841919831402526">"କେବେ ବି ନୁହେଁ"</string>
@@ -2638,6 +2630,7 @@
     <string name="satellite_messaging_unsupported_default_sms_app_notification_summary" msgid="17084124893763593">"ସେଟେଲାଇଟ ମାଧ୍ୟମରେ ମେସେଜ କରିବା ପାଇଁ Google Messagesକୁ ଆପଣଙ୍କର ଡିଫଲ୍ଟ ମେସେଜିଂ ଆପ ଭାବେ ସେଟ କରନ୍ତୁ"</string>
     <string name="satellite_messaging_location_disabled_notification_title" msgid="7270641894250928494">"ସେଟେଲାଇଟ ମେସେଜିଂ ଉପଲବ୍ଧ ନାହିଁ"</string>
     <string name="satellite_messaging_location_disabled_notification_summary" msgid="1450824950686221810">"ଏହି ଦେଶ କିମ୍ବା ଅଞ୍ଚଳରେ ସେଟେଲାଇଟ ମେସେଜିଂ ଉପଲବ୍ଧ ଅଛି ନା ନାହିଁ ତାହା ଯାଞ୍ଚ କରିବାକୁ ଲୋକେସନ ସେଟିଂସ ଚାଲୁ କରନ୍ତୁ"</string>
+    <string name="satellite_indicator" msgid="6846063647532086110">"SAT"</string>
     <string name="fingerprint_dangling_notification_title" msgid="7362075195588639989">"ଫିଙ୍ଗରପ୍ରିଣ୍ଟ ଅନଲକ ପୁଣି ସେଟ ଅପ କରନ୍ତୁ"</string>
     <string name="fingerprint_dangling_notification_msg_1" msgid="5851784577768803510">"<xliff:g id="FINGERPRINT">%s</xliff:g>କୁ ଆଉ ଚିହ୍ନଟ କରାଯାଇପାରିବ ନାହିଁ।"</string>
     <string name="fingerprint_dangling_notification_msg_2" msgid="7925203589860744456">"<xliff:g id="FINGERPRINT_0">%1$s</xliff:g> ଏବଂ <xliff:g id="FINGERPRINT_1">%2$s</xliff:g>କୁ ଆଉ ଚିହ୍ନଟ କରାଯାଇପାରିବ ନାହିଁ।"</string>

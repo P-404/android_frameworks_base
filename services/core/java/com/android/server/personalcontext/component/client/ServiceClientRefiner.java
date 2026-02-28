@@ -19,14 +19,17 @@ package com.android.server.personalcontext.component.client;
 import android.annotation.PermissionManuallyEnforced;
 import android.content.Context;
 import android.content.pm.ServiceInfo;
+import android.os.Bundle;
 import android.os.IBinder;
 import android.os.ParcelUuid;
 import android.os.RemoteException;
+import android.os.UserHandle;
 import android.service.personalcontext.hint.ContextHint;
 import android.service.personalcontext.hint.ContextHintWithSignature;
 import android.service.personalcontext.hint.ContextHintWithSignatureWrapper;
 import android.service.personalcontext.hint.ContextHintWrapper;
 import android.service.personalcontext.hint.HintFilter;
+import android.service.personalcontext.insight.PublishedContextInsight;
 import android.service.personalcontext.insight.interaction.InsightEvent;
 import android.service.personalcontext.refiner.IGetFilterCallback;
 import android.service.personalcontext.refiner.IRefineCallback;
@@ -52,8 +55,9 @@ import java.util.function.Consumer;
 public class ServiceClientRefiner extends BaseServiceClientComponent<IRefiner> implements Refiner {
     private HintFilter mFilter = null;
 
-    public ServiceClientRefiner(Context context, UUID componentId, ServiceInfo serviceInfo) {
-        super(context, componentId, serviceInfo);
+    public ServiceClientRefiner(Context context, UUID componentId, ServiceInfo serviceInfo,
+            UserHandle userHandle) {
+        super(context, componentId, serviceInfo, userHandle);
 
         runWithBinder(binder -> {
             try {
@@ -126,5 +130,10 @@ public class ServiceClientRefiner extends BaseServiceClientComponent<IRefiner> i
                 Slog.w(TAG, this + " handleEvent() failed", e);
             }
         });
+    }
+
+    @Override
+    public void handleFeedback(PublishedContextInsight insight, Bundle feedback) {
+        throw new IllegalStateException("Refiners do not support feedback");
     }
 }

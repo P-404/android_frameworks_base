@@ -19,6 +19,7 @@ package android.service.personalcontext.embedded;
 import static android.annotation.SystemApi.Client.PRIVILEGED_APPS;
 
 import android.annotation.FlaggedApi;
+import android.annotation.StyleRes;
 import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.content.Context;
@@ -33,6 +34,7 @@ import android.view.SurfaceControlViewHost;
 import android.view.View;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.Preconditions;
@@ -41,7 +43,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 
 /**
  * A client object that registers with the personal context engine in order to receive a
@@ -94,8 +98,8 @@ public class InsightSurfaceClient implements AutoCloseable {
         /**
          * The size of the embedded surface has changed. Subclasses can override this method to be
          * informed of the size change.
-         * @param width the new width of the surface
-         * @param height the new height of the surface
+         * @param width the new width of the surface in pixels
+         * @param height the new height of the surface in pixels
          */
         default void onSizeChanged(int width, int height) {
         }
@@ -129,10 +133,11 @@ public class InsightSurfaceClient implements AutoCloseable {
         }
 
         /**
-         * An error has occurred. Subclasses can override this method to be informed of errors.
-         * @param exception an {@link Exception} representing the error
+         * An error has occurred with an {@link InsightSurfaceSession}. Subclasses can override this
+         * method to be informed of errors.
+         * @param exception the {@link InsightSurfaceSessionException} representing the error
          */
-        default void onError(@NonNull Exception exception) {
+        default void onError(@NonNull InsightSurfaceSessionException exception) {
         }
     }
 
@@ -142,13 +147,14 @@ public class InsightSurfaceClient implements AutoCloseable {
     private final Context mContext;
     @NonNull
     private final List<InsightReceiver> mInsightReceivers;
-    @NonNull
-    private final ClientCallback mCallbacks;
-    @NonNull
-    private final Executor mCallbacksExecutor;
-    @NonNull
-    private final List<ContextHint> mHints;
+    @Nullable
+    private CallbackWrapper mCallbacks;
     private boolean mIsRegistered;
+
+    private record CallbackWrapper(
+            @NonNull Executor executor,
+            @NonNull ClientCallback callbacks) {
+    }
 
     private final IInsightSurfaceClient mClient =
             new IInsightSurfaceClient.Stub() {
@@ -159,14 +165,14 @@ public class InsightSurfaceClient implements AutoCloseable {
                     if (DEBUG) {
                         Log.d(TAG, "onSurfaceCreated [" + surfacePackage + "]");
                     }
-                    mCallbacksExecutor.execute(() -> {
+                    executeWithCallbacks(clientCallback -> {
                         if (mSession != null) {
                             mSession.close();
-                            mCallbacks.onSessionDestroyed(mSession);
+                            clientCallback.onSessionDestroyed(mSession);
                         }
                         mSession = new InsightSurfaceSession(
-                                InsightSurfaceClient.this, surfacePackage, session);
-                        mCallbacks.onSessionCreated(mSession);
+                                mContext, InsightSurfaceClient.this, surfacePackage, session);
+                        clientCallback.onSessionCreated(mSession);
                     });
                 }
 
@@ -176,11 +182,11 @@ public class InsightSurfaceClient implements AutoCloseable {
                     if (DEBUG) {
                         Log.d(TAG, "onSurfaceReleased [" + surfacePackage + "]");
                     }
-                    mCallbacksExecutor.execute(() -> {
+                    executeWithCallbacks(clientCallback -> {
                         if (mSession != null) {
                             Preconditions.checkState(
                                     mSession.getSurfacePackage() == surfacePackage);
-                            mCallbacks.onSessionDestroyed(mSession);
+                            clientCallback.onSessionDestroyed(mSession);
                             mSession.close();
                             mSession = null;
                         }
@@ -192,10 +198,10 @@ public class InsightSurfaceClient implements AutoCloseable {
                     if (DEBUG) {
                         Log.d(TAG, "onSurfaceUpdated [" + surfacePackage + "]");
                     }
-                    mCallbacksExecutor.execute(() -> {
+                    executeWithCallbacks(clientCallback -> {
                         Preconditions.checkState(
                                 mSession != null && mSession.getSurfacePackage() == surfacePackage);
-                        mCallbacks.onSessionUpdated(mSession);
+                        clientCallback.onSessionUpdated(mSession);
                     });
                 }
 
@@ -205,7 +211,7 @@ public class InsightSurfaceClient implements AutoCloseable {
                     if (DEBUG) {
                         Log.d(TAG, "onInsightReceived [" + insight + "]");
                     }
-                    mCallbacksExecutor.execute(() ->
+                    executeWithCallbacks(clientCallback ->
                             mInsightReceivers.forEach((receiver) -> receiver.onReceive(insight)));
                 }
 
@@ -214,8 +220,8 @@ public class InsightSurfaceClient implements AutoCloseable {
                     if (DEBUG) {
                         Log.d(TAG, "onSizeChanged [width=" + width + ", height=" + height + "]");
                     }
-                    mCallbacksExecutor.execute(() ->
-                            mCallbacks.onSizeChanged(width, height));
+                    executeWithCallbacks(clientCallback ->
+                            clientCallback.onSizeChanged(width, height));
                 }
             };
 
@@ -227,18 +233,13 @@ public class InsightSurfaceClient implements AutoCloseable {
             int nestedScrollAxes,
             boolean nestedScrollAxisLocked,
             boolean shouldBlur,
-            @NonNull ClientCallback callbacks,
-            @NonNull Executor callbacksExecutor,
-            @NonNull List<ContextHint> hints,
+            @StyleRes int themeResourceId,
             @NonNull List<InsightReceiver> receivers) {
         mContext = context;
-        mHints = List.copyOf(hints);
-
-        mCallbacks = callbacks;
-        mCallbacksExecutor = callbacksExecutor;
         mInsightReceivers = List.copyOf(receivers);
 
         mClientInfo = new InsightSurfaceClientInfo(
+                UUID.randomUUID(),
                 mContext.getDisplay().getDisplayId(),
                 widthMeasureSpec,
                 heightMeasureSpec,
@@ -246,35 +247,24 @@ public class InsightSurfaceClient implements AutoCloseable {
                 nestedScrollAxes,
                 nestedScrollAxisLocked,
                 shouldBlur,
+                themeResourceId,
+                mContext.getPackageName(),
                 mContext.getResources().getConfiguration(),
                 mClient);
     }
 
     /**
      * Publish new hints to the context engine. This method can be called any time after the client
-     * has been created to send new hints to the context engine.
+     * has been created to send new hints to the context engine. Hints published through this method
+     * will cause any resulting {@link ContextInsight} to be delivered to this surface client.
      *
      * @param hints a list of {@link ContextHint}s
-     *
-     * @hide
      */
-    @VisibleForTesting
     public void publishHints(@NonNull Set<ContextHint> hints) {
         Objects.requireNonNull(hints);
         final PersonalContextManager personalContextManager =
                 mContext.getSystemService(PersonalContextManager.class);
         personalContextManager.publishInsightSurfaceHints(hints, mClientInfo);
-    }
-
-    /**
-     * Return the context hints this client was originally created with (using the
-     * {@link Builder#addHint} method).
-     *
-     * @return the {@link ContextHint}s
-     */
-    @NonNull
-    public List<ContextHint> getHints() {
-        return mHints;
     }
 
     /**
@@ -335,17 +325,35 @@ public class InsightSurfaceClient implements AutoCloseable {
     }
 
     /**
-     * Return whether the embedded surface should apply a blur to match the client.
+     * Return whether the embedded surface should apply a blur. This should be {@code true} when the
+     * client view is blurred so that the embedded surface can also apply a blur to match it.
      */
     public boolean shouldBlur() {
         return mClientInfo.shouldBlur();
     }
 
     /**
-     * Register with the personal context engine. Once registered, the client can receive a
-     * {@link SurfaceControlViewHost.SurfacePackage} via {@link ClientCallback}.
+     * Get the name of a theme resource to be passed to the connected visualizer. A visualizer
+     * can use this name to look up the theme, which can then be used when creating an embedded
+     * surface for the client. See {@link InsightSurfaceClientInfo#getThemeResourceId()} for more
+     * information.
      */
-    public void register() {
+    @StyleRes
+    public int getThemeResourceId() {
+        return mClientInfo.getThemeResourceId();
+    }
+
+    /**
+     * Register with the personal context engine. Once registered, the client can receive a
+     * {@link SurfaceControlViewHost.SurfacePackage} via {@link ClientCallback}. Calling this
+     * method more than once (without calling {@link #unregister()} is a nop.
+     *
+     * @param callbacksExecutor an optional {@link Executor} with which to execute callback methods
+     * @param callbacks {@link ClientCallback} to be notified of connection events
+     */
+    public void register(
+            @Nullable Executor callbacksExecutor,
+            @NonNull ClientCallback callbacks) {
         if (DEBUG) {
             Log.d(TAG, "registering client...");
         }
@@ -358,13 +366,19 @@ public class InsightSurfaceClient implements AutoCloseable {
 
         final PersonalContextManager personalContextManager =
                 mContext.getSystemService(PersonalContextManager.class);
-        personalContextManager.registerInsightSurfaceClient(mClientInfo, mHints);
+        personalContextManager.registerInsightSurfaceClient(mClientInfo);
 
+        mCallbacks = new CallbackWrapper(
+                callbacksExecutor != null ? callbacksExecutor : mContext.getMainExecutor(),
+                callbacks);
         mIsRegistered = true;
     }
 
     /**
-     * Unregister from the personal context engine.
+     * Unregister from the personal context engine. If the client has acquired a
+     * {@link SurfaceControlViewHost.SurfacePackage}, then it will be released automatically when
+     * this method is called (it will also be released if the connection to the visualizer is
+     * disconnected for any reason).
      */
     public void unregister() {
         if (DEBUG) {
@@ -381,10 +395,12 @@ public class InsightSurfaceClient implements AutoCloseable {
         personalContextManager.unregisterInsightSurfaceClient(mClientInfo);
 
         if (mSession != null) {
+            // Closing the session releases the SurfacePackage it wraps.
             mSession.close();
             mSession = null;
         }
 
+        mCallbacks = null;
         mIsRegistered = false;
     }
 
@@ -416,13 +432,17 @@ public class InsightSurfaceClient implements AutoCloseable {
         return oldClientInfo;
     }
 
+    private void executeWithCallbacks(Consumer<ClientCallback> action) {
+        if (mCallbacks == null) {
+            return;
+        }
+        mCallbacks.executor().execute(() -> action.accept(mCallbacks.callbacks()));
+    }
+
     /** Builder used to build a new {@link InsightSurfaceClient}. */
     public static final class Builder {
         private final Context mContext;
-        private final ClientCallback mCallbacks;
-        private final Executor mCallbacksExecutor;
         private final List<InsightReceiver> mReceivers = new ArrayList<>();
-        private final List<ContextHint> mHints = new ArrayList<>();
         private int mWidthMeasureSpec =
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
         private int mHeightMeasureSpec =
@@ -431,31 +451,15 @@ public class InsightSurfaceClient implements AutoCloseable {
         private int mNestedScrollAxes = View.SCROLL_AXIS_NONE;
         private boolean mNestedScrollAxisLocked = false;
         private boolean mShouldBlur = false;
+        private int mThemeResourceId;
 
         /**
          * Construct a new builder.
          *
          * @param context a {@link Context} used to fetch system services
-         * @param callbacks {@link ClientCallback} to be notified of connection events
          */
-        public Builder(@NonNull Context context, @NonNull ClientCallback callbacks) {
-            this(context, context.getMainExecutor(), callbacks);
-        }
-
-        /**
-         * Construct a new builder.
-         *
-         * @param context a {@link Context} used to fetch system services
-         * @param callbacks {@link ClientCallback} to be notified of connection events
-         * @param callbacksExecutor an {@link Executor} with which to execute callback methods
-         */
-        public Builder(
-                @NonNull Context context,
-                @NonNull Executor callbacksExecutor,
-                @NonNull ClientCallback callbacks) {
+        public Builder(@NonNull Context context) {
             mContext = context;
-            mCallbacksExecutor = callbacksExecutor;
-            mCallbacks = callbacks;
         }
 
         /**
@@ -467,18 +471,6 @@ public class InsightSurfaceClient implements AutoCloseable {
         @NonNull
         public Builder addReceiver(@NonNull InsightReceiver receiver) {
             mReceivers.add(receiver);
-            return this;
-        }
-
-        /**
-         * Add a context hint to be sent to the context engine from the client app.
-         *
-         * @param hint the {@link ContextHint} to add
-         * @return the {@link Builder}
-         */
-        @NonNull
-        public Builder addHint(@NonNull ContextHint hint) {
-            mHints.add(hint);
             return this;
         }
 
@@ -531,12 +523,35 @@ public class InsightSurfaceClient implements AutoCloseable {
         }
 
         /**
-         * Set whether the embedded surface should apply a blur to match the client.
+         * Set whether the embedded surface should apply a blur. Clients would set this to
+         * {@code true} when the client view is blurred so that the embedded surface can also apply
+         * a blur to match it.
          * @param shouldBlur whether to apply a blur
          */
         @NonNull
         public Builder setShouldBlur(boolean shouldBlur) {
             mShouldBlur = shouldBlur;
+            return this;
+        }
+
+        /**
+         * Set the name of a custom {@link android.R.styleable#PersonalContextTheme} to be passed to
+         * a connected visualizer. A visualizer can use this name to look up the theme resource in
+         * the client's resources, which can then be used when creating an embedded surface for the
+         * client. The custom theme should be declared in the client app's xml resources as follows:
+         * <p/>
+         * <pre>
+         * &lt;style name="CustomTheme" parent="android:PersonalContextTheme">
+         *     ...
+         * &lt;style/>
+         * </pre>
+         * <p/>
+         * See {@link InsightSurfaceClientInfo#getThemeResourceId()} for
+         * more information.
+         */
+        @NonNull
+        public Builder setThemeResourceId(@StyleRes int themeResourceId) {
+            mThemeResourceId = themeResourceId;
             return this;
         }
 
@@ -572,9 +587,7 @@ public class InsightSurfaceClient implements AutoCloseable {
                     mNestedScrollAxes,
                     mNestedScrollAxisLocked,
                     mShouldBlur,
-                    mCallbacks,
-                    mCallbacksExecutor,
-                    mHints,
+                    mThemeResourceId,
                     mReceivers);
         }
     }

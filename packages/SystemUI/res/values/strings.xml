@@ -97,10 +97,10 @@
     <string name="usb_device_permission_prompt_warn">Allow <xliff:g id="application" example= "Usb Mega Player">%1$s</xliff:g> to access <xliff:g id="usb_device" example="USB Headphones">%2$s</xliff:g>?\nThis app has not been granted record permission but could capture audio through this USB device.</string>
 
     <!-- USB audio device permission dialog title.  [CHAR LIMIT=200]-->
-    <string name="usb_audio_device_permission_prompt_title">Allow <xliff:g id="application" example= "Usb Mega Player">%1$s</xliff:g> to access <xliff:g id="usb_device" example="USB Headphones">%2$s</xliff:g>?</string>
+    <string name="usb_audio_device_permission_prompt_title">Allow &lt;b><xliff:g id="application" example= "Usb Mega Player">%1$s</xliff:g>&lt;/b> to access &lt;b><xliff:g id="usb_device" example="USB Headphones">%2$s</xliff:g>&lt;/b>?</string>
 
     <!-- USB audio device confirm dialog title.  [CHAR LIMIT=200]-->
-    <string name="usb_audio_device_confirm_prompt_title">Open <xliff:g id="application" example= "Usb Mega Player">%1$s</xliff:g> to handle <xliff:g id="usb_device" example="USB Headphones">%2$s</xliff:g>?</string>
+    <string name="usb_audio_device_confirm_prompt_title">Open &lt;b><xliff:g id="application" example= "Usb Mega Player">%1$s</xliff:g>&lt;/b> to handle &lt;b><xliff:g id="usb_device" example="USB Headphones">%2$s</xliff:g>&lt;/b>?</string>
 
     <!-- Checkbox label for USB audio device dialogs with warning text for USB audio device dialogs.  [CHAR LIMIT=NONE]-->
     <string name="usb_audio_device_prompt_warn">This app has not been granted record permission but could capture audio through this USB device. Using <xliff:g id="application" example= "Usb Mega Player">%1$s</xliff:g> with this device might prevent hearing calls, notifications and alarms.</string>
@@ -125,6 +125,9 @@
 
     <!-- Title for USB accessory dialog.  Used when the name of the accessory cannot be determined.  [CHAR LIMIT=50] -->
     <string name="title_usb_accessory">USB accessory</string>
+
+    <!-- Prompt for the USB dialog's always allow button [CHAR LIMIT=20] -->
+    <string name="usb_device_dialog_always_allow_button">Always allow</string>
 
     <!-- Prompt for the USB dialog's allow only this time button [CHAR LIMIT=20] -->
     <string name="usb_device_dialog_allow_only_this_time_button">Only this time</string>
@@ -158,6 +161,33 @@
 
     <!-- Message of notification shown when trying to enable USB debugging but a secondary user is the current foreground user. -->
     <string name="usb_debugging_secondary_user_message">The user currently signed in to this device can\'t turn on USB debugging. To use this feature, switch to an admin user.</string>
+
+    <!-- Title of notification shown when a new USB device needs user authorization. -->
+    <string name="usb_authorization_title">Allow USB device to connect?</string>
+
+    <!-- Title of notification shown when a new USB device needs user authorization. -->
+    <string name="usb_authorization_title_multi">Allow USB devices to connect?</string>
+
+    <!-- Message of notification shown when a new USB device needs user authorization. -->
+    <string name="usb_authorization_message">The following device was connected to your <xliff:g id="name" example="My Pixel 8 Pro">%1$s</xliff:g>:</string>
+
+    <!-- Message of notification shown when a new USB device needs user authorization. -->
+    <string name="usb_authorization_message_multi">The following devices were connected to your <xliff:g id="name" example="My Pixel 8 Pro">%1$s</xliff:g>:</string>
+
+    <!-- Message of notification shown when a new USB device needs user authorization before first unlock. -->
+    <string name="usb_authorization_message_untrusted">The following device was connected to your <xliff:g id="name" example="My Pixel 8 Pro">%1$s</xliff:g>. This device will only be trusted after you sign in.</string>
+
+    <!-- Message of notification shown when a new USB device needs user authorization before first unlock. -->
+    <string name="usb_authorization_message_multi_untrusted">The following devices were connected to your <xliff:g id="name" example="My Pixel 8 Pro">%1$s</xliff:g>. These devices will only be trusted after you sign in.</string>
+
+    <!-- String used for an USB device with an empty product name -->
+    <string name="usb_authorization_unknown_device">Unknown product (<xliff:g id="vendor_id">%1$04X</xliff:g>:<xliff:g id="product_id">%2$04X</xliff:g>)</string>
+
+    <!-- Button label for allowing new USB device. [CHAR LIMIT=20] -->
+    <string name="usb_authorization_allow">Allow</string>
+
+    <!-- Button label for denying new USB device. [CHAR LIMIT=20] -->
+    <string name="usb_authorization_deny">Don\'t allow</string>
 
     <!-- Title of confirmation dialog for wireless debugging [CHAR LIMIT=80] -->
     <string name="hdmi_cec_set_menu_language_title">Do you want to change the system language to <xliff:g id="language" example="German">%1$s</xliff:g>?</string>
@@ -271,6 +301,10 @@
     <string name="screenshot_dismiss_description">Dismiss screenshot</string>
     <!-- Content description indicating that tapping a button will dismiss the work profile first run dialog [CHAR LIMIT=NONE] -->
     <string name="screenshot_dismiss_work_profile">Dismiss work profile message</string>
+    <!-- Label for UI element which allows opening the screenshot in the Files app [CHAR LIMIT=30] -->
+    <string name="screenshot_open_in_folder_label">View</string>
+    <!-- Content description indicating that tapping the element will allow opening the screenshot in the Files app [CHAR LIMIT=NONE] -->
+    <string name="screenshot_open_in_folder_description">View screenshot in Files button</string>
     <!-- Content description indicating that the view is a preview of the screenshot that was just taken [CHAR LIMIT=NONE] -->
     <string name="screenshot_preview_description">Screenshot preview</string>
     <!-- Content description for the top boundary of the screenshot being cropped, with the current position as a percentage. [CHAR LIMIT=NONE] -->
@@ -421,6 +455,8 @@
     <string name="screen_record_video_preview_elapsed_time_template" translatable="false">%s / %s</string>
     <!-- Video player time template for the voiceover. For example: 2 seconds of 4 seconds -->
     <string name="screen_record_video_preview_elapsed_time_a11y_template" formatted="false"><xliff:g example="2 seconds" id="elapsed_time">%1$s</xliff:g> of <xliff:g example="4 seconds" id="duration">%2$s</xliff:g></string>
+    <!-- A toast explaining how to adjust selfie position [CHAR LIMIT=NONE] -->
+    <string name="screen_record_selfie_hint">Pinch, drag, and tap selfie to adjust</string>
 
     <!-- Notification text displayed when screen capture is blocked by an IT admin. [CHAR LIMIT=100] -->
     <string name="screen_capture_blocked_by_admin">Screen capture is blocked by your IT admin</string>
@@ -436,10 +472,22 @@
     <string name="screen_capture_toolbar_screenshot_button">Screenshot</string>
     <!-- Button text in the toolbar for choosing the screen recording type. [CHAR LIMIT=35] -->
     <string name="screen_capture_toolbar_record_button">Record</string>
+    <!-- Content description for the top-left handle of the region box. [CHAR_LIMIT=NONE] -->
+    <string name="screen_capture_region_box_top_left_handle_description">Top-left handle - Use arrow keys to resize</string>
+    <!-- Content description for the top-right handle of the region box. [CHAR_LIMIT=NONE] -->
+    <string name="screen_capture_region_box_top_right_handle_description">Top-right handle - Use arrow keys to resize</string>
+    <!-- Content description for the bottom-right handle of the region box. [CHAR_LIMIT=NONE] -->
+    <string name="screen_capture_region_box_bottom_right_handle_description">Bottom-right handle - Use arrow keys to resize</string>
+    <!-- Content description for the bottom-left handle of the region box. [CHAR_LIMIT=NONE] -->
+    <string name="screen_capture_region_box_bottom_left_handle_description">Bottom-left handle - Use arrow keys to resize</string>
     <!-- Button text for screen sharing [CHAR LIMIT=35] -->
     <string name="screen_share_toolbar_share_button">Share</string>
     <!-- Text for app screen sharing thumbnail when no app is selected. [CHAR LIMIT=35] -->
-    <string name="screen_share_no_select_app_thumbnail">Select an app to share</string>
+    <string name="screen_share_no_select_app_thumbnail">Select app window to share</string>
+    <!-- Text for app screen sharing thumbnail when no tab is selected. [CHAR LIMIT=35] -->
+    <string name="screen_share_no_select_tab_thumbnail">Select tab to share</string>
+    <!-- Text for app screen sharing thumbnail when no display is selected. [CHAR LIMIT=35] -->
+    <string name="screen_share_no_select_display_thumbnail">Select display to share</string>
     <!-- Text for share audio. [CHAR LIMIT=35] -->
     <string name="screen_share_audio_sharing_text">Share audio</string>
     <!-- Text for app sharing title [CHAR LIMIT=35] -->
@@ -464,6 +512,38 @@
     <string name="screen_share_a11y_sharing_tab">Now sharing tab: <xliff:g id="tab_title">%1$s</xliff:g>. Use privacy indicator to end sharing.</string>
     <!-- Accessibility announcement when sharing a display [CHAR LIMIT=NONE] -->
     <string name="screen_share_a11y_sharing_display">Now sharing display: <xliff:g id="display_name">%1$s</xliff:g>. Use privacy indicator to end sharing.</string>
+    <!-- Accessibility announcement when stopping sharing an app [CHAR LIMIT=NONE] -->
+    <string name="screen_share_a11y_stopped_sharing_app">Stopped sharing app: <xliff:g id="app_name">%1$s</xliff:g>. Screen not shared with anyone.</string>
+    <!-- Accessibility announcement when stopping sharing a tab [CHAR LIMIT=NONE] -->
+    <string name="screen_share_a11y_stopped_sharing_tab">Stopped sharing tab: <xliff:g id="tab_title">%1$s</xliff:g>. Screen not shared with anyone.</string>
+    <!-- Accessibility announcement when stopping sharing a display [CHAR LIMIT=NONE] -->
+    <string name="screen_share_a11y_stopped_sharing_display">Stopped sharing display: <xliff:g id="display_name">%1$s</xliff:g>. Screen not shared with anyone.</string>
+    <!-- Accessibility string for the close button in the pre-share UI [CHAR LIMIT=NONE] -->
+    <string name="screen_share_a11y_close_button">Close button. Press enter to close pre-share dialog.</string>
+    <!-- Accessibility string for the tab sharing button when unselected [CHAR LIMIT=NONE] -->
+    <string name="screen_share_a11y_tab_button_unselected">Tab sharing button. Not selected. Press enter to share tab.</string>
+    <!-- Accessibility string for the tab sharing button when selected [CHAR LIMIT=NONE] -->
+    <string name="screen_share_a11y_tab_button_selected">Sharing tab. Navigate to check available tabs.</string>
+    <!-- Accessibility string for the app sharing button when unselected [CHAR LIMIT=NONE] -->
+    <string name="screen_share_a11y_app_button_unselected">App sharing button. Not selected. Press enter to share app.</string>
+    <!-- Accessibility string for the app sharing button when selected [CHAR LIMIT=NONE] -->
+    <string name="screen_share_a11y_app_button_selected">Sharing app. Navigate to check available apps.</string>
+    <!-- Accessibility string for the fullscreen sharing button when unselected [CHAR LIMIT=NONE] -->
+    <string name="screen_share_a11y_fullscreen_button_unselected">Fullscreen button. Not selected. Press enter to share fullscreen.</string>
+    <!-- Accessibility string for the fullscreen sharing button when selected [CHAR LIMIT=NONE] -->
+    <string name="screen_share_a11y_fullscreen_button_selected">Sharing fullscreen. Navigate to check available displays.</string>
+    <!-- Accessibility string for the share button when disabled [CHAR LIMIT=NONE] -->
+    <string name="screen_share_a11y_share_button_off">Share button. Off. Select app, tab, or display to share.</string>
+    <!-- Accessibility string for the share button when enabled [CHAR LIMIT=NONE] -->
+    <string name="screen_share_a11y_share_button_on">Sharing on. <xliff:g id="item">%1$s</xliff:g> selected. Press enter to start sharing.</string>
+    <!-- Accessibility string for an item in the sharing list when unselected [CHAR LIMIT=NONE] -->
+    <string name="screen_share_a11y_item_unselected"><xliff:g id="item_name">%1$s</xliff:g>. Not selected. Press enter to select.</string>
+    <!-- Accessibility string for an item in the sharing list when selected [CHAR LIMIT=NONE] -->
+    <string name="screen_share_a11y_item_selected"><xliff:g id="item_name">%1$s</xliff:g> selected. Navigate to share button to start sharing.</string>
+    <!-- Accessibility string for the tab audio toggle when on [CHAR LIMIT=NONE] -->
+    <string name="screen_share_a11y_tab_audio_on">Tab audio on</string>
+    <!-- Accessibility string for the tab audio toggle when off [CHAR LIMIT=NONE] -->
+    <string name="screen_share_a11y_tab_audio_off">Tab audio off</string>
     <!-- Content description for the app window screenshot button in the toolbar, when the capture mode is set to "screenshot". [CHAR LIMIT=NONE] -->
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y">Take screenshot of window</string>
     <!-- Content description for the app window screenshot button in the toolbar, when the capture mode is set to "record". [CHAR LIMIT=NONE] -->
@@ -485,7 +565,7 @@
     <!-- Content description for the delete button in the post recording shelf. [CHAR LIMIT=NONE] -->
     <string name="screen_capture_post_recording_shelf_delete_button_a11y">Delete screen recording</string>
     <!-- Content description for the thumbnail in the post recording shelf. [CHAR LIMIT=NONE] -->
-    <string name="screen_capture_post_recording_shelf_thumbnail_a11y">Open screen recording in video viewer</string>
+    <string name="screen_capture_post_recording_shelf_thumbnail_a11y">Open screen recording in viewing app</string>
 
     <!-- Screen capture setting to show clicks and keys when recording [CHAR LIMIT=35] -->
     <string name="screen_capture_show_clicks_and_keys">Show clicks and keys</string>
@@ -501,6 +581,9 @@
 
     <!-- Text of the button popup on the share screen privacy indicator to stop screen sharing. -->
     <string name="screen_share_privacy_indicator_stop_sharing">Stop sharing</string>
+
+    <!-- Accessibility label for the share screen privacy indicator on large screens. [CHAR LIMIT=NONE] -->
+    <string name="share_screen_privacy_indicator_accessibility_label">Screen sharing is on. Use privacy indicator to end sharing.</string>
 
     <!-- Content description for the status bar chip shown to the user when they're sharing their screen to another app on the device [CHAR LIMIT=NONE] -->
     <string name="share_to_app_chip_accessibility_label">Sharing screen</string>
@@ -604,8 +687,6 @@
     <string name="accessibility_lock_icon">Device locked</string>
     <!-- Content description of the confirm button shown when a passive biometric is authenticated on lock screen and user confirmation is required to unlock the device. [CHAR LIMIT=30] -->
     <string name="accessibility_confirm_biometric_auth_to_unlock">Confirm and unlock the device</string>
-    <!-- Content description of the try again button shown when a face auth error occurs on lock screen and user interaction is required to retry auth. [CHAR LIMIT=30] -->
-    <string name="accessibility_retry_face_auth">Try Face Unlock again</string>
     <!-- Content description hint of the unlock button when fingerprint is on (not shown on the screen). [CHAR LIMIT=NONE] -->
     <!-- Accessibility action of the unlock button when fingerpint is on (not shown on the screen). [CHAR LIMIT=NONE] -->
     <!-- Content description of the Trusted Face icon for accessibility. [CHAR LIMIT=NONE] -->
@@ -634,15 +715,9 @@
     <!-- Message shown when a biometric is authenticated, waiting for the user to confirm authentication [CHAR LIMIT=40]-->
     <string name="biometric_dialog_tap_confirm">Tap Confirm to complete</string>
     <!-- Message shown when a biometric has authenticated with a user's face and is waiting for the user to confirm authentication [CHAR LIMIT=60]-->
-    <string name="biometric_dialog_tap_confirm_with_face">Unlocked by face</string>
-    <!-- Message shown when a biometric has authenticated with a user's face and is waiting for the user to confirm authentication [CHAR LIMIT=60]-->
-    <string name="biometric_dialog_tap_confirm_with_face_alt_1">Unlocked by face. Press to continue.</string>
-    <!-- Message shown when a biometric has authenticated with a user's face and is waiting for the user to confirm authentication [CHAR LIMIT=60]-->
     <string name="biometric_dialog_tap_confirm_with_face_alt_2">Face recognized. Press to continue.</string>
     <!-- Message shown when a biometric has authenticated with a user's face and is waiting for the user to confirm authentication [CHAR LIMIT=60]-->
     <string name="biometric_dialog_tap_confirm_with_face_alt_3">Face recognized. Press the unlock icon to continue.</string>
-    <!-- Message shown when a biometric has authenticated with a user's face and is waiting for the user to confirm authentication with SFPS [CHAR LIMIT=60]-->
-    <string name="biometric_dialog_tap_confirm_with_face_sfps">Unlocked by face. Tap to continue.</string>
     <!-- Talkback string when a biometric is authenticated [CHAR LIMIT=NONE] -->
     <string name="biometric_dialog_authenticated">Authenticated</string>
     <!-- Talkback string when a canceling authentication [CHAR LIMIT=NONE] -->
@@ -728,16 +803,6 @@
     <string name="fingerprint_re_enroll_dialog_content_singular">To set up Fingerprint Unlock again, your current fingerprint images and model will be deleted.\n\nAfter they\’re deleted, you\’ll need to set up Fingerprint Unlock again to use your fingerprint to unlock your phone or verify it\’s you.</string>
     <!-- Content for a dialog shown when an error occurs while the user is trying to re-enroll their fingerprint. [CHAR LIMIT=NONE] -->
     <string name="fingerprint_reenroll_failure_dialog_content">Couldn\u2019t set up fingerprint unlock. Go to Settings to try again.</string>
-    <!-- Notification title shown when the system requires the user to re-enroll their face. [CHAR LIMIT=NONE] -->
-    <string name="face_re_enroll_notification_title">Set up Face Unlock again</string>
-    <!-- Name shown for system notifications related to the face unlock feature. [CHAR LIMIT=NONE] -->
-    <string name="face_re_enroll_notification_name">Face Unlock</string>
-    <!-- Title for a dialog shown when the system requires the user to re-enroll their face. [CHAR LIMIT=NONE] -->
-    <string name="face_re_enroll_dialog_title">Set up Face Unlock</string>
-    <!-- Content for a dialog shown when the system requires the user to re-enroll their face. [CHAR LIMIT=NONE] -->
-    <string name="face_re_enroll_dialog_content">To set up Face Unlock again, your current face model will be deleted.\n\nYou\’ll need to set up this feature again to use your face to unlock your phone.</string>
-    <!-- Content for a dialog shown when an error occurs while the user is trying to re-enroll their face. [CHAR LIMIT=NONE] -->
-    <string name="face_reenroll_failure_dialog_content">Couldn\u2019t set up face unlock. Go to Settings to try again.</string>
     <!-- Message shown when the system-provided fingerprint dialog is shown, asking for authentication -->
     <string name="fingerprint_dialog_touch_sensor">Touch the fingerprint sensor</string>
     <!-- Content description after successful auth when confirmation required -->
@@ -750,8 +815,6 @@
     <string name="keyguard_face_failed">Face not recognized</string>
     <!-- Message shown to suggest using fingerprint sensor to authenticate after another biometric failed. [CHAR LIMIT=25] -->
     <string name="keyguard_suggest_fingerprint">Use fingerprint instead</string>
-    <!-- Message shown to inform the user that face unlock is not available. [CHAR LIMIT=59] -->
-    <string name="keyguard_face_unlock_unavailable">Face Unlock unavailable</string>
 
     <!-- Content description of the bluetooth icon when connected for accessibility (not shown on the screen). [CHAR LIMIT=NONE] -->
     <string name="accessibility_bluetooth_connected">Bluetooth connected.</string>
@@ -914,6 +977,9 @@
 
     <!-- Accessibility text describing the input method indicator chip in the status bar. [CHAR LIMIT=NONE] -->
     <string name="accessibility_status_bar_input_method_indicator">Keyboard</string>
+
+    <!-- Title of the large-screen version of the pop-up dialog in which the user switches keyboard or input method. [CHAR LIMIT=NONE] -->
+    <string name="input_method_switcher_title_large_screen">Keyboard</string>
 
     <!-- The overflow indicator shown when a group has more notification inside the group than the visible ones. An example is "+ 3" [CHAR LIMIT=5] -->
     <string name="notification_group_overflow_indicator">+ <xliff:g id="number" example="3">%s</xliff:g></string>
@@ -1201,6 +1267,8 @@
 
     <!-- QuickSettings: Screen record tile [CHAR LIMIT=NONE] -->
     <string name="quick_settings_screen_record_label">Screen record</string>
+    <!-- QuickSettings: Screen capture tile [CHAR LIMIT=NONE] -->
+    <string name="quick_settings_screen_capture_label">Screen capture</string>
     <!-- QuickSettings: Text to prompt the user to begin a new recording [CHAR LIMIT=20] -->
     <string name="quick_settings_screen_record_start">Start</string>
     <!-- QuickSettings: Text to prompt the user to stop an ongoing recording [CHAR LIMIT=20] -->
@@ -1475,28 +1543,16 @@
     <!-- Message shown when lock screen is unlocked (ie: by trust agent or face auth). Provides extra instructions for how the user can enter their device [CHAR LIMIT=60] -->
     <string name="keyguard_unlock_press">Press the unlock icon to open</string>
 
-    <!-- Message shown when non-bypass face authentication succeeds. Provides extra instructions for how the user can enter their device [CHAR LIMIT=60] -->
-    <string name="keyguard_face_successful_unlock_swipe">Unlocked by face. Swipe up to open.</string>
-    <!-- Message shown when non-bypass face authentication succeeds and UDFPS is supported. Provides extra instructions for how the user can enter their device [CHAR LIMIT=60] -->
-    <string name="keyguard_face_successful_unlock_confirm_button">Unlocked by face. Press confirm to continue.</string>
-    <!-- Message shown when non-bypass face authentication succeeds and UDFPS is supported. Provides extra instructions for how the user can enter their device [CHAR LIMIT=60] -->
-    <string name="keyguard_face_successful_unlock_press">Unlocked by face. Press the unlock icon to open.</string>
-    <!-- Message shown when non-bypass face authentication succeeds and UDFPS is supported. Provides extra instructions for how the user can enter their device [CHAR LIMIT=60] -->
-    <string name="keyguard_face_successful_unlock_press_alt_1">Unlocked by face. Press to open.</string>
     <!-- Message shown when non-bypass face authentication succeeds and UDFPS is supported. Provides extra instructions for how the user can enter their device [CHAR LIMIT=60] -->
     <string name="keyguard_face_successful_unlock_press_alt_2">Face recognized. Press to open.</string>
     <!-- Message shown when non-bypass face authentication succeeds and UDFPS is supported. Provides extra instructions for how the user can enter their device [CHAR LIMIT=60] -->
     <string name="keyguard_face_successful_unlock_press_alt_3">Face recognized. Press the unlock icon to open.</string>
 
     <!-- Message shown when non-bypass face authentication succeeds. [CHAR LIMIT=60] -->
-    <string name="keyguard_face_successful_unlock">Unlocked by face</string>
-    <!-- Message shown when non-bypass face authentication succeeds. [CHAR LIMIT=60] -->
     <string name="keyguard_face_successful_unlock_alt1">Face recognized</string>
 
     <!-- Message shown when face authentication fails and the pin pad is visible. [CHAR LIMIT=60] -->
     <string name="keyguard_retry">Swipe up to try again</string>
-    <!-- Message shown when face authentication fails and the pin pad is visible. [CHAR LIMIT=60] -->
-    <string name="accesssibility_keyguard_retry">Swipe up to try Face Unlock again</string>
 
     <!-- Message shown when notifying user to unlock in order to use NFC. [CHAR LIMIT=60] -->
     <string name="require_unlock_for_nfc">Unlock to use NFC</string>
@@ -3114,6 +3170,7 @@
     <string name="accessibility_shortcutchooser_toprow_tutorial_dialog_content">You can press the accessibility key to start using accessibility features.</string>
     <!-- Text for the confirmation button of top row key tutorial dialog. [CHAR LIMIT=NONE] -->
     <string name="accessibility_shortcutchooser_toprow_tutorial_dialog_positive_button_text">Add features</string>
+    <string name="accessibility_shortcutchooser_toprow_editor_dialog_title">Set up accessibility key</string>
     <!-- Title text for the dialog where the user chooses a set of accessibility features to be activated by this accessibility shortcut type. [CHAR LIMIT=NONE] -->
     <string name="accessibility_shortcutchooser_editor_dialog_title">Set up <xliff:g name="shortcut_type" example="accessibility key">%1$s</xliff:g></string>
     <!-- Text for the Done button on the Edit dialog and the Toggle dialog. [CHAR LIMIT=NONE] -->
@@ -3122,6 +3179,10 @@
     <string name="accessibility_shortcutchooser_picker_dialog_title">Select a feature</string>
     <!-- Text for the Edit button on the Toggle dialog. [CHAR LIMIT=NONE] -->
     <string name="accessibility_shortcutchooser_edit_button">Edit</string>
+    <!-- Title for the dialog that allows the user to select which accessibility feature is triggered by the accessibility button. [CHAR LIMIT=NONE] -->
+    <string name="accessibility_nav_bar_more_options_title">Choose a feature</string>
+    <!--Subtitle text explaining the user's selection will become the default action for future clicks on the accessibility button. [CHAR LIMIT=NONE] -->
+    <string name="accessibility_nav_bar_more_options_subtitle">This feature will open next time you select the accessibility button</string>
 
     <!-- Title text for the accessibility quick access dialog that allows users to quickly toggle on accessibility features. [CHAR LIMIT=NONE] -->
     <string name="accessibility_quick_access_dialog_title">Accessibility</string>
@@ -4820,6 +4881,8 @@
     <string name="av_blur">Blur</string>
     <!-- Title for live captions button [CHAR LIMIT=NONE] -->
     <string name="av_live_captions">Live Captions</string>
+    <!-- Content description for return action -->
+    <string name="av_drill_in_return_to_main">Back</string>
 
     <!-- Notification title for hearing device battery [CHAR LIMIT=NONE] -->
     <string name="accessibility_hearing_device_battery_level">Battery %s</string>
@@ -4831,4 +4894,21 @@
     <string name="accessibility_hearing_device_right_battery_level">R battery %1$s</string>
     <!-- Notification channel name for hearing device status [CHAR LIMIT=NONE] -->
     <string name="accessibility_hearing_device_notification_channel_name">Hearing Device Status</string>
+
+    <!-- Label for the 'Edit' action in the more options menu. Tapping this takes you to the edit accessibility shortcuts page. [CHAR LIMIT=NONE] -->
+    <string name="more_options_edit">Edit</string>
+    <!-- Label for the 'Move' action in the more options menu. This action allows the user to change the position of the floating menu. [CHAR LIMIT=NONE] -->
+    <string name="more_options_move">Move</string>
+    <!-- Label for the action to remove all items from the floating menu, found in the more options menu. [CHAR LIMIT=NONE] -->
+    <string name="more_options_remove_all">Remove all</string>
+    <!-- Label for the 'More options' button in the floating menu, which opens a pop up window with more actions. [CHAR LIMIT=NONE] -->
+    <string name="floating_menu_more_options_label">More options</string>
+
+    <!-- Dream contextual setup -->
+    <!-- Title for the dream contextual setup bottom sheet. [CHAR LIMIT=NONE] -->
+    <string name="dream_setup_title">Set up screen saver</string>
+    <!-- Label for the "Not now" button in the dream contextual setup bottom sheet. [CHAR LIMIT=20] -->
+    <string name="dream_setup_button_not_now">Not now</string>
+    <!-- Label for the "Set up" button in the dream contextual setup bottom sheet. [CHAR LIMIT=20] -->
+    <string name="dream_setup_button_setup">Set up</string>
 </resources>

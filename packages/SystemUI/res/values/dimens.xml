@@ -142,6 +142,9 @@
     <dimen name="status_bar_bottom_aligned_margin_rotation_180">-1px</dimen>
     <dimen name="status_bar_bottom_aligned_margin_rotation_270">-1px</dimen>
 
+     <!-- Height for shrink-wrapped icons displayed in composables in the status bar -->
+    <dimen name="status_bar_composable_icon_height_sp">13sp</dimen>
+
     <!-- Height of the icon container views in the status bar -->
     <dimen name="status_bar_icon_container_height">@dimen/status_bar_icon_size_sp</dimen>
 
@@ -413,7 +416,6 @@
 
     <dimen name="notification_2025_min_tap_target_size">48dp</dimen>
 
-    <dimen name="notification_importance_toggle_size">48dp</dimen>
     <dimen name="notification_importance_button_separation">8dp</dimen>
     <dimen name="notification_importance_drawable_padding">8dp</dimen>
     <dimen name="notification_importance_header_text">12sp</dimen>
@@ -1199,6 +1201,8 @@
 
     <!-- Dimensions for biometric prompt panel padding -->
     <dimen name="biometric_prompt_panel_max_width">640dp</dimen>
+    <dimen name="biometric_prompt_center_vertical_spacing">24dp</dimen>
+    <dimen name="biometric_prompt_center_vertical_padding">60dp</dimen>
     <dimen name="biometric_prompt_land_small_horizontal_guideline_padding">344dp</dimen>
     <dimen name="biometric_prompt_two_pane_udfps_horizontal_guideline_padding">114dp</dimen>
     <dimen name="biometric_prompt_two_pane_udfps_shorter_content_width">216dp</dimen>
@@ -2188,6 +2192,7 @@
     <dimen name="volume_dialog_slider_horizontal_margin_with_captions_toggle">130dp</dimen>
     <dimen name="volume_dialog_half_opened_offset">-128dp</dimen>
     <dimen name="volume_dialog_slider_max_deviation">56dp</dimen>
+    <dimen name="volume_dialog_floating_slider_background_corner_radius">20dp</dimen>
 
     <dimen name="volume_dialog_background_square_corner_radius">12dp</dimen>
 
@@ -2269,13 +2274,15 @@
     <dimen name="usb_device_dialog_space_small1">16dp</dimen>
     <dimen name="usb_device_dialog_space_small4">24dp</dimen>
     <dimen name="usb_device_dialog_button_margin_vertical">4dp</dimen>
-    <dimen name="usb_device_dialog_button_space">8dp</dimen>
+    <dimen name="usb_device_dialog_button_margin_vertical_large">12dp</dimen>
     <dimen name="usb_device_dialog_button_padding_vertical">10dp</dimen>
     <dimen name="usb_device_dialog_always_use_checkbox_corners_radius">20dp</dimen>
     <dimen name="usb_device_dialog_always_use_checkbox_padding_vertical">12dp</dimen>
     <dimen name="usb_device_dialog_always_use_checkbox_margin_horizontal">16dp</dimen>
     <dimen name="usb_device_dialog_icon_size">32dp</dimen>
     <dimen name="usb_device_dialog_button_height">40dp</dimen>
+
+    <dimen name="usb_device_dialog_button_background_radius_full">360dp</dimen>
     <!-- Usb Device Dialog values end -->
 
 </resources>

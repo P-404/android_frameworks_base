@@ -46,6 +46,7 @@
     <string name="usb_accessory_confirm_prompt" msgid="5728408382798643421">"<xliff:g id="USB_ACCESSORY">%2$s</xliff:g>ని హ్యాండిల్ చేయడానికి <xliff:g id="APPLICATION">%1$s</xliff:g>ని తెరవాలా?"</string>
     <string name="usb_accessory_uri_prompt" msgid="6756649383432542382">"ఈ USB ఉపకరణంతో ఇన్‌స్టాల్ చేయబడిన యాప్‌లు ఏవీ పని చేయవు. ఈ ఉపకరణం గురించి <xliff:g id="URL">%1$s</xliff:g>లో మరింత తెలుసుకోండి"</string>
     <string name="title_usb_accessory" msgid="1236358027511638648">"USB ఉపకరణం"</string>
+    <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"ఎప్పుడూ అనుమతించండి"</string>
     <string name="usb_device_dialog_allow_only_this_time_button" msgid="3653881633944232491">"ఈ ఒక్కసారి మాత్రమే"</string>
     <string name="usb_device_dialog_cancel_button" msgid="9050554648474787233">"రద్దు చేయండి"</string>
     <string name="label_view" msgid="6815442985276363364">"చూడండి"</string>
@@ -57,6 +58,15 @@
     <string name="usb_debugging_allow" msgid="1722643858015321328">"అనుమతించండి"</string>
     <string name="usb_debugging_secondary_user_title" msgid="7843050591380107998">"USB డీబగ్గింగ్‌కి అనుమతి లేదు"</string>
     <string name="usb_debugging_secondary_user_message" msgid="1888835696965417845">"ఈ పరికరానికి ప్రస్తుతం సైన్ ఇన్ చేసిన యూజర్ USB డీబగ్గింగ్ ఆన్ చేయలేరు. ఈ ఫీచర్ ఉపయోగించడానికి, అడ్మిన్ యూజర్‌కు స్విచ్ అవ్వండి."</string>
+    <string name="usb_authorization_title" msgid="3332796080113535331">"USB డివైజ్‌ను కనెక్ట్ చేయడానికి అనుమతించాలా?"</string>
+    <string name="usb_authorization_title_multi" msgid="1966181648363433366">"USB డివైజ్‌లను కనెక్ట్ చేయడానికి అనుమతించాలా?"</string>
+    <string name="usb_authorization_message" msgid="1107567912094941105">"కింది డివైజ్ మీ <xliff:g id="NAME">%1$s</xliff:g>‌కు కనెక్ట్ చేయబడింది:"</string>
+    <string name="usb_authorization_message_multi" msgid="4867596373922923637">"కింది డివైజ్‌లు మీ <xliff:g id="NAME">%1$s</xliff:g>‌కు కనెక్ట్ చేయబడ్డాయి:"</string>
+    <string name="usb_authorization_message_untrusted" msgid="4407977362840907960">"కింది డివైజ్ మీ <xliff:g id="NAME">%1$s</xliff:g>‌కు కనెక్ట్ చేయబడింది. మీరు సైన్ ఇన్ చేసిన తర్వాత మాత్రమే ఈ డివైజ్ విశ్వసించబడుతుంది."</string>
+    <string name="usb_authorization_message_multi_untrusted" msgid="85055448435495205">"కింది డివైజ్‌లు మీ <xliff:g id="NAME">%1$s</xliff:g>‌కు కనెక్ట్ చేయబడ్డాయి. మీరు సైన్ ఇన్ చేసిన తర్వాత మాత్రమే ఈ డివైజ్‌లు విశ్వసించబడతాయి."</string>
+    <string name="usb_authorization_unknown_device" msgid="1107933381080189970">"తెలియని ప్రోడక్ట్ (<xliff:g id="VENDOR_ID">%1$04X</xliff:g>:<xliff:g id="PRODUCT_ID">%2$04X</xliff:g>)"</string>
+    <string name="usb_authorization_allow" msgid="5517449937301874244">"అనుమతించండి"</string>
+    <string name="usb_authorization_deny" msgid="8156333001876101456">"అనుమతించవద్దు"</string>
     <string name="hdmi_cec_set_menu_language_title" msgid="1259765420091503742">"మీరు సిస్టమ్ భాషను <xliff:g id="LANGUAGE">%1$s</xliff:g> భాషకు మార్చాలనుకుంటున్నారా?"</string>
     <string name="hdmi_cec_set_menu_language_description" msgid="8176716678074126619">"మరొక పరికరం ద్వారా సిస్టమ్ భాష మార్పు రిక్వెస్ట్ చేయబడింది"</string>
     <string name="hdmi_cec_set_menu_language_accept" msgid="2513689457281009578">"భాషను మార్చండి"</string>
@@ -102,6 +112,10 @@
     <string name="screenshot_scroll_label" msgid="2930198809899329367">"మరిన్ని క్యాప్చర్ చేయండి"</string>
     <string name="screenshot_dismiss_description" msgid="4702341245899508786">"స్క్రీన్‌షాట్‌ను విస్మరించు"</string>
     <string name="screenshot_dismiss_work_profile" msgid="3101530842987697045">"వర్క్ ప్రొఫైల్ మెసేజ్‌ను విస్మరిస్తుంది"</string>
+    <!-- no translation found for screenshot_open_in_folder_label (7030308792263959983) -->
+    <skip />
+    <!-- no translation found for screenshot_open_in_folder_description (2181459418652236210) -->
+    <skip />
     <string name="screenshot_preview_description" msgid="7606510140714080474">"స్క్రీన్‌షాట్ ప్రివ్యూ"</string>
     <string name="screenshot_top_boundary_pct" msgid="2520148599096479332">"ఎగువ సరిహద్దు <xliff:g id="PERCENT">%1$d</xliff:g> శాతం"</string>
     <string name="screenshot_bottom_boundary_pct" msgid="3880821519814946478">"దిగువ సరిహద్దు <xliff:g id="PERCENT">%1$d</xliff:g> శాతం"</string>
@@ -123,7 +137,7 @@
     <string name="screenrecord_permission_dialog_option_text_single_app" msgid="1996450687814647583">"ఒక యాప్‌ను రికార్డ్ చేయండి"</string>
     <string name="screenrecord_permission_dialog_option_text_entire_screen" msgid="4882406311415082016">"ఈ స్క్రీన్‌ను రికార్డ్ చేయండి"</string>
     <string name="screenrecord_permission_dialog_option_text_entire_screen_for_display" msgid="4169494703993148253">"%s రికార్డ్ చేయండి"</string>
-    <string name="screenrecord_permission_dialog_warning_entire_screen" msgid="1321758636709366068">"మీ ఫుల్ స్క్రీన్‌ను మీరు రికార్డ్ చేసేటప్పుడు, మీ స్క్రీన్‌పై కనిపించేవన్నీ రికార్డ్ అవుతాయి. కాబట్టి పాస్‌వర్డ్‌లు, పేమెంట్ వివరాలు, మెసేజ్‌లు, ఫోటోలు, ఆడియో, ఇంకా వీడియో వంటి విషయాల్లో జాగ్రత్త వహించండి."</string>
+    <string name="screenrecord_permission_dialog_warning_entire_screen" msgid="1321758636709366068">"మీరు ఫుల్ స్క్రీన్‌ను రికార్డ్ చేసేటప్పుడు, మీ స్క్రీన్‌పై కనిపించేవన్నీ రికార్డ్ అవుతాయి. కాబట్టి పాస్‌వర్డ్‌లు, పేమెంట్ వివరాలు, మెసేజ్‌లు, ఫోటోలు, ఆడియో, వీడియో లాంటి వాటిపై జాగ్రత్త వహించండి."</string>
     <string name="screenrecord_permission_dialog_warning_single_app" msgid="3738199712880063924">"మీరు ఒక యాప్‌ను రికార్డ్ చేసేటప్పుడు, సంబంధిత యాప్‌లో కనిపించేవన్నీ లేదా ప్లే అయ్యేవన్నీ రికార్డ్ అవుతాయి. కాబట్టి పాస్‌వర్డ్‌లు, పేమెంట్ వివరాలు, మెసేజ్‌లు, ఫోటోలు, ఆడియో, వీడియో వంటి విషయాల్లో జాగ్రత్త వహించండి."</string>
     <string name="screenrecord_permission_dialog_continue_entire_screen" msgid="5557974446773486600">"స్క్రీన్‌ను రికార్డ్ చేయండి"</string>
     <string name="screenrecord_app_selector_title" msgid="3854492366333954736">"రికార్డ్ చేయడానికి యాప్‌ను ఎంచుకోండి"</string>
@@ -137,6 +151,8 @@
     <string name="screenrecord_ongoing_screen_and_audio" msgid="5351133763125180920">"స్క్రీన్, ఆడియో రికార్డింగ్ చేయబడుతున్నాయి"</string>
     <string name="screenrecord_taps_label" msgid="1595690528298857649">"స్క్రీన్‌పై తాకే స్థానాలను చూపండి"</string>
     <string name="screenrecord_stop_label" msgid="72699670052087989">"ఆపివేయండి"</string>
+    <string name="screenrecord_stop_description" msgid="4656717003438764637">"రికార్డింగ్‌ను ఆపివేయండి"</string>
+    <string name="screenrecord_start_description" msgid="8173864933793754995">"రికార్డింగ్‌ను ప్రారంభించండి"</string>
     <string name="screenrecord_share_label" msgid="5025590804030086930">"షేర్ చేయండి"</string>
     <string name="screenrecord_save_title" msgid="1886652605520893850">"స్క్రీన్ రికార్డింగ్ వీడియో సేవ్ అయింది"</string>
     <string name="screenrecord_save_text" msgid="3008973099800840163">"చూడటానికి ట్యాప్ చేయండి"</string>
@@ -161,7 +177,7 @@
     <string name="screen_record_video_saved" msgid="1345283626390232282">"వీడియో సేవ్ అయింది"</string>
     <string name="screen_record_video_deleted" msgid="30786214839944540">"వీడియో తొలగించబడింది"</string>
     <string name="screen_record_undo" msgid="7942716736019800870">"చర్య రద్దు చేయండి"</string>
-    <string name="screen_record_take_another" msgid="8071412867905614800">"మరొకటి తీయండి"</string>
+    <string name="screen_record_take_another" msgid="5877933424208100617">"కొత్తది"</string>
     <string name="screen_record_edit" msgid="8733014191240769309">"ఎడిట్ చేయండి"</string>
     <string name="screen_record_delete" msgid="1023421937978254537">"తొలగించండి"</string>
     <string name="screen_record_delete_dialog_title" msgid="5868561491974057044">"ఈ రికార్డింగ్‌ను తొలగించాలా?"</string>
@@ -178,19 +194,40 @@
     <string name="screen_capture_record_region_selection_button" msgid="3699353194755563053">"ఎంచుకున్న ఏరియాను రికార్డ్ చేయండి"</string>
     <string name="screen_capture_toolbar_screenshot_button" msgid="5676585348709494125">"స్క్రీన్‌షాట్"</string>
     <string name="screen_capture_toolbar_record_button" msgid="7533814143351870339">"రికార్డ్ చేయండి"</string>
+    <string name="screen_capture_region_box_top_left_handle_description" msgid="3619310281612042126">"ఎగువ ఎడమ హ్యాండిల్ - సైజ్ మార్చడానికి బాణం గుర్తు కీలను ఉపయోగించండి"</string>
+    <string name="screen_capture_region_box_top_right_handle_description" msgid="7732373569053287436">"ఎగువ కుడి హ్యాండిల్ - సైజ్ మార్చడానికి బాణం గుర్తు కీలను ఉపయోగించండి"</string>
+    <string name="screen_capture_region_box_bottom_right_handle_description" msgid="5444943380877006881">"దిగువ కుడి హ్యాండిల్ - సైజ్ మార్చడానికి బాణం గుర్తు కీలను ఉపయోగించండి"</string>
+    <string name="screen_capture_region_box_bottom_left_handle_description" msgid="6095764656409143184">"దిగువ ఎడమ హ్యాండిల్ - సైజ్ మార్చడానికి బాణం గుర్తు కీలను ఉపయోగించండి"</string>
     <string name="screen_share_toolbar_share_button" msgid="9182050596136815833">"షేర్ చేయండి"</string>
     <string name="screen_share_no_select_app_thumbnail" msgid="1630012401570567430">" షేర్ చేయడానికి యాప్‌ను ఎంచుకోండి"</string>
     <string name="screen_share_audio_sharing_text" msgid="7829391478284315787">"ఆడియోను షేర్ చేయండి"</string>
     <string name="screen_share_app_window_sharing_title" msgid="2063554880747318383">"యాప్ విండోను షేర్ చేయండి"</string>
     <string name="screen_share_tab_sharing_title" msgid="1178046793832072728">"ట్యాబ్‌ను షేర్ చేయండి"</string>
     <string name="screen_share_entire_screen_sharing_title" msgid="9093580141248337998">"మొత్తం స్క్రీన్‌ను షేర్ చేయండి"</string>
-    <!-- no translation found for screen_share_disclaimer_app_sharing (1839029004749224549) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_tab_sharing (3811486274577713101) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_full_screen_sharing (5173795016606926338) -->
-    <skip />
+    <string name="screen_share_disclaimer_app_sharing" msgid="1839029004749224549">"మీ యాప్ షేర్ అవుతున్నప్పుడు, దానిలో కనిపించేవి లేదా ప్లే అయ్యేవి <xliff:g id="APP_NAME">%1$s</xliff:g>‌కు కనిపిస్తాయి. కనుక గోప్యమైన సమాచారం విషయంలో జాగ్రత్త వహించండి."</string>
+    <string name="screen_share_disclaimer_tab_sharing" msgid="3811486274577713101">"మీరు ట్యాబ్‌ను షేర్ చేస్తున్నప్పుడు, ట్యాబ్‌లోని ఏదైనా <xliff:g id="APP_NAME">%1$s</xliff:g>‌కు కనిపిస్తుంది. కనుక గోప్యమైన సమాచారం విషయంలో జాగ్రత్త వహించండి."</string>
+    <string name="screen_share_disclaimer_full_screen_sharing" msgid="5173795016606926338">"మీ మొత్తం స్క్రీన్‌ను మీరు షేర్ చేసేటప్పుడు, మీ స్క్రీన్‌పై ఉన్నవన్నీ <xliff:g id="APP_NAME">%1$s</xliff:g>‌కు కనిపిస్తాయి. కనుక గోప్యమైన సమాచారం విషయంలో జాగ్రత్త వహించండి."</string>
     <string name="screen_share_a11y_announcement" msgid="8938007210094494367">"ఏమి షేర్ చేయాలో ఎంచుకోండి. ట్యాబ్, యాప్ లేదా మొత్తం స్క్రీన్‌ను ఎంచుకోండి. ఆపై \'షేర్ చేయండి\' అనే ఆప్షన్ నొక్కండి."</string>
+    <string name="screen_share_cancel_announcement" msgid="5940879227647436383">"స్క్రీన్ షేరింగ్ ముగిసింది. స్క్రీన్ ఎవరితోనూ షేర్ కాలేదు."</string>
+    <string name="screen_share_a11y_sharing_app" msgid="3445421300603336524">"ఇప్పుడు షేర్ చేస్తున్న యాప్: <xliff:g id="APP_NAME">%1$s</xliff:g>. షేరింగ్‌ను ముగించడానికి గోప్యతా ఇండికేటర్‌ను ఉపయోగించండి."</string>
+    <string name="screen_share_a11y_sharing_tab" msgid="2963542572740628746">"ఇప్పుడు షేర్ చేస్తున్న ట్యాబ్: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. షేరింగ్‌ను ముగించడానికి గోప్యతా ఇండికేటర్‌ను ఉపయోగించండి."</string>
+    <string name="screen_share_a11y_sharing_display" msgid="5919924998949424031">"ఇప్పుడు డిస్‌ప్లే షేర్ అవుతోంది: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. షేరింగ్‌ను ముగించడానికి గోప్యతా ఇండికేటర్‌ను ఉపయోగించండి."</string>
+    <string name="screen_share_a11y_stopped_sharing_app" msgid="6928492106881188404">"ఈ యాప్‌ను షేర్ చేయడం ఆపివేశారు: <xliff:g id="APP_NAME">%1$s</xliff:g>. స్క్రీన్ ఎవరితోనూ షేర్ కాలేదు."</string>
+    <string name="screen_share_a11y_stopped_sharing_tab" msgid="5929089339684027985">"ట్యాబ్‌ను షేర్ చేయడం ఆగిపోయింది: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. స్క్రీన్ ఎవరితోనూ షేర్ కాలేదు."</string>
+    <string name="screen_share_a11y_stopped_sharing_display" msgid="121502117308433983">"డిస్‌ప్లేను షేర్ చేయడం ఆగిపోయింది: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. స్క్రీన్ ఎవరితోనూ షేర్ కాలేదు."</string>
+    <string name="screen_share_a11y_close_button" msgid="8017115316741874857">"\'మూసివేయండి\' బటన్. ప్రీ-షేర్ డైలాగ్‌ను మూసివేయడానికి ఎంటర్ నొక్కండి."</string>
+    <string name="screen_share_a11y_tab_button_unselected" msgid="5363622532939787310">"ట్యాబ్ షేరింగ్ బటన్. ఎంచుకోబడలేదు. ట్యాబ్‌ను షేర్ చేయడానికి ఎంటర్ నొక్కండి."</string>
+    <string name="screen_share_a11y_tab_button_selected" msgid="4304681826101817704">"షేరింగ్ ట్యాబ్. అందుబాటులో ఉన్న ట్యాబ్‌లను చూడటానికి నావిగేట్ చేయండి."</string>
+    <string name="screen_share_a11y_app_button_unselected" msgid="4539549394242556282">"యాప్ షేరింగ్ బటన్. ఎంచుకోబడలేదు. యాప్‌ను షేర్ చేయడానికి ఎంటర్ నొక్కండి."</string>
+    <string name="screen_share_a11y_app_button_selected" msgid="6049272377472922732">"యాప్‌ను షేర్ చేస్తోంది. అందుబాటులో ఉన్న యాప్‌లను చూడటానికి నావిగేట్ చేయండి."</string>
+    <string name="screen_share_a11y_fullscreen_button_unselected" msgid="2492516552817892989">"ఫుల్ స్క్రీన్ బటన్ ఎంచుకోబడలేదు. ఫుల్ స్క్రీన్‌ను షేర్ చేయడానికి ఎంటర్ నొక్కండి."</string>
+    <string name="screen_share_a11y_fullscreen_button_selected" msgid="6706822615908429473">"ఫుల్ స్క్రీన్ షేర్ అవుతోంది. అందుబాటులో ఉన్న డిస్‌ప్లేలను చూడటానికి నావిగేట్ చేయండి."</string>
+    <string name="screen_share_a11y_share_button_off" msgid="2004866083045967602">"షేర్ బటన్. ఆఫ్‌లో ఉంది. షేర్ చేయడానికి యాప్, ట్యాబ్ లేదా డిస్‌ప్లేను ఎంచుకోండి."</string>
+    <string name="screen_share_a11y_share_button_on" msgid="1311279200212158833">"షేరింగ్ ఆన్ అయింది. <xliff:g id="ITEM">%1$s</xliff:g> ఎంచుకోబడింది. షేర్ చేయడం ప్రారంభించడానికి ఎంటర్ నొక్కండి."</string>
+    <string name="screen_share_a11y_item_unselected" msgid="7479321583507874795">"<xliff:g id="ITEM_NAME">%1$s</xliff:g>. ఎంచుకోబడలేదు. ఎంచుకోవడానికి ఎంటర్ నొక్కండి."</string>
+    <string name="screen_share_a11y_item_selected" msgid="2538971376128528640">"<xliff:g id="ITEM_NAME">%1$s</xliff:g> ఎంచుకోబడింది. షేర్ చేయడం ప్రారంభించడానికి షేర్ బటన్‌కు నావిగేట్ చేయండి."</string>
+    <string name="screen_share_a11y_tab_audio_on" msgid="7240792268381508075">"ట్యాబ్ ఆడియో ఆన్‌లో ఉంది"</string>
+    <string name="screen_share_a11y_tab_audio_off" msgid="8545238601433952854">"ట్యాబ్ ఆడియో ఆఫ్‌లో ఉంది"</string>
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y" msgid="1357560392667941303">"విండో స్క్రీన్‌షాట్‌ను తీయండి"</string>
     <string name="screen_capture_toolbar_app_window_button_record_a11y" msgid="8984966592912823394">"విండోను రికార్డ్ చేయండి"</string>
     <string name="screen_capture_toolbar_region_button_screenshot_a11y" msgid="2102262602357521192">"ఎంచుకున్న ఏరియా తాలూకు స్క్రీన్‌షాట్‌ను తీయండి"</string>
@@ -201,13 +238,15 @@
     <string name="screen_capture_post_recording_shelf_share_button_a11y" msgid="2907313384921655711">"స్క్రీన్ రికార్డింగ్‌ను షేర్ చేయండి"</string>
     <string name="screen_capture_post_recording_shelf_folder_button_a11y" msgid="4217075254383938093">"ఫైల్ మేనేజర్‌లో స్క్రీన్ రికార్డింగ్‌ను తెరవండి"</string>
     <string name="screen_capture_post_recording_shelf_delete_button_a11y" msgid="8519897681775354217">"స్క్రీన్ రికార్డింగ్‌ను తొలగించండి"</string>
-    <string name="screen_capture_post_recording_shelf_thumbnail_a11y" msgid="8342622016203434332">"వీడియో వ్యూయర్‌లో స్క్రీన్ రికార్డింగ్‌ను తెరవండి"</string>
+    <!-- no translation found for screen_capture_post_recording_shelf_thumbnail_a11y (4764732838982357845) -->
+    <skip />
     <string name="screen_capture_show_clicks_and_keys" msgid="2151690554364148717">"క్లిక్‌లు, కీలను చూపండి"</string>
     <string name="screen_capture_device_audio" msgid="1537290197773737349">"డివైజ్ ఆడియో"</string>
     <string name="screen_capture_microphone_audio" msgid="1698835678818747741">"మైక్రోఫోన్"</string>
     <string name="screen_capture_front_camera" msgid="1214647538302639358">"ముందు వైపు కెమెరా"</string>
     <string name="screen_capture_region_dimensions" msgid="2317064050253056256">"<xliff:g id="WIDTH">%1$d</xliff:g> x <xliff:g id="HEIGHT">%2$d</xliff:g>"</string>
     <string name="screen_share_privacy_indicator_stop_sharing" msgid="2297045039651417274">"షేరింగ్‌ను ఆపివేయండి"</string>
+    <string name="share_screen_privacy_indicator_accessibility_label" msgid="8748931450480306816">"స్క్రీన్ షేరింగ్ ఆన్‌లో ఉంది. షేరింగ్‌ను ముగించడానికి గోప్యతా ఇండికేటర్‌ను ఉపయోగించండి."</string>
     <string name="share_to_app_chip_accessibility_label" msgid="4210256229976947065">"స్క్రీన్‌ను షేర్ చేస్తోంది"</string>
     <string name="share_to_app_chip_accessibility_label_generic" msgid="5517431657924536133">"కంటెంట్‌ను షేర్ చేస్తోంది"</string>
     <string name="share_to_app_stop_dialog_title" msgid="9212915050910250438">"స్క్రీన్‌ను షేర్ చేయడం ఆపివేయాలా?"</string>
@@ -337,7 +376,7 @@
     <string name="accessibility_bluetooth_device_settings_plus_button_with_name" msgid="7437753009977623034">"<xliff:g id="DEVICE_NAME">%s</xliff:g>‌తో ఆడియోను షేర్ చేయడాన్ని ప్రారంభించండి"</string>
     <string name="accessibility_bluetooth_device_settings_checkmark_with_name" msgid="3673227296687603429">"<xliff:g id="DEVICE_NAME">%s</xliff:g>‌తో ఆడియోను షేర్ చేయడాన్ని ఆపివేయండి"</string>
     <string name="accessibility_bluetooth_device_settings_see_all" msgid="5260390270128256620">"అన్ని పరికరాలను చూడండి"</string>
-    <string name="accessibility_bluetooth_device_settings_pair_new_device" msgid="7988547106800504256">"కొత్త డివైస్‌ని పెయిర్ చేయండి"</string>
+    <string name="accessibility_bluetooth_device_settings_pair_new_device" msgid="7988547106800504256">"కొత్త డివైజ్‌ను పెయిర్ చేయండి"</string>
     <string name="accessibility_battery_unknown" msgid="1807789554617976440">"బ్యాటరీ శాతం తెలియదు."</string>
     <string name="accessibility_bluetooth_name" msgid="7300973230214067678">"<xliff:g id="BLUETOOTH">%s</xliff:g>కి కనెక్ట్ చేయబడింది."</string>
     <string name="accessibility_cast_name" msgid="7344437925388773685">"<xliff:g id="CAST">%s</xliff:g>కి కనెక్ట్ చేయబడింది."</string>
@@ -393,6 +432,7 @@
     <string name="accessibility_notification_bell" msgid="7149451526721220526">"నోటిఫికేషన్‌లు"</string>
     <string name="accessibility_status_bar_assistant_icon" msgid="1174898709836451013">"Assistant"</string>
     <string name="accessibility_status_bar_input_method_indicator" msgid="4911669064186093506">"కీబోర్డ్"</string>
+    <string name="input_method_switcher_title_large_screen" msgid="8490419050265486980">"కీబోర్డ్"</string>
     <string name="notification_group_overflow_indicator" msgid="7605120293801012648">"+ <xliff:g id="NUMBER">%s</xliff:g>"</string>
     <string name="notification_group_overflow_description" msgid="7176322877233433278">"{count,plural, =1{లోపల మరో # నోటిఫికేషన్ ఉంది.}other{లోపల మరో # నోటిఫికేషన్‌లు ఉన్నాయి.}}"</string>
     <string name="accessibility_rotation_lock_on_landscape" msgid="936972553861524360">"స్క్రీన్ ల్యాండ్‌స్కేప్ దృగ్విన్యాసంలో లాక్ చేయబడుతుంది."</string>
@@ -405,7 +445,7 @@
     <string name="quick_settings_bluetooth_label" msgid="7018763367142041481">"బ్లూటూత్"</string>
     <string name="quick_settings_bluetooth_detail_empty_text" msgid="5760239584390514322">"జత చేసిన పరికరాలు ఏవీ అందుబాటులో లేవు"</string>
     <string name="quick_settings_bluetooth_tile_subtitle" msgid="212752719010829550">"డివైజ్‌ను కనెక్ట్ చేయడానికి లేదా డిస్‌కనెక్ట్ చేయడానికి ట్యాప్ చేయండి"</string>
-    <string name="pair_new_bluetooth_devices" msgid="4601767620843349645">"కొత్త పరికరాన్ని పెయిర్ చేయండి"</string>
+    <string name="pair_new_bluetooth_devices" msgid="4601767620843349645">"కొత్త డివైజ్‌ను పెయిర్ చేయండి"</string>
     <string name="see_all_bluetooth_devices" msgid="1761596816620200433">"అన్నింటినీ చూడండి"</string>
     <string name="turn_on_bluetooth" msgid="5681370462180289071">"బ్లూటూత్ వాడండి"</string>
     <string name="quick_settings_bluetooth_device_connected" msgid="7884777006729260996">"కనెక్ట్ అయింది"</string>
@@ -414,7 +454,7 @@
     <string name="quick_settings_bluetooth_device_saved" msgid="7549938728928069477">"సేవ్ అయ్యింది"</string>
     <string name="accessibility_quick_settings_bluetooth_device_tap_to_disconnect" msgid="415980329093277342">"డిస్‌కనెక్ట్ చేయండి"</string>
     <string name="accessibility_quick_settings_bluetooth_device_tap_to_activate" msgid="3724301751036877403">"యాక్టివేట్ చేయండి"</string>
-    <string name="turn_on_bluetooth_auto_tomorrow" msgid="3345758139235739006">"రేపు ఆటోమేటిక్‌గా ఆన్ చేస్తుంది"</string>
+    <string name="turn_on_bluetooth_auto_tomorrow" msgid="3345758139235739006">"రేపు ఆటోమేటిక్‌గా ఆన్ అవుతుంది"</string>
     <string name="turn_on_bluetooth_auto_info_disabled" msgid="682984290339848844">"క్విక్ షేర్, Find My Device వంటి ఫీచర్‌లు బ్లూటూత్‌ను ఉపయోగిస్తాయి"</string>
     <string name="turn_on_bluetooth_auto_info_enabled" msgid="7440944034584560279">"బ్లూటూత్ రేపు ఉదయం ఆన్ అవుతుంది"</string>
     <string name="quick_settings_bluetooth_audio_sharing_button" msgid="7545274861795853838">"ఆడియోను షేర్ చేయండి"</string>
@@ -516,7 +556,7 @@
     <string name="performance" msgid="6552785217174378320">"పనితీరు"</string>
     <string name="user_interface" msgid="3712869377953950887">"యూజర్ ఇంటర్‌ఫేస్"</string>
     <string name="thermal" msgid="6758074791325414831">"థర్మల్"</string>
-    <string name="custom" msgid="3337456985275158299">"అనుకూలంగా మార్చుకోండి"</string>
+    <string name="custom" msgid="3337456985275158299">"అనుకూలంగా మార్చుకోవడం"</string>
     <string name="custom_trace_settings_dialog_title" msgid="2608570500144830554">"కస్టమ్ ట్రేస్ సెట్టింగ్‌లు"</string>
     <string name="restore_default" msgid="5259420807486239755">"ఆటోమేటిక్ సెట్టింగ్‌లకు రీస్టోర్ చేయండి"</string>
     <string name="quick_settings_onehanded_label" msgid="2416537930246274991">"వన్-హ్యాండెడ్ మోడ్"</string>
@@ -524,7 +564,7 @@
     <string name="quick_settings_hearing_devices_connected" msgid="6519069502397037781">"యాక్టివ్"</string>
     <string name="quick_settings_hearing_devices_disconnected" msgid="8907061223998176187">"డిస్‌కనెక్ట్ అయ్యింది"</string>
     <string name="quick_settings_hearing_devices_dialog_title" msgid="9004774017688484981">"హియరింగ్ డివైజ్‌‌‌లు"</string>
-    <string name="quick_settings_pair_hearing_devices" msgid="5987105102207447322">"కొత్త పరికరాన్ని పెయిర్ చేయండి"</string>
+    <string name="quick_settings_pair_hearing_devices" msgid="5987105102207447322">"కొత్త డివైజ్‌ను పెయిర్ చేయండి"</string>
     <string name="accessibility_hearing_device_pair_new_device" msgid="8440082580186130090">"కొత్త పరికరాన్ని పెయిర్ చేయడానికి క్లిక్ చేయండి"</string>
     <string name="hearing_devices_presets_error" msgid="350363093458408536">"ప్రీసెట్‌ను అప్‌డేట్ చేయడం సాధ్యపడలేదు"</string>
     <string name="hearing_devices_preset_label" msgid="7878267405046232358">"ప్రీసెట్"</string>
@@ -549,12 +589,12 @@
     <string name="quick_settings_hearing_devices_live_caption_title" msgid="1054814050932225451">"లైవ్ క్యాప్షన్"</string>
     <string name="hearing_devices_settings_button" msgid="999474385481812222">"సెట్టింగ్‌లు"</string>
     <string name="quick_settings_notes_label" msgid="1028004078001002623">"గమనిక"</string>
-    <string name="sensor_privacy_start_use_mic_dialog_title" msgid="563796653825944944">"పరికరం మైక్రోఫోన్‌ను అన్‌బ్లాక్ చేయమంటారా?"</string>
-    <string name="sensor_privacy_start_use_camera_dialog_title" msgid="8807639852654305227">"డివైజ్‌లోని కెమెరాను అన్‌బ్లాక్ చేయమంటారా?"</string>
-    <string name="sensor_privacy_start_use_mic_camera_dialog_title" msgid="4316471859905020023">"డివైజ్‌లోని కెమెరాను, మైక్రోఫోన్‌ను అన్‌బ్లాక్ చేయమంటారా?"</string>
-    <string name="sensor_privacy_start_use_mic_dialog_content" msgid="1624701280680913717">"మీ మైక్రోఫోన్‌ను ఉపయోగించడానికి అనుమతి పొందిన అన్ని యాప్‌లు, సర్వీస్‌లకు యాక్సెస్‌ను ఇది అన్‌బ్లాక్ చేస్తుంది."</string>
+    <string name="sensor_privacy_start_use_mic_dialog_title" msgid="563796653825944944">"డివైజ్‌ మైక్రోఫోన్‌ను అన్‌బ్లాక్ చేయాలా?"</string>
+    <string name="sensor_privacy_start_use_camera_dialog_title" msgid="8807639852654305227">"డివైజ్‌ కెమెరాను అన్‌బ్లాక్ చేయాలా?"</string>
+    <string name="sensor_privacy_start_use_mic_camera_dialog_title" msgid="4316471859905020023">"డివైజ్‌ కెమెరాను, మైక్రోఫోన్‌ను అన్‌బ్లాక్ చేయాలా?"</string>
+    <string name="sensor_privacy_start_use_mic_dialog_content" msgid="1624701280680913717">"ఇది, మైక్రోఫోన్‌ను ఉపయోగించడానికి అనుమతి ఉన్న అన్ని యాప్‌లకు, సర్వీస్‌లకు యాక్సెస్‌ను అన్‌బ్లాక్ చేస్తుంది."</string>
     <string name="sensor_privacy_start_use_camera_dialog_content" msgid="4704948062372435963">"ఇది, మీ కెమెరాను ఉపయోగించడానికి అనుమతి పొందిన అన్ని యాప్‌లకు, సర్వీస్‌లకు యాక్సెస్‌ను అన్‌బ్లాక్ చేస్తుంది."</string>
-    <string name="sensor_privacy_start_use_mic_camera_dialog_content" msgid="3577642558418404919">"ఇది, మీ కెమెరాను లేదా మైక్రోఫోన్‌ను ఉపయోగించడానికి అనుమతి పొందిన అన్ని యాప్‌లకు, సర్వీస్‌లకు యాక్సెస్‌ను అన్‌బ్లాక్ చేస్తుంది."</string>
+    <string name="sensor_privacy_start_use_mic_camera_dialog_content" msgid="3577642558418404919">"ఇది, మీ కెమెరాను లేదా మైక్రోఫోన్‌ను ఉపయోగించడానికి అనుమతి ఉన్న అన్ని యాప్‌లకు, సర్వీస్‌లకు యాక్సెస్‌ను అన్‌బ్లాక్ చేస్తుంది."</string>
     <string name="sensor_privacy_start_use_mic_blocked_dialog_title" msgid="2640140287496469689">"మైక్రోఫోన్ బ్లాక్ చేయబడింది"</string>
     <string name="sensor_privacy_start_use_camera_blocked_dialog_title" msgid="7398084286822440384">"కెమెరా బ్లాక్ చేయబడింది"</string>
     <string name="sensor_privacy_start_use_mic_camera_blocked_dialog_title" msgid="195236134743281973">"మైక్ &amp; కెమెరా బ్లాక్ చేయబడ్డాయి"</string>
@@ -1282,7 +1322,7 @@
     <string name="slice_permission_text_2" msgid="6758906940360746983">"- ఇది <xliff:g id="APP">%1$s</xliff:g> లోపల చర్యలు తీసుకుంటుంది"</string>
     <string name="slice_permission_checkbox" msgid="4242888137592298523">"ఏ యాప్ నుండి అయినా స్లైస్‌లను చూపించడానికి <xliff:g id="APP">%1$s</xliff:g>ని అనుమతించండి"</string>
     <string name="slice_permission_allow" msgid="6340449521277951123">"అనుమతించండి"</string>
-    <string name="slice_permission_deny" msgid="6870256451658176895">"తిరస్కరించు"</string>
+    <string name="slice_permission_deny" msgid="6870256451658176895">"తిరస్కరించండి"</string>
     <string name="auto_saver_title" msgid="6873691178754086596">"బ్యాటరీ సేవర్‌ని షెడ్యూల్ చేయడానికి నొక్కండి"</string>
     <string name="auto_saver_text" msgid="3214960308353838764">"బ్యాటరీ ఛార్జింగ్ పూర్తిగా అయిపోతున్న తరుణంలో ఆన్ చేస్తుంది"</string>
     <string name="no_auto_saver_action" msgid="7467924389609773835">"వద్దు, ధన్యవాదాలు"</string>
@@ -1291,7 +1331,7 @@
     <string name="ongoing_privacy_dialog_separator" msgid="1866222499727706187">", "</string>
     <string name="ongoing_privacy_dialog_last_separator" msgid="5615876114268009767">" మరియు "</string>
     <string name="ongoing_privacy_dialog_using_op" msgid="426635338010011796">"<xliff:g id="APPLICATION_NAME">%1$s</xliff:g> ద్వారా ఉపయోగించబడుతోంది"</string>
-    <string name="ongoing_privacy_dialog_recent_op" msgid="2736290123662790026">"ఇటీవలే, <xliff:g id="APPLICATION_NAME">%1$s</xliff:g> ద్వారా ఉపయోగించబడింది"</string>
+    <string name="ongoing_privacy_dialog_recent_op" msgid="2736290123662790026">"ఇటీవలే, <xliff:g id="APPLICATION_NAME">%1$s</xliff:g> ఉపయోగించింది"</string>
     <string name="ongoing_privacy_dialog_enterprise" msgid="3003314125311966061">"(ఆఫీస్)"</string>
     <string name="ongoing_privacy_dialog_phonecall" msgid="4487370562589839298">"ఫోన్ కాల్"</string>
     <string name="ongoing_privacy_dialog_attribution_text" msgid="4738795925380373994">"(<xliff:g id="APPLICATION_NAME_S_">%s</xliff:g> ద్వారా)"</string>
@@ -1529,7 +1569,7 @@
     <string name="wifi_wont_autoconnect_for_now" msgid="5782282612749867762">"ప్రస్తుతానికి Wi-Fi ఆటోమేటిక్‌గా కనెక్ట్ అవ్వదు"</string>
     <string name="see_all_networks" msgid="3773666844913168122">"అన్నీ చూడండి"</string>
     <string name="to_switch_networks_disconnect_ethernet" msgid="6698111101156951955">"నెట్‌వర్క్‌లను మార్చడానికి, ఈథర్‌నెట్‌ను డిస్‌కనెక్ట్ చేయండి"</string>
-    <string name="wifi_scan_notify_message" msgid="3753839537448621794">"పరికర అనుభవాన్ని మెరుగుపరచడానికి, ఇప్పటికీ, యాప్‌లు, సర్వీస్‌లు ఏ సమయంలో అయినా Wi‑Fi నెట్‌వర్క్‌ల కోసం స్కాన్ చేయగలవు. Wi‑Fi ఆఫ్‌లో ఉన్నప్పుడు కూడా ఇలా చేయగలవు. "<annotation id="link">"మార్చండి"</annotation></string>
+    <string name="wifi_scan_notify_message" msgid="3753839537448621794">"డివైజ్ ఎక్స్‌పీరియన్స్‌ను మెరుగుపరచడానికి ఇప్పటికీ యాప్‌లు, సర్వీస్‌లు ఏ సమయంలో అయినా Wi‑Fi నెట్‌వర్క్‌ల కోసం స్కాన్ చేయగలవు. Wi‑Fi ఆఫ్‌లో ఉన్నప్పుడు కూడా ఇలా చేయగలవు. "<annotation id="link">"మార్చండి"</annotation></string>
     <string name="turn_off_airplane_mode" msgid="8425587763226548579">"విమానం మోడ్‌ను ఆఫ్ చేయండి"</string>
     <string name="qs_tile_request_dialog_text" msgid="3501359944139877694">"కింది టైల్‌ను క్విక్ సెట్టింగ్‌లకు జోడించడానికి <xliff:g id="APPNAME">%1$s</xliff:g> అనుమతి కోరుతోంది"</string>
     <string name="qs_tile_request_dialog_text_with_size" msgid="732578771040573291">"<xliff:g id="APPNAME">%1$s</xliff:g> క్విక్ సెట్టింగ్‌లకు టైల్‌ను జోడించాలనుకుంటోంది. కొనసాగించడానికి టైల్ సైజ్‌ను ఎంచుకోండి."</string>
@@ -1654,7 +1694,7 @@
     <string name="privacy_dialog_active_app_usage_1" msgid="9047570143069220911">"<xliff:g id="APP_NAME">%1$s</xliff:g> (<xliff:g id="ATTRIBUTION_LABEL">%2$s</xliff:g>) ద్వారా వినియోగంలో ఉంది"</string>
     <string name="privacy_dialog_recent_app_usage_1" msgid="2551340497722370109">"<xliff:g id="APP_NAME">%1$s</xliff:g> (<xliff:g id="ATTRIBUTION_LABEL">%2$s</xliff:g>) ద్వారా ఇటీవల వినియోగించబడింది"</string>
     <string name="privacy_dialog_active_app_usage_2" msgid="2770926061339921767">"<xliff:g id="APP_NAME">%1$s</xliff:g> (<xliff:g id="ATTRIBUTION_LABEL">%2$s</xliff:g> • <xliff:g id="PROXY_LABEL">%3$s</xliff:g>) ద్వారా వినియోగంలో ఉంది"</string>
-    <string name="privacy_dialog_recent_app_usage_2" msgid="2874689735085367167">"<xliff:g id="APP_NAME">%1$s</xliff:g> (<xliff:g id="ATTRIBUTION_LABEL">%2$s</xliff:g> • <xliff:g id="PROXY_LABEL">%3$s</xliff:g>) ద్వారా ఇటీవల ఉపయోగించబడింది"</string>
+    <string name="privacy_dialog_recent_app_usage_2" msgid="2874689735085367167">"<xliff:g id="APP_NAME">%1$s</xliff:g> (<xliff:g id="ATTRIBUTION_LABEL">%2$s</xliff:g> • <xliff:g id="PROXY_LABEL">%3$s</xliff:g>) ఇటీవల ఉపయోగించింది"</string>
     <string name="shortcut_helper_category_system" msgid="462110876978937359">"సిస్టమ్"</string>
     <string name="shortcut_helper_category_system_controls" msgid="3153344561395751020">"సిస్టమ్ కంట్రోల్స్"</string>
     <string name="shortcut_helper_category_system_apps" msgid="6001757545472556810">"సిస్టమ్ యాప్‌లు"</string>
@@ -1792,10 +1832,11 @@
     <string name="accessibility_close_overlay_action" msgid="3581095146209387670">"వెనుకకు వెళ్లండి"</string>
     <string name="ambient_cue_autofill_action" msgid="9213025887835308128">"ఆటోఫిల్ చేయండి"</string>
     <string name="ambient_cue_expand_action" msgid="6803711089932959312">"విస్తరించండి"</string>
-    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"ఖచ్చితమైన లొకేషన్‌ను షేర్ చేయండి"</string>
-    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"ఖచ్చితమైన లొకేషన్‌ను ఉపయోగించండి"</string>
-    <string name="location_button_text_near_precise_location" msgid="3607275724182981412">"ఖచ్చితమైన లొకేషన్‌కు సమీపంలో"</string>
     <string name="location_button_text_precise_location" msgid="4441259889842542799">"ఖచ్చితమైన లొకేషన్"</string>
+    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"ఖచ్చితమైన లొకేషన్‌ను ఉపయోగించండి"</string>
+    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"ఖచ్చితమైన లొకేషన్‌ను షేర్ చేయండి"</string>
+    <string name="location_button_text_near_my_precise_location" msgid="7590342799002942963">"నా ఖచ్చితమైన లొకేషన్‌కు సమీపంలో"</string>
+    <string name="location_button_text_near_your_precise_location" msgid="3792598666253599055">"మీ ఖచ్చితమైన లొకేషన్‌కు సమీపంలో"</string>
     <string name="privacy_chip_use_string" msgid="979159484631969073">"<xliff:g id="SENSOR">%1$s</xliff:g> వినియోగంలో ఉంది"</string>
     <string name="privacy_chip_use_string_with_app" msgid="6807216002072346877">"<xliff:g id="APP">%2$s</xliff:g>‌ను <xliff:g id="SENSOR">%1$s</xliff:g> ఉపయోగిస్తోంది"</string>
     <string name="privacy_chip_camera_and_mic_text" msgid="6254449489859255607">"కెమెరా, మైక్"</string>
@@ -1819,10 +1860,23 @@
     <string name="av_camera_blur_light" msgid="5666055368940059418">"కొద్దిగా"</string>
     <string name="av_camera_blur_full" msgid="3276351992811619332">"పూర్తిగా"</string>
     <string name="av_camera_improve_lighting" msgid="1540549414296669133">"మెరుగైన లైటింగ్"</string>
+    <string name="av_camera_face_retouch" msgid="45890971969486224">"పోర్ట్రెయిట్ టచప్"</string>
     <string name="av_camera_framing" msgid="5108462267843042492">"కెమెరా ఫ్రేమింగ్"</string>
     <string name="av_studio_mic" msgid="2614843492629357766">"స్టూడియో మైక్"</string>
     <string name="av_studio_look" msgid="621893522645557619">"స్టూడియో లుక్"</string>
     <string name="av_studio_look_effects" msgid="4105109585851068415">"%d ఎఫెక్ట్‌లు"</string>
     <string name="av_blur" msgid="405131343487260171">"బ్లర్"</string>
     <string name="av_live_captions" msgid="7819416886586903077">"లైవ్ క్యాప్షన్‌లు"</string>
+    <string name="accessibility_hearing_device_battery_level" msgid="1032601787487328432">"బ్యాటరీ %s"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level" msgid="5327672450604052979">"ఎడమ వైపు బ్యాటరీ %1$s    కుడి వైపు బ్యాటరీ %2$s"</string>
+    <string name="accessibility_hearing_device_left_battery_level" msgid="327961080394238636">"ఎడమ వైపు బ్యాటరీ %1$s"</string>
+    <string name="accessibility_hearing_device_right_battery_level" msgid="7598843215226414563">"కుడి వైపు బ్యాటరీ %1$s"</string>
+    <string name="accessibility_hearing_device_notification_channel_name" msgid="7365020777623709400">"హియరింగ్ డివైజ్ స్టేటస్"</string>
+    <string name="more_options_edit" msgid="6337988646114341329">"ఎడిట్ చేయండి"</string>
+    <string name="more_options_move" msgid="2226159413422979066">"తరలించండి"</string>
+    <string name="more_options_remove_all" msgid="194855000797536179">"అన్నీ తీసివేయండి"</string>
+    <string name="floating_menu_more_options_label" msgid="7859269790323628599">"మరిన్ని ఆప్షన్‌లు"</string>
+    <string name="dream_setup_title" msgid="7996530071414508238">"స్క్రీన్ సేవర్‌ను సెటప్ చేయండి"</string>
+    <string name="dream_setup_button_not_now" msgid="8028385323668620805">"ఇప్పుడు కాదు"</string>
+    <string name="dream_setup_button_setup" msgid="4755361016017554826">"సెటప్ చేయండి"</string>
 </resources>

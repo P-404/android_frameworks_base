@@ -46,6 +46,7 @@
     <string name="usb_accessory_confirm_prompt" msgid="5728408382798643421">"Vai atvērt lietotni <xliff:g id="APPLICATION">%1$s</xliff:g>, lai izmantotu šo piederumu: <xliff:g id="USB_ACCESSORY">%2$s</xliff:g>?"</string>
     <string name="usb_accessory_uri_prompt" msgid="6756649383432542382">"Neviena no inst. liet. nedarb. ar šo USB pied. Uzz. vairāk par šo pied. vietnē <xliff:g id="URL">%1$s</xliff:g>."</string>
     <string name="title_usb_accessory" msgid="1236358027511638648">"USB piederums"</string>
+    <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"Vienmēr atļaut"</string>
     <string name="usb_device_dialog_allow_only_this_time_button" msgid="3653881633944232491">"Tikai šoreiz"</string>
     <string name="usb_device_dialog_cancel_button" msgid="9050554648474787233">"Atcelt"</string>
     <string name="label_view" msgid="6815442985276363364">"Skatīt"</string>
@@ -57,6 +58,24 @@
     <string name="usb_debugging_allow" msgid="1722643858015321328">"Atļaut"</string>
     <string name="usb_debugging_secondary_user_title" msgid="7843050591380107998">"USB atkļūdošana nav atļauta"</string>
     <string name="usb_debugging_secondary_user_message" msgid="1888835696965417845">"Lietotājs, kurš pašlaik ir pierakstījies šajā ierīcē, nevar ieslēgt USB atkļūdošanu. Lai izmantotu šo funkciju, pierakstieties kā lietotājs ar administratora tiesībām."</string>
+    <!-- no translation found for usb_authorization_title (3332796080113535331) -->
+    <skip />
+    <!-- no translation found for usb_authorization_title_multi (1966181648363433366) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message (1107567912094941105) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi (4867596373922923637) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_untrusted (4407977362840907960) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi_untrusted (85055448435495205) -->
+    <skip />
+    <!-- no translation found for usb_authorization_unknown_device (1107933381080189970) -->
+    <skip />
+    <!-- no translation found for usb_authorization_allow (5517449937301874244) -->
+    <skip />
+    <!-- no translation found for usb_authorization_deny (8156333001876101456) -->
+    <skip />
     <string name="hdmi_cec_set_menu_language_title" msgid="1259765420091503742">"Vai vēlaties mainīt sistēmas valodu uz šādu: <xliff:g id="LANGUAGE">%1$s</xliff:g>?"</string>
     <string name="hdmi_cec_set_menu_language_description" msgid="8176716678074126619">"Sistēmas valodas maiņu pieprasīja cita ierīce."</string>
     <string name="hdmi_cec_set_menu_language_accept" msgid="2513689457281009578">"Mainīt valodu"</string>
@@ -102,6 +121,10 @@
     <string name="screenshot_scroll_label" msgid="2930198809899329367">"Tvert vairāk"</string>
     <string name="screenshot_dismiss_description" msgid="4702341245899508786">"Nerādīt ekrānuzņēmumu"</string>
     <string name="screenshot_dismiss_work_profile" msgid="3101530842987697045">"Noraidīt darba profila ziņojumu"</string>
+    <!-- no translation found for screenshot_open_in_folder_label (7030308792263959983) -->
+    <skip />
+    <!-- no translation found for screenshot_open_in_folder_description (2181459418652236210) -->
+    <skip />
     <string name="screenshot_preview_description" msgid="7606510140714080474">"Ekrānuzņēmuma priekšskatījums"</string>
     <string name="screenshot_top_boundary_pct" msgid="2520148599096479332">"Augšmala: <xliff:g id="PERCENT">%1$d</xliff:g> %%"</string>
     <string name="screenshot_bottom_boundary_pct" msgid="3880821519814946478">"Apakšmala: <xliff:g id="PERCENT">%1$d</xliff:g> %%"</string>
@@ -137,6 +160,8 @@
     <string name="screenrecord_ongoing_screen_and_audio" msgid="5351133763125180920">"Notiek ekrāna satura un audio ierakstīšana."</string>
     <string name="screenrecord_taps_label" msgid="1595690528298857649">"Rādīt pieskārienus ekrānam"</string>
     <string name="screenrecord_stop_label" msgid="72699670052087989">"Pārtraukt"</string>
+    <string name="screenrecord_stop_description" msgid="4656717003438764637">"Apturēt ierakstīšanu"</string>
+    <string name="screenrecord_start_description" msgid="8173864933793754995">"Sākt ierakstīšanu"</string>
     <string name="screenrecord_share_label" msgid="5025590804030086930">"Kopīgot"</string>
     <string name="screenrecord_save_title" msgid="1886652605520893850">"Ekrāna ieraksts ir saglabāts"</string>
     <string name="screenrecord_save_text" msgid="3008973099800840163">"Pieskarieties, lai skatītu"</string>
@@ -161,7 +186,7 @@
     <string name="screen_record_video_saved" msgid="1345283626390232282">"Videoklips ir saglabāts."</string>
     <string name="screen_record_video_deleted" msgid="30786214839944540">"Izdzēsts videoklips"</string>
     <string name="screen_record_undo" msgid="7942716736019800870">"Atsaukt"</string>
-    <string name="screen_record_take_another" msgid="8071412867905614800">"Uzņemt citu"</string>
+    <string name="screen_record_take_another" msgid="5877933424208100617">"Jauns"</string>
     <string name="screen_record_edit" msgid="8733014191240769309">"Rediģēt"</string>
     <string name="screen_record_delete" msgid="1023421937978254537">"Dzēst"</string>
     <string name="screen_record_delete_dialog_title" msgid="5868561491974057044">"Vai dzēst šo ierakstu?"</string>
@@ -178,19 +203,40 @@
     <string name="screen_capture_record_region_selection_button" msgid="3699353194755563053">"Ierakstīt atlasīto apgabalu"</string>
     <string name="screen_capture_toolbar_screenshot_button" msgid="5676585348709494125">"Ekrānuzņēmums"</string>
     <string name="screen_capture_toolbar_record_button" msgid="7533814143351870339">"Ierakstīt"</string>
+    <string name="screen_capture_region_box_top_left_handle_description" msgid="3619310281612042126">"Augšējais kreisais turis — izmantojiet bulttaustiņus, lai mainītu lielumu."</string>
+    <string name="screen_capture_region_box_top_right_handle_description" msgid="7732373569053287436">"Augšējais labais turis — izmantojiet bulttaustiņus, lai mainītu lielumu."</string>
+    <string name="screen_capture_region_box_bottom_right_handle_description" msgid="5444943380877006881">"Apakšējais labais turis — izmantojiet bulttaustiņus, lai mainītu lielumu."</string>
+    <string name="screen_capture_region_box_bottom_left_handle_description" msgid="6095764656409143184">"Apakšējais kreisais turis — izmantojiet bulttaustiņus, lai mainītu lielumu."</string>
     <string name="screen_share_toolbar_share_button" msgid="9182050596136815833">"Kopīgot"</string>
     <string name="screen_share_no_select_app_thumbnail" msgid="1630012401570567430">"Atlasiet lietotni kopīgošanai"</string>
     <string name="screen_share_audio_sharing_text" msgid="7829391478284315787">"Kopīgot audio"</string>
     <string name="screen_share_app_window_sharing_title" msgid="2063554880747318383">"Kopīgot lietotnes logu"</string>
     <string name="screen_share_tab_sharing_title" msgid="1178046793832072728">"Cilnes kopīgošana"</string>
     <string name="screen_share_entire_screen_sharing_title" msgid="9093580141248337998">"Kopīgojiet visu ekrānu"</string>
-    <!-- no translation found for screen_share_disclaimer_app_sharing (1839029004749224549) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_tab_sharing (3811486274577713101) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_full_screen_sharing (5173795016606926338) -->
-    <skip />
+    <string name="screen_share_disclaimer_app_sharing" msgid="1839029004749224549">"Kopīgojot lietotni, lietotnei <xliff:g id="APP_NAME">%1$s</xliff:g> ir pieejams viss kopīgotajā lietotnē parādītais vai atskaņotais saturs. Tāpēc piesardzīgi apejieties ar sensitīvu informāciju."</string>
+    <string name="screen_share_disclaimer_tab_sharing" msgid="3811486274577713101">"Kopīgojot cilni, lietotnei <xliff:g id="APP_NAME">%1$s</xliff:g> ir pieejams viss cilnē parādītais vai atskaņotais saturs. Tāpēc piesardzīgi apejieties ar sensitīvu informāciju."</string>
+    <string name="screen_share_disclaimer_full_screen_sharing" msgid="5173795016606926338">"Kopīgojot visu ekrānu, lietotnei <xliff:g id="APP_NAME">%1$s</xliff:g> ir pieejams viss ekrāna saturs. Tāpēc piesardzīgi apejieties ar sensitīvu informāciju."</string>
     <string name="screen_share_a11y_announcement" msgid="8938007210094494367">"Izvēlieties, ko kopīgot. Atlasiet cilni, lietotni vai visu ekrānu. Pēc tam nospiediet pogu Kopīgot."</string>
+    <string name="screen_share_cancel_announcement" msgid="5940879227647436383">"Ekrāna kopīgošanas aktivizēšana ir beigusies. Ekrāns ne ar vienu netiek kopīgots."</string>
+    <string name="screen_share_a11y_sharing_app" msgid="3445421300603336524">"Pašlaik tiek kopīgota lietotne <xliff:g id="APP_NAME">%1$s</xliff:g>. Izmantojiet konfidencialitātes indikatoru, lai pārtrauktu kopīgošanu."</string>
+    <string name="screen_share_a11y_sharing_tab" msgid="2963542572740628746">"Pašlaik tiek kopīgota cilne <xliff:g id="TAB_TITLE">%1$s</xliff:g>. Izmantojiet konfidencialitātes indikatoru, lai pārtrauktu kopīgošanu."</string>
+    <string name="screen_share_a11y_sharing_display" msgid="5919924998949424031">"Pašlaik tiek kopīgots displejs <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. Izmantojiet konfidencialitātes indikatoru, lai pārtrauktu kopīgošanu."</string>
+    <string name="screen_share_a11y_stopped_sharing_app" msgid="6928492106881188404">"Lietotnes kopīgošana ir pārtraukta: <xliff:g id="APP_NAME">%1$s</xliff:g>. Ekrāns ne ar vienu netiek kopīgots."</string>
+    <string name="screen_share_a11y_stopped_sharing_tab" msgid="5929089339684027985">"Cilnes kopīgošana ir pārtraukta: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. Ekrāns ne ar vienu netiek kopīgots."</string>
+    <string name="screen_share_a11y_stopped_sharing_display" msgid="121502117308433983">"Displeja kopīgošana ir pārtraukta: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. Ekrāns ne ar vienu netiek kopīgots."</string>
+    <string name="screen_share_a11y_close_button" msgid="8017115316741874857">"Poga Aizvērt. Lai aizvērtu dialoglodziņu pirms kopīgošanas, nospiediet taustiņu Enter."</string>
+    <string name="screen_share_a11y_tab_button_unselected" msgid="5363622532939787310">"Cilnes kopīgošanas poga. Nav atlasīta. Lai kopīgotu cilni, nospiediet taustiņu Enter."</string>
+    <string name="screen_share_a11y_tab_button_selected" msgid="4304681826101817704">"Kopīgošanas cilne. Pārejiet, lai skatītu pieejamās cilnes."</string>
+    <string name="screen_share_a11y_app_button_unselected" msgid="4539549394242556282">"Lietotnes kopīgošanas poga. Nav atlasīta. Lai kopīgotu lietotni, nospiediet taustiņu Enter."</string>
+    <string name="screen_share_a11y_app_button_selected" msgid="6049272377472922732">"Kopīgošanas lietotne. Pārejiet, lai skatītu pieejamās lietotnes."</string>
+    <string name="screen_share_a11y_fullscreen_button_unselected" msgid="2492516552817892989">"Pilnekrāna režīma poga Nav atlasīta. Lai kopīgotu pilnekrāna režīmu, nospiediet taustiņu Enter."</string>
+    <string name="screen_share_a11y_fullscreen_button_selected" msgid="6706822615908429473">"Notiek pilnekrāna kopīgošana. Pārejiet, lai skatītu pieejamos displejus."</string>
+    <string name="screen_share_a11y_share_button_off" msgid="2004866083045967602">"Kopīgošanas poga. Izslēgta. Atlasiet kopīgojamo lietotni, cilni vai displeju."</string>
+    <string name="screen_share_a11y_share_button_on" msgid="1311279200212158833">"Kopīgošana ir ieslēgta. Atlasīts vienums <xliff:g id="ITEM">%1$s</xliff:g>. Lai sāktu kopīgošanu, nospiediet taustiņu Enter."</string>
+    <string name="screen_share_a11y_item_unselected" msgid="7479321583507874795">"<xliff:g id="ITEM_NAME">%1$s</xliff:g>. Nav atlasīts. Lai atlasītu, nospiediet taustiņu Enter."</string>
+    <string name="screen_share_a11y_item_selected" msgid="2538971376128528640">"Atlasīts vienums <xliff:g id="ITEM_NAME">%1$s</xliff:g>. Lai sāktu kopīgošanu, pārejiet uz kopīgošanas pogu."</string>
+    <string name="screen_share_a11y_tab_audio_on" msgid="7240792268381508075">"Cilnes audio ir ieslēgts"</string>
+    <string name="screen_share_a11y_tab_audio_off" msgid="8545238601433952854">"Cilnes audio ir izslēgts"</string>
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y" msgid="1357560392667941303">"Izveidot loga ekrānuzņēmumu"</string>
     <string name="screen_capture_toolbar_app_window_button_record_a11y" msgid="8984966592912823394">"Ierakstīt logu"</string>
     <string name="screen_capture_toolbar_region_button_screenshot_a11y" msgid="2102262602357521192">"Izveidot atlasītā apgabala ekrānuzņēmumu"</string>
@@ -201,13 +247,15 @@
     <string name="screen_capture_post_recording_shelf_share_button_a11y" msgid="2907313384921655711">"Kopīgot ekrāna ierakstu"</string>
     <string name="screen_capture_post_recording_shelf_folder_button_a11y" msgid="4217075254383938093">"Atvērt ekrāna ierakstu failu pārvaldniekā"</string>
     <string name="screen_capture_post_recording_shelf_delete_button_a11y" msgid="8519897681775354217">"Dzēst ekrāna ierakstu"</string>
-    <string name="screen_capture_post_recording_shelf_thumbnail_a11y" msgid="8342622016203434332">"Atvērt ekrāna ierakstu video skatītājā"</string>
+    <!-- no translation found for screen_capture_post_recording_shelf_thumbnail_a11y (4764732838982357845) -->
+    <skip />
     <string name="screen_capture_show_clicks_and_keys" msgid="2151690554364148717">"Rādīt klikšķus un taustiņus"</string>
     <string name="screen_capture_device_audio" msgid="1537290197773737349">"Ierīces audio"</string>
     <string name="screen_capture_microphone_audio" msgid="1698835678818747741">"Mikrofons"</string>
     <string name="screen_capture_front_camera" msgid="1214647538302639358">"Priekšējā kamera"</string>
     <string name="screen_capture_region_dimensions" msgid="2317064050253056256">"<xliff:g id="WIDTH">%1$d</xliff:g> x <xliff:g id="HEIGHT">%2$d</xliff:g>"</string>
     <string name="screen_share_privacy_indicator_stop_sharing" msgid="2297045039651417274">"Apturēt kopīgošanu"</string>
+    <string name="share_screen_privacy_indicator_accessibility_label" msgid="8748931450480306816">"Ekrāna kopīgošana ir ieslēgta. Izmantojiet konfidencialitātes indikatoru, lai pārtrauktu kopīgošanu."</string>
     <string name="share_to_app_chip_accessibility_label" msgid="4210256229976947065">"Notiek ekrāna kopīgošana"</string>
     <string name="share_to_app_chip_accessibility_label_generic" msgid="5517431657924536133">"Notiek satura kopīgošana"</string>
     <string name="share_to_app_stop_dialog_title" msgid="9212915050910250438">"Vai apturēt ekrāna kopīgošanu?"</string>
@@ -393,6 +441,7 @@
     <string name="accessibility_notification_bell" msgid="7149451526721220526">"Paziņojumi"</string>
     <string name="accessibility_status_bar_assistant_icon" msgid="1174898709836451013">"Asistents"</string>
     <string name="accessibility_status_bar_input_method_indicator" msgid="4911669064186093506">"Tastatūra"</string>
+    <string name="input_method_switcher_title_large_screen" msgid="8490419050265486980">"Tastatūra"</string>
     <string name="notification_group_overflow_indicator" msgid="7605120293801012648">"vēl <xliff:g id="NUMBER">%s</xliff:g>"</string>
     <string name="notification_group_overflow_description" msgid="7176322877233433278">"{count,plural, =1{Vēl # paziņojums grupā.}zero{Vēl # paziņojumi grupā.}one{Vēl # paziņojums grupā.}other{Vēl # paziņojumi grupā.}}"</string>
     <string name="accessibility_rotation_lock_on_landscape" msgid="936972553861524360">"Ekrāns tagad ir bloķēts ainavas orientācijā."</string>
@@ -895,7 +944,7 @@
     <string name="wallet_secondary_label_device_locked" msgid="5175862019125370506">"Lai izmantotu, atbloķējiet ekrānu"</string>
     <string name="wallet_error_generic" msgid="257704570182963611">"Ienesot jūsu kartes, radās problēma. Lūdzu, vēlāk mēģiniet vēlreiz."</string>
     <string name="wallet_lockscreen_settings_label" msgid="3539105300870383570">"Bloķēšanas ekrāna iestatījumi"</string>
-    <string name="qr_code_scanner_title" msgid="1938155688725760702">"Kvadrātkoda skeneris"</string>
+    <string name="qr_code_scanner_title" msgid="1938155688725760702">"Kvadrātk­oda sken­eris"</string>
     <string name="qr_code_scanner_updating_secondary_label" msgid="8344598017007876352">"Notiek atjaunināšana"</string>
     <string name="status_bar_work" msgid="5238641949837091056">"Darba profils"</string>
     <string name="status_bar_airplane" msgid="4848702508684541009">"Lidojuma režīms"</string>
@@ -1606,7 +1655,7 @@
     <string name="stylus_battery_low_percentage" msgid="2564243323894629626">"Skārienekrāna pildspalvas akumulatora uzlādes līmenis: <xliff:g id="PERCENTAGE">%s</xliff:g>"</string>
     <string name="stylus_battery_low_subtitle" msgid="3583843128908823273">"Pievienojiet skārienekrāna pildspalvu lādētājam"</string>
     <string name="stylus_battery_low" msgid="7134370101603167096">"Zems skārienekrāna pildspalvas akumulatora līmenis"</string>
-    <string name="video_camera" msgid="7654002575156149298">"Videokamera"</string>
+    <string name="video_camera" msgid="7654002575156149298">"Videoka­mera"</string>
     <string name="call_from_work_profile_title" msgid="5418253516453177114">"Nevar zvanīt no personīgās lietotnes"</string>
     <string name="call_from_work_profile_text" msgid="2856337395968118274">"Jūsu organizācija ļauj jums veikt zvanus tikai no darba lietotnēm."</string>
     <string name="call_from_work_profile_action" msgid="2937701298133010724">"Pārslēgties uz darba profilu"</string>
@@ -1792,10 +1841,11 @@
     <string name="accessibility_close_overlay_action" msgid="3581095146209387670">"atpakaļ"</string>
     <string name="ambient_cue_autofill_action" msgid="9213025887835308128">"automātiski aizpildīt"</string>
     <string name="ambient_cue_expand_action" msgid="6803711089932959312">"izvērst"</string>
-    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"Kopīgot precīzu atrašanās vietu"</string>
-    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"Izmantot precīzu atrašanās vietu"</string>
-    <string name="location_button_text_near_precise_location" msgid="3607275724182981412">"Gandrīz precīza atrašanās vieta"</string>
     <string name="location_button_text_precise_location" msgid="4441259889842542799">"Precīza atrašanās vieta"</string>
+    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"Izmantot precīzu atrašanās vietu"</string>
+    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"Kopīgot precīzu atrašanās vietu"</string>
+    <string name="location_button_text_near_my_precise_location" msgid="7590342799002942963">"Tuvu precīzai manai atrašanās vietai"</string>
+    <string name="location_button_text_near_your_precise_location" msgid="3792598666253599055">"Tuvu precīzai jūsu atrašanās vietai"</string>
     <string name="privacy_chip_use_string" msgid="979159484631969073">"Tiek izmantots: <xliff:g id="SENSOR">%1$s</xliff:g>"</string>
     <string name="privacy_chip_use_string_with_app" msgid="6807216002072346877">"Lietotne <xliff:g id="APP">%2$s</xliff:g> izmanto: <xliff:g id="SENSOR">%1$s</xliff:g>"</string>
     <string name="privacy_chip_camera_and_mic_text" msgid="6254449489859255607">"Kamera un mikrofons"</string>
@@ -1819,10 +1869,23 @@
     <string name="av_camera_blur_light" msgid="5666055368940059418">"Viegls"</string>
     <string name="av_camera_blur_full" msgid="3276351992811619332">"Pilna piekļuve"</string>
     <string name="av_camera_improve_lighting" msgid="1540549414296669133">"Apgaismojuma uzlabošana"</string>
+    <string name="av_camera_face_retouch" msgid="45890971969486224">"Portreta retušēšana"</string>
     <string name="av_camera_framing" msgid="5108462267843042492">"Kadrēšana"</string>
     <string name="av_studio_mic" msgid="2614843492629357766">"Studijas mikrofons"</string>
     <string name="av_studio_look" msgid="621893522645557619">"Studijas izskats"</string>
     <string name="av_studio_look_effects" msgid="4105109585851068415">"%d efekti"</string>
     <string name="av_blur" msgid="405131343487260171">"Aizmiglojums"</string>
     <string name="av_live_captions" msgid="7819416886586903077">"Subtitri reāllaikā"</string>
+    <string name="accessibility_hearing_device_battery_level" msgid="1032601787487328432">"Akumulators %s"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level" msgid="5327672450604052979">"Kreisās puses akumulators %1$s    Labās puses akumulators %2$s"</string>
+    <string name="accessibility_hearing_device_left_battery_level" msgid="327961080394238636">"Kreisās puses akumulators %1$s"</string>
+    <string name="accessibility_hearing_device_right_battery_level" msgid="7598843215226414563">"Labās puses akumulators %1$s"</string>
+    <string name="accessibility_hearing_device_notification_channel_name" msgid="7365020777623709400">"Dzirdes aparāta statuss"</string>
+    <string name="more_options_edit" msgid="6337988646114341329">"Rediģēt"</string>
+    <string name="more_options_move" msgid="2226159413422979066">"Pārvietot"</string>
+    <string name="more_options_remove_all" msgid="194855000797536179">"Noņemt visu"</string>
+    <string name="floating_menu_more_options_label" msgid="7859269790323628599">"Citas opcijas"</string>
+    <string name="dream_setup_title" msgid="7996530071414508238">"Ekrānsaudzētāja iestatīšana"</string>
+    <string name="dream_setup_button_not_now" msgid="8028385323668620805">"Vēlāk"</string>
+    <string name="dream_setup_button_setup" msgid="4755361016017554826">"Iestatīt"</string>
 </resources>

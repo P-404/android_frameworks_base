@@ -3,6 +3,16 @@ container: "system"
 
 # go/keep-sorted start block=yes newline_separated=yes by_regex=name:\s*"([^"]+)"
 flag {
+    name: "adaptive_low_freq_mode_on_aod"
+    namespace: "systemui"
+    description: "Enables low frequency updates for Chronometers within promoted notifications on Always-on Display after the device has been dozing for 30 seconds, to save power."
+    bug: "460119077"
+    metadata {
+         purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "ambient_cue_plugin"
     namespace: "ailabs"
     description: "Enable plugin for ambient cue project"
@@ -55,6 +65,16 @@ flag {
   namespace: "systemui"
   description: "Enables an AOSP-based posture detection algorithm using device accelerometer data"
   bug: "456482519"
+}
+
+flag {
+    name: "async_notification_launch_ipc"
+    namespace: "systemui"
+    description: "Makes StatusBarNotificationActivityStarter do binder transactions on background"
+    bug: "462728621"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -123,13 +143,6 @@ flag {
 }
 
 flag {
-    name: "cast_controller_media_router_in_bg"
-    namespace: "systemui"
-    description: "Moves MediaRouter Binder operations onto background thread."
-    bug: "466293987"
-}
-
-flag {
     name: "check_desktop_mode_for_spacial_model_app_pushback"
     namespace: "systemui"
     description: "Checks desktop mode for disabling spacial model as opposed to just checking if the screen is large"
@@ -167,6 +180,16 @@ flag {
 }
 
 flag {
+    name: "communal_accessibility_resize"
+    namespace: "systemui"
+    description: "Allows users to resize communal hub widgets by single-point actions."
+    bug: "431683508"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
   name: "communal_bouncer_do_not_modify_plugin_open"
   namespace: "systemui"
   description: "do not modify notification shade when handling bouncer expansion."
@@ -177,10 +200,13 @@ flag {
 }
 
 flag {
-    name: "communal_edit_mode_accessibility_resize"
-    namespace: "systemui"
-    description: "Allows users to resize communal hub widgets by single-point actions."
-    bug: "431683508"
+  name: "communal_hub_cancel_add_widget"
+  namespace: "systemui"
+  description: "Enable cancel button to cancel adding a new widget to the communal hub"
+  bug: "424268360"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
 }
 
 flag {
@@ -225,6 +251,16 @@ flag {
   metadata {
     purpose: PURPOSE_BUGFIX
   }
+}
+
+flag {
+    name: "communal_widget_population_optimization"
+    namespace: "systemui"
+    description: "Optimizes communal widget population by checking if the feature is enabled"
+    bug: "469741006"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -693,6 +729,16 @@ flag {
 }
 
 flag {
+    name: "fix_nssl_blocking_qs"
+    namespace: "systemui"
+    description: "Fix NSSL blocks the touch event when the QS panel is expanded."
+    bug: "477421025"
+    metadata {
+       purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
   name: "fix_privacy_indicator_both_dot_chip_visible_qs"
   namespace: "systemui"
   description: "Fix privacy indicator both dot and chip visible in QS"
@@ -762,16 +808,6 @@ flag {
 }
 
 flag {
-    name: "glanceable_hub_enabled_by_default"
-    namespace: "systemui"
-    description: "Enable glanceable hub by default (this flag is intended to enable GH for DF only)."
-    bug: "428215526"
-    metadata {
-      purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
   name: "glanceable_hub_v2"
   namespace: "systemui"
   description: "Gates the refreshed glanceable hub experience that also brings the glanceable hub to mobile phones"
@@ -784,16 +820,6 @@ flag {
   description: "Read only flag for rolling out glanceable hub v2 resource values"
   bug: "375689917"
   is_fixed_read_only: true
-}
-
-flag {
-   name: "global_actions_emphasized_font"
-   namespace: "systemui"
-   description: "Use emphasized font for global actions."
-   bug: "393616338"
-   metadata {
-       purpose: PURPOSE_BUGFIX
-   }
 }
 
 flag {
@@ -878,6 +904,13 @@ flag {
     namespace: "systemui"
     description: "Enables inline notifications settings access."
     bug: "456554989"
+}
+
+flag {
+    name: "internet_dialog_delegate_legacy_deprecation"
+    namespace: "systemui"
+    description: "Replacing InternetDialogDelegateLegacy by InternetDetailsContentManager."
+    bug: "467481923"
 }
 
 flag {
@@ -992,6 +1025,16 @@ flag {
 }
 
 flag {
+  name: "low_light_sensor_while_screen_on"
+  namespace: "systemui"
+  description: "Enables low light sensor listener while screen is on and not dreaming"
+  bug: "467654358"
+  metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
   name: "media_controls_button_media3"
   namespace: "systemui"
   description: "Enable media action buttons updates using media3"
@@ -1089,17 +1132,6 @@ flag {
     namespace: "systemui"
     description: "Switches to the new volume panel (without Slices)."
     bug: "202262476"
-}
-
-flag {
-   name: "no_expansion_on_overscroll"
-   namespace: "systemui"
-   description: "Enable the fix where QS Expansion is set to zero on overscroll. This should"
-        "prevent unnecessary work and remove jank when overscrolling."
-   bug: "414346597"
-  metadata {
-      purpose: PURPOSE_BUGFIX
-  }
 }
 
 flag {
@@ -1220,16 +1252,6 @@ flag {
 }
 
 flag {
-  name: "notification_smart_replies_edit_before_sending"
-  namespace: "systemui"
-  description: "This flag enables the tap-to-send behavior on smart replies."
-  bug: "450898813"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
-
-flag {
    name: "notification_transparent_header_fix"
    namespace: "systemui"
    description: "fix the transparent group header issue for async header inflation."
@@ -1270,6 +1292,13 @@ flag {
     namespace: "systemui"
     description: "Enables ongoing activity chips in dream status bar"
     bug: "418243972"
+}
+
+flag {
+    name: "opaque_status_bar"
+    namespace: "systemui"
+    description: "Ensure the status bar applies an opaque background in specific contexts, such as the maximized window state"
+    bug: "479261500"
 }
 
 flag {
@@ -1338,6 +1367,26 @@ flag {
 }
 
 flag {
+    name: "qs_edit_mode_focus_fixes"
+    namespace: "systemui"
+    description: "Various fixes for the focus states of the quick settings edit mode"
+    bug: "481033294"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "qs_edit_mode_hover_fixes"
+    namespace: "systemui"
+    description: "Various fixes for the hover states of the quick settings edit mode"
+    bug: "435626373"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
    name: "qs_new_tiles"
    namespace: "systemui"
    description: "Use the new tiles in the Quick Settings. Should have no behavior changes."
@@ -1382,15 +1431,15 @@ flag {
 flag {
     name: "qs_wifi_config"
     namespace: "systemui"
-    description: "Enables the multi-user WiFi configuration UI in Interent detailed tiles. This flag depends on qs_tile_detailed_view flag"
+    description: "Obsolete, use qs_wifi_multiuser instead"
     bug: "402214828"
 }
 
 flag {
-   name: "record_issue_qs_tile"
-   namespace: "systemui"
-   description: "Replace Record Trace QS Tile with expanded Record Issue QS Tile"
-   bug: "305049544"
+    name: "qs_wifi_multiuser"
+    namespace: "systemui"
+    description: "Enables the multi-user WiFi configuration UI in Interent detailed tiles. This flag depends on qs_tile_detailed_view flag"
+    bug: "402214828"
 }
 
 flag {
@@ -1496,6 +1545,16 @@ flag {
 }
 
 flag {
+    name: "screen_recording_service_fix"
+    namespace: "systemui"
+    description: "Fixes microphone access in ScreenRecordingService"
+    bug: "412572612"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "screenshot_disable_long_screenshot_for_system_shade"
     namespace: "systemui"
     description: "Disable long screenshot when the system shade is expanded."
@@ -1540,13 +1599,6 @@ flag {
   metadata {
     purpose: PURPOSE_BUGFIX
   }
-}
-
-flag {
-  name: "shade_window_goes_around"
-  namespace: "systemui"
-  description: "Enables the shade window to move between displays"
-  bug: "362719719"
 }
 
 flag {
@@ -1655,6 +1707,16 @@ flag {
 }
 
 flag {
+    name: "standalone_fingerprint_lock_screen_ux_fix"
+    namespace: "systemui"
+    description: "Fix standalone fingerprint sensor lock screen UX"
+    bug: "481645959"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "status_bar_always_check_underlying_networks"
     namespace: "systemui"
     description: "For status bar connectivity UI, always check underlying networks for wifi and "
@@ -1746,6 +1808,16 @@ flag {
 }
 
 flag {
+   name: "status_bar_long_press_gesture_detector_per_display"
+   namespace: "systemui"
+   description: "Makes StatusBarLongPressGestureDetector per-display"
+   bug: "383125226"
+   metadata {
+       purpose: PURPOSE_BUGFIX
+   }
+}
+
+flag {
     name: "status_bar_mobile_icon_kairos"
     namespace: "systemui"
     description: "Refactors the mobile connection icon in the status bar to use the Kairos library"
@@ -1828,6 +1900,16 @@ flag {
 }
 
 flag {
+    name: "strong_auth_required_after_sign_out_message_fix"
+    namespace: "systemui"
+    description: "Fix Bouncer message when strong auth is required after sign out"
+    bug: "478831458"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "synchronized_queue_cascade_notify"
     namespace: "systemui"
     description: "Cascade notify() in SynchornizedLinkedBlockingQueue to prevent waking up all threads unnecessarily"
@@ -1873,6 +1955,17 @@ flag {
 }
 
 flag {
+    name: "touchpad_gesture_tutorial_bug_fixes"
+    namespace: "systemui"
+    description: "Fixes the touchpad gesture tutorial to ensure the latest gesture and "
+            "animation changes are aligned with the touchpad tutorial"
+    bug: "456784841"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "touchpad_gesture_tutorial_updates"
     namespace: "systemui"
     description: "Updates the touchpad gesture tutorial to reflect the latest gesture and "
@@ -1892,13 +1985,6 @@ flag {
   namespace: "systemui"
   description: "Use compose's AndroidUiDispatcher as default"
   bug: "460414443"
-}
-
-flag {
-    name: "use_systemui_views_for_system_toolbar"
-    namespace: "permissions"
-    description: "Use the views moved into system ui from the framework for the system selection toolbar."
-    bug: "450977221"
 }
 
 flag {

@@ -38,6 +38,7 @@ import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_BACK_PREVI
 import static com.android.server.wm.SurfaceAnimator.ANIMATION_TYPE_PREDICT_BACK;
 import static com.android.server.wm.WindowManagerService.UPDATE_FOCUS_NORMAL;
 import static com.android.window.flags.Flags.fixCrossActivityBackAnimationInBubbles;
+import static com.android.window.flags.Flags.enableAnimationOnBackNavigationInterception;
 
 import android.annotation.BinderThread;
 import android.annotation.NonNull;
@@ -264,15 +265,6 @@ class BackNavigationController {
             if (embeddedWindows != null) {
                 for (int i = embeddedWindows.size() - 1; i >= 0; --i) {
                     transferGestureToEmbedded |= embeddedWindows.get(i).mGestureToEmbedded;
-                    if (transferGestureToEmbedded
-                            && !com.android.window.flags.Flags
-                            .enableBackCallbackForFocusedSurfaceControlViewHost()) {
-                        break;
-                    }
-                    if (!com.android.window.flags.Flags
-                            .enableBackCallbackForFocusedSurfaceControlViewHost()) {
-                        continue;
-                    }
                     final OnBackInvokedCallbackInfo tmpCallbackInfo = embeddedWindows.get(i)
                             .getOnBackInvokedCallbackInfo();
                     // The embedded window must not register for system animation.
@@ -357,11 +349,17 @@ class BackNavigationController {
             // We don't have an application callback, let's find the destination of the back gesture
             // The search logic should align with ActivityClientController#finishActivity
             final ArrayList<ActivityRecord> prevActivities = new ArrayList<>();
-            final boolean canAnimate = getAnimatablePrevActivities(currentTask, currentActivity,
-                    prevActivities);
+            final boolean isInterceptedByRootTask =
+                    isBackInterceptedByRootTask(currentTask, currentActivity);
+            final boolean canAnimate = !isInterceptedByRootTask
+                    && getAnimatablePrevActivities(currentTask, currentActivity, prevActivities);
             final boolean isOccluded = isKeyguardOccluded(window);
             if (!canAnimate) {
-                backType = BackNavigationInfo.TYPE_CALLBACK;
+                if (enableAnimationOnBackNavigationInterception() && isInterceptedByRootTask) {
+                    backType = BackNavigationInfo.TYPE_TASK_ROOT_INTERCEPTION;
+                } else {
+                    backType = BackNavigationInfo.TYPE_CALLBACK;
+                }
             } else if (window.mAttrs.type != TYPE_BASE_APPLICATION) {
                 // The focus window belongs to an activity and it's not the base window.
                 backType = BackNavigationInfo.TYPE_DIALOG_CLOSE;
@@ -501,7 +499,9 @@ class BackNavigationController {
             }
             infoBuilder.setPrepareRemoteAnimation(prepareAnimation);
 
-            if (removedWindowContainer != null) {
+            if (removedWindowContainer != null
+                    || (enableAnimationOnBackNavigationInterception()
+                            && backType == BackNavigationInfo.TYPE_TASK_ROOT_INTERCEPTION)) {
                 final int finalBackType = backType;
                 final RemoteCallback onBackNavigationDone = new RemoteCallback(result ->
                         onBackNavigationDone(result, finalBackType));
@@ -525,12 +525,6 @@ class BackNavigationController {
             @NonNull ArrayList<ActivityRecord> outPrevActivities) {
         final ActivityRecord root = currentTask.getRootActivity(false /*ignoreRelinquishIdentity*/,
                 true /*setToBottomIfNone*/);
-        if ((!fixCrossActivityBackAnimationInBubbles() || root == currentActivity)
-                && currentActivity.mAtmService.mTaskOrganizerController
-                .shouldInterceptBackPressedOnRootTask(currentTask.getRootTask())) {
-            // The task organizer will handle back pressed, don't play animation.
-            return false;
-        }
         if (root != null && ActivityClientController.shouldMoveTaskToBack(currentActivity, root)) {
             return true;
         }
@@ -846,6 +840,16 @@ class BackNavigationController {
     }
 
     @VisibleForTesting
+    static boolean isBackInterceptedByRootTask(@NonNull Task currentTask,
+            @NonNull ActivityRecord currentActivity) {
+        final ActivityRecord root = currentTask.getRootActivity(false /*ignoreRelinquishIdentity*/,
+                true /*setToBottomIfNone*/);
+        return (!fixCrossActivityBackAnimationInBubbles() || root == currentActivity)
+                && currentActivity.mAtmService.mTaskOrganizerController
+                        .shouldInterceptBackPressedOnRootTask(currentTask.getRootTask());
+    }
+
+    @VisibleForTesting
     class NavigationMonitor {
         // The window which triggering the back navigation.
         private WindowState mNavigatingWindow;
@@ -857,8 +861,7 @@ class BackNavigationController {
                     @BinderThread
                     public void binderDied() {
                         synchronized (mWindowManagerService.mGlobalLock) {
-                            stopMonitorForRemote();
-                            stopMonitorTransition();
+                            clearBackAnimations(true /* cancel */);
                         }
                     }
                 };
@@ -1118,6 +1121,7 @@ class BackNavigationController {
      */
     void clearBackAnimations(boolean cancel) {
         mAnimationHandler.clearBackAnimateTarget(cancel);
+        mNavigationMonitor.stopMonitorForRemote();
         mNavigationMonitor.stopMonitorTransition();
     }
 
@@ -2230,7 +2234,9 @@ class BackNavigationController {
                     + "triggerBack=%b", backType, triggerBack);
 
             synchronized (mWindowManagerService.mGlobalLock) {
-                mNavigationMonitor.stopMonitorForRemote();
+                if (!mAnimationHandler.mComposed) {
+                    mNavigationMonitor.stopMonitorForRemote();
+                }
                 mBackAnimationInProgress = false;
                 mShowWallpaper = false;
                 // All animation should be done, clear any un-send animation.

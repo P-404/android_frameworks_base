@@ -133,6 +133,10 @@ message PreferenceProto {
     }
   }
   optional int32 purpose = 21;
+  // Preconditions of the preference.
+  repeated string get_preconditions = 22;
+  // Preconditions of the preference when setting values.
+  repeated string set_preconditions = 23;
 }
 
 // Proto of permissions
@@ -164,6 +168,7 @@ message PreferenceValueProto {
     int32 int_value = 2;
     float float_value = 3;
     int64 long_value = 4;
+    string string_value = 5;
   }
 }
 
@@ -174,6 +179,7 @@ message PreferenceValueDescriptorProto {
     RangeValueProto range_value = 2;
     bool float_type = 3;
     bool long_type = 4;
+    bool string_type = 5;
   }
 }
 

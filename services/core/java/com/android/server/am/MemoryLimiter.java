@@ -24,17 +24,19 @@ import static android.text.TextUtils.formatSimple;
 import static com.android.internal.util.Preconditions.checkArgumentInRange;
 import static com.android.internal.util.Preconditions.checkArgumentNonNegative;
 
+import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityManager;
 import android.app.ActivityManager.ProcessState;
+import android.app.ActivityManagerInternal;
 import android.os.Handler;
 import android.os.Message;
 import android.os.Process;
 import android.os.ProfilingServiceHelper;
 import android.os.ProfilingTrigger;
-import android.os.Trace;
 import android.system.Os;
 import android.system.OsConstants;
+import android.util.IndentingPrintWriter;
 import android.util.Slog;
 
 import com.android.internal.annotations.GuardedBy;
@@ -42,6 +44,7 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.os.BackgroundThread;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.internal.util.MemInfoReader;
+import com.android.server.LocalServices;
 import com.android.server.am.memorylimiter.config.MemoryLimiterConfig;
 import com.android.server.am.memorylimiter.config.XmlParser;
 import com.android.tools.r8.keepanno.annotations.UsedByNative;
@@ -56,6 +59,9 @@ import java.io.InputStream;
 import java.io.PrintWriter;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.xml.datatype.DatatypeConfigurationException;
 
@@ -77,14 +83,6 @@ class MemoryLimiter implements AutoCloseable {
     // The standard logcat tag for this module.
     private static final String TAG = "MemoryLimiter";
 
-    // The trace tag.
-    private static final long TRACE_TAG = Trace.TRACE_TAG_ACTIVITY_MANAGER;
-
-    // The trace track.  Keep this aligned with the track in the native layer.
-    // LINT.IfChange(traceTrack)
-    private static final String TRACE_TRACK = "MemoryLimiter";
-    // LINT.ThenChange(/services/core/jni/com_android_server_am_MemoryLimiter.cpp:traceTrack)
-
     // The limits that this feature monitors.
     // LINT.IfChange(limitTypes)
     // A limit has been breached but which limit is unknown.
@@ -92,6 +90,10 @@ class MemoryLimiter implements AutoCloseable {
     // The memory.high limit has been breached.
     static final int MEMORY_LIMIT_TYPE = 1;
     // LINT.ThenChange(/services/core/jni/com_android_server_am_MemoryLimiter.cpp:limitTypes)
+
+    // A discriminated value to mean "all UIDs".  It does not overlay INVALID_UID or any legal
+    // UID.
+    static final int ALL_UIDS = -2;
 
     /**
      * A convenience function that maps limit types to strings.
@@ -164,7 +166,7 @@ class MemoryLimiter implements AutoCloseable {
         boolean isEnabled();
 
         // The pid or uid of the object has changed.  Push the update to the native layer.
-        void setPidUid(int pid, int uid, @Nullable String pkg);
+        void setPidUid(int pid, int uid);
 
         // The process limit has changed.  Push the update to the native layer.
         void setLimit(int pid, int uid, Long limit);
@@ -172,12 +174,18 @@ class MemoryLimiter implements AutoCloseable {
         // Get the memory limit for the process state.
         Long getStateLimit(@ProcessState int newState);
 
-        // The callback when an over-limit event occurs.
-        @UsedByNative
-        void onLimitExceeded(int pid, int uid, int type, long limit, @Nullable String pkg);
-
         // Block or unblock the limiter from monitoring/configuring the UID.
         void ignoreUid(int uid, boolean ignore);
+
+        /**
+         * Manually set a limit for a process. This is used for testing.
+         *
+         * @param pid The pid of the process to set the limit for.
+         * @param uid The uid of the process to set the limit for.
+         * @param limitPercent The limit percentage (1-100) to set for the process. A negative value
+         *     sets the limit to the maximum value (i.e. unlimited).
+         */
+        void setManualLimit(int pid, int uid, int limitPercent);
 
         // The controller status, for debug and reports.
         void dump(PrintWriter pw);
@@ -193,7 +201,7 @@ class MemoryLimiter implements AutoCloseable {
         }
 
         @Override
-        public void setPidUid(int pid, int uid, @Nullable String pkg) {
+        public void setPidUid(int pid, int uid) {
         }
 
         @Override
@@ -206,11 +214,11 @@ class MemoryLimiter implements AutoCloseable {
         }
 
         @Override
-        public void onLimitExceeded(int pid, int uid, int type, long limit, @Nullable String pkg) {
+        public void ignoreUid(int uid, boolean ignore) {
         }
 
         @Override
-        public void ignoreUid(int uid, boolean ignore) {
+        public void setManualLimit(int pid, int uid, int limitPercent) {
         }
 
         @Override
@@ -224,6 +232,44 @@ class MemoryLimiter implements AutoCloseable {
     }
 
     /**
+     * An Injector class for ControllerEnabled.  This class allows test code to override the
+     * default behavior.
+     */
+    static class Injector {
+        // Return true if the monitoring is enabled.  The default behavior returns the value of
+        // the feature flag.
+        boolean isMonitoringEnabled() {
+            return Flags.memoryLimiterTrigger();
+        }
+
+        // True if running in test mode.  The default implementation assumes that test mode is
+        // false if running under the system UID and true otherwise.
+        boolean isTestMode() {
+            return Process.myUid() != Process.SYSTEM_UID;
+        }
+
+        // The configuration file.
+        @NonNull
+        String configFile() {
+            return CONFIG_PATH;
+        }
+
+        // The ActivityManagerInternal that supplies the package name.  The value is not assigned
+        // in the constructor because that may be too early in system startup.
+        private final AtomicReference<ActivityManagerInternal> mAm = new AtomicReference<>();
+
+        // Fetch the package name for a PID.  The default behavior queries ActivityManager.
+        @Nullable
+        String getPackageNameForPid(int pid) {
+            // This logic is safe because the local service is a singleton.
+            if (mAm.get() == null) {
+                mAm.set(LocalServices.getService(ActivityManagerInternal.class));
+            }
+            return mAm.get().getPackageNameByPid(pid);
+        }
+    }
+
+    /**
      * The controller for production use when the flag is enabled.  This uses a message queue to
      * handle process updates, which allows the updates to happen outside the AMS lock.  Since
      * everything happens in the message handler, no locks are required.
@@ -231,9 +277,8 @@ class MemoryLimiter implements AutoCloseable {
     @UsedByNative
     static class ControllerEnabled implements Controller {
 
-        // A lock for information that is shared between the status() method and the handler.  The
-        // lock is only taken one of those two places.
-        private final Object mLock = new Object();
+        // The Injector to modify behavior.
+        private final Injector mInjector;
 
         // The message queue that distributes calls into the native layer.
         private final Handler mQueue;
@@ -256,22 +301,38 @@ class MemoryLimiter implements AutoCloseable {
         private final Long mMemoryVisible;
         private final Long mMemoryNotVisible;
 
+        private final long mVmem;
+        private final long mPageSize;
+
+        // An array of limits, indexed by proc state.
+        private final Long[] mStateLimit = new Long[ActivityManager.MAX_PROCESS_STATE + 1];
+
         // The ignore list.  The code supports exactly one ignored uid.  The invalid uid never
-        // matches a uid, so that value turns off ignoring.
-        @GuardedBy("mLock")
-        private int mIgnoredUid = INVALID_UID;
+        // matches a uid, so that value turns off ignoring.  It is set and read by the handler
+        // code and read by the dump() method.
+        private final AtomicInteger mIgnoredUid = new AtomicInteger(INVALID_UID);
+
+        // The native pointer.  It is set and read by the handler code and read by the dump()
+        // method.
+        private final AtomicLong mNative = new AtomicLong(0);
+
+        // A mutex to ensure that the native layer is not closed underneath a call to dump().
+        // dump() is the only operation against the native service that is not single-threaded.
+        private final Object mDumpLock = new Object();
 
         /**
          * In the constructor, create the native peer and the message queue that will handle all
          * requests directed to the native layer.
          */
-        ControllerEnabled(@Nullable String configFile) {
+        ControllerEnabled(@NonNull Injector injector) {
+            mInjector = injector;
+
+            mNative.set(initLimiter(ControllerEnabled.this, mInjector.isMonitoringEnabled(),
+                            mInjector.isTestMode()));
+
             mQueue = new Handler(BackgroundThread.getHandler().getLooper()) {
                     // Toggles to false once the Controller is closed.
                     private boolean mOpen = true;
-
-                    // The native handler.
-                    private final long mNative = initLimiter(ControllerEnabled.this);
 
                     @Override
                     public void handleMessage(Message msg) {
@@ -281,66 +342,63 @@ class MemoryLimiter implements AutoCloseable {
                             // it.
                             return;
                         }
+                        final long service = mNative.get();
                         final int pid = msg.arg1;
                         final int uid = msg.arg2;
                         final int op = msg.what;
-                        synchronized (mLock) {
-                            switch (op) {
-                                case MESSAGE_START -> {
-                                    if (enableMonitoring() && (uid != mIgnoredUid)) {
-                                        String pkg = (String) msg.obj;
-                                        onProcessStarted(mNative, pid, uid, pkg);
-                                    }
+                        switch (op) {
+                            case MESSAGE_START -> {
+                                if (!shouldIgnore(uid)) {
+                                    onProcessStarted(service, pid, uid);
                                 }
-
-                                case MESSAGE_CONFIG -> {
-                                    if (msg.obj != null && uid != mIgnoredUid) {
-                                        long limit = (Long) msg.obj;
-                                        configureLimit(mNative, pid, uid, limit);
-                                    }
-                                }
-
-                                case MESSAGE_IGNORE -> {
-                                    // This message is only issued during testing.
-                                    String oldValue = ignoredUid();
-                                    mIgnoredUid = uid;
-                                    Slog.i(TAG, "ignoring " + ignoredUid() + " was " + oldValue);
-                                }
-
-                                case MESSAGE_CLOSE -> {
-                                    closeLimiter(mNative);
-                                    mOpen = false;
-                                }
-
-                                default ->
-                                        Slog.e(TAG, "invalid message: op=" + op);
                             }
+
+                            case MESSAGE_CONFIG -> {
+                                if (msg.obj != null && !shouldIgnore(uid)) {
+                                    long limit = (Long) msg.obj;
+                                    configureLimit(service, pid, uid, limit);
+                                }
+                            }
+
+                            case MESSAGE_IGNORE -> {
+                                // This message is only issued during testing.
+                                String oldValue = ignoredUid();
+                                Boolean ignored = (Boolean) msg.obj;
+                                // Normalize the UID to INVALID if no UID is being ignored.
+                                mIgnoredUid.set(ignored ? uid : INVALID_UID);
+                                Slog.i(TAG, "ignoring " + ignoredUid() + " was " + oldValue);
+                            }
+
+                            case MESSAGE_CLOSE -> {
+                                synchronized (mDumpLock) {
+                                    mNative.set(0);
+                                    closeLimiter(service);
+                                }
+                                mOpen = false;
+                            }
+
+                            default ->
+                                    Slog.e(TAG, "invalid message: op=" + op);
                         }
                     }
                 };
 
             MemInfoReader memInfo = new MemInfoReader();
             memInfo.readMemInfo();
-            long vmem = memInfo.getTotalSize();
-            long pageSize = Os.sysconf(OsConstants._SC_PAGE_SIZE);
+            mVmem = memInfo.getTotalSize();
+            mPageSize = Os.sysconf(OsConstants._SC_PAGE_SIZE);
 
             // Note that getConfiguration() accepts a null input.
-            Configuration cfg = getConfiguration(configFile);
-            mMemoryVisible = memLimit(vmem, pageSize, cfg.visible);
-            mMemoryNotVisible = memLimit(vmem, pageSize, cfg.notVisible);
-        }
+            Configuration cfg = getConfiguration(mInjector.configFile());
+            mMemoryVisible = memLimit(mVmem, mPageSize, cfg.visible);
+            mMemoryNotVisible = memLimit(mVmem, mPageSize, cfg.notVisible);
 
-        /**
-         * The no-argument default tries to pick its configuration from the vendor partition.
-         */
-        ControllerEnabled() {
-            this(CONFIG_PATH);
-        }
-
-        // Return true if the controller should monitor for over-limit events.  Test instances can
-        // override this.
-        boolean enableMonitoring() {
-            return Flags.memoryLimiterTrigger();
+            // Initialize the procState/limit map.
+            for (int state = ActivityManager.MIN_PROCESS_STATE;
+                    state <= ActivityManager.MAX_PROCESS_STATE;
+                    state++) {
+                mStateLimit[state] = initStateLimit(state);
+            }
         }
 
         // A helper function that returns the correct memory limit given a total memory size and a
@@ -359,6 +417,21 @@ class MemoryLimiter implements AutoCloseable {
             }
         }
 
+        // Compute the memory limit by state.
+        private Long initStateLimit(@ProcessState int newState) {
+            // Never try to configure a process that does not exist or is cached.
+            if (newState == ActivityManager.PROCESS_STATE_UNKNOWN
+                    || newState == ActivityManager.PROCESS_STATE_NONEXISTENT) {
+                return null;
+            } else if (ActivityManager.isProcStateCached(newState)) {
+                return null;
+            } else if (ActivityManager.isProcStateJankPerceptible(newState)) {
+                return mMemoryVisible;
+            } else {
+                return mMemoryNotVisible;
+            }
+        }
+
         @Override
         public boolean isEnabled() {
             return true;
@@ -372,34 +445,18 @@ class MemoryLimiter implements AutoCloseable {
         }
 
         @Override
-        public void setPidUid(int pid, int uid, @Nullable String pkg) {
-            sendCommand(MESSAGE_START, pid, uid, pkg);
+        public void setPidUid(int pid, int uid) {
+            sendCommand(MESSAGE_START, pid, uid, null);
         }
 
         @Override
         public void setLimit(int pid, int uid, Long limit) {
-            Trace.asyncTraceForTrackBegin(TRACE_TAG, TRACE_TRACK, "newLimit", pid);
             sendCommand(MESSAGE_CONFIG, pid, uid, limit);
         }
 
-        /**
-         * Objects containing the app configuration parameters.  The only configuration parameter is
-         * memory.high, captured in a Long.
-         */
-
         @Override
         public Long getStateLimit(@ProcessState int newState) {
-            // Never try to configure a process that does not exist or is cached.
-            if (newState == ActivityManager.PROCESS_STATE_UNKNOWN
-                    || newState == ActivityManager.PROCESS_STATE_NONEXISTENT) {
-                return null;
-            } else if (ActivityManager.isProcStateCached(newState)) {
-                return null;
-            } else if (ActivityManager.isProcStateJankPerceptible(newState)) {
-                return mMemoryVisible;
-            } else {
-                return mMemoryNotVisible;
-            }
+            return mStateLimit[newState];
         }
 
         // Allow burst of up to MAX_TOKENS reports in any period.
@@ -446,8 +503,9 @@ class MemoryLimiter implements AutoCloseable {
         }
 
         @UsedByNative
-        @Override
-        public void onLimitExceeded(int pid, int uid, int type, long limit, @Nullable String pkg) {
+        private void onLimitExceeded(int pid, int uid, int type, long limit) {
+            final String pkg = mInjector.getPackageNameForPid(pid);
+
             Slog.i(TAG, formatSimple("onLimitExceeded: pid=%d uid=%d type=%s limit=%d pkg=%s",
                     pid, uid, limitTypeToString(type), limit, pkg));
 
@@ -456,7 +514,11 @@ class MemoryLimiter implements AutoCloseable {
                 FrameworkStatsLog.write(FrameworkStatsLog.MEMORY_LIMITER_OVER_LIMIT_EVENT,
                         uid, limitTypeToAtom(type), limit);
             }
+            onLimitExceeded(pid, uid, type, limit, pkg);
+        }
 
+        // This method can be overridden by test clients to capture the full over-limit event.
+        public void onLimitExceeded(int pid, int uid, int type, long limit, String pkg) {
             if (pkg == null) {
                 // A null package cannot be reported.
                 return;
@@ -480,7 +542,18 @@ class MemoryLimiter implements AutoCloseable {
 
         @Override
         public void ignoreUid(int uid, boolean ignore) {
-            sendCommand(MESSAGE_IGNORE, INVALID_PID, ignore ? uid : INVALID_UID, null);
+            sendCommand(MESSAGE_IGNORE, INVALID_PID, uid, Boolean.valueOf(ignore));
+        }
+
+        @Override
+        public void setManualLimit(int pid, int uid, int limitPercent) {
+            long limitBytes;
+            if (limitPercent < 0) {
+                limitBytes = MAX_MEMORY;
+            } else {
+                limitBytes = memLimit(mVmem, mPageSize, limitPercent);
+            }
+            setLimit(pid, uid, limitBytes);
         }
 
         @Override
@@ -490,15 +563,57 @@ class MemoryLimiter implements AutoCloseable {
 
         // A simple function to string-ify the ignored UID.
         private String ignoredUid() {
-            return (mIgnoredUid == INVALID_UID) ? "none" : Integer.toString(mIgnoredUid);
+            final int ignored = mIgnoredUid.get();
+            return switch (ignored) {
+                case INVALID_UID -> "none";
+                case ALL_UIDS -> "all";
+                default -> Integer.toString(ignored);
+            };
+        }
+
+        // Return true if the input UID is being ignored.
+        private boolean shouldIgnore(int uid) {
+            final int ignored = mIgnoredUid.get();
+            return switch (ignored) {
+                case INVALID_UID -> false;
+                case ALL_UIDS -> true;
+                default -> uid == ignored;
+            };
+        }
+
+        // Print a set of white-space-delimited fields in columns.
+        private void dumpLine(PrintWriter pw, String line) {
+            StringBuilder out = new StringBuilder();
+            for (String field : line.trim().split("\\s+")) {
+                if (out.length() > 0) {
+                    // Force a space between columns, just in case one of the fields is longer
+                    // than the column width.
+                    out.append(" ");
+                }
+                // String.format() is used instead of formatSimple() because the latter does not
+                // support negative field widths for left justification.
+                out.append(String.format("%-24s", field));
+            }
+            pw.println(out.toString().stripTrailing());
         }
 
         @Override
         public void dump(PrintWriter pw) {
+            final String stats;
+            synchronized (mDumpLock) {
+                final long service = mNative.get();
+                stats = (service != 0) ? getStatistics(service) : "closed";
+            }
+
             final long meg = 1024 * 1024;
-            synchronized (mLock) {
-                pw.format("enabled low=%dMB high=%dMB ignored=%s\n",
-                        mMemoryNotVisible / meg, mMemoryVisible / meg, ignoredUid());
+            dumpLine(pw, formatSimple("enabled low=%dMB high=%dMB ignored=%s",
+                            mMemoryNotVisible / meg, mMemoryVisible / meg, ignoredUid()));
+            if (stats != null) {
+                // Format the output.  Use the line splits provided by the native layer but put
+                // the key/value pairs into columns.
+                for (String line : stats.split("\n")) {
+                    dumpLine(pw, line);
+                }
             }
         }
     }
@@ -556,7 +671,7 @@ class MemoryLimiter implements AutoCloseable {
      * directly to supply specialized controllers.
      */
     @VisibleForTesting
-    MemoryLimiter(Controller controller) {
+    MemoryLimiter(@NonNull Controller controller) {
         mController = controller;
     }
 
@@ -574,23 +689,20 @@ class MemoryLimiter implements AutoCloseable {
             return new ControllerDisabled();
         } else {
             // The feature is enabled and this is system_server.
-            return new ControllerEnabled();
+            return new ControllerEnabled(new Injector());
         }
     }
 
     /**
-     * Create the default controller, based on the feature flag and the enclosing process.
+     * Create the default MemoryLimiter, based on the feature flag and the enclosing process.
      */
-    MemoryLimiter() {
-        this(getDefaultController());
+    static MemoryLimiter getDefaultMemoryLimiter(@Nullable ActivityManagerService ams) {
+        return new MemoryLimiter(getDefaultController());
     }
 
     // The object that tracks the state of an individual process.  It is not static.  Methods in
     // this class are not thread-safe.  Normally, these are called inside the AMS lock.
     class Limiter {
-
-        // The package associated with this instance.
-        private final String mPackage;
 
         // The pid that this instance controls.
         private int mPid = INVALID_PID;
@@ -598,13 +710,6 @@ class MemoryLimiter implements AutoCloseable {
         private int mUid = INVALID_UID;
         // The last limit assigned to the process.
         private Long mLimit = null;
-
-        /**
-         * Construct the instance with a fixed package name.
-         */
-        Limiter(@Nullable String pkg) {
-            mPackage = pkg;
-        }
 
         /**
          * Return true if the process should be monitored and limited.
@@ -621,7 +726,7 @@ class MemoryLimiter implements AutoCloseable {
         private void maybeStart() {
             if (!shouldMonitor()) return;
             mLimit = null;
-            mController.setPidUid(mPid, mUid, mPackage);
+            mController.setPidUid(mPid, mUid);
         }
 
         /**
@@ -684,10 +789,10 @@ class MemoryLimiter implements AutoCloseable {
     }
 
     /**
-     * Return a new Process object bound to this instance.
+     * Return a new Process-helper object bound to this instance.
      */
-    Limiter newLimiter(@Nullable String pkg) {
-        return new Limiter(pkg);
+    Limiter newLimiter() {
+        return new Limiter();
     }
 
     /**
@@ -709,7 +814,16 @@ class MemoryLimiter implements AutoCloseable {
      * Display the status of the limiter.
      */
     void dump(PrintWriter pw) {
-        mController.dump(pw);
+        pw.println("Memory limiter");
+        final IndentingPrintWriter ipw = new IndentingPrintWriter(pw).increaseIndent();
+        mController.dump(ipw);
+    }
+
+    /**
+     * Manually set a limit for a process (for testing).
+     */
+    void setManualLimit(int pid, int uid, int limitPercent) {
+        mController.setManualLimit(pid, uid, limitPercent);
     }
 
     /**
@@ -727,9 +841,16 @@ class MemoryLimiter implements AutoCloseable {
 
     /**
      * Initialize the native layer and return a pointer to the native handler.  The controller
-     * receives any over-limit events.
+     * receives any over-limit events.  The method will throw an exception if initialization
+     * fails.
+     *
+     * @param controller is the Controller that receives over-limit events.
+     * @param monitor is true if limit monitoring is enabled.
+     * @param testMode is true if running in test mode.
+     * @return the native service.
      */
-    private static native long initLimiter(Controller controller);
+    private static native long initLimiter(Controller controller, boolean monitor,
+            boolean testMode);
 
     /**
      * Release the native handler.
@@ -738,15 +859,21 @@ class MemoryLimiter implements AutoCloseable {
 
     /**
      * Inform the native layer that a process has started.  No profile is assigned to the process
-     * but monitoring starts.  The function returns true on success.
+     * but the native service prepares to monitor the process, if monitoring was enabled when the
+     * native service was initialized.
      */
-    private static native boolean onProcessStarted(long servicePtr, int pid, int uid,
-            @Nullable String pkg);
+    private static native void onProcessStarted(long servicePtr, int pid, int uid);
 
     /**
      * Request that a process's memory.high be configured to limit.  Negative values for the limit
-     * mean "maximum memory".  The function returns true on success.  If the process has not been
-     * started, or the process has exited since the last start, the function returns false.
+     * mean "maximum memory".
      */
-    private static native boolean configureLimit(long servicePtr, int pid, int uid, long limit);
+    private static native void configureLimit(long servicePtr, int pid, int uid, long limit);
+
+    /**
+     * Fetch the native statistics.  This returns an null pointer if the service pointer is
+     * invalid.  The returned string is a list of key/value pairs with the format "key=value",
+     * separated by whitespace.
+     */
+    private static native @Nullable String getStatistics(long servicePtr);
 }

@@ -46,6 +46,7 @@
     <string name="usb_accessory_confirm_prompt" msgid="5728408382798643421">"Vil du åbne <xliff:g id="APPLICATION">%1$s</xliff:g> til håndtering af <xliff:g id="USB_ACCESSORY">%2$s</xliff:g>?"</string>
     <string name="usb_accessory_uri_prompt" msgid="6756649383432542382">"Ingen installerede apps fungerer sammen med USB-enheden. Få oplysninger om enheden på <xliff:g id="URL">%1$s</xliff:g>"</string>
     <string name="title_usb_accessory" msgid="1236358027511638648">"USB-ekstraudstyr"</string>
+    <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"Tillad altid"</string>
     <string name="usb_device_dialog_allow_only_this_time_button" msgid="3653881633944232491">"Kun denne gang"</string>
     <string name="usb_device_dialog_cancel_button" msgid="9050554648474787233">"Annuller"</string>
     <string name="label_view" msgid="6815442985276363364">"Vis"</string>
@@ -57,6 +58,24 @@
     <string name="usb_debugging_allow" msgid="1722643858015321328">"Tillad"</string>
     <string name="usb_debugging_secondary_user_title" msgid="7843050591380107998">"USB-fejlretning er ikke tilladt"</string>
     <string name="usb_debugging_secondary_user_message" msgid="1888835696965417845">"Den bruger, der i øjeblikket er logget ind på denne enhed, kan ikke aktivere USB-fejlretning. Skift til en administrator for at bruge denne funktion."</string>
+    <!-- no translation found for usb_authorization_title (3332796080113535331) -->
+    <skip />
+    <!-- no translation found for usb_authorization_title_multi (1966181648363433366) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message (1107567912094941105) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi (4867596373922923637) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_untrusted (4407977362840907960) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi_untrusted (85055448435495205) -->
+    <skip />
+    <!-- no translation found for usb_authorization_unknown_device (1107933381080189970) -->
+    <skip />
+    <!-- no translation found for usb_authorization_allow (5517449937301874244) -->
+    <skip />
+    <!-- no translation found for usb_authorization_deny (8156333001876101456) -->
+    <skip />
     <string name="hdmi_cec_set_menu_language_title" msgid="1259765420091503742">"Vil du ændre systemsproget til <xliff:g id="LANGUAGE">%1$s</xliff:g>?"</string>
     <string name="hdmi_cec_set_menu_language_description" msgid="8176716678074126619">"En anden enhed har anmodet om en ændring af systemsproget"</string>
     <string name="hdmi_cec_set_menu_language_accept" msgid="2513689457281009578">"Skift sprog"</string>
@@ -102,6 +121,10 @@
     <string name="screenshot_scroll_label" msgid="2930198809899329367">"Medtag mere"</string>
     <string name="screenshot_dismiss_description" msgid="4702341245899508786">"Luk screenshot"</string>
     <string name="screenshot_dismiss_work_profile" msgid="3101530842987697045">"Luk arbejdsprofilmeddelelsen"</string>
+    <!-- no translation found for screenshot_open_in_folder_label (7030308792263959983) -->
+    <skip />
+    <!-- no translation found for screenshot_open_in_folder_description (2181459418652236210) -->
+    <skip />
     <string name="screenshot_preview_description" msgid="7606510140714080474">"Forhåndsvisning af screenshot"</string>
     <string name="screenshot_top_boundary_pct" msgid="2520148599096479332">"Øverste kant: <xliff:g id="PERCENT">%1$d</xliff:g> procent"</string>
     <string name="screenshot_bottom_boundary_pct" msgid="3880821519814946478">"Nederste kant: <xliff:g id="PERCENT">%1$d</xliff:g> procent"</string>
@@ -137,6 +160,8 @@
     <string name="screenrecord_ongoing_screen_and_audio" msgid="5351133763125180920">"Optager skærm og lyd"</string>
     <string name="screenrecord_taps_label" msgid="1595690528298857649">"Vis skærmtryk"</string>
     <string name="screenrecord_stop_label" msgid="72699670052087989">"Stop"</string>
+    <string name="screenrecord_stop_description" msgid="4656717003438764637">"Stop optagelse"</string>
+    <string name="screenrecord_start_description" msgid="8173864933793754995">"Start optagelse"</string>
     <string name="screenrecord_share_label" msgid="5025590804030086930">"Del"</string>
     <string name="screenrecord_save_title" msgid="1886652605520893850">"Skærmoptagelsen er gemt"</string>
     <string name="screenrecord_save_text" msgid="3008973099800840163">"Tryk for at se"</string>
@@ -161,7 +186,7 @@
     <string name="screen_record_video_saved" msgid="1345283626390232282">"Videoen er gemt"</string>
     <string name="screen_record_video_deleted" msgid="30786214839944540">"Videoen er slettet"</string>
     <string name="screen_record_undo" msgid="7942716736019800870">"Fortryd"</string>
-    <string name="screen_record_take_another" msgid="8071412867905614800">"Ny optagelse"</string>
+    <string name="screen_record_take_another" msgid="5877933424208100617">"Ny"</string>
     <string name="screen_record_edit" msgid="8733014191240769309">"Rediger"</string>
     <string name="screen_record_delete" msgid="1023421937978254537">"Slet"</string>
     <string name="screen_record_delete_dialog_title" msgid="5868561491974057044">"Vil du slette optagelsen?"</string>
@@ -178,19 +203,40 @@
     <string name="screen_capture_record_region_selection_button" msgid="3699353194755563053">"Optag det valgte område"</string>
     <string name="screen_capture_toolbar_screenshot_button" msgid="5676585348709494125">"Screenshot"</string>
     <string name="screen_capture_toolbar_record_button" msgid="7533814143351870339">"Optag"</string>
+    <string name="screen_capture_region_box_top_left_handle_description" msgid="3619310281612042126">"Håndtag øverst til venstre – Brug piletasterne til at tilpasse størrelsen"</string>
+    <string name="screen_capture_region_box_top_right_handle_description" msgid="7732373569053287436">"Håndtag øverst til højre – Brug piletasterne til at tilpasse størrelsen"</string>
+    <string name="screen_capture_region_box_bottom_right_handle_description" msgid="5444943380877006881">"Håndtag nederst til højre – Brug piletasterne til at tilpasse størrelsen"</string>
+    <string name="screen_capture_region_box_bottom_left_handle_description" msgid="6095764656409143184">"Håndtag nederst til venstre – Brug piletasterne til at tilpasse størrelsen"</string>
     <string name="screen_share_toolbar_share_button" msgid="9182050596136815833">"Del"</string>
     <string name="screen_share_no_select_app_thumbnail" msgid="1630012401570567430">"Vælg en app, du vil dele."</string>
     <string name="screen_share_audio_sharing_text" msgid="7829391478284315787">"Del lyd"</string>
     <string name="screen_share_app_window_sharing_title" msgid="2063554880747318383">"Del appvindue"</string>
     <string name="screen_share_tab_sharing_title" msgid="1178046793832072728">"Del fane"</string>
     <string name="screen_share_entire_screen_sharing_title" msgid="9093580141248337998">"Del hele skærmen"</string>
-    <!-- no translation found for screen_share_disclaimer_app_sharing (1839029004749224549) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_tab_sharing (3811486274577713101) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_full_screen_sharing (5173795016606926338) -->
-    <skip />
+    <string name="screen_share_disclaimer_app_sharing" msgid="1839029004749224549">"Når du deler en app, er alt, der vises eller afspilles i den appen, synligt for <xliff:g id="APP_NAME">%1$s</xliff:g>. Vær derfor forsigtig med følsomme oplysninger."</string>
+    <string name="screen_share_disclaimer_tab_sharing" msgid="3811486274577713101">"Når du deler en fane, er alt på fanen synligt for <xliff:g id="APP_NAME">%1$s</xliff:g>. Vær derfor forsigtig med følsomme oplysninger."</string>
+    <string name="screen_share_disclaimer_full_screen_sharing" msgid="5173795016606926338">"Når du deler hele skærmen, er alt på din skærm synligt for <xliff:g id="APP_NAME">%1$s</xliff:g>. Vær derfor forsigtig med følsomme oplysninger."</string>
     <string name="screen_share_a11y_announcement" msgid="8938007210094494367">"Vælg, hvad du vil dele. Vælg en fane, en app eller hele skærmen. Tryk derefter på Del."</string>
+    <string name="screen_share_cancel_announcement" msgid="5940879227647436383">"Skærmdelingen kunne ikke startes. Skærmen deles ikke med nogen."</string>
+    <string name="screen_share_a11y_sharing_app" msgid="3445421300603336524">"Deler nu appen: <xliff:g id="APP_NAME">%1$s</xliff:g>. Brug privatlivsindikatoren til at stoppe delingen."</string>
+    <string name="screen_share_a11y_sharing_tab" msgid="2963542572740628746">"Deler nu fanen: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. Brug privatlivsindikatoren til at stoppe delingen."</string>
+    <string name="screen_share_a11y_sharing_display" msgid="5919924998949424031">"Deler nu skærmen: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. Brug privatlivsindikatoren til at stoppe delingen."</string>
+    <string name="screen_share_a11y_stopped_sharing_app" msgid="6928492106881188404">"Delingen af appen <xliff:g id="APP_NAME">%1$s</xliff:g> er stoppet. Skærmen deles ikke med nogen."</string>
+    <string name="screen_share_a11y_stopped_sharing_tab" msgid="5929089339684027985">"Delingen af fanen <xliff:g id="TAB_TITLE">%1$s</xliff:g> er stoppet. Skærmen deles ikke med nogen."</string>
+    <string name="screen_share_a11y_stopped_sharing_display" msgid="121502117308433983">"Delingen af skærmen <xliff:g id="DISPLAY_NAME">%1$s</xliff:g> er stoppet. Skærmen deles ikke med nogen."</string>
+    <string name="screen_share_a11y_close_button" msgid="8017115316741874857">"Knappen Luk. Tryk på Enter for at lukke dialogboksen før deling."</string>
+    <string name="screen_share_a11y_tab_button_unselected" msgid="5363622532939787310">"Knap til fanedeling. Ikke valgt. Tryk på Enter for at dele fanen."</string>
+    <string name="screen_share_a11y_tab_button_selected" msgid="4304681826101817704">"Deler fane. Naviger for at se tilgængelige faner."</string>
+    <string name="screen_share_a11y_app_button_unselected" msgid="4539549394242556282">"Knap til appdeling. Ikke valgt. Tryk på Enter for at dele appen."</string>
+    <string name="screen_share_a11y_app_button_selected" msgid="6049272377472922732">"Appen deles. Naviger for at se tilgængelige apps."</string>
+    <string name="screen_share_a11y_fullscreen_button_unselected" msgid="2492516552817892989">"Knap til fuld skærm. Ikke valgt. Tryk på Enter for at dele i fuld skærm."</string>
+    <string name="screen_share_a11y_fullscreen_button_selected" msgid="6706822615908429473">"Deler i fuld skærm. Naviger for at se tilgængelige skærme."</string>
+    <string name="screen_share_a11y_share_button_off" msgid="2004866083045967602">"Knappen Del. Fra. Vælg en app, en fane eller en skærm, du vil dele."</string>
+    <string name="screen_share_a11y_share_button_on" msgid="1311279200212158833">"Deling er aktiveret. <xliff:g id="ITEM">%1$s</xliff:g> er valgt. Tryk på Enter for at starte deling."</string>
+    <string name="screen_share_a11y_item_unselected" msgid="7479321583507874795">"<xliff:g id="ITEM_NAME">%1$s</xliff:g>. Ikke valgt. Tryk på Enter for at vælge."</string>
+    <string name="screen_share_a11y_item_selected" msgid="2538971376128528640">"<xliff:g id="ITEM_NAME">%1$s</xliff:g> er valgt. Gå til knappen Del for at begynde at dele."</string>
+    <string name="screen_share_a11y_tab_audio_on" msgid="7240792268381508075">"Fanelyd er slået til"</string>
+    <string name="screen_share_a11y_tab_audio_off" msgid="8545238601433952854">"Fanelyd er slået fra"</string>
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y" msgid="1357560392667941303">"Tag et screenshot af vinduet"</string>
     <string name="screen_capture_toolbar_app_window_button_record_a11y" msgid="8984966592912823394">"Optag vinduet"</string>
     <string name="screen_capture_toolbar_region_button_screenshot_a11y" msgid="2102262602357521192">"Tag et screenshot af det valgte område"</string>
@@ -201,13 +247,15 @@
     <string name="screen_capture_post_recording_shelf_share_button_a11y" msgid="2907313384921655711">"Del skærmoptagelse"</string>
     <string name="screen_capture_post_recording_shelf_folder_button_a11y" msgid="4217075254383938093">"Åbn skærmoptagelse i filhåndtering"</string>
     <string name="screen_capture_post_recording_shelf_delete_button_a11y" msgid="8519897681775354217">"Slet skærmoptagelse"</string>
-    <string name="screen_capture_post_recording_shelf_thumbnail_a11y" msgid="8342622016203434332">"Åbn skærmoptagelse i videoafspiller"</string>
+    <!-- no translation found for screen_capture_post_recording_shelf_thumbnail_a11y (4764732838982357845) -->
+    <skip />
     <string name="screen_capture_show_clicks_and_keys" msgid="2151690554364148717">"Vis klik og taster"</string>
     <string name="screen_capture_device_audio" msgid="1537290197773737349">"Enhedslyd"</string>
     <string name="screen_capture_microphone_audio" msgid="1698835678818747741">"Mikrofon"</string>
     <string name="screen_capture_front_camera" msgid="1214647538302639358">"Frontkamera"</string>
     <string name="screen_capture_region_dimensions" msgid="2317064050253056256">"<xliff:g id="WIDTH">%1$d</xliff:g> x <xliff:g id="HEIGHT">%2$d</xliff:g>"</string>
     <string name="screen_share_privacy_indicator_stop_sharing" msgid="2297045039651417274">"Stop deling"</string>
+    <string name="share_screen_privacy_indicator_accessibility_label" msgid="8748931450480306816">"Skærmdeling er aktiveret. Brug privatlivsindikatoren til at stoppe delingen."</string>
     <string name="share_to_app_chip_accessibility_label" msgid="4210256229976947065">"Skærmen deles"</string>
     <string name="share_to_app_chip_accessibility_label_generic" msgid="5517431657924536133">"Indhold deles"</string>
     <string name="share_to_app_stop_dialog_title" msgid="9212915050910250438">"Vil du stoppe skærmdelingen?"</string>
@@ -393,6 +441,7 @@
     <string name="accessibility_notification_bell" msgid="7149451526721220526">"Notifikationer"</string>
     <string name="accessibility_status_bar_assistant_icon" msgid="1174898709836451013">"Assistent"</string>
     <string name="accessibility_status_bar_input_method_indicator" msgid="4911669064186093506">"Tastatur"</string>
+    <string name="input_method_switcher_title_large_screen" msgid="8490419050265486980">"Tastatur"</string>
     <string name="notification_group_overflow_indicator" msgid="7605120293801012648">"<xliff:g id="NUMBER">%s</xliff:g> mere"</string>
     <string name="notification_group_overflow_description" msgid="7176322877233433278">"{count,plural, =1{# notifikation mere i gruppen.}one{# notifikation mere i gruppen.}other{# notifikationer mere i gruppen.}}"</string>
     <string name="accessibility_rotation_lock_on_landscape" msgid="936972553861524360">"Skærmen er nu låst i liggende retning."</string>
@@ -473,7 +522,7 @@
     <string name="quick_settings_hotspot_secondary_label_transient" msgid="7585604088079160564">"Aktiverer…"</string>
     <string name="quick_settings_hotspot_secondary_label_data_saver_enabled" msgid="1280433136266439372">"Datasparefunktion er slået til"</string>
     <string name="quick_settings_hotspot_secondary_label_num_devices" msgid="7536823087501239457">"{count,plural, =1{# enhed}one{# enhed}other{# enheder}}"</string>
-    <string name="quick_settings_flashlight_label" msgid="4904634272006284185">"Lommelygte"</string>
+    <string name="quick_settings_flashlight_label" msgid="4904634272006284185">"Lomme­lygte"</string>
     <string name="quick_settings_flashlight_camera_in_use" msgid="4820591564526512571">"Kameraet er i brug"</string>
     <string name="flashlight_dialog_title" msgid="4232742718579701241">"Styrke på lommelygte"</string>
     <string name="quick_settings_flashlight_tile_level_percentage" msgid="2071942013174794819">"<xliff:g id="PERCENTAGE">%1$d</xliff:g> %%"</string>
@@ -1362,7 +1411,7 @@
     <string name="accessibility_floating_button_action_remove_menu" msgid="6730432848162552135">"Fjern"</string>
     <string name="accessibility_floating_button_action_double_tap_to_toggle" msgid="7976492639670692037">"slå til/fra"</string>
     <string name="accessibility_floating_button_action_edit" msgid="1688227814600463987">"Rediger"</string>
-    <string name="quick_controls_title" msgid="6839108006171302273">"Enhedsstyring"</string>
+    <string name="quick_controls_title" msgid="6839108006171302273">"Enheds­styring"</string>
     <string name="controls_providers_title" msgid="6879775889857085056">"Vælg en app for at tilføje styring"</string>
     <string name="controls_number_of_favorites" msgid="4481806788981836355">"{count,plural, =1{# styringselement er tilføjet.}one{# styringselement er tilføjet.}other{# styringselementer er tilføjet.}}"</string>
     <string name="controls_removed" msgid="3731789252222856959">"Fjernet"</string>
@@ -1715,7 +1764,7 @@
     <string name="touchpad_back_gesture_action_title" msgid="7199067250654332735">"Gå tilbage"</string>
     <string name="touchpad_back_gesture_guidance" msgid="5352221087725906542">"Stryg til venstre eller højre med tre fingre på touchpladen"</string>
     <string name="touchpad_back_gesture_success_title" msgid="7370719098633023496">"Sådan!"</string>
-    <string name="touchpad_back_gesture_success_body" msgid="2324724953720741719">"Du har udført bevægelsen for Gå tilbage."</string>
+    <string name="touchpad_back_gesture_success_body" msgid="2324724953720741719">"Du har udført bevægelsen for at gå tilbage."</string>
     <string name="touchpad_back_gesture_error_body" msgid="7112668207481458792">"Du kan gå tilbage ved at stryge til venstre eller højre med tre fingre på touchpladen"</string>
     <string name="touchpad_home_gesture_action_title" msgid="8885107349719257882">"Gå til startskærmen"</string>
     <string name="touchpad_home_gesture_guidance" msgid="4178219118381915899">"Stryg opad med tre fingre på touchpladen"</string>
@@ -1730,7 +1779,7 @@
     <string name="touchpad_switch_apps_gesture_action_title" msgid="6835222344612924512">"Skift mellem apps"</string>
     <string name="touchpad_switch_apps_gesture_guidance" msgid="2554844933805502538">"Stryg til højre med fire fingre på touchpladen"</string>
     <string name="touchpad_switch_apps_gesture_success_title" msgid="4894947244328032458">"Godt klaret!"</string>
-    <string name="touchpad_switch_apps_gesture_success_body" msgid="8151089866035126312">"Du har fuldført bevægelsen for at skifte mellem apps."</string>
+    <string name="touchpad_switch_apps_gesture_success_body" msgid="8151089866035126312">"Du har udført bevægelsen for at skifte mellem apps."</string>
     <string name="touchpad_switch_gesture_error_body" msgid="5895231916964677918">"Stryg til højre med fire fingre på touchpladen for at skifte mellem apps"</string>
     <string name="tutorial_action_key_title" msgid="8172535792469008169">"Se alle apps"</string>
     <string name="tutorial_action_key_guidance" msgid="5040613427202799294">"Tryk på handlingstasten på dit tastatur"</string>
@@ -1792,10 +1841,11 @@
     <string name="accessibility_close_overlay_action" msgid="3581095146209387670">"gå tilbage"</string>
     <string name="ambient_cue_autofill_action" msgid="9213025887835308128">"autofyld"</string>
     <string name="ambient_cue_expand_action" msgid="6803711089932959312">"udvid"</string>
-    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"Del præcis lokation"</string>
-    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"Brug præcis lokation"</string>
-    <string name="location_button_text_near_precise_location" msgid="3607275724182981412">"I nærheden af præcis lokation"</string>
     <string name="location_button_text_precise_location" msgid="4441259889842542799">"Præcis lokation"</string>
+    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"Brug præcis lokation"</string>
+    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"Del præcis lokation"</string>
+    <string name="location_button_text_near_my_precise_location" msgid="7590342799002942963">"I nærheden af min præcise lokation"</string>
+    <string name="location_button_text_near_your_precise_location" msgid="3792598666253599055">"I nærheden af din præcise lokation"</string>
     <string name="privacy_chip_use_string" msgid="979159484631969073">"<xliff:g id="SENSOR">%1$s</xliff:g> er i brug"</string>
     <string name="privacy_chip_use_string_with_app" msgid="6807216002072346877">"<xliff:g id="SENSOR">%1$s</xliff:g> bruges af <xliff:g id="APP">%2$s</xliff:g>"</string>
     <string name="privacy_chip_camera_and_mic_text" msgid="6254449489859255607">"Kamera og mikrofon"</string>
@@ -1819,10 +1869,23 @@
     <string name="av_camera_blur_light" msgid="5666055368940059418">"Lyst"</string>
     <string name="av_camera_blur_full" msgid="3276351992811619332">"Komplet"</string>
     <string name="av_camera_improve_lighting" msgid="1540549414296669133">"Gør belysningen bedre"</string>
+    <string name="av_camera_face_retouch" msgid="45890971969486224">"Retouchering af ansigt"</string>
     <string name="av_camera_framing" msgid="5108462267843042492">"Automatisk zoom"</string>
     <string name="av_studio_mic" msgid="2614843492629357766">"Studiemikrofon"</string>
     <string name="av_studio_look" msgid="621893522645557619">"Studieudseende"</string>
     <string name="av_studio_look_effects" msgid="4105109585851068415">"%d effekter"</string>
     <string name="av_blur" msgid="405131343487260171">"Sløring"</string>
     <string name="av_live_captions" msgid="7819416886586903077">"Livetekstning"</string>
+    <string name="accessibility_hearing_device_battery_level" msgid="1032601787487328432">"Batteri %s"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level" msgid="5327672450604052979">"Venstre batteri %1$s    Højre batteri %2$s"</string>
+    <string name="accessibility_hearing_device_left_battery_level" msgid="327961080394238636">"Venstre batteri %1$s"</string>
+    <string name="accessibility_hearing_device_right_battery_level" msgid="7598843215226414563">"Højre batteri %1$s"</string>
+    <string name="accessibility_hearing_device_notification_channel_name" msgid="7365020777623709400">"Status for høreapparat"</string>
+    <string name="more_options_edit" msgid="6337988646114341329">"Rediger"</string>
+    <string name="more_options_move" msgid="2226159413422979066">"Flyt"</string>
+    <string name="more_options_remove_all" msgid="194855000797536179">"Fjern alle"</string>
+    <string name="floating_menu_more_options_label" msgid="7859269790323628599">"Flere valgmuligheder"</string>
+    <string name="dream_setup_title" msgid="7996530071414508238">"Konfigurer pauseskærm"</string>
+    <string name="dream_setup_button_not_now" msgid="8028385323668620805">"Ikke nu"</string>
+    <string name="dream_setup_button_setup" msgid="4755361016017554826">"Konfigurer"</string>
 </resources>

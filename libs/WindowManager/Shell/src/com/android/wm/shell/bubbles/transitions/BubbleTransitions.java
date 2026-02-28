@@ -51,6 +51,7 @@ import android.util.Slog;
 import android.view.SurfaceControl;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.ViewRootImpl;
 import android.window.TransitionInfo;
 import android.window.TransitionRequestInfo;
 import android.window.WindowContainerToken;
@@ -83,7 +84,7 @@ import com.android.wm.shell.bubbles.Bubbles;
 import com.android.wm.shell.bubbles.bar.BubbleBarExpandedView;
 import com.android.wm.shell.bubbles.bar.BubbleBarLayerView;
 import com.android.wm.shell.common.HomeIntentProvider;
-import com.android.wm.shell.shared.bubbles.BubbleAnythingFlagHelper;
+import com.android.wm.shell.shared.bubbles.BubbleFlagHelper;
 import com.android.wm.shell.shared.bubbles.BubbleBarLocation;
 import com.android.wm.shell.shared.bubbles.logging.BubbleLog;
 import com.android.wm.shell.taskview.TaskView;
@@ -226,7 +227,7 @@ public class BubbleTransitions {
      */
     public void handleRequest(@NonNull WindowContainerTransaction wct, @NonNull IBinder transition,
             @NonNull TransitionRequestInfo request) {
-        if (BubbleAnythingFlagHelper.enableRootTaskForBubble()) {
+        if (BubbleFlagHelper.enableRootTaskForBubble()) {
             final TransitionHandler transitionHandler = mEnterTransitions.get(transition);
             if (transitionHandler != null) {
                 wct.merge(transitionHandler.handleRequest(transition, request),
@@ -621,7 +622,7 @@ public class BubbleTransitions {
             // inflation (the task view will be in the right bounds)
             mTaskViewTransitions.removePendingTransitions(tv.getController());
             mTaskViewTransitions.enqueueRunningExternal(tv.getController(), mTransition);
-            if (BubbleAnythingFlagHelper.enableRootTaskForBubble()
+            if (BubbleFlagHelper.enableRootTaskForBubble()
                     && mBubble.getTaskView().isSurfaceCreated()) {
                 // In case the Bubble surface has already been created, trigger the surfaceCreated
                 // immediately
@@ -694,7 +695,7 @@ public class BubbleTransitions {
                     //  is no snapshot, so fallback to the open transition for now
                     mPlayConvertTaskAnimation = false;
                     found = true;
-                } else if (BubbleAnythingFlagHelper.enableRootTaskForBubble() && taskInfo != null
+                } else if (BubbleFlagHelper.enableRootTaskForBubble() && taskInfo != null
                         && mBubbleHelper.isAppBubbleTask(taskInfo)) {
                     // Starting a new bubble from an existing expanded bubble may immediately hide
                     // the currently expanded bubble in the same transition. Ensure the surfaces
@@ -1256,7 +1257,7 @@ public class BubbleTransitions {
         @Override
         public WindowContainerTransaction handleRequest(@NonNull IBinder transition,
                 @Nullable TransitionRequestInfo request) {
-            if (!BubbleAnythingFlagHelper.enableRootTaskForBubble()) {
+            if (!BubbleFlagHelper.enableRootTaskForBubble()) {
                 return null;
             }
 
@@ -1350,7 +1351,7 @@ public class BubbleTransitions {
                     mSnapshot = chg.getSnapshot();
                     mPlayConvertTaskAnimation = !isOpeningMode(chg.getMode()) && mSnapshot != null;
                     found = true;
-                    if (BubbleAnythingFlagHelper.enableRootTaskForBubble()
+                    if (BubbleFlagHelper.enableRootTaskForBubble()
                             && chg.getMode() != TRANSIT_CHANGE) {
                         // Prepare to animate in. This is normally pre-set in
                         // Transitions#setupStartState, but after root Task for Bubble, the opening
@@ -1885,7 +1886,7 @@ public class BubbleTransitions {
             for (int i = 0; i < info.getChanges().size(); ++i) {
                 final TransitionInfo.Change chg = info.getChanges().get(i);
                 if (chg.getTaskInfo() == null) continue;
-                if (chg.getMode() != TRANSIT_CHANGE) continue;
+                if (chg.getMode() != TRANSIT_CHANGE && chg.getMode() != TRANSIT_TO_FRONT) continue;
                 if (!mTaskInfo.token.equals(chg.getTaskInfo().token)) continue;
                 found = true;
                 mRepository.remove(tv);
@@ -1905,7 +1906,14 @@ public class BubbleTransitions {
             mRootLeash = info.getRoot(0).getLeash();
             mFinishCb = finishCallback;
 
-            SurfaceControl dest = getExpandedView(mBubble).getViewRootImpl().getSurfaceControl();
+            SurfaceControl dest = null;
+            final View expandedView = getExpandedView(mBubble);
+            if (expandedView != null) {
+                ViewRootImpl viewRoot = expandedView.getViewRootImpl();
+                if (viewRoot != null) {
+                    dest = viewRoot.getSurfaceControl();
+                }
+            }
             final Runnable onPlucked = () -> {
                 // Need to remove the taskview AFTER applying the startTransaction because
                 // it isn't synchronized.
@@ -1918,12 +1926,12 @@ public class BubbleTransitions {
                 cleanup();
             };
             if (dest != null) {
-                pluck(mTaskLeash, getExpandedView(mBubble), dest,
+                pluck(mTaskLeash, expandedView, dest,
                         taskChg.getStartAbsBounds().left - info.getRoot(0).getOffset().x,
                         taskChg.getStartAbsBounds().top - info.getRoot(0).getOffset().y,
                         getCornerRadius(mBubble), startTransaction,
                         onPlucked);
-                getExpandedView(mBubble).post(() -> mTransitions.dispatchTransition(
+                expandedView.post(() -> mTransitions.dispatchTransition(
                         transition, info, startTransaction, finishTransaction, finishCb,
                         null));
             } else {

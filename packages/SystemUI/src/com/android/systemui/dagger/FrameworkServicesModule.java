@@ -70,10 +70,10 @@ import android.hardware.face.FaceManager;
 import android.hardware.fingerprint.FingerprintManager;
 import android.hardware.input.InputManager;
 import android.hardware.location.ContextHubManager;
+import android.hardware.usb.IUsbManager;
 import android.location.LocationManager;
 import android.media.AudioManager;
 import android.media.IAudioService;
-import android.media.MediaRouter;
 import android.media.MediaRouter2Manager;
 import android.media.projection.IMediaProjectionManager;
 import android.media.projection.MediaProjectionManager;
@@ -857,7 +857,8 @@ public class FrameworkServicesModule {
 
     @Provides
     @Singleton
-    static MediaRouter provideMediaRouter(Context context) {
-        return context.getSystemService(MediaRouter.class);
+    @Nullable
+    static IUsbManager provideIUsbManager() {
+        return IUsbManager.Stub.asInterface(ServiceManager.getService(Context.USB_SERVICE));
     }
 }

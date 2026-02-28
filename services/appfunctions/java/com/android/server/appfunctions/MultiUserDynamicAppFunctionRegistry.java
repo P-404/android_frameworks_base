@@ -18,12 +18,16 @@ package com.android.server.appfunctions;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.app.appfunctions.AppFunctionActivityId;
+import android.app.appfunctions.AppFunctionActivityState;
+import android.app.appfunctions.AppFunctionName;
 import android.app.appfunctions.ExecuteAppFunctionAidlRequest;
 import android.app.appfunctions.IAppFunctionExecutor;
 import android.app.appfunctions.SafeOneTimeExecuteAppFunctionCallback;
 import android.os.Build;
 import android.os.ICancellationSignal;
 import android.os.UserHandle;
+import android.util.ArraySet;
 import android.util.Log;
 import android.util.SparseArray;
 
@@ -31,6 +35,7 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.server.SystemService;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Manages the lifecycle of app functions registered at runtime cross user. Creates a per user
@@ -63,12 +68,18 @@ public final class MultiUserDynamicAppFunctionRegistry {
      *
      * <p>This will create registry for this {@code user}.
      */
-    public void onUserUnlocked(@NonNull SystemService.TargetUser user) {
+    public void onUserUnlocked(
+            @NonNull AppFunctionMetadataObserver metadataObserver,
+            @NonNull SystemService.TargetUser user) {
         maybePrintDebugLog("onUserUnlocked: " + user.getUserIdentifier(), null);
         synchronized (mCrossUserLock) {
             if (!mPerUserRegistrations.contains(user.getUserIdentifier())) {
                 mPerUserRegistrations.put(
-                        user.getUserIdentifier(), new DynamicAppFunctionRegistry());
+                        user.getUserIdentifier(),
+                        new DynamicAppFunctionRegistry(
+                                unregisteredFunctionNames ->
+                                        metadataObserver.onEnabledStatesChanged(
+                                                user.getUserHandle(), unregisteredFunctionNames)));
             }
         }
     }
@@ -87,7 +98,7 @@ public final class MultiUserDynamicAppFunctionRegistry {
 
     /**
      * Registers one or more app functions, making them available for execution for a specific user
-     *  as a single atomic operation.
+     * as a single atomic operation.
      *
      * <p>This method associates the provided function identifiers with the client's execution
      * session. As long as the registration is active, calls to execute these functions will be
@@ -95,21 +106,24 @@ public final class MultiUserDynamicAppFunctionRegistry {
      *
      * @param packageName Name of the package that owns the app functions.
      * @param functionIdentifiers A list of unique identifiers for the app functions to register.
-     * @param executor The client's executor, an {@link IAppFunctionExecutor} binder used
-     *     to invoke the function implementation in the client's process.
+     * @param executor The client's executor, an {@link IAppFunctionExecutor} binder used to invoke
+     *     the function implementation in the client's process.
      * @param userHandle The user for whom the app functions are being registered.
+     * @param scopeIds Identifiers of the registration source corresponding to each
+     *     functionIdentifier.
      * @throws IllegalStateException if any of the function identifiers are already registered for
-     *     this package and user, or if the specified user has not been unlocked. No
-     *     function identifiers from the list will be registered in this case.
+     *     this package and user, or if the specified user has not been unlocked. No function
+     *     identifiers from the list will be registered in this case.
      */
     public void registerAppFunctions(
-            String packageName,
-            List<String> functionIdentifiers,
-            IAppFunctionExecutor executor,
-            UserHandle userHandle) {
+            @NonNull String packageName,
+            @NonNull List<String> functionIdentifiers,
+            @NonNull IAppFunctionExecutor executor,
+            @NonNull UserHandle userHandle,
+            @NonNull List<RegistrationScopeId> scopeIds) {
         maybePrintDebugLog("registerAppFunction for " + packageName + " :", functionIdentifiers);
         getPerUserRegistry(userHandle)
-                .registerAppFunctions(packageName, functionIdentifiers, executor);
+                .registerAppFunctions(packageName, functionIdentifiers, executor, scopeIds);
     }
 
     /**
@@ -121,37 +135,42 @@ public final class MultiUserDynamicAppFunctionRegistry {
      *
      * @param packageName Name of the package that owns the app functions.
      * @param functionIdentifiers A list of identifiers for the app functions to unregister.
-     * @param executor The client's executor that was used for registration. The system
-     *     verifies this to ensure that only the original registrant can unregister the function.
+     * @param executor The client's executor that was used for registration. The system verifies
+     *     this to ensure that only the original registrant can unregister the function.
      * @param userHandle The user for whom the app functions should be unregistered.
+     * @param scopeIds Identifiers of the registration source corresponding to each
+     *     functionIdentifier.
      * @throws IllegalStateException if the specified {@code userHandle} has not been unlocked.
      */
     public void unregisterAppFunctions(
-            String packageName,
-            List<String> functionIdentifiers,
-            IAppFunctionExecutor executor,
-            UserHandle userHandle) {
+            @NonNull String packageName,
+            @NonNull List<String> functionIdentifiers,
+            @NonNull IAppFunctionExecutor executor,
+            @NonNull UserHandle userHandle,
+            @NonNull List<RegistrationScopeId> scopeIds) {
         maybePrintDebugLog("unregisterAppFunction " + packageName + ": ", functionIdentifiers);
         getPerUserRegistry(userHandle)
-                .unregisterAppFunctions(packageName, functionIdentifiers, executor);
+                .unregisterAppFunctions(packageName, functionIdentifiers, executor, scopeIds);
     }
 
     /**
-     * Checks if dynamic app function is registered.
+     * Checks if dynamic app function has any registrations.
+     *
      * @param packageName Name of the package containing the app function.
      * @param functionIdentifier Identifier of the app function.
      * @param userHandle Handle of the user to register the app function for.
      * @return True if the app function is registered, false otherwise.
      * @throws IllegalStateException If the user was not unlocked.
      */
-    public boolean isAppFunctionRegistered(
+    public boolean hasRegistrations(
             String packageName, String functionIdentifier, UserHandle userHandle) {
         return getPerUserRegistry(userHandle)
-                .isAppFunctionRegistered(packageName, functionIdentifier);
+                .hasRegistrations(packageName, functionIdentifier);
     }
 
     /**
      * Executes an app function.
+     *
      * @param request Request to execute.
      * @param safeExecuteAppFunctionCallback Callback to report results to.
      * @param cancellationTransport The cancellation signal.
@@ -168,6 +187,84 @@ public final class MultiUserDynamicAppFunctionRegistry {
                         cancellationTransport);
     }
 
+    /**
+     * Checks if a dynamic app function is registered with a specific scope.
+     *
+     * @param packageName package name of the app function.
+     * @param functionIdentifier identifier of the app function.
+     * @param userHandle user to check for.
+     * @param scopeId registration scope to check for.
+     * @return {@code true} if the app function is registered.
+     */
+    public boolean isRegistered(
+            @NonNull String packageName,
+            @NonNull String functionIdentifier,
+            @NonNull UserHandle userHandle,
+            @NonNull RegistrationScopeId scopeId) {
+        return getPerUserRegistry(userHandle).isRegistered(
+                packageName, functionIdentifier, scopeId
+        );
+    }
+
+    /**
+     * Returns the currently registered {@link android.app.appfunctions.AppFunctionActivityId}s for
+     * a given {@code functionName}.
+     *
+     * @param functionName Name of the app function to search for.
+     * @param userHandle Handle of the user where the app function is registered.
+     * @return ArraySet of {@link android.app.appfunctions.AppFunctionActivityId}s which registered
+     *     the given function. Null of no activities registered the function or the function is
+     *     registered with a global scope.
+     */
+    @Nullable
+    public ArraySet<AppFunctionActivityId> getRegisteredActivityIds(
+            @NonNull AppFunctionName functionName, @NonNull UserHandle userHandle) {
+        return getPerUserRegistry(userHandle).getRegisteredActivityIds(functionName);
+    }
+
+    @NonNull
+    public List<AppFunctionActivityState> getAppFunctionActivityStates(
+            @NonNull List<AppFunctionActivityId> activityIds, @NonNull UserHandle userHandle) {
+        return getPerUserRegistry(userHandle).getAppFunctionActivityStates(activityIds);
+    }
+
+    public static class RegistrationScopeId {
+        @Nullable private final AppFunctionActivityId mAppFunctionActivityId;
+
+        public static final RegistrationScopeId GLOBAL_SCOPE = new RegistrationScopeId(null);
+
+        public RegistrationScopeId(@Nullable AppFunctionActivityId appFunctionActivityId) {
+            mAppFunctionActivityId = appFunctionActivityId;
+        }
+
+        @Nullable
+        public AppFunctionActivityId getAppFunctionActivityId() {
+            return mAppFunctionActivityId;
+        }
+
+        @Override
+        public String toString() {
+            return "ActivitySourceId{" + mAppFunctionActivityId + "}";
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hashCode(mAppFunctionActivityId);
+        }
+
+        @Override
+        public boolean equals(@Nullable Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof RegistrationScopeId)) {
+                return false;
+            }
+            return Objects.equals(
+                    mAppFunctionActivityId, ((RegistrationScopeId) obj).mAppFunctionActivityId);
+        }
+    }
+
     @NonNull
     private DynamicAppFunctionRegistry getPerUserRegistry(UserHandle userHandle) {
         synchronized (mCrossUserLock) {
@@ -180,8 +277,7 @@ public final class MultiUserDynamicAppFunctionRegistry {
     }
 
     private static void maybePrintDebugLog(
-            @NonNull String message, @Nullable List<String> identifiers
-    ) {
+            @NonNull String message, @Nullable List<String> identifiers) {
         if (DEBUG) {
             if (identifiers == null) {
                 Log.d(TAG, message);

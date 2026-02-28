@@ -28,10 +28,12 @@ import static android.provider.Settings.Secure.NAVIGATION_MODE;
 import static android.security.advancedprotection.AdvancedProtectionManager.ADVANCED_PROTECTION_SYSTEM_ENTITY;
 import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_3BUTTON;
 import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_GESTURAL;
+import static android.view.accessibility.Flags.FLAG_ALLOW_A11Y_BUTTON_ON_LARGE_SCREEN;
 import static android.view.accessibility.Flags.FLAG_ENABLE_TRUSTED_ACCESSIBILITY_SERVICE_API;
 
 import static com.android.hardware.input.Flags.enableColorInversionKeyGestures;
 import static com.android.internal.accessibility.AccessibilityShortcutController.ACCESSIBILITY_HEARING_AIDS_COMPONENT_NAME;
+import static com.android.internal.accessibility.AccessibilityShortcutController.MAGNIFICATION_COMPONENT_NAME;
 import static com.android.internal.accessibility.AccessibilityShortcutController.MAGNIFICATION_CONTROLLER_NAME;
 import static com.android.internal.accessibility.common.ShortcutConstants.USER_SHORTCUT_TYPES;
 import static com.android.internal.accessibility.common.ShortcutConstants.UserShortcutType.GESTURE;
@@ -149,6 +151,7 @@ import com.android.internal.accessibility.util.AccessibilityUtils;
 import com.android.internal.accessibility.util.ShortcutUtils;
 import com.android.internal.compat.IPlatformCompat;
 import com.android.internal.content.PackageMonitor;
+import com.android.server.AccessibilityManagerInternal.AccessibilityFeatureRestrictedCounts;
 import com.android.server.LocalServices;
 import com.android.server.SystemService;
 import com.android.server.accessibility.AccessibilityManagerService.AccessibilityDisplayListener;
@@ -304,6 +307,7 @@ public class AccessibilityManagerServiceTest {
         mFakePermissionEnforcer = new FakePermissionEnforcer();
         mFakePermissionEnforcer.grant(Manifest.permission.QUERY_ADVANCED_PROTECTION_MODE);
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_USERS);
+        mFakePermissionEnforcer.grant(Manifest.permission.START_ACTIVITIES_FROM_BACKGROUND);
         AdvancedProtectionManager advancedProtectionManager =
                 new AdvancedProtectionManager(
                         mMockAdvancedProtectionServiceBinder); // Assuming constructor signature
@@ -1993,6 +1997,27 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
+    @EnableFlags(FLAG_ALLOW_A11Y_BUTTON_ON_LARGE_SCREEN)
+    public void onGestureNavigation_persistentNavBar_keepsNavBarMode() {
+        mFakePermissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
+        mTestableContext.getOrCreateTestableResources().addOverride(
+                com.android.internal.R.bool.config_navBarCanMove, false);
+        final AccessibilityUserState userState = new AccessibilityUserState(
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms);
+        mA11yms.mUserStates.put(userState.mUserId, userState);
+        setupShortcutTargetServices(userState);
+        ShortcutUtils.setButtonMode(
+                mTestableContext, ACCESSIBILITY_BUTTON_MODE_NAVIGATION_BAR, userState.mUserId);
+
+        Settings.Secure.putIntForUser(mTestableContext.getContentResolver(),
+                NAVIGATION_MODE, NAV_BAR_MODE_GESTURAL, userState.mUserId);
+        mA11yms.updateShortcutsForCurrentNavigationMode();
+
+        assertThat(ShortcutUtils.getButtonMode(mTestableContext, userState.mUserId))
+                .isEqualTo(ACCESSIBILITY_BUTTON_MODE_NAVIGATION_BAR);
+    }
+
+    @Test
     public void onNavigation_gestureNavigation_gestureButtonMode_migratesTargetsToGesture() {
         mFakePermissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
         final AccessibilityUserState userState = new AccessibilityUserState(
@@ -2163,8 +2188,7 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags({com.android.hardware.input.Flags.FLAG_ENABLE_TALKBACK_AND_MAGNIFIER_KEY_GESTURES,
-            Flags.FLAG_MANAGER_LIFECYCLE_USER_CHANGE})
+    @EnableFlags(Flags.FLAG_MANAGER_LIFECYCLE_USER_CHANGE)
     public void handleKeyGestureEvent_toggleMagnifier() {
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
         assertThat(ShortcutUtils.getShortcutTargetsFromSettings(mTestableContext, KEY_GESTURE,
@@ -2357,7 +2381,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_VOICE_ACCESS_KEY_GESTURES)
     public void handleKeyGestureEvent_activateVoiceAccess_trustedService() {
         setupAccessibilityServiceConnection(FLAG_REQUEST_ACCESSIBILITY_BUTTON);
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
@@ -2506,7 +2529,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_VOICE_ACCESS_KEY_GESTURES)
     public void handleKeyGestureEvent_toggleVoiceAccess_noDefault_doesNothing() {
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
 
@@ -2522,7 +2544,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_VOICE_ACCESS_KEY_GESTURES)
     public void handleKeyGestureEvent_toggleVoiceAccess_emptyDefault_doesNothing() {
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
         mTestableContext.getOrCreateTestableResources().addOverride(
@@ -2841,6 +2862,7 @@ public class AccessibilityManagerServiceTest {
         doNothing().when(spyAms).onUserStateChangedLocked(any(AccessibilityUserState.class));
 
         spyAms.handleAdvancedProtectionModeStateChanged(true);
+        mTestableLooper.processAllMessages();
 
         verify(mDevicePolicyManager).addUserRestrictionGlobally(
                 eq(ADVANCED_PROTECTION_SYSTEM_ENTITY),
@@ -3003,6 +3025,96 @@ public class AccessibilityManagerServiceTest {
 
         assertThat(permitted).containsExactly("com.system.tool", "com.user.tool", "com.user.test",
                 "com.system.nontool");
+    }
+
+    @Test
+    @EnableFlags(android.security.Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
+    public void getA11yFeatureRestrictedCounts_calculatesStatsCorrectly() {
+        mTestableContext.mIgnoreBindService = true;
+        final int userId = mA11yms.mCurrentUserId;
+
+        // 1. Setup Installed Services
+        ComponentName toolComp = new ComponentName("com.pkg.tool", "ToolService");
+        AccessibilityServiceInfo toolInfo = mockAccessibilityServiceInfo(toolComp, true, false,
+                true);
+
+        ComponentName nonToolComp = new ComponentName("com.pkg.nontool", "NonToolService");
+        AccessibilityServiceInfo nonToolInfo = mockAccessibilityServiceInfo(
+                nonToolComp, true, false, false);
+
+        ComponentName nonToolShortcutComp = new ComponentName(
+                "com.pkg.nontool2", "NonToolShortcutService");
+        AccessibilityServiceInfo nonToolShortcutInfo = mockAccessibilityServiceInfo(
+                nonToolShortcutComp, true, false, false);
+
+        List<AccessibilityServiceInfo> installed = new ArrayList<>();
+        installed.add(toolInfo);
+        installed.add(nonToolInfo);
+        installed.add(nonToolShortcutInfo);
+
+        // 2. Enable Services in UserState and Settings
+        mockUserStateWithInstalledShortcuts(userId, List.of(
+                        toolComp.flattenToString(),
+                        nonToolComp.flattenToString(),
+                        nonToolShortcutComp.flattenToString(),
+                        MAGNIFICATION_COMPONENT_NAME.flattenToString()),
+                List.of(userId));
+        AccessibilityUserState spyUserState = mA11yms.getUserStateLocked(userId);
+        spyUserState.buildInstalledServicesMapLocked(installed);
+
+        spyUserState.mEnabledServices.clear();
+        spyUserState.mEnabledServices.add(toolComp);
+        spyUserState.mEnabledServices.add(nonToolComp);
+        writeStringsToSetting(Set.of(toolComp.flattenToString(),
+                        nonToolComp.flattenToString()),
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+
+        spyUserState.updateShortcutTargetsLocked(Set.of(
+                toolComp.flattenToString(),
+                nonToolShortcutComp.flattenToString(),
+                MAGNIFICATION_COMPONENT_NAME.flattenToString()), HARDWARE);
+        writeStringsToSetting(Set.of(
+                        toolComp.flattenToString(),
+                        nonToolShortcutComp.flattenToString(),
+                        MAGNIFICATION_COMPONENT_NAME.flattenToString()),
+                ShortcutUtils.convertToKey(HARDWARE));
+
+        doReturn(true).when(spyUserState).isShortcutTargetPermittedLocked(
+                eq(toolComp.flattenToString()), any());
+        doReturn(true).when(spyUserState).isShortcutTargetPermittedLocked(
+                eq(MAGNIFICATION_COMPONENT_NAME.flattenToString()), any());
+        doReturn(false).when(spyUserState).isShortcutTargetPermittedLocked(
+                eq(nonToolShortcutComp.flattenToString()), any());
+
+        // 3. Mock DPM to return only Tool when APM is ON
+        when(mDevicePolicyManager.getPermittedAccessibilityServices(anyInt()))
+                .thenReturn(Arrays.asList("com.pkg.tool"));
+
+        // 4. Verify Stats (calculate counts as if APM were enabled)
+        AccessibilityFeatureRestrictedCounts counts =
+                mA11yms.getA11yFeatureRestrictedCounts(userId);
+
+        assertThat(counts.disabledServices()).isEqualTo(1);
+        assertThat(counts.removedShortcuts()).isEqualTo(1);
+    }
+
+    @Test
+    @EnableFlags(android.security.Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
+    public void getA11yFeatureRestrictedCounts_apmOff_returnsZero() {
+        // 1. Mock DPM to allow nothing (shouldn't matter if APM is off)
+        when(mDevicePolicyManager.getPermittedAccessibilityServices(anyInt()))
+                .thenReturn(new ArrayList<>());
+        final int userId = mA11yms.getCurrentUserIdLocked();
+
+        // 2. Trigger APM (ensure it's off)
+        mA11yms.handleAdvancedProtectionModeStateChanged(false);
+
+        // 3. Verify Stats
+        AccessibilityFeatureRestrictedCounts counts =
+                mA11yms.getA11yFeatureRestrictedCounts(userId);
+
+        assertThat(counts.disabledServices()).isEqualTo(0);
+        assertThat(counts.removedShortcuts()).isEqualTo(0);
     }
 
     private AccessibilityServiceInfo getServiceInfoForEnableTrustedServiceTest(
@@ -3316,7 +3428,7 @@ public class AccessibilityManagerServiceTest {
         for (String target : targets) {
             doReturn(true).when(userState).isShortcutTargetInstalledLocked(target);
             for (Integer user : users) {
-                doReturn(true).when(userState).isShortcutTargetPermittedLocked(target, user);
+                doReturn(true).when(userState).isShortcutTargetPermittedLocked(target);
             }
         }
         mA11yms.mUserStates.put(userId, userState);

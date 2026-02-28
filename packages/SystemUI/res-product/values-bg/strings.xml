@@ -70,4 +70,7 @@
     <string name="finder_active" product="tablet" msgid="8045583079989970505">"Можете да откриете този таблет посредством „Намиране на устройството ми“ дори когато е изключен"</string>
     <string name="find_hub_active" product="default" msgid="8884083861904230143">"Можете да откриете този телефон посредством „Център за намиране“ дори когато е изключен"</string>
     <string name="find_hub_active" product="tablet" msgid="7422713080929515642">"Можете да откриете този таблет посредством „Център за намиране“ дори когато е изключен"</string>
+    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"Показване на часовник, снимки или информация за времето, когато телефонът ви се зарежда"</string>
+    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"Показване на часовник, снимки или информация за времето, когато таблетът ви се зарежда"</string>
+    <string name="dream_setup_description" product="device" msgid="3098487756905462324">"Показване на часовник, снимки или информация за времето, когато устройството ви се зарежда"</string>
 </resources>

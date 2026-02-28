@@ -23,6 +23,7 @@ import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
 import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.WindowManager.TRANSIT_CLOSE;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_DISALLOW_OVERRIDE_BOUNDS_FOR_CHILDREN;
+import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_DISALLOW_OVERRIDE_WINDOWING_MODE_FOR_CHILDREN;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_LAUNCH_TASK;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_PENDING_INTENT;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_START_SHORTCUT;
@@ -38,6 +39,7 @@ import static com.android.wm.shell.splitscreen.SplitScreen.STAGE_TYPE_SIDE;
 import static com.android.wm.shell.splitscreen.SplitScreen.STAGE_TYPE_UNDEFINED;
 import static com.android.wm.shell.splitscreen.SplitScreenController.EXIT_REASON_DESKTOP_MODE;
 import static com.android.wm.shell.splitscreen.SplitScreenController.EXIT_REASON_DRAG_DIVIDER;
+import static com.android.wm.shell.splitscreen.SplitScreenController.EXIT_REASON_UNKNOWN;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_SPLIT_DISMISS;
 
 import static com.google.common.truth.Truth.assertThat;
@@ -668,6 +670,19 @@ public class StageCoordinatorTests extends ShellTestCase {
     }
 
     @Test
+    public void prepareExitSplitScreen_doesNotUpdateSplitLayout() {
+        // Setup: Stage coordinator is in an active split state.
+        when(mStageCoordinator.isSplitActive()).thenReturn(true);
+        WindowContainerTransaction wct = new WindowContainerTransaction();
+
+        // Action: Prepare to exit split screen.
+        mStageCoordinator.prepareExitSplitScreen(STAGE_TYPE_MAIN, wct, EXIT_REASON_UNKNOWN);
+
+        // Verification: The split layout configuration should not be updated upon exiting.
+        verify(mSplitLayout, never()).updateConfiguration(any(), anyInt());
+    }
+
+    @Test
     public void updateActivityOptions_withBubbles_setsLaunchBounds() {
         when(mBubbleController.hasBubbles()).thenReturn(true);
         Bundle bundle = new Bundle();
@@ -690,7 +705,7 @@ public class StageCoordinatorTests extends ShellTestCase {
     }
 
     @Test
-    public void onRootTaskAppeared_disableChildTaskBounds() {
+    public void onRootTaskAppeared_disableChildTaskBoundsAndWindowingMode() {
         // root tasks for stages are created in setUp, mark them set
         mMainStage.mHasRootTask = true;
         mSideStage.mHasRootTask = true;
@@ -713,6 +728,18 @@ public class StageCoordinatorTests extends ShellTestCase {
         op = disableChildBoundsOps.get(1);
         assertThat(op.getContainer()).isEqualTo(mSideStage.mRootTaskInfo.token.asBinder());
         assertThat(op.getDisallowOverrideBoundsForChildren()).isTrue();
+
+        List<HierarchyOp> disableChildWinModeOps = capturedWct.getHierarchyOps().stream()
+                .filter(op2 -> op2.getType()
+                        == HIERARCHY_OP_TYPE_DISALLOW_OVERRIDE_WINDOWING_MODE_FOR_CHILDREN)
+                .toList();
+        assertThat(disableChildWinModeOps).hasSize(2);
+        op = disableChildWinModeOps.getFirst();
+        assertThat(op.getContainer()).isEqualTo(mMainStage.mRootTaskInfo.token.asBinder());
+        assertThat(op.getDisallowOverrideWindowingModeForChildren()).isTrue();
+        op = disableChildWinModeOps.get(1);
+        assertThat(op.getContainer()).isEqualTo(mSideStage.mRootTaskInfo.token.asBinder());
+        assertThat(op.getDisallowOverrideWindowingModeForChildren()).isTrue();
     }
 
     @Test(expected = IllegalStateException.class)
@@ -1002,29 +1029,28 @@ public class StageCoordinatorTests extends ShellTestCase {
 
     @Test
     @EnableFlags(com.android.window.flags.Flags.FLAG_ENABLE_NON_DEFAULT_DISPLAY_SPLIT_BUGFIX)
-    public void startIntent_onNonDefaultDisplay_updatesSplitLayoutConfiguration() {
-        // Setup: Define a non-default display and its configuration.
+    public void startTask_onNonDefaultDisplay_updatesSplitLayoutConfiguration() {
+        // Set up non-default display.
         final int nonDefaultDisplayId = DEFAULT_DISPLAY + 1;
         final WindowContainerToken displayAreaToken = new MockToken().token();
         final DisplayAreaInfo displayAreaInfo = new DisplayAreaInfo(displayAreaToken,
                 nonDefaultDisplayId, 0);
         displayAreaInfo.configuration.setTo(mContext.getResources().getConfiguration());
-        displayAreaInfo.configuration.densityDpi = 320; // Set a distinct value to verify.
-
-        // Mock the RootTaskDisplayAreaOrganizer to return the display area info.
+        displayAreaInfo.configuration.densityDpi = 480;
         when(mRootTDAOrganizer.getDisplayAreaInfo(nonDefaultDisplayId)).thenReturn(displayAreaInfo);
+        // Activity options specifying non-default display.
+        ActivityOptions options = ActivityOptions.makeBasic();
+        options.setLaunchDisplayId(nonDefaultDisplayId);
+        Bundle optionsBundle = options.toBundle();
 
-        // Mock necessary objects for startIntent.
-        PendingIntent pendingIntent = mock(PendingIntent.class);
-        Intent intent = mock(Intent.class);
-        when(pendingIntent.getIntent()).thenReturn(intent);
+        mStageCoordinator.startTask(
+                mTaskId,
+                SPLIT_POSITION_TOP_OR_LEFT,
+                optionsBundle,
+                /* hideTaskToken= */ null,
+                SPLIT_INDEX_UNDEFINED
+        );
 
-        // Action: Call startIntent for the non-default display.
-        mStageCoordinator.startIntent(pendingIntent, null /* fillInIntent */,
-                SPLIT_POSITION_TOP_OR_LEFT, null /* options */, null /* hideTaskToken */,
-                null /* transaction */, SPLIT_INDEX_UNDEFINED, nonDefaultDisplayId);
-
-        // Verification: Check that the split layout's configuration was updated.
         verify(mSplitLayout).updateConfiguration(eq(displayAreaInfo.configuration),
                 eq(nonDefaultDisplayId));
     }
@@ -1314,6 +1340,83 @@ public class StageCoordinatorTests extends ShellTestCase {
         // Verification: A transaction should not be acquired because the leash is invalid.
         // This confirms the new check is working.
         verify(mTransactionPool, never()).acquire();
+    }
+
+    @Test
+    public void testOnExitingSplit_setsSplitsNotVisible() {
+        // Set stages to visible initially.
+        mMainStage.mVisible = true;
+        mSideStage.mVisible = true;
+        mMainStage.mHasChildren = true;
+        mSideStage.mHasChildren = true;
+
+        // Register a listener to verify callbacks.
+        mStageCoordinator.registerSplitScreenListener(mSplitScreenListener);
+        clearInvocations(mSplitScreenListener);
+
+        // Call the method under test.
+        mStageCoordinator.onExitingSplit();
+
+        // Verify that the stages are marked as not visible and without children.
+        assertFalse(mMainStage.mVisible);
+        assertFalse(mSideStage.mVisible);
+        assertFalse(mMainStage.mHasChildren);
+        assertFalse(mSideStage.mHasChildren);
+
+        // Verify that the visibility change is dispatched to listeners.
+        verify(mSplitScreenListener).onSplitVisibilityChanged(eq(false));
+    }
+
+    @Test
+    public void testGetTaskIdAt_horizontalSplit() {
+        when(mStageCoordinator.isSplitScreenVisible()).thenReturn(true);
+        // Horizontal split (Top/Bottom)
+        Rect topBounds = new Rect(0, 0, 1000, 500);
+        Rect bottomBounds = new Rect(0, 500, 1000, 1000);
+
+        doAnswer(invocation -> {
+            Rect topLeft = invocation.getArgument(0);
+            Rect bottomRight = invocation.getArgument(1);
+            topLeft.set(topBounds);
+            bottomRight.set(bottomBounds);
+            return null;
+        }).when(mSplitLayout).getStageBounds(any(), any());
+
+        // Side stage is Top/Left (so Top here)
+        mStageCoordinator.setSideStagePosition(SPLIT_POSITION_TOP_OR_LEFT, null);
+        when(mSideStage.getTopVisibleChildTaskId()).thenReturn(100); // Top task
+        when(mMainStage.getTopVisibleChildTaskId()).thenReturn(200); // Bottom task
+
+        // Tap at x=500. Matches topBounds X-range [0, 1000).
+        // Since getTaskIdAt only checks X, it matches Top first.
+        assertEquals(100, mStageCoordinator.getTaskIdAt(500, DEFAULT_DISPLAY));
+    }
+
+    @Test
+    public void testGetTaskIdAt_verticalSplit() {
+        when(mStageCoordinator.isSplitScreenVisible()).thenReturn(true);
+        // Vertical split (Left/Right)
+        Rect leftBounds = new Rect(0, 0, 500, 1000);
+        Rect rightBounds = new Rect(500, 0, 1000, 1000);
+
+        doAnswer(invocation -> {
+            Rect topLeft = invocation.getArgument(0);
+            Rect bottomRight = invocation.getArgument(1);
+            topLeft.set(leftBounds);
+            bottomRight.set(rightBounds);
+            return null;
+        }).when(mSplitLayout).getStageBounds(any(), any());
+
+        // Side stage is Top/Left (so Left here)
+        mStageCoordinator.setSideStagePosition(SPLIT_POSITION_TOP_OR_LEFT, null);
+        when(mSideStage.getTopVisibleChildTaskId()).thenReturn(100); // Left task
+        when(mMainStage.getTopVisibleChildTaskId()).thenReturn(200); // Right task
+
+        // Tap at x=250. Matches Left [0, 500).
+        assertEquals(100, mStageCoordinator.getTaskIdAt(250, DEFAULT_DISPLAY));
+
+        // Tap at x=750. Matches Right [500, 1000).
+        assertEquals(200, mStageCoordinator.getTaskIdAt(750, DEFAULT_DISPLAY));
     }
 
     private static int getLaunchWindowingMode(Bundle options) {

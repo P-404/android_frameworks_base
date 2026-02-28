@@ -45,6 +45,7 @@ import com.android.systemui.kosmos.Kosmos.Fixture
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.log.table.logcatTableLogBuffer
 import com.android.systemui.model.sysuiStateInteractor
+import com.android.systemui.plugins.statusbar.statusBarStateController
 import com.android.systemui.power.domain.interactor.powerInteractor
 import com.android.systemui.scene.domain.interactor.disabledContentInteractor
 import com.android.systemui.scene.domain.interactor.onBootTransitionInteractor
@@ -60,52 +61,53 @@ import com.android.systemui.statusbar.notificationLockscreenUserManager
 import com.android.systemui.statusbar.notificationShadeWindowController
 import com.android.systemui.statusbar.phone.centralSurfacesOptional
 import com.android.systemui.statusbar.policy.domain.interactor.deviceProvisioningInteractor
-import com.android.systemui.statusbar.sysuiStatusBarStateController
 
 val Kosmos.sceneContainerStartable by Fixture {
     SceneContainerStartable(
+        // go/keep-sorted start
+        activityTransitionAnimator = activityTransitionAnimator,
+        alternateBouncerInteractor = alternateBouncerInteractor,
         applicationScope = testScope.backgroundScope,
-        sceneInteractor = sceneInteractor,
-        deviceEntryInteractor = deviceEntryInteractor,
-        deviceEntryHapticsInteractor = deviceEntryHapticsInteractor,
-        deviceUnlockedInteractor = deviceUnlockedInteractor,
+        authenticationInteractor = { authenticationInteractor },
+        bootInteractor = onBootTransitionInteractor,
         bouncerInteractor = bouncerInteractor,
-        keyguardInteractor = keyguardInteractor,
-        sceneLogger = sceneLogger,
+        centralSurfacesOptLazy = { centralSurfacesOptional },
+        deviceEntryHapticsInteractor = deviceEntryHapticsInteractor,
+        deviceEntryInteractor = deviceEntryInteractor,
+        deviceProvisioningInteractor = deviceProvisioningInteractor,
+        deviceUnlockedInteractor = deviceUnlockedInteractor,
+        disabledContentInteractor = disabledContentInteractor,
+        dismissCallbackRegistry = dismissCallbackRegistry,
+        faceUnlockInteractor = deviceEntryFaceAuthInteractor,
         falsingCollector = falsingCollector,
         falsingManager = falsingManager,
-        powerInteractor = powerInteractor,
-        simBouncerInteractor = { simBouncerInteractor },
-        authenticationInteractor = { authenticationInteractor },
-        windowController = notificationShadeWindowController,
-        deviceProvisioningInteractor = deviceProvisioningInteractor,
-        centralSurfacesOptLazy = { centralSurfacesOptional },
         headsUpInteractor = headsUpNotificationInteractor,
-        occlusionInteractor = keyguardOcclusionInteractor,
-        faceUnlockInteractor = deviceEntryFaceAuthInteractor,
-        shadeInteractor = shadeInteractor,
-        uiEventLogger = uiEventLogger,
-        sceneBackInteractor = sceneBackInteractor,
-        shadeSessionStorage = shadeSessionStorage,
+        keyguardDismissActionInteractor = keyguardDismissActionInteractor,
         keyguardEnabledInteractor = keyguardEnabledInteractor,
-        dismissCallbackRegistry = dismissCallbackRegistry,
-        statusBarStateController = sysuiStatusBarStateController,
-        alternateBouncerInteractor = alternateBouncerInteractor,
-        vibratorHelper = vibratorHelper,
+        keyguardInteractor = keyguardInteractor,
+        keyguardShowWhileAwakeInteractor = keyguardShowWhileAwakeInteractor,
+        lockscreenUserManager = notificationLockscreenUserManager,
         msdlPlayer = msdlPlayer,
-        disabledContentInteractor = disabledContentInteractor,
-        activityTransitionAnimator = activityTransitionAnimator,
+        occlusionInteractor = keyguardOcclusionInteractor,
+        powerInteractor = powerInteractor,
+        sceneBackInteractor = sceneBackInteractor,
+        sceneInteractor = sceneInteractor,
+        sceneLogger = sceneLogger,
+        shadeDisplaysInteractor = { shadeDisplaysInteractor },
+        shadeInteractor = shadeInteractor,
         shadeModeInteractor = shadeModeInteractor,
+        shadeSessionStorage = shadeSessionStorage,
+        simBouncerInteractor = { simBouncerInteractor },
+        statusBarStateController = statusBarStateController,
+        surfaceBehindInteractor = keyguardSurfaceBehindInteractor,
+        sysuiStateInteractor = sysuiStateInteractor,
         tableLogBuffer = logcatTableLogBuffer(this, "sceneFrameworkTableLogBuffer"),
         trustInteractor = trustInteractor,
-        sysuiStateInteractor = sysuiStateInteractor,
-        shadeDisplaysInteractor = { shadeDisplaysInteractor },
-        surfaceBehindInteractor = keyguardSurfaceBehindInteractor,
-        lockscreenUserManager = notificationLockscreenUserManager,
-        keyguardDismissActionInteractor = keyguardDismissActionInteractor,
+        uiEventLogger = uiEventLogger,
+        vibratorHelper = vibratorHelper,
         wakeDirectlyToGoneInteractor = keyguardWakeDirectlyToGoneInteractor,
-        keyguardShowWhileAwakeInteractor = keyguardShowWhileAwakeInteractor,
+        windowController = notificationShadeWindowController,
         windowManagerLockscreenVisibilityManager = windowManagerLockscreenVisibilityManager,
-        bootInteractor = onBootTransitionInteractor,
+        // go/keep-sorted end
     )
 }

@@ -16,6 +16,7 @@
 
 package com.android.systemui.dagger;
 
+import com.android.internal.widget.LockPatternUtils;
 import com.android.systemui.BootCompleteCacheImpl;
 import com.android.systemui.CoreStartable;
 import com.android.systemui.Dependency;
@@ -44,6 +45,7 @@ import com.android.wm.shell.keyguard.KeyguardTransitions;
 import com.android.wm.shell.onehanded.OneHanded;
 import com.android.wm.shell.pip.Pip;
 import com.android.wm.shell.recents.RecentTasks;
+import com.android.wm.shell.scrolltotop.ScrollToTop;
 import com.android.wm.shell.shared.ShellTransitions;
 import com.android.wm.shell.splitscreen.SplitScreen;
 import com.android.wm.shell.startingsurface.StartingSurface;
@@ -134,6 +136,9 @@ public interface SysUIComponent {
         @BindsInstance
         Builder setAppHandles(Optional<AppHandles> appHandles);
 
+        @BindsInstance
+        Builder setScrollToTop(Optional<ScrollToTop> s);
+
         SysUIComponent build();
     }
 
@@ -193,6 +198,11 @@ public interface SysUIComponent {
      * Returns {@link CoreStartable} dependencies if there are any.
      */
     @Dependencies Map<Class<?>, Set<Class<? extends CoreStartable>>> getStartableDependencies();
+
+    /**
+     * Returns a {@link LockPatternUtils}.
+     */
+    LockPatternUtils getLockPatternUtils();
 
     /**
      * Member injection into the supplied argument.

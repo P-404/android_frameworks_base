@@ -46,6 +46,7 @@
     <string name="usb_accessory_confirm_prompt" msgid="5728408382798643421">"<xliff:g id="USB_ACCESSORY">%2$s</xliff:g> жабдығын басқару үшін <xliff:g id="APPLICATION">%1$s</xliff:g> ашылсын ба?"</string>
     <string name="usb_accessory_uri_prompt" msgid="6756649383432542382">"Орнатылған қолданбалар осы USB жабдығымен жұмыс жасамайды.Жабдықты <xliff:g id="URL">%1$s</xliff:g> ден қараңыз."</string>
     <string name="title_usb_accessory" msgid="1236358027511638648">"USB жабдығы"</string>
+    <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"Әрқашан рұқсат беру"</string>
     <string name="usb_device_dialog_allow_only_this_time_button" msgid="3653881633944232491">"Тек осы жолы"</string>
     <string name="usb_device_dialog_cancel_button" msgid="9050554648474787233">"Бас тарту"</string>
     <string name="label_view" msgid="6815442985276363364">"Көрініс"</string>
@@ -57,6 +58,24 @@
     <string name="usb_debugging_allow" msgid="1722643858015321328">"Рұқсат беру"</string>
     <string name="usb_debugging_secondary_user_title" msgid="7843050591380107998">"USB арқылы түзетуге рұқсат етілмеген"</string>
     <string name="usb_debugging_secondary_user_message" msgid="1888835696965417845">"Бұл құрылғыға жаңа кірген пайдаланушы USB арқылы түзетуді қоса алмайды. Бұл мүмкіндікті пайдалану үшін әкімші пайдаланушыға ауысыңыз."</string>
+    <!-- no translation found for usb_authorization_title (3332796080113535331) -->
+    <skip />
+    <!-- no translation found for usb_authorization_title_multi (1966181648363433366) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message (1107567912094941105) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi (4867596373922923637) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_untrusted (4407977362840907960) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi_untrusted (85055448435495205) -->
+    <skip />
+    <!-- no translation found for usb_authorization_unknown_device (1107933381080189970) -->
+    <skip />
+    <!-- no translation found for usb_authorization_allow (5517449937301874244) -->
+    <skip />
+    <!-- no translation found for usb_authorization_deny (8156333001876101456) -->
+    <skip />
     <string name="hdmi_cec_set_menu_language_title" msgid="1259765420091503742">"Жүйе тілін басқа тілге (<xliff:g id="LANGUAGE">%1$s</xliff:g>) ауыстырғыңыз келе ме?"</string>
     <string name="hdmi_cec_set_menu_language_description" msgid="8176716678074126619">"Басқа құрылғыдан жүйе тілін өзгерту туралы сұрау жіберілді."</string>
     <string name="hdmi_cec_set_menu_language_accept" msgid="2513689457281009578">"Тілді өзгерту"</string>
@@ -102,6 +121,10 @@
     <string name="screenshot_scroll_label" msgid="2930198809899329367">"Тағы суретке түсіру"</string>
     <string name="screenshot_dismiss_description" msgid="4702341245899508786">"Скриншотты жабу"</string>
     <string name="screenshot_dismiss_work_profile" msgid="3101530842987697045">"Жұмыс профилі хабарын жабу"</string>
+    <!-- no translation found for screenshot_open_in_folder_label (7030308792263959983) -->
+    <skip />
+    <!-- no translation found for screenshot_open_in_folder_description (2181459418652236210) -->
+    <skip />
     <string name="screenshot_preview_description" msgid="7606510140714080474">"Скриншотты алдын ала көру"</string>
     <string name="screenshot_top_boundary_pct" msgid="2520148599096479332">"Жоғарғы шектік сызық: <xliff:g id="PERCENT">%1$d</xliff:g> пайыз"</string>
     <string name="screenshot_bottom_boundary_pct" msgid="3880821519814946478">"Төменгі шектік сызық: <xliff:g id="PERCENT">%1$d</xliff:g> пайыз"</string>
@@ -137,6 +160,8 @@
     <string name="screenrecord_ongoing_screen_and_audio" msgid="5351133763125180920">"Экрандағы бейне және аудио жазылуда."</string>
     <string name="screenrecord_taps_label" msgid="1595690528298857649">"Экранды түрткенде көрсету"</string>
     <string name="screenrecord_stop_label" msgid="72699670052087989">"Тоқтату"</string>
+    <string name="screenrecord_stop_description" msgid="4656717003438764637">"Жазуды тоқтату"</string>
+    <string name="screenrecord_start_description" msgid="8173864933793754995">"Жазуды бастау"</string>
     <string name="screenrecord_share_label" msgid="5025590804030086930">"Бөлісу"</string>
     <string name="screenrecord_save_title" msgid="1886652605520893850">"Экран жазбасы сақталды."</string>
     <string name="screenrecord_save_text" msgid="3008973099800840163">"Көру үшін түртіңіз."</string>
@@ -161,7 +186,7 @@
     <string name="screen_record_video_saved" msgid="1345283626390232282">"Бейне сақталды."</string>
     <string name="screen_record_video_deleted" msgid="30786214839944540">"Бейне жойылды."</string>
     <string name="screen_record_undo" msgid="7942716736019800870">"Қайтару"</string>
-    <string name="screen_record_take_another" msgid="8071412867905614800">"Басқасын түсіру"</string>
+    <string name="screen_record_take_another" msgid="5877933424208100617">"Жаңа"</string>
     <string name="screen_record_edit" msgid="8733014191240769309">"Өзгерту"</string>
     <string name="screen_record_delete" msgid="1023421937978254537">"Жою"</string>
     <string name="screen_record_delete_dialog_title" msgid="5868561491974057044">"Бұл жазбаны жою қажет пе?"</string>
@@ -178,19 +203,40 @@
     <string name="screen_capture_record_region_selection_button" msgid="3699353194755563053">"Таңдалған аймақты жазу"</string>
     <string name="screen_capture_toolbar_screenshot_button" msgid="5676585348709494125">"Скриншот"</string>
     <string name="screen_capture_toolbar_record_button" msgid="7533814143351870339">"Жазу"</string>
+    <string name="screen_capture_region_box_top_left_handle_description" msgid="3619310281612042126">"Жоғарғы сол жақ идентификатор: өлшемін өзгерту үшін бағыт пернелерін пайдаланыңыз."</string>
+    <string name="screen_capture_region_box_top_right_handle_description" msgid="7732373569053287436">"Жоғарғы оң жақ идентификатор: өлшемін өзгерту үшін бағыт пернелерін пайдаланыңыз."</string>
+    <string name="screen_capture_region_box_bottom_right_handle_description" msgid="5444943380877006881">"Төменгі оң жақ идентификатор: өлшемін өзгерту үшін бағыт пернелерін пайдаланыңыз."</string>
+    <string name="screen_capture_region_box_bottom_left_handle_description" msgid="6095764656409143184">"Төменгі сол жақ идентификатор: өлшемін өзгерту үшін бағыт пернелерін пайдаланыңыз."</string>
     <string name="screen_share_toolbar_share_button" msgid="9182050596136815833">"Бөлісу"</string>
     <string name="screen_share_no_select_app_thumbnail" msgid="1630012401570567430">"Бөлісу үшін қолданба таңдаңыз"</string>
     <string name="screen_share_audio_sharing_text" msgid="7829391478284315787">"Аудионы бөлісу"</string>
     <string name="screen_share_app_window_sharing_title" msgid="2063554880747318383">"Қолданба терезесін бөлісу"</string>
     <string name="screen_share_tab_sharing_title" msgid="1178046793832072728">"Қойындыны бөлісу"</string>
     <string name="screen_share_entire_screen_sharing_title" msgid="9093580141248337998">"Бүкіл экранды бөлісу"</string>
-    <!-- no translation found for screen_share_disclaimer_app_sharing (1839029004749224549) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_tab_sharing (3811486274577713101) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_full_screen_sharing (5173795016606926338) -->
-    <skip />
+    <string name="screen_share_disclaimer_app_sharing" msgid="1839029004749224549">"Қолданбаны бөліскенде, ондағы барлық контент <xliff:g id="APP_NAME">%1$s</xliff:g> қолданбасында көрсетіледі. Сондықтан құпия ақпаратты енгізгенде сақ болыңыз."</string>
+    <string name="screen_share_disclaimer_tab_sharing" msgid="3811486274577713101">"Қойынды бөліскен кезде, ондағы барлық контент <xliff:g id="APP_NAME">%1$s</xliff:g> қолданбасында көрсетіледі. Сондықтан құпия ақпаратты енгізгенде сақ болыңыз."</string>
+    <string name="screen_share_disclaimer_full_screen_sharing" msgid="5173795016606926338">"Бүкіл экранды бөліскен кезде, ондағы барлық контент <xliff:g id="APP_NAME">%1$s</xliff:g> қолданбасында көрсетіледі. Сондықтан құпия ақпаратты енгізгенде сақ болыңыз."</string>
     <string name="screen_share_a11y_announcement" msgid="8938007210094494367">"Бөлісетін нәрсені таңдаңыз. Қойындыны, қолданбаны не тұтас экранды таңдауға болады. Содан кейін \"Бөлісу\" түймесін басыңыз."</string>
+    <string name="screen_share_cancel_announcement" msgid="5940879227647436383">"Экранды бөлісу басталмады. Экран ешкімге көрсетілмеді."</string>
+    <string name="screen_share_a11y_sharing_app" msgid="3445421300603336524">"Қазір бөлісіп жатқан қолданба: <xliff:g id="APP_NAME">%1$s</xliff:g>. Бөлісуді тоқтату үшін құпиялық индикаторын пайдаланыңыз."</string>
+    <string name="screen_share_a11y_sharing_tab" msgid="2963542572740628746">"Қазір бөлісіп жатқан қолданба: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. Бөлісуді тоқтату үшін құпиялық индикаторын пайдаланыңыз."</string>
+    <string name="screen_share_a11y_sharing_display" msgid="5919924998949424031">"Қазір бөлісіп жатқан дисплей: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. Бөлісуді тоқтату үшін құпиялық индикаторын пайдаланыңыз."</string>
+    <string name="screen_share_a11y_stopped_sharing_app" msgid="6928492106881188404">"Қолданбаны бөлісу процесі тоқтатылды: <xliff:g id="APP_NAME">%1$s</xliff:g>. Экран ешкімге көрсетілмеді."</string>
+    <string name="screen_share_a11y_stopped_sharing_tab" msgid="5929089339684027985">"Қойындыны бөлісу процесі тоқтатылды: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. Экран ешкімге көрсетілмеді."</string>
+    <string name="screen_share_a11y_stopped_sharing_display" msgid="121502117308433983">"Дисплейді бөлісу процесі тоқтатылды: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. Экран ешкімге көрсетілмеді."</string>
+    <string name="screen_share_a11y_close_button" msgid="8017115316741874857">"Жабу түймесі. Алдын ала бөлісу диалогтік терезесін жабу үшін Enter пернесін басыңыз."</string>
+    <string name="screen_share_a11y_tab_button_unselected" msgid="5363622532939787310">"Қойынды бөлісу түймесі. Таңдалмады. Қойындыны бөлісу үшін Enter пернесін басыңыз."</string>
+    <string name="screen_share_a11y_tab_button_selected" msgid="4304681826101817704">"Қойындыны бөлісіп жатыр. Қолжетімді қойындыларды көруге өтіңіз."</string>
+    <string name="screen_share_a11y_app_button_unselected" msgid="4539549394242556282">"Қолданба бөлісу түймесі. Таңдалмады. Қолданбаны бөлісу үшін Enter пернесін басыңыз."</string>
+    <string name="screen_share_a11y_app_button_selected" msgid="6049272377472922732">"Қолданбаны бөлісіп жатыр. Қолжетімді қолданбаларды көруге өтіңіз."</string>
+    <string name="screen_share_a11y_fullscreen_button_unselected" msgid="2492516552817892989">"Толық экран түймесі. Таңдалмады. Толық экранды бөлісу үшін Enter пернесін басыңыз."</string>
+    <string name="screen_share_a11y_fullscreen_button_selected" msgid="6706822615908429473">"Толық экранды бөлісіп жатыр. Қолжетімді дисплейлерді көруге өтіңіз."</string>
+    <string name="screen_share_a11y_share_button_off" msgid="2004866083045967602">"Бөлісу түймесі. Өшірулі. Бөлісетін қолданбаны, қойындыны немесе дисплейді таңдаңыз."</string>
+    <string name="screen_share_a11y_share_button_on" msgid="1311279200212158833">"Бөлісу қосулы. <xliff:g id="ITEM">%1$s</xliff:g> таңдалды. Бөлісуді бастау үшін Enter пернесін басыңыз."</string>
+    <string name="screen_share_a11y_item_unselected" msgid="7479321583507874795">"<xliff:g id="ITEM_NAME">%1$s</xliff:g>. Таңдалмады. Таңдау үшін Enter пернесін басыңыз."</string>
+    <string name="screen_share_a11y_item_selected" msgid="2538971376128528640">"<xliff:g id="ITEM_NAME">%1$s</xliff:g> таңдалды. Бөлісуді бастау үшін \"Бөлісу\" түймесіне өтіңіз."</string>
+    <string name="screen_share_a11y_tab_audio_on" msgid="7240792268381508075">"Қойынды дыбысы қосулы"</string>
+    <string name="screen_share_a11y_tab_audio_off" msgid="8545238601433952854">"Қойынды дыбысы өшірулі"</string>
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y" msgid="1357560392667941303">"Терезенің скриншотын жасау"</string>
     <string name="screen_capture_toolbar_app_window_button_record_a11y" msgid="8984966592912823394">"Терезені жазу"</string>
     <string name="screen_capture_toolbar_region_button_screenshot_a11y" msgid="2102262602357521192">"Таңдалған аймақтың скриншотын жасау"</string>
@@ -201,13 +247,15 @@
     <string name="screen_capture_post_recording_shelf_share_button_a11y" msgid="2907313384921655711">"Экран жазбасын бөлісу"</string>
     <string name="screen_capture_post_recording_shelf_folder_button_a11y" msgid="4217075254383938093">"Экран жазбасын файл менеджерінен ашу"</string>
     <string name="screen_capture_post_recording_shelf_delete_button_a11y" msgid="8519897681775354217">"Экран жазбасын жою"</string>
-    <string name="screen_capture_post_recording_shelf_thumbnail_a11y" msgid="8342622016203434332">"Экран жазбасын бейне көру құралынан ашу"</string>
+    <!-- no translation found for screen_capture_post_recording_shelf_thumbnail_a11y (4764732838982357845) -->
+    <skip />
     <string name="screen_capture_show_clicks_and_keys" msgid="2151690554364148717">"Кликтер мен пернелерді көрсету"</string>
     <string name="screen_capture_device_audio" msgid="1537290197773737349">"Құрылғы аудиосы"</string>
     <string name="screen_capture_microphone_audio" msgid="1698835678818747741">"Микрофон"</string>
     <string name="screen_capture_front_camera" msgid="1214647538302639358">"Алдыңғы камера"</string>
     <string name="screen_capture_region_dimensions" msgid="2317064050253056256">"<xliff:g id="WIDTH">%1$d</xliff:g> x <xliff:g id="HEIGHT">%2$d</xliff:g>"</string>
     <string name="screen_share_privacy_indicator_stop_sharing" msgid="2297045039651417274">"Бөлісуді тоқтату"</string>
+    <string name="share_screen_privacy_indicator_accessibility_label" msgid="8748931450480306816">"Экранды бөлісу функциясы қосулы. Бөлісуді тоқтату үшін құпиялық индикаторын пайдаланыңыз."</string>
     <string name="share_to_app_chip_accessibility_label" msgid="4210256229976947065">"Экранды бөлісіп жатыр."</string>
     <string name="share_to_app_chip_accessibility_label_generic" msgid="5517431657924536133">"Контент бөлісіліп жатыр"</string>
     <string name="share_to_app_stop_dialog_title" msgid="9212915050910250438">"Экранды бөлісуді тоқтатасыз ба?"</string>
@@ -393,6 +441,7 @@
     <string name="accessibility_notification_bell" msgid="7149451526721220526">"Хабарландырулар"</string>
     <string name="accessibility_status_bar_assistant_icon" msgid="1174898709836451013">"Assistant"</string>
     <string name="accessibility_status_bar_input_method_indicator" msgid="4911669064186093506">"Пернетақта"</string>
+    <string name="input_method_switcher_title_large_screen" msgid="8490419050265486980">"Пернетақта"</string>
     <string name="notification_group_overflow_indicator" msgid="7605120293801012648">"+ <xliff:g id="NUMBER">%s</xliff:g>"</string>
     <string name="notification_group_overflow_description" msgid="7176322877233433278">"{count,plural, =1{Ішінде тағы # хабарландыру бар.}other{Ішінде тағы # хабарландыру бар.}}"</string>
     <string name="accessibility_rotation_lock_on_landscape" msgid="936972553861524360">"Экран ландшафт бағытында бекітілген."</string>
@@ -554,7 +603,7 @@
     <string name="sensor_privacy_start_use_mic_camera_dialog_title" msgid="4316471859905020023">"Құрылғы камерасы мен микрофонын блоктан шығару керек пе?"</string>
     <string name="sensor_privacy_start_use_mic_dialog_content" msgid="1624701280680913717">"Микрофоныңызды пайдалануға рұқсат берілген барлық қолданба мен қызмет үшін блоктан шығарылады."</string>
     <string name="sensor_privacy_start_use_camera_dialog_content" msgid="4704948062372435963">"Камераңызды пайдалануға рұқсат берілген барлық қолданба мен қызмет үшін блоктан шығарылады."</string>
-    <string name="sensor_privacy_start_use_mic_camera_dialog_content" msgid="3577642558418404919">"Камераңызды немесе микрофоныңызды пайдалануға рұқсат берілген барлық қолданба мен қызметтің бөгеуі алынады."</string>
+    <string name="sensor_privacy_start_use_mic_camera_dialog_content" msgid="3577642558418404919">"Камераңызды немесе микрофоныңызды пайдалануға рұқсат берілген барлық қолданба мен қызмет үшін блоктан шығарылады."</string>
     <string name="sensor_privacy_start_use_mic_blocked_dialog_title" msgid="2640140287496469689">"Микрофон блокталған"</string>
     <string name="sensor_privacy_start_use_camera_blocked_dialog_title" msgid="7398084286822440384">"Камера блокталған"</string>
     <string name="sensor_privacy_start_use_mic_camera_blocked_dialog_title" msgid="195236134743281973">"Микрофон мен камера блокталған"</string>
@@ -1039,12 +1088,12 @@
     <string name="keyboard_shortcut_group_system_recents" msgid="8628108256824616927">"Жақындағылар"</string>
     <string name="keyboard_shortcut_group_system_back" msgid="1055709713218453863">"Артқа"</string>
     <string name="keyboard_shortcut_group_system_notifications" msgid="3615971650562485878">"Хабарландырулар"</string>
-    <string name="keyboard_shortcut_group_system_shortcuts_helper" msgid="4856808328618265589">"Перне тіркесімдері"</string>
+    <string name="keyboard_shortcut_group_system_shortcuts_helper" msgid="4856808328618265589">"Пернелер тіркесімдері"</string>
     <string name="keyboard_shortcut_join" msgid="3578314570034512676">"немесе"</string>
     <string name="keyboard_shortcut_clear_text" msgid="6631051796030377857">"Іздеу сұрауын өшіру"</string>
-    <string name="keyboard_shortcut_search_list_title" msgid="4271769465397671138">"Перне тіркесімдері"</string>
+    <string name="keyboard_shortcut_search_list_title" msgid="4271769465397671138">"Пернелер тіркесімдері"</string>
     <string name="keyboard_shortcut_search_list_hint" msgid="5982623262974326746">"Перне тіркесімдерін іздеу"</string>
-    <string name="keyboard_shortcut_search_list_no_result" msgid="6819302191660875501">"Перне тіркесімдері табылмады."</string>
+    <string name="keyboard_shortcut_search_list_no_result" msgid="6819302191660875501">"Пернелер тіркесімдері табылмады."</string>
     <string name="keyboard_shortcut_search_category_system" msgid="1151182120757052669">"Жүйе"</string>
     <string name="keyboard_shortcut_search_category_input" msgid="5440558509904296233">"Енгізу"</string>
     <string name="keyboard_shortcut_search_category_open_apps" msgid="1450959949739257562">"Ашылған қолданбалар"</string>
@@ -1214,7 +1263,7 @@
     <string name="accessibility_shortcutchooser_toprow_tutorial_dialog_title" msgid="4659318395231105188">"Арнайы мүмкіндіктер пернесі"</string>
     <string name="accessibility_shortcutchooser_toprow_tutorial_dialog_content" msgid="7058726404278534674">"Арнайы мүмкіндіктерді пайдалануды бастау үшін арнайы мүмкіндіктер пернесін басуға болады."</string>
     <string name="accessibility_shortcutchooser_toprow_tutorial_dialog_positive_button_text" msgid="7095579813773247709">"Функциялар қосу"</string>
-    <string name="accessibility_shortcutchooser_editor_dialog_title" msgid="7881631878787325869">"<xliff:g id="ID_1">%1$s</xliff:g> параметрлерін реттеу"</string>
+    <string name="accessibility_shortcutchooser_editor_dialog_title" msgid="7881631878787325869">"Параметрлерді реттеу: <xliff:g id="ID_1">%1$s</xliff:g>"</string>
     <string name="accessibility_shortcutchooser_done_button" msgid="5288975589451082156">"Дайын"</string>
     <string name="accessibility_shortcutchooser_picker_dialog_title" msgid="6067291073174568750">"Функция таңдау"</string>
     <string name="accessibility_shortcutchooser_edit_button" msgid="1924449663239985111">"Өзгерту"</string>
@@ -1606,7 +1655,7 @@
     <string name="stylus_battery_low_percentage" msgid="2564243323894629626">"Стилус батареясы: <xliff:g id="PERCENTAGE">%s</xliff:g>"</string>
     <string name="stylus_battery_low_subtitle" msgid="3583843128908823273">"Стилусты зарядтағышқа жалғаңыз."</string>
     <string name="stylus_battery_low" msgid="7134370101603167096">"Стилус батареясының заряды аз"</string>
-    <string name="video_camera" msgid="7654002575156149298">"Бейне­камера"</string>
+    <string name="video_camera" msgid="7654002575156149298">"Бейне­­камера"</string>
     <string name="call_from_work_profile_title" msgid="5418253516453177114">"Жеке қолданбадан қоңырау шалу мүмкін емес"</string>
     <string name="call_from_work_profile_text" msgid="2856337395968118274">"Ұйымыңыз тек жұмыс қолданбаларынан қоңырау шалуға рұқсат етеді."</string>
     <string name="call_from_work_profile_action" msgid="2937701298133010724">"Жұмыс профиліне ауысу"</string>
@@ -1665,7 +1714,7 @@
     <string name="shortcut_helper_category_app_shortcuts" msgid="8010249408308587117">"Қолданба таңбашалары"</string>
     <string name="shortcut_helper_category_current_app_shortcuts" msgid="4017840565974573628">"Қолданыстағы қолданба"</string>
     <string name="shortcut_helper_category_a11y" msgid="6314444792641773464">"Арнайы мүмкіндіктер"</string>
-    <string name="shortcut_helper_title" msgid="8567500639300970049">"Перне тіркесімдері"</string>
+    <string name="shortcut_helper_title" msgid="8567500639300970049">"Пернелер тіркесімдері"</string>
     <string name="shortcut_helper_customize_mode_title" msgid="8327297960035006036">"Пернелер тіркесімдерін реттеу"</string>
     <string name="shortcut_customize_mode_remove_shortcut_dialog_title" msgid="7106420484940737208">"Тіркесімді өшіру керек пе?"</string>
     <string name="shortcut_customize_mode_reset_shortcut_dialog_title" msgid="8131184731313717780">"Әдепкі тіркесімге қайтару керек пе?"</string>
@@ -1792,10 +1841,11 @@
     <string name="accessibility_close_overlay_action" msgid="3581095146209387670">"оралу"</string>
     <string name="ambient_cue_autofill_action" msgid="9213025887835308128">"автотолтыру"</string>
     <string name="ambient_cue_expand_action" msgid="6803711089932959312">"жаю"</string>
-    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"Нақты локацияны бөлісу"</string>
-    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"Нақты локацияны пайдалану"</string>
-    <string name="location_button_text_near_precise_location" msgid="3607275724182981412">"Нақты локацияға жақын"</string>
     <string name="location_button_text_precise_location" msgid="4441259889842542799">"Нақты локация"</string>
+    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"Нақты локацияны пайдалану"</string>
+    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"Нақты локацияны бөлісу"</string>
+    <string name="location_button_text_near_my_precise_location" msgid="7590342799002942963">"Нақты локацияма жақын"</string>
+    <string name="location_button_text_near_your_precise_location" msgid="3792598666253599055">"Нақты локацияңызға жақын"</string>
     <string name="privacy_chip_use_string" msgid="979159484631969073">"<xliff:g id="SENSOR">%1$s</xliff:g> қолданылып жатыр"</string>
     <string name="privacy_chip_use_string_with_app" msgid="6807216002072346877">"<xliff:g id="APP">%2$s</xliff:g> қолданбасы <xliff:g id="SENSOR">%1$s</xliff:g> пайдаланып жатыр"</string>
     <string name="privacy_chip_camera_and_mic_text" msgid="6254449489859255607">"Камера және микрофон"</string>
@@ -1819,10 +1869,23 @@
     <string name="av_camera_blur_light" msgid="5666055368940059418">"Аз мөлшерде"</string>
     <string name="av_camera_blur_full" msgid="3276351992811619332">"Толық"</string>
     <string name="av_camera_improve_lighting" msgid="1540549414296669133">"Жарықты жақсарту"</string>
+    <string name="av_camera_face_retouch" msgid="45890971969486224">"Келбетті өңдеу"</string>
     <string name="av_camera_framing" msgid="5108462267843042492">"Камерамен кадрлау"</string>
     <string name="av_studio_mic" msgid="2614843492629357766">"Студия микрофоны"</string>
     <string name="av_studio_look" msgid="621893522645557619">"Студиялық бейне"</string>
     <string name="av_studio_look_effects" msgid="4105109585851068415">"%d әсер"</string>
     <string name="av_blur" msgid="405131343487260171">"Бұлдырату"</string>
     <string name="av_live_captions" msgid="7819416886586903077">"Автоматты субтитр"</string>
+    <string name="accessibility_hearing_device_battery_level" msgid="1032601787487328432">"Батарея: %s"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level" msgid="5327672450604052979">"Сол жақ батарея: %1$s    Оң жақ батарея: %2$s"</string>
+    <string name="accessibility_hearing_device_left_battery_level" msgid="327961080394238636">"Сол жақ батарея: %1$s"</string>
+    <string name="accessibility_hearing_device_right_battery_level" msgid="7598843215226414563">"Оң жақ батарея: %1$s"</string>
+    <string name="accessibility_hearing_device_notification_channel_name" msgid="7365020777623709400">"Есту құрылғысының күйі"</string>
+    <string name="more_options_edit" msgid="6337988646114341329">"Өзгерту"</string>
+    <string name="more_options_move" msgid="2226159413422979066">"Мұрағаттау"</string>
+    <string name="more_options_remove_all" msgid="194855000797536179">"Барлығын өшіру"</string>
+    <string name="floating_menu_more_options_label" msgid="7859269790323628599">"Басқа опциялар"</string>
+    <string name="dream_setup_title" msgid="7996530071414508238">"Скринсейверді реттеу"</string>
+    <string name="dream_setup_button_not_now" msgid="8028385323668620805">"Қазір емес"</string>
+    <string name="dream_setup_button_setup" msgid="4755361016017554826">"Реттеу"</string>
 </resources>

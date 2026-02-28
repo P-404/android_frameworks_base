@@ -35,7 +35,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Fake implementation of ScheduledExecutorService for use in testing. Implementation only covers
@@ -43,14 +43,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * synchronously when time is advanced.
  */
 class FakeScheduledExecutorService implements ScheduledExecutorService {
-    private long mElapsedMillis = 0;
-
-    // Indicator if the executor is currently running tasks. Note that this absolutely cannot be
-    // used as a general synchronization primitive as there's no way to guarantee that the state
-    // of the boolean does not change immediately after checking it. There's one exception to
-    // this: if the future queue is shut down and empty and this is false then you can safely
-    // assume that it will never go back to being true again.
-    private AtomicBoolean mIsRunningTasks = new AtomicBoolean(false);
+    // The "current time" from the point of view of the executor. This is only ever modified by
+    // fastForwardMillis which only runs on the execution thread but any thread could implicitly
+    // read this and do it is defined as an atomic.
+    private final AtomicLong mElapsedMillis = new AtomicLong(0);
 
     // Helper wrapper that combines queuing of futures with a semaphore. For tracking futures and
     // future timeouts we mostly just need a DelayQueue, but adding in the semaphore functionality
@@ -77,8 +73,8 @@ class FakeScheduledExecutorService implements ScheduledExecutorService {
                 if (mShutdown) {
                     throw new RejectedExecutionException("Executor has been shut down");
                 }
+                mQueue.put(e);
             }
-            mQueue.put(e);
             release();
         }
 
@@ -125,6 +121,11 @@ class FakeScheduledExecutorService implements ScheduledExecutorService {
             new DelayQueueSemaphore<>();
     private final DelayQueueSemaphore<FakeScheduledFuture<?>.WaitForTimeout> mTimeoutQueue =
             new DelayQueueSemaphore<>();
+
+    // A dummy future that will get run when the executor is terminated. This can be used to
+    // implement blocking on termination via get().
+    private final FakeScheduledFuture<?> mTerminationFuture =
+            new FakeScheduledFuture<>(() -> {}, 0, 0, 0);
 
     // The thread that can run fastForwardMillis.
     private final Thread mExecutionThread;
@@ -194,34 +195,33 @@ class FakeScheduledExecutorService implements ScheduledExecutorService {
      */
     int fastForwardMillis(long millis) {
         assertExecutionThread();
-        mElapsedMillis += millis;
+        mElapsedMillis.getAndAdd(millis);
 
-        int executedCount = 0;
-        if (mFutureQueue.size() > 0) {
-            // Technically the size check is redundant as we can just call drain() and it will
-            // return an empty list but we want to avoid setting the is-running bit specifically
-            // in the case of "shut down and no tasks to run".
-            mIsRunningTasks.set(true);
-            try {
-                List<FakeScheduledFuture<?>> readyFutures = mFutureQueue.drain();
-                for (FakeScheduledFuture<?> future : readyFutures) {
-                    future.execute();
-                    executedCount += 1;
-                }
-            } finally {
-                mIsRunningTasks.set(false);
-            }
+        // Execute all futures that are ready to run.
+        List<FakeScheduledFuture<?>> readyFutures = mFutureQueue.drain();
+        for (FakeScheduledFuture<?> future : readyFutures) {
+            future.execute();
         }
+        // If the executor has been shut down and there are no more pending tasks then run the
+        // termination future to unblock any termination waiters.
+        if (mFutureQueue.isShutdown() && mFutureQueue.size() == 0) {
+            mTerminationFuture.execute();
+        }
+        // Signal all timeouts that have expired. We run this after all of the ready futures have
+        // been executed and so if moving time forward triggers both execution and timeout then the
+        // exeuction takes precedence.
         List<FakeScheduledFuture<?>.WaitForTimeout> readyTimeouts = mTimeoutQueue.drain();
         for (FakeScheduledFuture<?>.WaitForTimeout waiter : readyTimeouts) {
             waiter.signal();
         }
-        return executedCount;
+        // The number of tasks that were executed earlier.
+        return readyFutures.size();
     }
 
     @Override
     public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
-        FakeScheduledFuture<?> future = new FakeScheduledFuture<>(command, unit.toMillis(delay));
+        FakeScheduledFuture<?> future =
+                new FakeScheduledFuture<>(command, unit.toMillis(delay), 0, 0);
         mFutureQueue.put(future);
         return future;
     }
@@ -236,13 +236,27 @@ class FakeScheduledExecutorService implements ScheduledExecutorService {
     @Override
     public ScheduledFuture<?> scheduleAtFixedRate(
             Runnable command, long initialDelay, long period, TimeUnit unit) {
-        throw new UnsupportedOperationException();
+        if (period <= 0) {
+            throw new IllegalArgumentException("Period must be positive");
+        }
+        FakeScheduledFuture<?> future =
+                new FakeScheduledFuture<>(
+                        command, unit.toMillis(initialDelay), unit.toMillis(period), 0);
+        mFutureQueue.put(future);
+        return future;
     }
 
     @Override
     public ScheduledFuture<?> scheduleWithFixedDelay(
             Runnable command, long initialDelay, long delay, TimeUnit unit) {
-        throw new UnsupportedOperationException();
+        if (delay <= 0) {
+            throw new IllegalArgumentException("Delay must be positive");
+        }
+        FakeScheduledFuture<?> future =
+                new FakeScheduledFuture<>(
+                        command, unit.toMillis(initialDelay), 0, unit.toMillis(delay));
+        mFutureQueue.put(future);
+        return future;
     }
 
     @Override
@@ -287,15 +301,24 @@ class FakeScheduledExecutorService implements ScheduledExecutorService {
 
     @Override
     public boolean isTerminated() {
-        // The executor is terminated once it has been shut down and there are no remaining tasks
-        // either in the queue or currently being executed. Note that the order of the checks here
-        // is important for avoiding race conditions.
-        return isShutdown() && mFutureQueue.size() == 0 && !mIsRunningTasks.get();
+        // Note that termination is only triggered when time is advanced and so even if you call
+        // shutdown and there are no pending tasks isTerminated() will still return false until
+        // fastForwardMillis() is called.
+        return mTerminationFuture.isDone();
     }
 
     @Override
     public boolean awaitTermination(long timeout, TimeUnit unit) throws InterruptedException {
-        throw new UnsupportedOperationException();
+        try {
+            mTerminationFuture.get(timeout, unit);
+            return true;
+        } catch (ExecutionException e) {
+            // This shouldn't happen because the termination future body is just a no-op but if it
+            // does that still would mean the termination was triggered and so return true.
+            return true;
+        } catch (TimeoutException e) {
+            return false;
+        }
     }
 
     @Override
@@ -396,7 +419,17 @@ class FakeScheduledExecutorService implements ScheduledExecutorService {
         // will be non-null.
         private final Runnable mRunnable;
         private final Callable<V> mCallable;
-        private final long mTimeToExecuteAt;
+
+        // The interval in milliseconds at which the future should be scheduled to re-run after it
+        // is executed. The first value is the interval for fixed rate scheduling, the second value
+        // is for fixed delay scheduling. Only one of these will be non-zero. If both are zero then
+        // future should only be run once.
+        private final long mFixedRateInterval;
+        private final long mFixedDelayInterval;
+
+        // The time at which the future should be next run. This is an atomic because while it is
+        // only ever modified by the (single) execution thread it may be read by other threads.
+        private final AtomicLong mTimeToExecuteAt;
 
         private final Object mStateLock = new Object();
 
@@ -439,12 +472,12 @@ class FakeScheduledExecutorService implements ScheduledExecutorService {
             private final CountDownLatch mTimeoutLatch = new CountDownLatch(1);
 
             WaitForTimeout(long timeout, TimeUnit unit) {
-                mTimeoutAt = mElapsedMillis + unit.toMillis(timeout);
+                mTimeoutAt = mElapsedMillis.get() + unit.toMillis(timeout);
             }
 
             @Override
             public long getDelay(TimeUnit unit) {
-                long delayInMs = mTimeoutAt - mElapsedMillis;
+                long delayInMs = mTimeoutAt - mElapsedMillis.get();
                 return unit.convert(delayInMs, TimeUnit.MILLISECONDS);
             }
 
@@ -467,28 +500,48 @@ class FakeScheduledExecutorService implements ScheduledExecutorService {
             }
         }
 
-        private FakeScheduledFuture(Runnable runnable, long delay) {
+        private FakeScheduledFuture(
+                Runnable runnable, long delay, long fixedRateInterval, long fixedDelayInterval) {
             mRunnable = runnable;
             mCallable = null;
-            mTimeToExecuteAt = mElapsedMillis + delay;
+            mFixedRateInterval = fixedRateInterval;
+            mFixedDelayInterval = fixedDelayInterval;
+            mTimeToExecuteAt = new AtomicLong(mElapsedMillis.get() + delay);
         }
 
         private FakeScheduledFuture(Callable<V> callable, long delay) {
             mRunnable = null;
             mCallable = callable;
-            mTimeToExecuteAt = mElapsedMillis + delay;
+            // Callable futures do not support repeated execution.
+            mFixedRateInterval = 0;
+            mFixedDelayInterval = 0;
+            mTimeToExecuteAt = new AtomicLong(mElapsedMillis.get() + delay);
         }
 
         /** Executes the task if it is still pending. */
         private void execute() {
+            assertExecutionThread();
             try {
                 synchronized (mStateLock) {
                     if (mState != State.PENDING) {
                         return;
                     }
+                    State nextState = State.COMPLETED;
                     try {
                         if (mRunnable != null) {
                             mRunnable.run();
+                            // If the future is repeating then reschedule it.
+                            if (mFixedRateInterval > 0) {
+                                nextState = State.CANCELLED;
+                                mTimeToExecuteAt.getAndAdd(mFixedRateInterval);
+                                mFutureQueue.put(this);
+                                nextState = State.PENDING;
+                            } else if (mFixedDelayInterval > 0) {
+                                nextState = State.CANCELLED;
+                                mTimeToExecuteAt.set(mElapsedMillis.get() + mFixedDelayInterval);
+                                mFutureQueue.put(this);
+                                nextState = State.PENDING;
+                            }
                         } else {
                             try {
                                 mResult = mCallable.call();
@@ -497,7 +550,7 @@ class FakeScheduledExecutorService implements ScheduledExecutorService {
                             }
                         }
                     } finally {
-                        mState = State.COMPLETED;
+                        mState = nextState;
                     }
                 }
             } finally {
@@ -522,7 +575,7 @@ class FakeScheduledExecutorService implements ScheduledExecutorService {
 
         @Override
         public long getDelay(TimeUnit unit) {
-            long delayInMs = mTimeToExecuteAt - mElapsedMillis;
+            long delayInMs = mTimeToExecuteAt.get() - mElapsedMillis.get();
             return unit.convert(delayInMs, TimeUnit.MILLISECONDS);
         }
 

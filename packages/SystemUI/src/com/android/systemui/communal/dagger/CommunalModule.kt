@@ -16,6 +16,7 @@
 
 package com.android.systemui.communal.dagger
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.res.Resources
 import com.android.systemui.CoreStartable
@@ -28,7 +29,14 @@ import com.android.systemui.communal.data.repository.CommunalSettingsRepositoryM
 import com.android.systemui.communal.data.repository.CommunalSmartspaceRepositoryModule
 import com.android.systemui.communal.data.repository.CommunalTutorialRepositoryModule
 import com.android.systemui.communal.data.repository.CommunalWidgetRepositoryModule
+import com.android.systemui.communal.domain.definition.ContextualSetupDefinition
+import com.android.systemui.communal.domain.definition.SetupTarget
+import com.android.systemui.communal.domain.definition.UprightChargingSetupDefinition
 import com.android.systemui.communal.domain.interactor.CommunalSceneTransitionInteractor
+import com.android.systemui.communal.domain.interactor.UprightChargingInteractor
+import com.android.systemui.communal.domain.interactor.UprightChargingInteractorImpl
+import com.android.systemui.communal.domain.preconditions.CommonSetupPreconditions
+import com.android.systemui.communal.domain.preconditions.CommonSetupPreconditionsImpl
 import com.android.systemui.communal.domain.suppression.dagger.CommunalSuppressionModule
 import com.android.systemui.communal.shared.log.CommunalMetricsLogger
 import com.android.systemui.communal.shared.log.CommunalStatsLogProxyImpl
@@ -53,6 +61,7 @@ import dagger.Module
 import dagger.Provides
 import dagger.multibindings.ClassKey
 import dagger.multibindings.IntoMap
+import dagger.multibindings.IntoSet
 import javax.inject.Named
 import kotlinx.coroutines.CoroutineScope
 
@@ -97,6 +106,20 @@ interface CommunalModule {
     fun bindGlanceableHubMultiUserHelper(
         impl: GlanceableHubMultiUserHelperImpl
     ): GlanceableHubMultiUserHelper
+
+    @Binds
+    @IntoSet
+    fun bindUprightChargingSetupDefinition(
+        impl: UprightChargingSetupDefinition
+    ): ContextualSetupDefinition
+
+    @Binds
+    fun bindUprightChargingInteractor(
+        impl: UprightChargingInteractorImpl
+    ): UprightChargingInteractor
+
+    @Binds
+    fun bindCommonSetupPreconditions(impl: CommonSetupPreconditionsImpl): CommonSetupPreconditions
 
     companion object {
         const val LOGGABLE_PREFIXES = "loggable_prefixes"
@@ -161,6 +184,15 @@ interface CommunalModule {
         @Named(TOUCH_NOTIFICATION_RATE_LIMIT)
         fun providesRateLimit(): Int {
             return TOUCH_NOTIFIFCATION_RATE_LIMIT_MS
+        }
+
+        @Provides
+        fun provideUprightChargingSetupTarget(@Main resources: Resources): SetupTarget {
+            val componentNameString =
+                resources.getString(R.string.config_communalUprightChargingSetupActivityComponent)
+            val componentName =
+                ComponentName.unflattenFromString(componentNameString) ?: ComponentName("", "")
+            return SetupTarget.Activity(componentName)
         }
     }
 }

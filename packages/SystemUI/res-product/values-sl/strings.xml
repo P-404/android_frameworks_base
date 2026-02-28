@@ -70,4 +70,7 @@
     <string name="finder_active" product="tablet" msgid="8045583079989970505">"S storitvijo Poišči mojo napravo lahko ta tablični računalnik poiščete, tudi če je izklopljen"</string>
     <string name="find_hub_active" product="default" msgid="8884083861904230143">"S storitvijo Središče za iskanje lahko ta telefon poiščete, tudi če je izklopljen"</string>
     <string name="find_hub_active" product="tablet" msgid="7422713080929515642">"S storitvijo Središče za iskanje lahko ta tablični računalnik poiščete, tudi če je izklopljen"</string>
+    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"Prikaz ure, fotografij ali vremena, ko se telefon polni"</string>
+    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"Prikaz ure, fotografij ali vremena, ko se tablični računalnik polni"</string>
+    <string name="dream_setup_description" product="device" msgid="3098487756905462324">"Prikaz ure, fotografij ali vremena, ko se naprava polni"</string>
 </resources>

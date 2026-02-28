@@ -83,8 +83,11 @@ import com.android.settingslib.bluetooth.HearingAidDeviceManager;
 import com.android.systemui.Flags;
 import com.android.systemui.SysuiTestCase;
 import com.android.systemui.SysuiTestableContext;
+import com.android.systemui.accessibility.Magnification;
 import com.android.systemui.accessibility.floatingmenu.MenuViewLayer.LayerIndex;
 import com.android.systemui.accessibility.utils.TestUtils;
+import com.android.systemui.inputdevice.data.repository.FakePointerDeviceRepository;
+import com.android.systemui.keyboard.data.repository.FakeKeyboardRepository;
 import com.android.systemui.navigationbar.NavigationModeController;
 import com.android.systemui.res.R;
 import com.android.systemui.util.settings.SecureSettings;
@@ -113,8 +116,8 @@ public class MenuViewLayerTest extends SysuiTestCase {
     private static final String SELECT_TO_SPEAK_PACKAGE_NAME = "com.google.android.marvin.talkback";
     private static final String SELECT_TO_SPEAK_SERVICE_NAME =
             "com.google.android.accessibility.selecttospeak.SelectToSpeakService";
-    private static final ComponentName TEST_SELECT_TO_SPEAK_COMPONENT_NAME = new ComponentName(
-            SELECT_TO_SPEAK_PACKAGE_NAME, SELECT_TO_SPEAK_SERVICE_NAME);
+    private static final ComponentName TEST_SELECT_TO_SPEAK_COMPONENT_NAME =
+            new ComponentName(SELECT_TO_SPEAK_PACKAGE_NAME, SELECT_TO_SPEAK_SERVICE_NAME);
 
     private static final int DISPLAY_WINDOW_WIDTH = 1080;
     private static final int DISPLAY_WINDOW_HEIGHT = 2340;
@@ -137,18 +140,12 @@ public class MenuViewLayerTest extends SysuiTestCase {
     @Rule
     public SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
-    @Spy
-    private SysuiTestableContext mSpyContext = getContext();
-    @Mock
-    private IAccessibilityFloatingMenu mFloatingMenu;
-    @Mock
-    private WindowManager mStubWindowManager;
-    @Mock
-    private AccessibilityManager mStubAccessibilityManager;
-    @Mock
-    private HearingAidDeviceManager mHearingAidDeviceManager;
-    @Mock
-    private PackageManager mMockPackageManager;
+    @Spy private SysuiTestableContext mSpyContext = getContext();
+    @Mock private IAccessibilityFloatingMenu mFloatingMenu;
+    @Mock private WindowManager mStubWindowManager;
+    @Mock private AccessibilityManager mStubAccessibilityManager;
+    @Mock private HearingAidDeviceManager mHearingAidDeviceManager;
+    @Mock private PackageManager mMockPackageManager;
     private final SecureSettings mSecureSettings = TestUtils.mockSecureSettings(mContext);
 
     private final NotificationManager mMockNotificationManager = mock(NotificationManager.class);
@@ -160,19 +157,35 @@ public class MenuViewLayerTest extends SysuiTestCase {
     public void setUp() throws Exception {
         mSpyContext.addMockSystemService(Context.NOTIFICATION_SERVICE, mMockNotificationManager);
 
+        FakeKeyboardRepository keyboardRepository = new FakeKeyboardRepository();
+        FakePointerDeviceRepository pointerDeviceRepository = new FakePointerDeviceRepository();
+
         final Rect mDisplayBounds = new Rect();
-        mDisplayBounds.set(/* left= */ 0, /* top= */ 0, DISPLAY_WINDOW_WIDTH,
-                DISPLAY_WINDOW_HEIGHT);
-        mWindowMetrics = spy(
-                new WindowMetrics(mDisplayBounds, fakeDisplayInsets(), /* density = */ 0.0f));
+        mDisplayBounds.set(
+                /* left= */ 0, /* top= */ 0, DISPLAY_WINDOW_WIDTH, DISPLAY_WINDOW_HEIGHT);
+        mWindowMetrics =
+                spy(new WindowMetrics(mDisplayBounds, fakeDisplayInsets(), /* density= */ 0.0f));
         doReturn(mWindowMetrics).when(mStubWindowManager).getCurrentWindowMetrics();
 
-        mMenuViewModel = new MenuViewModel(
-                mSpyContext, mStubAccessibilityManager, mSecureSettings, mHearingAidDeviceManager);
-        MenuViewAppearance menuViewAppearance = new MenuViewAppearance(
-                mSpyContext, mStubWindowManager);
-        mMenuView = spy(
-                new MenuView(mSpyContext, mMenuViewModel, menuViewAppearance, mSecureSettings));
+        mMenuViewModel =
+                spy(
+                        new MenuViewModel(
+                                mSpyContext,
+                                mStubAccessibilityManager,
+                                mSecureSettings,
+                                mHearingAidDeviceManager,
+                                keyboardRepository,
+                                pointerDeviceRepository));
+        MenuViewAppearance menuViewAppearance =
+                new MenuViewAppearance(mSpyContext, mStubWindowManager);
+        mMenuView =
+                spy(
+                        new MenuView(
+                                mSpyContext,
+                                mMenuViewModel,
+                                menuViewAppearance,
+                                mSecureSettings,
+                                mock(Magnification.class)));
         // Ensure tests don't actually update metrics.
         doNothing().when(mMenuView).incrementTexMetric(any());
 
@@ -180,9 +193,18 @@ public class MenuViewLayerTest extends SysuiTestCase {
         mMenuAnimationController = spy(realController);
         doReturn(mMenuAnimationController).when(mMenuView).getMenuAnimationController();
 
-        mMenuViewLayer = spy(new MenuViewLayer(mSpyContext, mStubWindowManager,
-                mStubAccessibilityManager, mMenuViewModel, menuViewAppearance, mMenuView,
-                mFloatingMenu, mSecureSettings, mock(NavigationModeController.class)));
+        mMenuViewLayer =
+                spy(
+                        new MenuViewLayer(
+                                mSpyContext,
+                                mStubWindowManager,
+                                mStubAccessibilityManager,
+                                mMenuViewModel,
+                                menuViewAppearance,
+                                mMenuView,
+                                mFloatingMenu,
+                                mSecureSettings,
+                                mock(NavigationModeController.class)));
 
         doNothing().when(mSpyContext).startActivity(any());
         doNothing().when(mSpyContext).startActivityAsUser(any(), any());
@@ -429,6 +451,51 @@ public class MenuViewLayerTest extends SysuiTestCase {
         assertThat(mMenuViewModel.getDockTooltipVisibilityData().getValue()).isFalse();
     }
 
+    @Test
+    public void onMoreOptionsClicked_edit_dispatchesEditAction() {
+        final View mockView = mock(View.class);
+        final MoreOptionsPopup mockPopup = mock(MoreOptionsPopup.class);
+        final ArgumentCaptor<MoreOptionsPopup.OnItemClickListener> listenerCaptor =
+                ArgumentCaptor.forClass(MoreOptionsPopup.OnItemClickListener.class);
+        doReturn(mockPopup).when(mMenuViewLayer).createMoreOptionsPopup(listenerCaptor.capture());
+
+        mMenuViewLayer.onMoreOptionsClicked(mockView);
+
+        verify(mockPopup).show(mockView);
+        listenerCaptor.getValue().onEditClicked();
+        verify(mMenuViewLayer).gotoEditScreen();
+    }
+
+    @Test
+    public void onMoreOptionsClicked_move_cyclesPosition() {
+        final View mockView = mock(View.class);
+        final MoreOptionsPopup mockPopup = mock(MoreOptionsPopup.class);
+        final ArgumentCaptor<MoreOptionsPopup.OnItemClickListener> listenerCaptor =
+                ArgumentCaptor.forClass(MoreOptionsPopup.OnItemClickListener.class);
+        doReturn(mockPopup).when(mMenuViewLayer).createMoreOptionsPopup(listenerCaptor.capture());
+
+        mMenuViewLayer.onMoreOptionsClicked(mockView);
+
+        verify(mockPopup).show(mockView);
+        listenerCaptor.getValue().onMoveClicked();
+        verify(mMenuViewModel).cycleMenuPosition();
+    }
+
+    @Test
+    public void onMoreOptionsClicked_removeAll_dismissesMenu() {
+        final View mockView = mock(View.class);
+        final MoreOptionsPopup mockPopup = mock(MoreOptionsPopup.class);
+        final ArgumentCaptor<MoreOptionsPopup.OnItemClickListener> listenerCaptor =
+                ArgumentCaptor.forClass(MoreOptionsPopup.OnItemClickListener.class);
+        doReturn(mockPopup).when(mMenuViewLayer).createMoreOptionsPopup(listenerCaptor.capture());
+
+        mMenuViewLayer.onMoreOptionsClicked(mockView);
+
+        verify(mockPopup).show(mockView);
+        listenerCaptor.getValue().onRemoveAllClicked();
+        verify(mFloatingMenu).hide();
+    }
+
     /** Simplified AccessibilityTarget for testing MenuViewLayer. */
     private static class TestAccessibilityTarget extends AccessibilityTarget {
         TestAccessibilityTarget(Context context, int uid) {
@@ -575,5 +642,4 @@ public class MenuViewLayerTest extends SysuiTestCase {
         verify(mMenuAnimationController, never()).moveToBottomLeftPosition();
         verify(mMenuAnimationController, never()).moveToBottomRightPosition();
     }
-
 }

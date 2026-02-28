@@ -23,6 +23,7 @@ import static android.view.Display.INVALID_DISPLAY;
 
 import static com.android.wm.shell.Flags.enableShellTopTaskTracking;
 import static com.android.wm.shell.desktopmode.DesktopWallpaperActivity.isWallpaperTask;
+import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_RECENT_TASKS;
 import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_TASK_OBSERVER;
 
 import android.Manifest;
@@ -99,6 +100,7 @@ public class RecentTasksController implements TaskStackListenerCallback,
     // a single `GroupedTaskInfo` whose type is `TYPE_DESK`, and its `mDeskId` doesn't matter, so
     // we pick the below arbitrary value.
     private static final int INVALID_DESK_ID = -1;
+    private static final int INVALID_USER_ID = -1;
 
     private final Context mContext;
     private final ShellController mShellController;
@@ -204,15 +206,12 @@ public class RecentTasksController implements TaskStackListenerCallback,
     void onInit() {
         mShellController.addExternalInterface(IRecentTasks.DESCRIPTOR,
                 this::createExternalInterface, this);
+        mUserId = mShellController.getCurrentUserId();
+        updateDeskRepositoryListeners(/* previousUserId= */ INVALID_USER_ID,
+                /* newUserId= */ mUserId);
+        mShellController.addUserChangeListener(this);
         mShellCommandHandler.addDumpCallback(this::dump, this);
         mShellCommandHandler.addCommandCallback("recents", mRecentsShellCommandHandler, this);
-        mUserId = ActivityManager.getCurrentUser();
-        mDesktopUserRepositories.ifPresent(
-                desktopUserRepositories -> {
-                    DesktopRepository currentUserRepository = desktopUserRepositories.getCurrent();
-                    currentUserRepository.addActiveTaskListener(this);
-                    currentUserRepository.addDeskChangeListener(this, mMainExecutor);
-                });
         mTaskStackListener.addListener(this);
         mTaskStackTransitionObserver.addTaskStackTransitionObserverListener(this,
                 mMainExecutor);
@@ -383,7 +382,7 @@ public class RecentTasksController implements TaskStackListenerCallback,
 
     @VisibleForTesting
     void notifyRecentTasksChanged() {
-        ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENT_TASKS, "Notify recent tasks changed");
+        ProtoLog.v(WM_SHELL_RECENT_TASKS, "Notify recent tasks changed");
         if (mListener == null) {
             return;
         }
@@ -665,11 +664,13 @@ public class RecentTasksController implements TaskStackListenerCallback,
 
             if (!mTmpRemaining.containsKey(taskInfo.taskId)) {
                 // Skip if we've already processed it
+                ProtoLog.v(WM_SHELL_RECENT_TASKS, "Skipping already processed task: %d", taskId);
                 continue;
             }
 
             if (excludeTaskFromGeneratedList(taskInfo)) {
                 // Skip and update the list if we are excluding this task
+                ProtoLog.v(WM_SHELL_RECENT_TASKS, "Excluding task: %d", taskId);
                 mTmpRemaining.remove(taskId);
                 continue;
             }
@@ -681,15 +682,24 @@ public class RecentTasksController implements TaskStackListenerCallback,
                 if (mDesktopUserRepositories.get().getCurrent().isActiveTask(taskId)) {
                     deskId = mDesktopUserRepositories.get().getCurrent().getDeskIdForTask(
                             taskId);
+                    ProtoLog.v(WM_SHELL_RECENT_TASKS,
+                            "Task %d is an active desktop task on desk %d", taskId, deskId);
                 } else {
                     if (mDesktopModeCompatPolicy.isTransparentOverlay(taskInfo)) {
                         deskId = mDesktopUserRepositories.get().getCurrent().getActiveDeskId(
                                 taskInfo.displayId);
+                        ProtoLog.v(WM_SHELL_RECENT_TASKS,
+                                "Task %d is a transparent overlay on active desk %d", taskId,
+                                deskId);
                     } else {
                         deskId = null;
+                        ProtoLog.v(WM_SHELL_RECENT_TASKS,
+                                "Task %d is not an active desktop task", taskId);
                     }
                 }
                 if (deskId != null) {
+                    ProtoLog.v(WM_SHELL_RECENT_TASKS, "Adding task %d to desk %d", taskId,
+                            deskId);
                     // If task has their app bounds set to null which happens after reboot, set the
                     // app bounds to persisted lastFullscreenBounds. Also set the position in parent
                     // to the top left of the bounds.
@@ -732,6 +742,7 @@ public class RecentTasksController implements TaskStackListenerCallback,
                 }
 
                 // Fullscreen tasks
+                ProtoLog.v(WM_SHELL_RECENT_TASKS, "Added fullscreen task: %d", taskId);
                 groupedTasks.add(GroupedTaskInfo.forFullscreenTasks(taskInfo));
             }
         }
@@ -787,6 +798,13 @@ public class RecentTasksController implements TaskStackListenerCallback,
         } else {
             // Add the desktop tasks at the end of the list
             for (var desk : mTmpDesks.values()) {
+                if (desk.hasTasks()) {
+                    ProtoLog.v(WM_SHELL_RECENT_TASKS, "Adding desk %d with tasks to grouped tasks",
+                            desk.mDeskId);
+                } else {
+                    ProtoLog.v(WM_SHELL_RECENT_TASKS, "Adding empty desk %d to grouped tasks",
+                            desk.mDeskId);
+                }
                 groupedTasks.add(desk.createDeskTaskInfo());
             }
         }
@@ -815,6 +833,8 @@ public class RecentTasksController implements TaskStackListenerCallback,
         remainingTasks.remove(pairedTaskId);
         tasksOut.add(GroupedTaskInfo.forSplitTasks(taskInfo, pairedTaskInfo,
                 mTaskSplitBoundsMap.get(pairedTaskId)));
+        ProtoLog.v(
+                WM_SHELL_RECENT_TASKS, "Added split tasks: %d, %d", taskInfo.taskId, pairedTaskId);
         return true;
     }
 
@@ -967,18 +987,30 @@ public class RecentTasksController implements TaskStackListenerCallback,
 
     @Override
     public void onUserChanged(int newUserId, @NonNull Context userContext) {
-        if (mDesktopUserRepositories.isEmpty()) return;
-
-        DesktopRepository previousUserRepository =
-                mDesktopUserRepositories.get().getProfile(mUserId);
+        final int previousUserId = mUserId;
         mUserId = newUserId;
-        DesktopRepository currentUserRepository =
-                mDesktopUserRepositories.get().getProfile(newUserId);
+        updateDeskRepositoryListeners(previousUserId, newUserId);
+    }
 
-        // No-op if both profile ids map to the same user.
-        if (previousUserRepository.getUserId() == currentUserRepository.getUserId()) return;
-        previousUserRepository.removeActiveTasksListener(this);
+    /**
+     * Updates the listeners for the previous and current user repositories.
+     *
+     * @param previousUserId The user id of the previous user, or -1 if this is the start-up user.
+     * @param newUserId The user id of the current user.
+     */
+    private void updateDeskRepositoryListeners(int previousUserId, int newUserId) {
+        if (previousUserId == newUserId) return;
+        if (mDesktopUserRepositories.isEmpty()) return;
+        final DesktopRepository currentUserRepository =
+                mDesktopUserRepositories.get().getProfile(newUserId);
+        if (previousUserId != INVALID_USER_ID) {
+            final DesktopRepository previousUserRepository =
+                    mDesktopUserRepositories.get().getProfile(previousUserId);
+            previousUserRepository.removeActiveTasksListener(this);
+            previousUserRepository.removeDeskChangeListener(this);
+        }
         currentUserRepository.addActiveTaskListener(this);
+        currentUserRepository.addDeskChangeListener(this, mMainExecutor);
     }
 
     @Override

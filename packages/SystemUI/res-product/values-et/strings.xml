@@ -70,4 +70,7 @@
     <string name="finder_active" product="tablet" msgid="8045583079989970505">"Saate selle tahvelarvuti funktsiooniga Leia mu seade leida ka siis, kui see on välja lülitatud"</string>
     <string name="find_hub_active" product="default" msgid="8884083861904230143">"Saate selle telefoni funktsiooniga Leidmiskeskus leida ka siis, kui see on välja lülitatud."</string>
     <string name="find_hub_active" product="tablet" msgid="7422713080929515642">"Saate selle tahvelarvuti funktsiooniga Leidmiskeskus leida ka siis, kui see on välja lülitatud."</string>
+    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"Telefoni laadimise ajal näidatakse kella, fotosid või ilmateadet."</string>
+    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"Tahvelarvuti laadimise ajal näidatakse kella, fotosid või ilmateadet."</string>
+    <string name="dream_setup_description" product="device" msgid="3098487756905462324">"Seadme laadimise ajal näidatakse kella, fotosid või ilmateadet."</string>
 </resources>

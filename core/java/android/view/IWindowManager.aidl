@@ -578,9 +578,7 @@ interface IWindowManager
     /**
      * Create an input consumer by name and display id.
      */
-    @UnsupportedAppUsage
-    void createInputConsumer(IBinder token, String name, int displayId,
-        out InputChannel inputChannel);
+    InputChannel createInputConsumer(IBinder token, String name, int displayId);
 
     /**
      * Destroy an input consumer by token and display id.
@@ -873,6 +871,17 @@ interface IWindowManager
      */
     void requestScrollCapture(int displayId, IBinder behindClient, int taskId,
             IScrollCaptureResponseListener listener);
+
+    /**
+     * Dispatches a scroll to top command to the appropriate window on the given display.
+     *
+     * @param displayId The ID of the display.
+     * @param x The x-coordinate of the command in the display's coordinate space.
+     * @param targetTaskId The ID of the task that should receive the event, or -1 to use default
+     *                     focus logic.
+     */
+    @EnforcePermission("STATUS_BAR_SERVICE")
+    void dispatchScrollToTop(int displayId, int x, int targetTaskId);
 
     /**
      * Holds the WM lock for the specified amount of milliseconds.

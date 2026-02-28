@@ -826,10 +826,16 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
             if (transition != null && transition.applyDisplayContentClearIfNeeded()) {
                 effects |= TRANSACT_EFFECTS_LIFECYCLE;
             }
-            if ((effects & TRANSACT_EFFECTS_LIFECYCLE) != 0) {
-                mService.mTaskSupervisor.setDeferRootVisibilityUpdate(false /* deferUpdate */);
+            if (Flags.deferResumeEndBeforeEnsureActivityConfigurationBugfix()) {
                 mService.mTaskSupervisor.endDeferResume();
                 deferResume = false;
+            }
+            if ((effects & TRANSACT_EFFECTS_LIFECYCLE) != 0) {
+                mService.mTaskSupervisor.setDeferRootVisibilityUpdate(false /* deferUpdate */);
+                if (!Flags.deferResumeEndBeforeEnsureActivityConfigurationBugfix()) {
+                    mService.mTaskSupervisor.endDeferResume();
+                    deferResume = false;
+                }
                 // Already calls ensureActivityConfig
                 mService.mRootWindowContainer.ensureActivitiesVisible();
                 mService.mRootWindowContainer.resumeFocusedTasksTopActivities();
@@ -1247,6 +1253,7 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
             case HIERARCHY_OP_TYPE_REMOVE_TASK: {
                 final WindowContainer wc = WindowContainer.fromBinder(hop.getContainer());
                 final boolean removeFromRecents = hop.getRemoveFromRecents();
+                final boolean killProcess = hop.getKillProcess();
                 if (wc == null || wc.asTask() == null || !wc.isAttached()) {
                     Slog.e(TAG, "Attempt to remove invalid task: " + wc);
                     break;
@@ -1257,7 +1264,8 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
                 }
                 if (task.isLeafTask()) {
                     mService.mTaskSupervisor
-                            .removeTask(task, true, /* removeFromRecents= */ removeFromRecents,
+                            .removeTask(task, killProcess,
+                                    /* removeFromRecents= */ removeFromRecents,
                                     "remove-task-through-hierarchyOp");
                 } else {
                     mService.mTaskSupervisor.removeRootTask(task);
@@ -1547,8 +1555,8 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
                     // schedulePauseActivity() call uses this flag when entering PiP after Recents
                     // swipe-up TO_FRONT transition. In this case the state of the activity is
                     // RESUMED until ActivityRecord#makeActiveIfNeeded() makes it PAUSING followed
-                    // by the scheduling for PAUSE. See moveActivityToPinnedRootTask()'s call into
-                    // resumeFocusedTasksTopActivities().
+                    // by the scheduling for PAUSE.
+                    // This flag would be reset in ActivityRecord#makeActiveIfNeeded().
                     pipActivity.mAutoEnteringPip =
                             pipActivity.pictureInPictureArgs.isAutoEnterEnabled();
                 }
@@ -1567,8 +1575,6 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
                             pipActivity, false /* userLeaving */,
                             false /* pauseImmediately */, true /* autoEnteringPip */, "auto-pip");
                 }
-                // Reset auto-entering PiP info since any internal state updates are finished.
-                pipActivity.mAutoEnteringPip = false;
 
                 effects |= TRANSACT_EFFECTS_LIFECYCLE;
                 break;

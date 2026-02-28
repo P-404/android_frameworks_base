@@ -49,8 +49,8 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresFeature;
 import android.annotation.RequiresPermission;
-import android.annotation.SpecialUsers.CanBeCURRENT;
 import android.annotation.SpecialUsers.CanBeALL;
+import android.annotation.SpecialUsers.CanBeCURRENT;
 import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.annotation.SystemService;
@@ -431,6 +431,31 @@ public final class InputMethodManager {
     public static final int SHOW_IM_PICKER_MODE_EXCLUDE_AUXILIARY_SUBTYPES = 2;
 
     /**
+     * The entry point where the IME Switcher Menu was requested from.
+     * @hide
+     */
+    @Retention(RetentionPolicy.SOURCE)
+    @IntDef({
+        IM_PICKER_ENTRY_POINT_DEFAULT,
+        IM_PICKER_ENTRY_POINT_STATUS_BAR_CHIP,
+    })
+    public @interface IMPickerEntryPoint {}
+
+    /**
+     * The default entry point value, currently used to group most entry points for the IME
+     * Switcher Menu (e.g. IME navigation bar, taskbar, public API).
+     * @hide
+     */
+    public static final int IM_PICKER_ENTRY_POINT_DEFAULT = 0;
+
+    /**
+     * The entry point where the IME Switcher Menu was requested from the IME chip on the desktop
+     * status bar.
+     * @hide
+     */
+    public static final int IM_PICKER_ENTRY_POINT_STATUS_BAR_CHIP = 1;
+
+    /**
      * Always return {@code true} when {@link #hideSoftInputFromWindow(IBinder, int)} and
      * {@link #hideSoftInputFromWindow(IBinder, int, ResultReceiver, int, ImeTracker.Token)} is
      * called.
@@ -684,8 +709,6 @@ public final class InputMethodManager {
     private final SparseArray<IAccessibilityInputMethodSessionInvoker>
             mAccessibilityInputMethodSession = new SparseArray<>();
 
-    @GuardedBy("mH")
-    private InputChannel mCurChannel;
     @GuardedBy("mH")
     private ImeInputEventSender mCurSender;
 
@@ -2258,7 +2281,10 @@ public final class InputMethodManager {
 
     @GuardedBy("mH")
     private void updateInputChannelLocked(InputChannel channel) {
-        if (areSameInputChannel(mCurChannel, channel)) {
+        if (mCurSender != null && channel != null && mCurSender.getToken() == channel.getToken()) {
+            // Keep the existing sender, and avoid recreating it. The provided input channel is a
+            // dup, so we still need to dispose it before returning.
+            channel.dispose();
             return;
         }
         // TODO(b/238720598) : Requirements when design a new protocol for InputChannel
@@ -2271,21 +2297,9 @@ public final class InputMethodManager {
             mCurSender = null;
         }
 
-        if (mCurChannel != null) {
-            mCurChannel.dispose();
+        if (channel != null) {
+            mCurSender = new ImeInputEventSender(channel, mH.getLooper());
         }
-        mCurChannel = channel;
-    }
-
-    private static boolean areSameInputChannel(@Nullable InputChannel lhs,
-            @Nullable InputChannel rhs) {
-        if (lhs == rhs) {
-            return true;
-        }
-        if (lhs == null || rhs == null) {
-            return false;
-        }
-        return lhs.getToken() == rhs.getToken();
     }
 
     /**
@@ -4598,11 +4612,7 @@ public final class InputMethodManager {
     // Must be called on the main looper
     @GuardedBy("mH")
     private int sendInputEventOnMainLooperLocked(PendingEvent p) {
-        if (mCurChannel != null) {
-            if (mCurSender == null) {
-                mCurSender = new ImeInputEventSender(mCurChannel, mH.getLooper());
-            }
-
+        if (mCurSender != null) {
             final InputEvent event = p.mEvent;
             final int seq = event.getSequenceNumber();
             if (mCurSender.sendInputEvent(seq, event)) {
@@ -4733,15 +4743,18 @@ public final class InputMethodManager {
      * Shows the input method chooser dialog from system.
      *
      * @param showAuxiliarySubtypes Set true to show auxiliary input methods.
+     * @param entryPoint The entry point where the chooser dialog was requested from.
      * @param displayId The ID of the display where the chooser dialog should be shown.
      * @hide
      */
     @RequiresPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
-    public void showInputMethodPickerFromSystem(boolean showAuxiliarySubtypes, int displayId) {
+    public void showInputMethodPickerFromSystem(boolean showAuxiliarySubtypes,
+            @IMPickerEntryPoint int entryPoint, int displayId) {
         final int mode = showAuxiliarySubtypes
                 ? SHOW_IM_PICKER_MODE_INCLUDE_AUXILIARY_SUBTYPES
                 : SHOW_IM_PICKER_MODE_EXCLUDE_AUXILIARY_SUBTYPES;
-        IInputMethodManagerGlobalInvoker.showInputMethodPickerFromSystem(mode, displayId);
+        IInputMethodManagerGlobalInvoker.showInputMethodPickerFromSystem(
+                mode, entryPoint, displayId);
     }
 
     @GuardedBy("mH")

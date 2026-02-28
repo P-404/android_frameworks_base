@@ -17,7 +17,9 @@
 package com.android.wm.shell.common.pip;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.when;
 
 import android.graphics.Rect;
 import android.testing.AndroidTestingRunner;
@@ -491,6 +493,56 @@ public class PipBoundsAlgorithmTest extends ShellTestCase {
     }
 
     @Test
+    public void transformBoundsToAspectRatio_freeFloatingPipEnabled_boundsNotSnapped() {
+        // When free-floating PiP is enabled, the bounds should not be snapped to an edge.
+        when(mPipDesktopState.isFreeFloatingPipEnabled()).thenReturn(true);
+        final Rect bounds = new Rect(100, 100, 200, 200); // A rect not at the edge
+        final Rect expectedBounds = new Rect(bounds);
+        final float aspectRatio = 1.0f;
+
+        mPipBoundsAlgorithm.transformBoundsToAspectRatio(bounds, aspectRatio,
+                true /* useCurrentMinEdgeSize */, true /* useCurrentSize */);
+
+        // With free floating enabled, bounds should remain centered on their original position
+        // and not be snapped.
+        assertEquals(expectedBounds, bounds);
+    }
+
+    @Test
+    public void transformBoundsToAspectRatio_freeFloatingPipDisabled_boundsAreSnapped() {
+        // When free-floating PiP is disabled, the bounds should be snapped to an edge.
+        when(mPipDesktopState.isFreeFloatingPipEnabled()).thenReturn(false);
+        final Rect bounds = new Rect(100, 100, 200, 200); // A rect not at the edge
+        final Rect originalBounds = new Rect(bounds);
+        final float aspectRatio = 1.0f;
+
+        mPipBoundsAlgorithm.transformBoundsToAspectRatio(bounds, aspectRatio,
+                true /* useCurrentMinEdgeSize */, true /* useCurrentSize */);
+
+        // With free floating disabled, bounds should be snapped to an edge, so they should move.
+        assertNotEquals(originalBounds, bounds);
+    }
+
+    @Test
+    public void transformBoundsToAspectRatio_nullDesktopState_boundsAreSnapped() {
+        // This test ensures that a null PipDesktopState does not cause a crash and that
+        // the bounds are snapped as if free-floating were disabled.
+        final PipBoundsAlgorithm pipBoundsAlgorithmWithNullDesktopState = new PipBoundsAlgorithm(
+                mContext, mPipBoundsState, new PipSnapAlgorithm(),
+                new PipKeepClearAlgorithmInterface() {}, mPipDisplayLayoutState,
+                null /* pipDesktopState */, mSizeSpecSource);
+        final Rect bounds = new Rect(100, 100, 200, 200); // A rect not at the edge
+        final Rect originalBounds = new Rect(bounds);
+        final float aspectRatio = 1.0f;
+
+        pipBoundsAlgorithmWithNullDesktopState.transformBoundsToAspectRatio(bounds, aspectRatio,
+                true /* useCurrentMinEdgeSize */, true /* useCurrentSize */);
+
+        // With a null PipDesktopState, bounds should be snapped to an edge, so they should move.
+        assertNotEquals(originalBounds, bounds);
+    }
+
+    @Test
     public void snapToMovementBoundsEdge_boundsSnappedToLeft() {
         final Rect bounds = new Rect(100, 200, 550, 480);
         final Rect originalBounds = new Rect(bounds);
@@ -592,6 +644,70 @@ public class PipBoundsAlgorithmTest extends ShellTestCase {
                 bounds.right, mPipDisplayLayoutState.getInsetBounds(displayLayout).right);
         assertEquals("Bounds top edge is moved to movement bounds bottom",
                 bounds.top, movementBounds.bottom);
+    }
+
+    @Test
+    public void snapToMovementBoundsEdge_freeFloatingPip_notOffscreen_boundsUnchanged() {
+        when(mPipDesktopState.isFreeFloatingPipEnabled()).thenReturn(true);
+        final Rect bounds = new Rect(400, 200, 600, 480);
+        final Rect originalBounds = new Rect(bounds);
+
+        mPipBoundsAlgorithm.snapToMovementBoundsEdge(bounds);
+
+        assertEquals("Bounds left edge is unchanged", bounds.left, originalBounds.left);
+        assertEquals("Bounds top edge is unchanged", bounds.top, originalBounds.top);
+    }
+
+    @Test
+    public void snapToMovementBoundsEdge_freeFloatingPip_offscreenLeft_boundsSnappedToLeft() {
+        when(mPipDesktopState.isFreeFloatingPipEnabled()).thenReturn(true);
+        final Rect bounds = new Rect(10, 200, 210, 480);
+        final Rect originalBounds = new Rect(bounds);
+
+        mPipBoundsAlgorithm.snapToMovementBoundsEdge(bounds);
+
+        assertEquals("Bounds are snapped to left edge of movement bounds",
+                bounds.left, mPipDisplayLayoutState.getInsetBounds().left);
+        assertEquals("Bounds top edge is unchanged", bounds.top, originalBounds.top);
+    }
+
+    @Test
+    public void snapToMovementBoundsEdge_freeFloatingPip_offscreenRight_boundsSnappedToRight() {
+        when(mPipDesktopState.isFreeFloatingPipEnabled()).thenReturn(true);
+        final Rect bounds = new Rect(900, 200, 1100, 480);
+        final Rect originalBounds = new Rect(bounds);
+
+        mPipBoundsAlgorithm.snapToMovementBoundsEdge(bounds);
+
+        assertEquals("Bounds are snapped to right edge of movement bounds",
+                bounds.right, mPipDisplayLayoutState.getInsetBounds().right);
+        assertEquals("Bounds top edge is unchanged", bounds.top, originalBounds.top);
+    }
+
+    @Test
+    public void snapToMovementBoundsEdge_freeFloatingPip_offscreenTop_boundsSnappedToTop() {
+        when(mPipDesktopState.isFreeFloatingPipEnabled()).thenReturn(true);
+        final Rect bounds = new Rect(100, -100, 300, 100);
+        final Rect originalBounds = new Rect(bounds);
+
+        mPipBoundsAlgorithm.snapToMovementBoundsEdge(bounds);
+
+        assertEquals("Bounds left edge is unchanged", bounds.left, originalBounds.left);
+        assertEquals("Bounds top edge is moved to movement bounds top",
+                bounds.top, mPipDisplayLayoutState.getInsetBounds().top);
+    }
+
+    @Test
+    public void snapToMovementBoundsEdge_freeFloatingPip_offscreenBottom_boundsSnappedToBottom() {
+        when(mPipDesktopState.isFreeFloatingPipEnabled()).thenReturn(true);
+        final Rect bounds = new Rect(100, 1300, 300, 1500);
+        final Rect originalBounds = new Rect(bounds);
+
+        mPipBoundsAlgorithm.snapToMovementBoundsEdge(bounds);
+
+        assertEquals("Bounds left edge is unchanged", bounds.left, originalBounds.left);
+        assertEquals("Bounds top edge is moved to movement bounds bottom",
+                bounds.bottom, mPipDisplayLayoutState.getInsetBounds().bottom);
     }
 
     private void overrideDefaultAspectRatio(float aspectRatio) {

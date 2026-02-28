@@ -18,8 +18,6 @@ package com.android.wm.shell.dagger;
 
 import static android.window.DesktopExperienceFlags.ENABLE_WINDOWING_TRANSITION_HANDLERS_OBSERVERS;
 
-import static com.android.systemui.Flags.enableViewCaptureTracing;
-
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityTaskManager;
@@ -41,13 +39,9 @@ import android.window.TaskSnapshotManager;
 
 import androidx.annotation.OptIn;
 
-import com.android.app.viewcapture.ViewCaptureAwareWindowManagerFactory;
 import com.android.internal.jank.InteractionJankMonitor;
-import com.android.internal.logging.InstanceIdSequence;
 import com.android.internal.logging.UiEventLogger;
 import com.android.internal.policy.DesktopModeCompatPolicy;
-import com.android.internal.policy.FoldLockSettingsObserver;
-import com.android.internal.statusbar.IStatusBarService;
 import com.android.internal.util.LatencyTracker;
 import com.android.launcher3.icons.IconProvider;
 import com.android.wm.shell.RootDisplayAreaOrganizer;
@@ -62,34 +56,16 @@ import com.android.wm.shell.apptoweb.data.AppToWebDatastoreRepository;
 import com.android.wm.shell.appzoomout.AppZoomOutController;
 import com.android.wm.shell.back.BackAnimationController;
 import com.android.wm.shell.bubbles.BubbleController;
-import com.android.wm.shell.bubbles.BubbleData;
-import com.android.wm.shell.bubbles.BubbleDataRepository;
-import com.android.wm.shell.bubbles.BubbleEducationController;
 import com.android.wm.shell.bubbles.BubbleHelper;
-import com.android.wm.shell.bubbles.BubbleHelperImpl;
-import com.android.wm.shell.bubbles.BubblePositioner;
-import com.android.wm.shell.bubbles.BubbleResizabilityChecker;
 import com.android.wm.shell.bubbles.BubbleRootTask;
 import com.android.wm.shell.bubbles.BubbleTaskUnfoldTransitionMerger;
-import com.android.wm.shell.bubbles.BubbleViewInfoTask;
-import com.android.wm.shell.bubbles.appinfo.BubbleAppInfoProvider;
-import com.android.wm.shell.bubbles.appinfo.PackageManagerBubbleAppInfoProvider;
 import com.android.wm.shell.bubbles.bar.DragToBubbleController;
-import com.android.wm.shell.bubbles.fold.BubblesFoldLockSettingsObserver;
-import com.android.wm.shell.bubbles.fold.BubblesFoldLockSettingsObserverImpl;
-import com.android.wm.shell.bubbles.logging.BubbleLogger;
-import com.android.wm.shell.bubbles.logging.BubbleSessionTracker;
-import com.android.wm.shell.bubbles.logging.BubbleSessionTrackerImpl;
-import com.android.wm.shell.bubbles.storage.BubblePersistentRepository;
 import com.android.wm.shell.bubbles.transitions.BubbleTransitions;
-import com.android.wm.shell.bubbles.user.data.BubbleUserResolver;
-import com.android.wm.shell.bubbles.user.data.UserManagerBubbleUserResolver;
 import com.android.wm.shell.common.ClientFullscreenRequestController;
 import com.android.wm.shell.common.DisplayController;
 import com.android.wm.shell.common.DisplayImeController;
 import com.android.wm.shell.common.DisplayInsetsController;
 import com.android.wm.shell.common.DisplayLayout;
-import com.android.wm.shell.common.FloatingContentCoordinator;
 import com.android.wm.shell.common.HomeIntentProvider;
 import com.android.wm.shell.common.LaunchAdjacentController;
 import com.android.wm.shell.common.LockTaskChangeListener;
@@ -101,6 +77,7 @@ import com.android.wm.shell.common.ShellExecutor;
 import com.android.wm.shell.common.SyncTransactionQueue;
 import com.android.wm.shell.common.TaskStackListenerImpl;
 import com.android.wm.shell.common.UserProfileContexts;
+import com.android.wm.shell.common.pip.PipBoundsState;
 import com.android.wm.shell.common.split.SplitState;
 import com.android.wm.shell.common.suppliers.TransactionSupplier;
 import com.android.wm.shell.common.transition.TransitionStateHolder;
@@ -116,12 +93,14 @@ import com.android.wm.shell.compatui.letterbox.state.LetterboxTaskListenerAdapte
 import com.android.wm.shell.crashhandling.ShellCrashHandler;
 import com.android.wm.shell.dagger.back.ShellBackAnimationModule;
 import com.android.wm.shell.dagger.desktop.DesktopModule;
+import com.android.wm.shell.dagger.hierarchy.HandheldContainersModule;
 import com.android.wm.shell.dagger.pinnedlayer.PinnedLayerModule;
 import com.android.wm.shell.dagger.pip.PipModule;
 import com.android.wm.shell.desktopai.dagger.DesktopAIModule;
 import com.android.wm.shell.desktopai.dagger.DesktopAiInitializer;
 import com.android.wm.shell.desktopmode.CloseDesktopTaskTransitionHandler;
 import com.android.wm.shell.desktopmode.DesktopActivityOrientationChangeHandler;
+import com.android.wm.shell.desktopmode.DesktopAnimationConfiguration;
 import com.android.wm.shell.desktopmode.DesktopBackNavTransitionObserver;
 import com.android.wm.shell.desktopmode.DesktopDisplayEventHandler;
 import com.android.wm.shell.desktopmode.DesktopImeHandler;
@@ -131,12 +110,12 @@ import com.android.wm.shell.desktopmode.DesktopMinimizationTransitionHandler;
 import com.android.wm.shell.desktopmode.DesktopMixedTransitionHandler;
 import com.android.wm.shell.desktopmode.DesktopModeDragAndDropAnimatorHelper;
 import com.android.wm.shell.desktopmode.DesktopModeDragAndDropTransitionHandler;
-import com.android.wm.shell.desktopmode.DesktopModeEnterExitTransitionListener;
 import com.android.wm.shell.desktopmode.DesktopModeEventLogger;
 import com.android.wm.shell.desktopmode.DesktopModeKeyGestureHandler;
 import com.android.wm.shell.desktopmode.DesktopModeLoggerTransitionObserver;
 import com.android.wm.shell.desktopmode.DesktopModeMoveToDisplayTransitionHandler;
 import com.android.wm.shell.desktopmode.DesktopModeUiEventLogger;
+import com.android.wm.shell.desktopmode.DesktopRemoteListener;
 import com.android.wm.shell.desktopmode.DesktopTaskChangeListener;
 import com.android.wm.shell.desktopmode.DesktopTasksController;
 import com.android.wm.shell.desktopmode.DesktopTasksLimiter;
@@ -168,6 +147,7 @@ import com.android.wm.shell.desktopmode.data.DesktopRepositoryInitializerImpl;
 import com.android.wm.shell.desktopmode.data.persistence.DesktopPersistentRepository;
 import com.android.wm.shell.desktopmode.desktopfirst.DesktopDisplayModeController;
 import com.android.wm.shell.desktopmode.desktopfirst.DesktopFirstListenerManager;
+import com.android.wm.shell.desktopmode.desktoptaskshandlers.DesktopTasksTransitionHandler;
 import com.android.wm.shell.desktopmode.desktopwallpaperactivity.DesktopWallpaperActivityTokenProvider;
 import com.android.wm.shell.desktopmode.education.AppHandleEducationController;
 import com.android.wm.shell.desktopmode.education.AppHandleEducationFilter;
@@ -200,16 +180,20 @@ import com.android.wm.shell.pinnedlayer.phone.PinnedLayerFlags;
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerHandler;
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerUiState;
 import com.android.wm.shell.pip.PipTransitionController;
+import com.android.wm.shell.pip2.phone.PipDisplayDisconnectHandler;
+import com.android.wm.shell.pip2.phone.PipDisplayTransferHandler;
 import com.android.wm.shell.pip2.phone.PipScheduler;
 import com.android.wm.shell.pip2.phone.PipTransitionState;
 import com.android.wm.shell.recents.RecentTasksController;
 import com.android.wm.shell.recents.RecentsTransitionHandler;
+import com.android.wm.shell.scrolltotop.ScrollToTopController;
 import com.android.wm.shell.shared.TransactionPool;
 import com.android.wm.shell.shared.annotations.ShellAnimationThread;
 import com.android.wm.shell.shared.annotations.ShellBackgroundThread;
 import com.android.wm.shell.shared.annotations.ShellDesktopThread;
 import com.android.wm.shell.shared.annotations.ShellMainThread;
 import com.android.wm.shell.shared.annotations.ShellMainThreadImmediate;
+import com.android.wm.shell.shared.bubbles.BubbleFeatureConfig;
 import com.android.wm.shell.shared.desktopmode.DesktopConfig;
 import com.android.wm.shell.shared.desktopmode.DesktopState;
 import com.android.wm.shell.shared.pip.PipFlags;
@@ -217,9 +201,6 @@ import com.android.wm.shell.splitscreen.SplitScreenController;
 import com.android.wm.shell.sysui.ShellCommandHandler;
 import com.android.wm.shell.sysui.ShellController;
 import com.android.wm.shell.sysui.ShellInit;
-import com.android.wm.shell.taskview.TaskViewRepository;
-import com.android.wm.shell.taskview.TaskViewRootTask;
-import com.android.wm.shell.taskview.TaskViewTransitions;
 import com.android.wm.shell.transition.DefaultMixedHandler;
 import com.android.wm.shell.transition.FocusTransitionObserver;
 import com.android.wm.shell.transition.HomeTransitionObserver;
@@ -284,203 +265,11 @@ import java.util.Optional;
                 LetterboxModule.class,
                 PinnedLayerModule.class,
                 DesktopModule.class,
-                DesktopAIModule.class
+                DesktopAIModule.class,
+                HandheldContainersModule.class,
+                BubbleModule.class,
         })
 public abstract class WMShellModule {
-
-    //
-    // Bubbles
-    //
-
-    @WMSingleton
-    @Provides
-    static BubblePositioner provideBubblePositioner(Context context, WindowManager windowManager) {
-        return new BubblePositioner(context, windowManager);
-    }
-
-    @WMSingleton
-    @Provides
-    static BubbleEducationController provideBubbleEducationProvider(Context context) {
-        return new BubbleEducationController(context);
-    }
-
-    @WMSingleton
-    @Provides
-    static BubbleData provideBubbleData(
-            Context context,
-            BubbleLogger logger,
-            BubblePositioner positioner,
-            BubbleEducationController educationController,
-            @ShellMainThread ShellExecutor mainExecutor,
-            @ShellBackgroundThread ShellExecutor bgExecutor) {
-        return new BubbleData(
-                context, logger, positioner, educationController, mainExecutor, bgExecutor);
-    }
-
-    @WMSingleton
-    @Provides
-    static Optional<BubbleTaskUnfoldTransitionMerger> provideBubbleTaskUnfoldTransitionMerger(
-            Optional<BubbleController> bubbleController) {
-        return bubbleController.map(controller -> controller);
-    }
-
-    @Binds
-    abstract BubbleAppInfoProvider bindBubbleAppInfoProvider(
-            PackageManagerBubbleAppInfoProvider appInfoProvider);
-
-    @WMSingleton
-    @Provides
-    static BubbleTransitions provideBubbleTransitions(
-            @NonNull Context context,
-            @NonNull Transitions transitions,
-            @NonNull ShellTaskOrganizer organizer,
-            @NonNull TaskViewRepository repository,
-            @NonNull BubbleData bubbleData,
-            @NonNull @Bubbles TaskViewTransitions taskViewTransitions,
-            @NonNull BubbleViewInfoTask.Factory bubbleViewInfoTaskFactory,
-            @NonNull BubbleHelper bubbleHelper
-    ) {
-        return new BubbleTransitions(context, transitions, organizer, repository,
-                bubbleData, taskViewTransitions, bubbleViewInfoTaskFactory, bubbleHelper);
-    }
-
-    @WMSingleton
-    @Provides
-    @Bubbles
-    static TaskViewTransitions provideBubblesTaskViewTransitions(
-            @NonNull Transitions transitions,
-            @NonNull TaskViewRepository repository,
-            @NonNull ShellTaskOrganizer organizer,
-            Optional<BubbleHelper> bubbleHelper,
-            @Bubbles Optional<TaskViewRootTask> taskViewRootTask
-    ) {
-        return new TaskViewTransitions(transitions, repository, organizer, bubbleHelper,
-                taskViewRootTask);
-    }
-
-    @WMSingleton
-    @Provides
-    @Bubbles
-    static FoldLockSettingsObserver provideFoldLockSettingsObserver(
-            Context context,
-            @ShellMainThread Handler mainHandler) {
-        FoldLockSettingsObserver observer = new FoldLockSettingsObserver(mainHandler, context);
-        observer.register();
-        return observer;
-    }
-
-    @WMSingleton
-    @Provides
-    @Bubbles
-    static InstanceIdSequence provideBubbleInstanceIdSequence() {
-        return new InstanceIdSequence(Integer.MAX_VALUE);
-    }
-
-    @Binds
-    abstract BubblesFoldLockSettingsObserver bindBubblesFoldLockSettingsObserver(
-            BubblesFoldLockSettingsObserverImpl impl);
-
-    @Binds
-    abstract BubbleSessionTracker bindBubbleSessionTracker(BubbleSessionTrackerImpl impl);
-
-    @Binds
-    abstract BubbleUserResolver bindUserResolver(UserManagerBubbleUserResolver impl);
-
-    @Provides
-    @Bubbles
-    static Optional<TaskViewRootTask> provideBubblesTaskViewRootTask(
-            BubbleRootTask bubbleRootTask) {
-        return Optional.of(bubbleRootTask);
-    }
-
-    @WMSingleton
-    @Binds
-    abstract BubbleHelper provideBubbleHelper(BubbleHelperImpl impl);
-
-    // Note: Handler needed for LauncherApps.register
-    @WMSingleton
-    @Provides
-    static BubbleController provideBubbleController(
-            Context context,
-            ShellInit shellInit,
-            ShellCommandHandler shellCommandHandler,
-            ShellController shellController,
-            BubbleData data,
-            BubbleTransitions bubbleTransitions,
-            FloatingContentCoordinator floatingContentCoordinator,
-            IStatusBarService statusBarService,
-            WindowManager windowManager,
-            DisplayInsetsController displayInsetsController,
-            DisplayImeController displayImeController,
-            UserManager userManager,
-            LauncherApps launcherApps,
-            TaskStackListenerImpl taskStackListener,
-            BubbleLogger logger,
-            ShellTaskOrganizer organizer,
-            BubblePositioner positioner,
-            DisplayController displayController,
-            @DynamicOverride Optional<OneHandedController> oneHandedOptional,
-            DragAndDropController dragAndDropController,
-            @ShellMainThread ShellExecutor mainExecutor,
-            @ShellMainThread Handler mainHandler,
-            @ShellBackgroundThread ShellExecutor bgExecutor,
-            @Bubbles TaskViewTransitions taskViewTransitions,
-            Transitions transitions,
-            SyncTransactionQueue syncQueue,
-            IWindowManager wmService,
-            HomeIntentProvider homeIntentProvider,
-            Lazy<Optional<SplitScreenController>> splitScreenController,
-            @NonNull Optional<ShellUnfoldProgressProvider> unfoldProgressProvider,
-            BubblesFoldLockSettingsObserver foldLockSettingsObserver,
-            BubbleSessionTracker sessionTracker,
-            BubbleViewInfoTask.Factory bubbleViewInfoTaskFactory,
-            BubbleHelper bubbleHelper) {
-        final WindowManager wm = enableViewCaptureTracing()
-                ? ViewCaptureAwareWindowManagerFactory.getInstance(context)
-                : windowManager;
-        return new BubbleController(
-                context,
-                shellInit,
-                shellCommandHandler,
-                shellController,
-                data,
-                null /* synchronizer */,
-                floatingContentCoordinator,
-                new BubbleDataRepository(
-                        launcherApps,
-                        mainExecutor,
-                        bgExecutor,
-                        new BubblePersistentRepository(context)),
-                bubbleTransitions,
-                statusBarService,
-                wm,
-                displayInsetsController,
-                displayImeController,
-                userManager,
-                launcherApps,
-                logger,
-                taskStackListener,
-                organizer,
-                positioner,
-                displayController,
-                oneHandedOptional,
-                dragAndDropController,
-                mainExecutor,
-                mainHandler,
-                bgExecutor,
-                taskViewTransitions,
-                transitions,
-                syncQueue,
-                wmService,
-                new BubbleResizabilityChecker(),
-                homeIntentProvider,
-                splitScreenController,
-                unfoldProgressProvider,
-                foldLockSettingsObserver,
-                sessionTracker,
-                bubbleViewInfoTaskFactory,
-                bubbleHelper);
-    }
 
     //
     // Window decoration
@@ -548,10 +337,12 @@ public abstract class WMShellModule {
             @ShellBackgroundThread CoroutineScope bgScope,
             ShellTaskOrganizer shellTaskOrganizer,
             LauncherApps launcherApps,
-            ShellInit shellInit) {
+            ShellInit shellInit,
+            ShellController shellController,
+            ShellCommandHandler shellCommandHandler) {
         return new AppToWebRepositoryImpl(context, assistContentRequester,
                 appToWebGenericLinksParser, appToWebDatastoreRepository, mainScope, bgScope,
-                shellTaskOrganizer, launcherApps, shellInit);
+                shellTaskOrganizer, launcherApps, shellInit, shellController, shellCommandHandler);
     }
 
     @WMSingleton
@@ -750,6 +541,22 @@ public abstract class WMShellModule {
     }
 
     //
+    // Scroll To Top
+    //
+
+    @WMSingleton
+    @Provides
+    static ScrollToTopController provideScrollToTopController(
+            @ShellMainThread ShellExecutor mainExecutor,
+            IWindowManager windowManager,
+            Optional<SplitScreenController> splitScreenController) {
+        return new ScrollToTopController(mainExecutor, windowManager,
+                splitScreenController);
+    }
+
+
+
+    //
     // Splitscreen
     //
 
@@ -836,6 +643,7 @@ public abstract class WMShellModule {
             Optional<RecentsTransitionHandler> recentsTransitionHandler,
             KeyguardTransitionHandler keyguardTransitionHandler,
             Optional<DesktopTasksController> desktopTasksController,
+            DesktopTasksTransitionHandler desktopTasksTransitionHandler,
             Optional<UnfoldTransitionHandler> unfoldHandler,
             Optional<ActivityEmbeddingController> activityEmbeddingController,
             BubbleTransitions bubbleTransitions,
@@ -852,6 +660,7 @@ public abstract class WMShellModule {
                 recentsTransitionHandler,
                 keyguardTransitionHandler,
                 desktopTasksController,
+                desktopTasksTransitionHandler,
                 unfoldHandler,
                 activityEmbeddingController,
                 bubbleTransitions,
@@ -1019,6 +828,7 @@ public abstract class WMShellModule {
     @DynamicOverride
     static DesktopTasksController provideDesktopTasksController(
             Context context,
+            DesktopAnimationConfiguration desktopAnimationConfiguration,
             ShellInit shellInit,
             ShellCommandHandler shellCommandHandler,
             ShellController shellController,
@@ -1079,9 +889,10 @@ public abstract class WMShellModule {
             DesksController desksController,
             Optional<DesktopTasksTransitionObserver> desktopTasksTransitionObserver,
             SnapController snapController,
-            DesktopModeEnterExitTransitionListener desktopModeEnterExitTransitionListener) {
+            DesktopRemoteListener desktopRemoteListener) {
         return new DesktopTasksController(
                 context,
+                desktopAnimationConfiguration,
                 shellInit,
                 shellCommandHandler,
                 shellController,
@@ -1140,14 +951,14 @@ public abstract class WMShellModule {
                 desksController,
                 desktopTasksTransitionObserver.get(),
                 snapController,
-                desktopModeEnterExitTransitionListener);
+                desktopRemoteListener);
     }
 
     @WMSingleton
     @Provides
     static DesktopTilingDecorViewModel provideDesktopTilingViewModel(Context context,
             @ShellMainThread MainCoroutineDispatcher mainDispatcher,
-            @ShellMainThread CoroutineScope mainScope,
+            @ShellMainThreadImmediate CoroutineScope mainImmediateScope,
             @ShellBackgroundThread CoroutineScope bgScope,
             DisplayController displayController,
             RootTaskDisplayAreaOrganizer rootTaskDisplayAreaOrganizer,
@@ -1169,7 +980,7 @@ public abstract class WMShellModule {
         return new DesktopTilingDecorViewModel(
                 context,
                 mainDispatcher,
-                mainScope,
+                mainImmediateScope,
                 bgScope,
                 displayController,
                 rootTaskDisplayAreaOrganizer,
@@ -1302,11 +1113,12 @@ public abstract class WMShellModule {
             InteractionJankMonitor interactionJankMonitor,
             Optional<BubbleController> bubbleController,
             DesktopState desktopState,
-            DesktopConfig desktopConfig) {
+            DesktopConfig desktopConfig,
+            DisplayController displayController) {
         return new SpringDragToDesktopTransitionHandler(
                 context, transitions, rootTaskDisplayAreaOrganizer, desksOrganizer,
                 desktopUserRepositories, interactionJankMonitor, bubbleController, desktopState,
-                desktopConfig);
+                desktopConfig, displayController);
     }
 
     @WMSingleton
@@ -1332,14 +1144,44 @@ public abstract class WMShellModule {
             Optional<SplitScreenController> splitScreenOptional,
             Optional<DesktopTasksController> desktopTasksController,
             Optional<FullscreenDisconnectHandler> fullscreenDisconnectHandler,
-            Optional<PinnedLayerController> pinnedLayerController) {
+            Optional<PinnedLayerController> pinnedLayerController,
+            Optional<PipDisplayDisconnectHandler> pipDisplayDisconnectHandler) {
         if (!DesktopExperienceFlags.ENABLE_DISPLAY_DISCONNECT_INTERACTION.isTrue()) {
             return Optional.empty();
         } else {
             return Optional.of(
                     new DisplayDisconnectTransitionHandler(transitions, shellInit,
                             splitScreenOptional, desktopTasksController,
-                            fullscreenDisconnectHandler, pinnedLayerController)
+                            fullscreenDisconnectHandler, pinnedLayerController,
+                            pipDisplayDisconnectHandler
+                    )
+            );
+        }
+    }
+
+    @WMSingleton
+    @Provides
+    static Optional<PipDisplayDisconnectHandler> providePipDisplayDisconnectHandler(
+            PipScheduler pipScheduler,
+            PipTransitionState pipTransitionState,
+            PipBoundsState pipBoundsState,
+            ShellDesktopState desktopState,
+            RootTaskDisplayAreaOrganizer taskDisplayAreaOrganizer,
+            PipDisplayTransferHandler pipDisplayTransferHandler
+    ) {
+        if (!com.android.window.flags.Flags.enableDisplayDisconnectPip()
+                || !PipFlags.isPip2ExperimentEnabled()) {
+            return Optional.empty();
+        } else {
+            return Optional.of(
+                    new PipDisplayDisconnectHandler(
+                            pipScheduler,
+                            pipTransitionState,
+                            pipBoundsState,
+                            desktopState,
+                            taskDisplayAreaOrganizer,
+                            pipDisplayTransferHandler
+                    )
             );
         }
     }
@@ -1456,6 +1298,7 @@ public abstract class WMShellModule {
             @ShellMainThread Choreographer mainChoreographer,
             @ShellMainThread MainCoroutineDispatcher mainDispatcher,
             @ShellMainThread CoroutineScope mainScope,
+            @ShellMainThreadImmediate CoroutineScope mainImmediateScope,
             @ShellBackgroundThread CoroutineScope bgScope,
             @ShellBackgroundThread ShellExecutor bgExecutor,
             ShellInit shellInit,
@@ -1506,8 +1349,8 @@ public abstract class WMShellModule {
             return Optional.empty();
         }
         return Optional.of(new DesktopModeWindowDecorViewModel(context, shellExecutor, mainHandler,
-                mainChoreographer, mainDispatcher, mainScope, bgScope, bgExecutor,
-                shellInit, shellCommandHandler, windowManager,
+                mainChoreographer, mainDispatcher, mainScope, mainImmediateScope, bgScope,
+                bgExecutor, shellInit, shellCommandHandler, windowManager,
                 taskOrganizer, desktopUserRepositories, displayController, shellController,
                 displayInsetsController, syncQueue, transitions, desktopTasksController,
                 desktopImmersiveController.get(),
@@ -1613,8 +1456,8 @@ public abstract class WMShellModule {
             @NonNull ShellCommandHandler shellCommandHandler,
             @NonNull UserProfileContexts userProfileContexts) {
         return new WindowDecorTaskResourceLoaderImpl(context, shellInit, shellController,
-                mainHandler, mainScope, mainDispatcher, bgDispatcher, shellCommandHandler,
-                userProfileContexts);
+                mainHandler, mainScope, mainDispatcher.getImmediate(), bgDispatcher,
+                shellCommandHandler, userProfileContexts);
     }
 
     @WMSingleton
@@ -2311,7 +2154,8 @@ public abstract class WMShellModule {
             Transitions transitions,
             Lazy<DragToBubbleController> dragToBubbleControllerLazy,
             @ShellMainThread ShellExecutor mainExecutor,
-            DesktopState desktopState) {
+            DesktopState desktopState,
+            BubbleFeatureConfig bubbleFeatureConfig) {
         return new DragAndDropController(
                 context,
                 shellInit,
@@ -2325,7 +2169,8 @@ public abstract class WMShellModule {
                 transitions,
                 dragToBubbleControllerLazy,
                 mainExecutor,
-                desktopState);
+                desktopState,
+                bubbleFeatureConfig);
     }
 
     @WMSingleton
@@ -2362,7 +2207,8 @@ public abstract class WMShellModule {
             QuitFocusedAppKeyGestureHandler quitFocusedAppKeyGestureHandler,
             Optional<DesktopAiInitializer> desktopAiInitializer,
             BubbleRootTask bubbleRootTask,
-            IDesktopModeProvider desktopModeProvider) {
+            IDesktopModeProvider desktopModeProvider,
+            DesktopTasksTransitionHandler desktopTasksTransitionHandler) {
         return new Object();
     }
 
@@ -2426,5 +2272,4 @@ public abstract class WMShellModule {
     static HomeIntentProvider provideHomeIntentProvider(Context context) {
         return new HomeIntentProvider(context);
     }
-
 }

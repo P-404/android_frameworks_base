@@ -77,6 +77,8 @@ import static android.window.DisplayAreaOrganizer.FEATURE_UNDEFINED;
 
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_ADD_REMOVE;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_LOCKTASK;
+import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_PACKAGE_UPDATE;
+import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_RESIZE;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_STATES;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_TASKS;
 import static com.android.server.wm.ActivityRecord.State.PAUSED;
@@ -681,6 +683,9 @@ class Task extends TaskFragment {
 
     /** @see #isForceLeafTasksNonOccluding() */
     private boolean mIsForceLeafTasksNonOccluding;
+
+    /** @see #isInteractive() */
+    private boolean mIsInteractive;
 
     private Task(ActivityTaskManagerService atmService, int taskId, Intent intent,
             Intent affinityIntent, String affinity, String rootAffinity,
@@ -1311,6 +1316,23 @@ class Task extends TaskFragment {
         mRootWindowContainer.updateUIDsPresentOnDisplay();
     }
 
+    /**
+     * Finds the top visible app window at the given x-coordinate.
+     */
+    @Nullable
+    WindowState getTopVisibleAppWindowAt(int x) {
+        return getWindow(w -> {
+            if (w.mActivityRecord == null) {
+                return false;
+            }
+            if (!w.isVisible()) {
+                return false;
+            }
+            final Rect bounds = w.getBounds();
+            return x >= bounds.left && x < bounds.right;
+        });
+    }
+
     boolean isOverrideBoundsAllowed() {
         Task parentTask = getParent() != null ? getParent().asTask() : null;
         while (parentTask != null) {
@@ -1335,6 +1357,7 @@ class Task extends TaskFragment {
 
     @Override
     void onResize() {
+        ProtoLog.v(WM_DEBUG_RESIZE, "onResize to %s on %s", getBounds(), this);
         super.onResize();
         mLeafTaskBoundsFromOptions = false;
         onTaskBoundsChangedForFreeform();
@@ -1342,6 +1365,7 @@ class Task extends TaskFragment {
 
     @Override
     void onMovedByResize() {
+        ProtoLog.v(WM_DEBUG_RESIZE, "onMovedByResize to %s on %s", getBounds(), this);
         super.onMovedByResize();
         mLeafTaskBoundsFromOptions = false;
         onTaskBoundsChangedForFreeform();
@@ -3507,6 +3531,7 @@ class Task extends TaskFragment {
                 ? parentTask.mTaskId
                 : INVALID_TASK_ID;
         info.isFocused = isFocused();
+        info.isInteractive = Flags.allowDragAndDropWhenInteractiveBugfix() && isInteractive();
         info.isVisible = hasVisibleChildren();
         info.isVisibleRequested = isVisibleRequested();
         info.isTopActivityNoDisplay = top != null && top.isNoDisplay();
@@ -6201,7 +6226,20 @@ class Task extends TaskFragment {
 
     void continuePackageUpdate() {
         // If the task is not marked to be handled, do nothing.
-        if (Flags.enableAppRestartAfterUpdate() && !mHandlePackageUpdate) {
+        if (!Flags.enableAppRestartAfterUpdate()) {
+            return;
+        }
+
+        final Task rootTask = getRootTask();
+        if (rootTask == null) {
+            ProtoLog.w(WM_DEBUG_PACKAGE_UPDATE,
+                    "Continue package update called but task has no root %d", mTaskId);
+            return;
+        }
+
+        if (!getRootTask().mHandlePackageUpdate) {
+            ProtoLog.w(WM_DEBUG_PACKAGE_UPDATE,
+                    "Root task of %d not registered as handle package update.", mTaskId);
             return;
         }
 
@@ -6209,7 +6247,15 @@ class Task extends TaskFragment {
         if (rootActivity == null) {
             return;
         }
-        rootActivity.app.onTaskPackageUpdateHandled(this);
+
+        if (rootActivity.hasProcess()) {
+            rootActivity.app.onTaskPackageUpdateHandled(this);
+        } else {
+            ProtoLog.w(WM_DEBUG_PACKAGE_UPDATE,
+                    "Root Activity %s of task %d has no process.",
+                    rootActivity.mActivityComponent,
+                    mTaskId);
+        }
     }
 
     boolean dump(FileDescriptor fd, PrintWriter pw, boolean dumpAll, boolean dumpClient,
@@ -6640,6 +6686,52 @@ class Task extends TaskFragment {
      */
     @SelfMovable int getSelfMovable() {
         return mSelfMovable;
+    }
+
+    /**
+     * Indicates whether current {@link Task} is interactive.
+     *
+     * <p>This property represents a state when current container is visible and interactable by the
+     * user. That means that if an Activity is put into this task it'd be eventually resumed.
+     *
+     * <p><b>Do not mistreat it as {@link ActivityRecord.State#RESUMED} even though there's a
+     * connection to an activity via {@link #canBeResumed(ActivityRecord)}.</b>
+     *
+     * @see #canBeResumed(ActivityRecord)
+     * @see TaskInfo#isInteractive
+     * @return {@code true} when a {@link Task} is resumed, otherwise {@code false}.
+     */
+    boolean isInteractive() {
+        return mIsInteractive;
+    }
+
+    /**
+     * Sets current {@link Task} resumed state.
+     *
+     * @see #isInteractive()
+     * @param isInteractive whether this {@link Task} is resumed or not.
+     */
+    void setInteractive(boolean isInteractive) {
+        if (mIsInteractive == isInteractive) return;
+
+        mIsInteractive = isInteractive;
+        final WindowContainer parent = getParent();
+        if (parent != null && parent.asTask() != null) {
+            final Task parentTask = parent.asTask();
+            parentTask.onChildInteractiveStateChanged(this);
+        }
+    }
+
+    protected void onChildInteractiveStateChanged(Task child) {
+        boolean newInteractive = child.isInteractive();
+        if (!newInteractive && isInteractive()) {
+            for (int i = getChildCount() - 1; i >= 0; --i) {
+                final Task other = getChildAt(i).asTask();
+                if (other == null || other == child) continue;
+                newInteractive |= other.isInteractive();
+            }
+        }
+        setInteractive(newInteractive);
     }
 
     /**

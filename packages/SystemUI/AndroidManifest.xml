@@ -179,6 +179,7 @@
     <!-- Screen Recording -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAPTURE_AUDIO_OUTPUT"/>
     <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
@@ -273,6 +274,12 @@
     <uses-permission android:name="android.permission.MODIFY_ACCESSIBILITY_DATA" />
     <uses-permission android:name="android.permission.MANAGE_ACCESSIBILITY" />
     <uses-permission android:name="android.permission.ACT_AS_PACKAGE_FOR_ACCESSIBILITY" />
+
+    <permission
+            android:name="com.android.systemui.permission.LAUNCH_ACCESSIBILITY_SHORTCUT_CHOOSER_DIALOG"
+            android:protectionLevel="signature|privileged"/>
+    <uses-permission
+            android:name="com.android.systemui.permission.LAUNCH_ACCESSIBILITY_SHORTCUT_CHOOSER_DIALOG"/>
 
     <permission
             android:name="com.android.systemui.permission.LAUNCH_ACCESSIBILITY_QUICK_ACCESS_DIALOG"
@@ -555,6 +562,7 @@
             android:name=".screencapture.record.smallscreen.ui.SmallScreenPostRecordingActivity"
             android:exported="false"
             android:showForAllUsers="true"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/ScreenCapture.PostRecord" />
 
         <activity
@@ -569,6 +577,7 @@
 
         <service
             android:name=".screenrecord.service.ScreenRecordingService"
+            android:foregroundServiceType="systemExempted|microphone"
             android:exported="false" />
 
         <service android:name=".screenrecord.RecordingService"
@@ -654,6 +663,15 @@
 
         <!-- started from UsbDeviceSettingsManager -->
         <activity android:name=".usb.UsbResolverActivity"
+            android:exported="true"
+            android:permission="android.permission.MANAGE_USB"
+            android:theme="@style/Theme.SystemUI.Dialog.Alert"
+            android:finishOnCloseSystemDialogs="true"
+            android:excludeFromRecents="true">
+        </activity>
+
+        <!-- started from UsbDeviceSettingsManager -->
+        <activity android:name=".usb.UsbAuthorizationActivity"
             android:exported="true"
             android:permission="android.permission.MANAGE_USB"
             android:theme="@style/Theme.SystemUI.Dialog.Alert"
@@ -826,6 +844,14 @@
             android:windowDisablePreview="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" />
 
+        <!-- AppFunctions -->
+        <activity android:name=".appfunctions.trampoline.AppFunctionExecutorProxy"
+            android:exported="true"
+            android:permission="android.permission.EXECUTE_APP_FUNCTIONS_SYSTEM"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay">
+        </activity >
+
         <!-- People Space Widget -->
         <receiver
             android:name=".people.widget.PeopleSpaceWidgetProvider"
@@ -928,7 +954,8 @@
             android:finishOnCloseSystemDialogs="true"
             android:launchMode="singleInstance"
             android:excludeFromRecents="true"
-            android:exported="true">
+            android:exported="true"
+            android:showForAllUsers="true">
             <intent-filter>
                 <action android:name="com.android.intent.action.SHOW_BRIGHTNESS_DIALOG" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -1090,6 +1117,18 @@
             android:turnScreenOn="true"
             android:exported="false">
         </activity>
+
+        <!-- Contextual setup activity for dreams/screensavers. -->
+        <activity
+            android:name=".dreams.ui.activity.DreamSetupActivity"
+            android:theme="@style/Theme.Transparent"
+            android:label=""
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:finishOnTaskLaunch="true"
+            android:showWhenLocked="true"
+            android:showForAllUsers="true"
+            />
 
         <service
             android:name="com.android.systemui.communal.widgets.GlanceableHubWidgetManagerService"

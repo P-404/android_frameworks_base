@@ -116,6 +116,7 @@ import com.android.systemui.statusbar.QsFrameTranslateController;
 import com.android.systemui.statusbar.StatusBarStateControllerImpl;
 import com.android.systemui.statusbar.SysuiStatusBarStateController;
 import com.android.systemui.statusbar.VibratorHelper;
+import com.android.systemui.statusbar.gesture.StatusBarLongPressGestureDetector;
 import com.android.systemui.statusbar.notification.ConversationNotificationManager;
 import com.android.systemui.statusbar.notification.DynamicPrivacyController;
 import com.android.systemui.statusbar.notification.NotificationWakeUpCoordinator;
@@ -326,7 +327,7 @@ public class NotificationPanelViewControllerBaseTest extends SysuiTestCase {
         mKeyguardInteractor = mKosmos.getKeyguardInteractor();
         mShadeRepository = new FakeShadeRepository();
         mShadeAnimationInteractor = new ShadeAnimationInteractorLegacyImpl(
-                new ShadeAnimationRepository(), mShadeRepository);
+                new ShadeAnimationRepository(), mShadeRepository, mock(ShadeWindowLogger.class));
         mPowerInteractor = mKosmos.getPowerInteractor();
         when(mKeyguardTransitionInteractor.isInTransitionWhere(any(), any())).thenReturn(
                 MutableStateFlow(false));
@@ -623,6 +624,8 @@ public class NotificationPanelViewControllerBaseTest extends SysuiTestCase {
                 mShadeHeaderController,
                 mShadeTouchableRegionManager,
                 () -> mStatusBarLongPressGestureDetector,
+                mKosmos.getSystemUiReferenceDisplaySubcomponentRepository(),
+                () -> mKosmos.getShadeDisplaysInteractor(),
                 mKeyguardStateController,
                 mKeyguardBypassController,
                 mScrimController,
@@ -656,7 +659,7 @@ public class NotificationPanelViewControllerBaseTest extends SysuiTestCase {
         if (mNotificationPanelViewController != null) {
             mNotificationPanelViewController.cancelHeightAnimator();
             leakedAnimators = mNotificationPanelViewController.mTestSetOfAnimatorsUsed.stream()
-                .filter(Animator::isRunning).toList();
+                    .filter(Animator::isRunning).toList();
             mNotificationPanelViewController.mTestSetOfAnimatorsUsed.forEach(Animator::cancel);
         }
         if (mMainHandler != null) {

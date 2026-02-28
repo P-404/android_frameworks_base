@@ -439,6 +439,8 @@ final class ActivityRecord extends WindowToken {
     final int launchedFromUid; // always the uid who started the activity.
     final String launchedFromPackage; // always the package who started the activity.
     @Nullable
+    final String launchedFromProcessName; // always the process who started the activity.
+    @Nullable
     final String launchedFromFeatureId; // always the feature in launchedFromPackage
     @LaunchSourceType
     int mLaunchSourceType; // latest launch source type
@@ -1158,10 +1160,10 @@ final class ActivityRecord extends WindowToken {
             pw.println(prefix + "mLastReportedMultiWindowMode=" + mLastReportedMultiWindowMode
                     + " mLastReportedPictureInPictureMode=" + mLastReportedPictureInPictureMode);
             if (info.supportsPictureInPicture()) {
-                pw.println(prefix + "supportsPictureInPicture=" + info.supportsPictureInPicture());
-                pw.println(prefix + "supportsEnterPipOnTaskSwitch: "
-                        + supportsEnterPipOnTaskSwitch);
-                pw.println(prefix + "mPauseSchedulePendingForPip=" + mPauseSchedulePendingForPip);
+                pw.println(prefix + "supportsPictureInPicture=" + info.supportsPictureInPicture()
+                        + " supportsEnterPipOnTaskSwitch=" + supportsEnterPipOnTaskSwitch
+                        + " autoEnteringPip=" + mAutoEnteringPip
+                        + " mPauseSchedulePendingForPip=" + mPauseSchedulePendingForPip);
             }
             if (getMaxAspectRatio() != 0) {
                 pw.println(prefix + "maxAspectRatio=" + getMaxAspectRatio());
@@ -1957,6 +1959,7 @@ final class ActivityRecord extends WindowToken {
         launchedFromPid = _launchedFromPid;
         launchedFromUid = _launchedFromUid;
         launchedFromPackage = _launchedFromPackage;
+        launchedFromProcessName = _caller != null ? _caller.mName : null;
         launchedFromFeatureId = _launchedFromFeature;
         mLaunchSourceType = determineLaunchSourceType(_launchedFromUid, _caller);
         shortComponentName = _intent.getComponent().flattenToShortString();
@@ -4350,7 +4353,14 @@ final class ActivityRecord extends WindowToken {
     @Override
     void removeImmediately() {
         if (mState != DESTROYED) {
-            Slog.w(TAG, "Force remove immediately " + this + " state=" + mState);
+            if (isVisibleRequested()) {
+                // Log the trace to help debug if the activity was forced removed when it was still
+                // visible.
+                Slog.w(TAG, "Force remove immediately " + this + " state=" + mState,
+                        new Throwable());
+            } else {
+                Slog.w(TAG, "Force remove immediately " + this + " state=" + mState);
+            }
             // If Task#removeImmediately is called directly with alive activities, ensure that the
             // activities are destroyed and detached from process.
             destroyImmediately("removeImmediately");
@@ -4604,7 +4614,7 @@ final class ActivityRecord extends WindowToken {
                 if (fromActivity.allDrawn) {
                     allDrawn = true;
                 }
-                if (fromActivity.firstWindowDrawn) {
+                if (!Flags.noTransferFirstWindowDrawn() && fromActivity.firstWindowDrawn) {
                     firstWindowDrawn = true;
                 }
                 if (fromActivity.isVisible()) {
@@ -6054,6 +6064,7 @@ final class ActivityRecord extends WindowToken {
             final PauseActivityItem item = new PauseActivityItem(token, finishing,
                     false /* userLeaving */, false /* dontReport */, mAutoEnteringPip);
             mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(), item);
+            mAutoEnteringPip = false;
         } else if (shouldStartActivity()) {
             if (DEBUG_VISIBILITY) {
                 Slog.v(TAG_VISIBILITY, "Start visible activity, " + this);

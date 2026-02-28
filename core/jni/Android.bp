@@ -57,6 +57,7 @@ cc_defaults_for_libandroid_runtime {
     cppflags: ["-Wno-conversion-null"],
     header_libs: [
         "libhwui_internal_headers",
+        "libbinder_internal_headers",
     ],
 
     product_variables: {
@@ -205,6 +206,7 @@ cc_defaults_for_libandroid_runtime {
                 "android_media_audio_common_AidlConversion.cpp",
                 "android_media_AudioDeviceAttributes.cpp",
                 "android_media_AudioEffectDescriptor.cpp",
+                "android_media_AudioFormat.cpp",
                 "android_media_AudioRecord.cpp",
                 "android_media_AudioSystem.cpp",
                 "android_media_AudioTrackCallback.cpp",
@@ -337,6 +339,7 @@ cc_defaults_for_libandroid_runtime {
                 "libmediautils",
                 "libminikin",
                 "libz",
+                "aconfig_text_flags_c_lib",
                 "android.database.sqlite-aconfig-cc",
                 "android.media.audiopolicy-aconfig-cc",
                 "audioclient-types-aidl-cpp",
@@ -353,7 +356,6 @@ cc_defaults_for_libandroid_runtime {
                 "android.hardware.common-V2-ndk",
                 "android.hardware.contexthub-V5-ndk",
                 "contexthub_data_flow",
-                "libandroid_net",
                 "libfmq",
                 "libbattery",
                 "libnetdutils",
@@ -399,6 +401,7 @@ cc_defaults_for_libandroid_runtime {
                 "libmedia_helper",
                 "libmediametrics",
                 "libmeminfo",
+                "libaudiobase",
                 "libaudioclient",
                 "libaudioclient_aidl_conversion",
                 "libaudiofoundation",

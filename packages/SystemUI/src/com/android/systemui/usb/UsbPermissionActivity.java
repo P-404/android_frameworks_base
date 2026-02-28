@@ -18,6 +18,9 @@ package com.android.systemui.usb;
 
 import android.content.res.Resources;
 import android.os.Bundle;
+import android.text.Html;
+
+import androidx.annotation.VisibleForTesting;
 
 import javax.inject.Inject;
 
@@ -26,7 +29,7 @@ import javax.inject.Inject;
  */
 public class UsbPermissionActivity extends UsbDialogActivity {
 
-    private boolean mPermissionGranted = false;
+    @VisibleForTesting boolean mPermissionGranted = false;
     private final UsbAudioWarningDialogMessage mUsbPermissionMessageHandler;
 
     @Inject
@@ -46,11 +49,15 @@ public class UsbPermissionActivity extends UsbDialogActivity {
         super.onResume();
 
         final int titleId = mUsbPermissionMessageHandler.getPromptTitleId();
-        final String title =
-                getString(
-                        titleId, mDialogHelper.getAppName(), mDialogHelper.getDeviceDescription());
+        final CharSequence title =
+                Html.fromHtml(
+                        getString(
+                                titleId,
+                                mDialogHelper.getAppName(),
+                                mDialogHelper.getDeviceDescription()),
+                        Html.FROM_HTML_MODE_LEGACY);
         final int messageId = mUsbPermissionMessageHandler.getMessageId();
-        final String message =
+        final CharSequence message =
                 (messageId != Resources.ID_NULL)
                         ? getString(
                                 messageId,
@@ -70,8 +77,8 @@ public class UsbPermissionActivity extends UsbDialogActivity {
     }
 
     @Override
-    void onConfirm() {
-        mDialogHelper.grantUidAccessPermission();
+    void onConfirm(boolean isPersistent) {
+        mDialogHelper.grantUidAccessPermission(isPersistent);
         if (isAlwaysUseChecked()) {
             mDialogHelper.setDefaultPackage();
         }

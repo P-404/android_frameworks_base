@@ -79,24 +79,10 @@ flag {
 }
 
 flag {
-    name: "enable_talkback_and_magnifier_key_gestures"
-    namespace: "input"
-    description: "Adds key gestures for Magnification. TalkBack key gesture has been flagged separately under enable_talkback_key_gestures."
-    bug: "375277034"
-}
-
-flag {
     name: "enable_talkback_key_gestures"
     namespace: "accessibility"
     description: "Adds key gesture for TalkBack"
     bug: "441787329"
-}
-
-flag {
-    name: "enable_voice_access_key_gestures"
-    namespace: "input"
-    description: "Adds key gestures for voice access"
-    bug: "383734125"
 }
 
 flag {
@@ -273,4 +259,11 @@ flag {
     namespace: "input"
     description: "Enables HID APIs"
     bug: "390701065"
+}
+
+flag {
+    name: "enable_poem_input_customization"
+    namespace: "input"
+    description: "Adds an API for peripheral OEMs to build customization apps"
+    bug: "433405394"
 }

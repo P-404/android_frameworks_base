@@ -22,6 +22,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.graphics.Color;
 import android.os.RemoteException;
 import android.service.personalcontext.insight.BundleInsight;
@@ -37,6 +38,8 @@ import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
+import java.util.UUID;
+
 @SmallTest
 @RunWith(AndroidJUnit4.class)
 public class InsightSurfaceClientInfoTest {
@@ -51,6 +54,7 @@ public class InsightSurfaceClientInfoTest {
 
     @Test
     public void testInsightSurfaceClientInfoCreation() {
+        final UUID clientId = UUID.randomUUID();
         final int widthMeasureSpec = 1;
         final int heightMeasureSpec = 2;
         final int displayId = 3;
@@ -58,10 +62,13 @@ public class InsightSurfaceClientInfoTest {
         final int nestedScrollingAxes = View.SCROLL_AXIS_HORIZONTAL | View.SCROLL_AXIS_VERTICAL;
         final boolean nestedScrollAxisLocked = true;
         final boolean shouldBlur = true;
+        final int themeResourceId = 7;
+        final String packageName = "package.name";
         final Configuration configuration = new Configuration();
 
         final InsightSurfaceClientInfo clientInfo =
                 new InsightSurfaceClientInfo(
+                        clientId,
                         displayId,
                         widthMeasureSpec,
                         heightMeasureSpec,
@@ -69,9 +76,12 @@ public class InsightSurfaceClientInfoTest {
                         nestedScrollingAxes,
                         nestedScrollAxisLocked,
                         shouldBlur,
+                        themeResourceId,
+                        packageName,
                         configuration,
                         mClient);
 
+        assertThat(clientInfo.getId()).isEqualTo(clientId);
         assertThat(clientInfo.getMeasureSpecWidth()).isEqualTo(widthMeasureSpec);
         assertThat(clientInfo.getMeasureSpecHeight()).isEqualTo(heightMeasureSpec);
         assertThat(clientInfo.getDisplayId()).isEqualTo(displayId);
@@ -79,6 +89,8 @@ public class InsightSurfaceClientInfoTest {
         assertThat(clientInfo.getBackgroundColor()).isEqualTo(backgroundColor);
         assertThat(clientInfo.getNestedScrollAxes()).isEqualTo(nestedScrollingAxes);
         assertThat(clientInfo.shouldBlur()).isEqualTo(shouldBlur);
+        assertThat(clientInfo.getThemeResourceId()).isEqualTo(themeResourceId);
+        assertThat(clientInfo.getPackageName()).isEqualTo(packageName);
         assertThat(clientInfo.getNestedScrollAxisLocked()).isEqualTo(nestedScrollAxisLocked);
     }
 
@@ -86,6 +98,7 @@ public class InsightSurfaceClientInfoTest {
     public void testOnSurfaceCreated() throws RemoteException {
         final InsightSurfaceClientInfo clientInfo =
                 new InsightSurfaceClientInfo(
+                        UUID.randomUUID(),
                         0,
                         0,
                         0,
@@ -93,6 +106,8 @@ public class InsightSurfaceClientInfoTest {
                         View.SCROLL_AXIS_NONE,
                         false,
                         false,
+                        Resources.ID_NULL,
+                        "package.name",
                         new Configuration(),
                         mClient);
         clientInfo.onSurfaceCreated(mSurfacePackage, mSession);
@@ -103,6 +118,7 @@ public class InsightSurfaceClientInfoTest {
     public void testOnReceiveInsight() throws RemoteException {
         final InsightSurfaceClientInfo clientInfo =
                 new InsightSurfaceClientInfo(
+                        UUID.randomUUID(),
                         0,
                         0,
                         0,
@@ -110,9 +126,35 @@ public class InsightSurfaceClientInfoTest {
                         View.SCROLL_AXIS_NONE,
                         false,
                         false,
+                        Resources.ID_NULL,
+                        "package.name",
                         new Configuration(),
                         mClient);
         clientInfo.onReceiveInsight(new BundleInsight.Builder().build());
         verify(mClient).onReceiveInsight(any());
+    }
+
+    @Test
+    public void testShouldBlurUpdate() {
+        final InsightSurfaceClientInfo clientInfo =
+                new InsightSurfaceClientInfo(
+                        UUID.randomUUID(),
+                        0,
+                        0,
+                        0,
+                        Color.valueOf(Color.BLACK),
+                        View.SCROLL_AXIS_NONE,
+                        false,
+                        false,
+                        Resources.ID_NULL,
+                        "package.name",
+                        new Configuration(),
+                        mClient);
+        assertThat(clientInfo.shouldBlur()).isFalse();
+        final InsightSurfaceClientUpdate update = new InsightSurfaceClientUpdate.Builder()
+                .setShouldBlur(true)
+                .build();
+        final InsightSurfaceClientInfo updatedInfo = clientInfo.createInfoFromUpdate(update);
+        assertThat(updatedInfo.shouldBlur()).isTrue();
     }
 }

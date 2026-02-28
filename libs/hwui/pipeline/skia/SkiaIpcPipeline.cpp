@@ -16,12 +16,16 @@
 #include "pipeline/skia/SkiaIpcPipeline.h"
 
 #include <android/ipcrenderbuffer/IPCRecordingCanvas.h>
+#include <gui/TraceUtils.h>
+#include <include/core/SkImage.h>
+#include <include/core/SkSurface.h>
 #include <system/window.h>
 
 #include <cstddef>
 
 #include "DeviceInfo.h"
 #include "LightingInfo.h"
+#include "RenderNodeDrawable.h"
 #include "hwui/OutOfProcessRendering.h"
 #include "renderthread/Frame.h"
 #include "utils/Color.h"
@@ -71,6 +75,7 @@ void SkiaIpcPipeline::setSurfaceControl(const sp<SurfaceControl>& surfaceControl
 
 void SkiaIpcPipeline::renderLayersImpl(const LayerUpdateQueue& layers, bool opaque) {
     // Render all layers that need to be updated, in order.
+    ATRACE_CALL();
     for (size_t i = 0; i < layers.entries().size(); i++) {
         RenderNode* layerNode = layers.entries()[i].renderNode.get();
         // only schedule repaint if node still on layer - possible it may have been
@@ -79,10 +84,27 @@ void SkiaIpcPipeline::renderLayersImpl(const LayerUpdateQueue& layers, bool opaq
         if (CC_UNLIKELY(layerNode->getLayerSurface() == nullptr)) {
             continue;
         }
-        bool rendered = renderLayerImpl(layerNode, layers.entries()[i].damage);
-        if (!rendered) {
-            return;
+
+        SkSurface* layerSurface = layerNode->getLayerSurface();
+
+        IPCRecordingCanvas* layerCanvas = mIPCRecordingCanvas.get();
+
+        layerCanvas->beginRenderTarget(layerNode->getOoprResources()->buffer->getId());
+
+        {
+            SkAutoCanvasRestore saver(layerCanvas, true);
+            AutoLightingInfoRestore restoreLightingInfo(layerNode);
+            layerCanvas->clear(SK_ColorTRANSPARENT);
+            RenderNodeDrawable root(layerNode, layerCanvas, false);
+            root.forceDraw(layerCanvas);
         }
+
+        layerCanvas->endRenderTarget();
+
+        sk_sp<SkImage> layerImage = layerSurface->makeImageSnapshot();
+        oopr::registerSnapshot(layerNode->getOoprResources().get(), layerImage);
+
+        layerNode->getSkiaLayer()->hasRenderedSinceRepaint = false;
     }
 }
 
@@ -91,7 +113,20 @@ void SkiaIpcPipeline::renderLayersImpl(const LayerUpdateQueue& layers, bool opaq
 bool SkiaIpcPipeline::createOrUpdateLayer(RenderNode* node,
                                           const DamageAccumulator& damageAccumulator,
                                           ErrorHandler* errorHandler) {
-    return false;
+    if (node->getLayerSurface() && node->getLayerSurface()->width() == node->getWidth() &&
+        node->getLayerSurface()->height() == node->getHeight()) {
+        return false;
+    }
+
+    auto result = oopr::createLayerSurface(node->getWidth(), node->getHeight(),
+                                           mRenderThread.getGrContext());
+    if (!result.surface) {
+        return false;
+    }
+
+    node->setLayerSurface(std::move(result.surface));
+    node->getOoprResources() = std::move(result.resources);
+    return true;
 }
 
 MakeCurrentResult SkiaIpcPipeline::makeCurrent() {
@@ -112,11 +147,21 @@ IRenderPipeline::DrawResult SkiaIpcPipeline::draw(
     std::function<void(SurfaceComposerClient::Transaction*)> transactionReadyCallback;
     LightingInfo::updateLighting(lightGeometry, lightInfo);
     SkCanvas* canvas = mIPCRecordingCanvas.get();
-    // draw all layers up front
-    mIPCRecordingCanvas->startRecording();
+    ATRACE_CALL();
+
+    if (!mIPCRecordingCanvas->canRecord()) {
+        IRenderPipeline::DrawResult result;
+        result.success = false;
+        return result;
+    }
+
+    // Register any pending bitmaps (e.g. created during this frame)
+    oopr::registerPendingBitmaps();
 
     // This should be the size plummed down from ViewRoot instead.
     mIPCRecordingCanvas->storeSize(mWidth, mHeight);
+    // draw all layers up front
+    mIPCRecordingCanvas->startRecording();
 
     renderLayersImpl(*layerUpdateQueue, opaque);
     layerUpdateQueue->clear();
@@ -137,10 +182,6 @@ IRenderPipeline::DrawResult SkiaIpcPipeline::draw(
         mTransactionReadyCallback = nullptr;
     }
 
-
-    // Register any pending bitmaps (e.g. created during this frame)
-    oopr::registerPendingBitmaps();
-
     if (syncTransaction != nullptr) {
         syncTransaction->setRenderCommandBufferFrameId(mSurfaceControl, getFrameNumber());
         syncTransaction->merge(std::move(pendingTransactions));
@@ -157,7 +198,6 @@ IRenderPipeline::DrawResult SkiaIpcPipeline::draw(
 }
 
 bool SkiaIpcPipeline::setSurface(ANativeWindow* surface, SwapBehavior swapBehavior) {
-    LOG_ALWAYS_FATAL("SkiaIpcPipeline::setSurface unexpected");
     return true;
 }
 

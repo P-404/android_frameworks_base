@@ -26,6 +26,7 @@ import static com.android.server.appfunctions.AppSearchDataJsonConverter.searchR
 import static com.android.server.appfunctions.AppSearchDataYamlConverter.convertGenericDocumentToYaml;
 
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.annotation.RequiresNoPermission;
 import android.app.ActivityManager;
 import android.app.appfunctions.AppFunctionException;
@@ -39,6 +40,7 @@ import android.app.appfunctions.ISetAppFunctionEnabledCallback;
 import android.app.appsearch.GenericDocument;
 import android.app.appsearch.SearchResult;
 import android.content.Context;
+import android.content.pm.SignedPackage;
 import android.os.Binder;
 import android.os.ICancellationSignal;
 import android.os.Process;
@@ -47,6 +49,8 @@ import android.os.SystemClock;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.Log;
+
+import com.android.server.appfunctions.allowlist.SystemAppFunctionAllowlistReader;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -238,6 +242,30 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
                         return -1;
                     }
                     return resetTestPageSize();
+                case "set-test-allowlist-entry":
+                    // TODO(b/457349791): Remove once allowlist service is ready
+                    if (!android.app.appfunctions.flags.Flags.enableAppFunctionPermissionV2()) {
+                        return -1;
+                    }
+                    return setTestAllowlistEntry();
+                case "clear-test-allowlist":
+                    // TODO(b/457349791): Remove once allowlist service is ready
+                    if (!android.app.appfunctions.flags.Flags.enableAppFunctionPermissionV2()) {
+                        return -1;
+                    }
+                    return clearTestAllowlist();
+                case "enable-allowlist":
+                    // TODO(b/457349791): Remove this once the source is stable to avoid disruption
+                    if (!android.app.appfunctions.flags.Flags.enableAppFunctionPermissionV2()) {
+                        return -1;
+                    }
+                    return enableAllowlist();
+                case "disable-allowlist":
+                    // TODO(b/457349791): Remove this once the source is stable to avoid disruption
+                    if (!android.app.appfunctions.flags.Flags.enableAppFunctionPermissionV2()) {
+                        return -1;
+                    }
+                    return disableAllowlist();
                 default:
                     return handleDefaultCommands(cmd);
             }
@@ -705,6 +733,79 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
         }
         ServiceConfig.sTestPageSize.set(pageSize);
         pw.println("Set test page size to " + pageSize);
+        return 0;
+    }
+
+    private int setTestAllowlistEntry() {
+        final PrintWriter pw = getOutPrintWriter();
+        SignedPackage agentPackage = null;
+        List<SignedPackage> appPackages = null;
+
+        String opt;
+        while ((opt = getNextOption()) != null) {
+            if (opt.equals("--agent-package")) {
+                agentPackage = parseSignedPackage(getNextArgRequired());
+            } else if (opt.equals("--app-packages")) {
+                String rawAppPackagesInput = getNextArgRequired();
+                try {
+                    String[] rawAppPackages = rawAppPackagesInput.split(",");
+                    appPackages = new ArrayList<>();
+                    for (String rawAppPackage : rawAppPackages) {
+                        SignedPackage appPackage = parseSignedPackage(rawAppPackage);
+                        if (appPackage != null) {
+                            appPackages.add(appPackage);
+                        } else {
+                            throw new IllegalArgumentException("Unable to parse " + rawAppPackage);
+                        }
+                    }
+                } catch (Exception e) {
+                    pw.println("Unable to parse " + rawAppPackagesInput);
+                }
+            } else {
+                pw.println("Unknown option: " + opt);
+                return -1;
+            }
+        }
+
+        if (agentPackage == null) {
+            pw.println("Error: --agent-package is required");
+            return -1;
+        }
+
+        if (appPackages == null) {
+            pw.println("Error: --app-packages is required");
+            return -1;
+        }
+
+        SystemAppFunctionAllowlistReader.getInstance().setTestAllowlist(agentPackage, appPackages);
+
+        pw.println("Set test allowlist entry");
+        return 0;
+    }
+
+    @Nullable
+    private SignedPackage parseSignedPackage(@NonNull String rawString) {
+        return SignedPackageParser.parse(rawString);
+    }
+
+    private int clearTestAllowlist() {
+        final PrintWriter pw = getOutPrintWriter();
+        SystemAppFunctionAllowlistReader.getInstance().clearTestAllowlist();
+        pw.println("Clear test allowlist");
+        return 0;
+    }
+
+    private int enableAllowlist() {
+        final PrintWriter pw = getOutPrintWriter();
+        SystemAppFunctionAllowlistReader.getInstance().enableAllowlist();
+        pw.println("Enable allowlist");
+        return 0;
+    }
+
+    private int disableAllowlist() {
+        final PrintWriter pw = getOutPrintWriter();
+        SystemAppFunctionAllowlistReader.getInstance().disableAllowlist();
+        pw.println("Disable allowlist");
         return 0;
     }
 

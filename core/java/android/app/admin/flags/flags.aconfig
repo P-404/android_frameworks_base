@@ -583,6 +583,17 @@ flag {
 }
 
 flag {
+  name: "managed_device_definition_extended"
+  is_exported: false
+  namespace: "enterprise"
+  description: "Extend the definition of managed device to include COPE and MUM"
+  bug: "451607072"
+  metadata {
+      purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
   name: "increase_watch_strong_auth_timeout"
   namespace: "cross_device_access_service"
   description: "Increase the watch strong auth timeout to 14 days."
@@ -598,9 +609,27 @@ flag {
 }
 
 flag {
-  name: "keychain_suppress_certificate_selection"
+  name: "keychain_suppress_certificate_selections"
   namespace: "enterprise"
   description: "Feature flag to enable keychain to suppress certificate selection"
   bug: "424869636"
   is_exported: true
+}
+
+
+flag {
+    name: "user_control_disabled_packages_settings_fix"
+    namespace: "enterprise"
+    description: "Controls a fix for the user_control_disabled_packages policy. When this policy is active, this flag ensures that users are prevented from clearing app storage or cache in the Settings app."
+    bug: "407764721"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+  name: "policy_streamlining_maximum_time_to_lock"
+  namespace: "enterprise"
+  description: "Redirect set/getMaximumTimeToLock to the generic set/getPolicy APIs."
+  bug: "444381053"
 }

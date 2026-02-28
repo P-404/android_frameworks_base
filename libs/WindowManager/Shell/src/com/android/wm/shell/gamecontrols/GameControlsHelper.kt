@@ -20,6 +20,8 @@ import android.app.TaskInfo
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.UserHandle
 import android.window.DesktopExperienceFlags
 import com.android.internal.protolog.ProtoLog
 import com.android.wm.shell.R
@@ -68,14 +70,14 @@ object GameControlsHelper {
         if (intent == null) {
             return
         }
+        context.sendBroadcastAsUser(intent, UserHandle.of(taskInfo.userId))
         ProtoLog.i(
             WM_SHELL_WINDOW_DECORATION,
-            "GameControlsHelper: Sending the game controls intent %s to %s with task id %s",
+            "GameControlsHelper: Sending the game controls intent %s to %s with task id %d",
             intent,
             intent.getPackage(),
-            intent.getStringExtra(Intent.EXTRA_TASK_ID),
+            intent.getIntExtra(Intent.EXTRA_TASK_ID, -1),
         )
-        context.sendBroadcast(intent)
     }
 
     private fun createLaunchGameControlsIntent(context: Context, taskInfo: TaskInfo): Intent? {
@@ -133,13 +135,17 @@ object GameControlsHelper {
     private fun hasGameControlsOptOutTag(context: Context, taskInfo: TaskInfo): Boolean {
         // The opt-out is set in Android manifest file meta-data tag.
 
-        val appInfo = taskInfo.topActivityInfo?.applicationInfo ?: return false
-
         val gameControlsOptOutMetadataKey =
             context.resources.getString(R.string.config_gameControlsOptOutMetadataKey)
         if (gameControlsOptOutMetadataKey.isEmpty()) {
             return false
         }
+
+        val packageName = taskInfo.baseActivity?.packageName ?: return false
+        val appInfo = context.packageManager.getApplicationInfo(
+            packageName,
+            PackageManager.GET_META_DATA,
+        )
 
         return appInfo.metaData?.getBoolean(gameControlsOptOutMetadataKey) ?: false
     }

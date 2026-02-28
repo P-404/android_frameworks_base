@@ -137,6 +137,7 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethod;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.view.inputmethod.InputMethodManager.IMPickerEntryPoint;
 import android.view.inputmethod.InputMethodSubtype;
 
 import com.android.internal.annotations.GuardedBy;
@@ -468,8 +469,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
     interface ImeSwitcherMenu {
 
         void show(@NonNull List<ImeSubtypeListItem> items, @Nullable String selectedImeId,
-                int selectedSubtypeIndex, boolean isScreenLocked, int displayId,
-                @UserIdInt int userId);
+                int selectedSubtypeIndex, boolean isScreenLocked,
+                @IMPickerEntryPoint int entryPoint, int displayId, @UserIdInt int userId);
 
         void hide(int displayId, @UserIdInt int userId);
 
@@ -486,7 +487,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
         @Override
         public void show(@NonNull List<ImeSubtypeListItem> items, @Nullable String selectedImeId,
                 @IntRange(from = NOT_A_SUBTYPE_INDEX) int selectedSubtypeIndex,
-                boolean isScreenLocked, int displayId, @UserIdInt int userId) {
+                boolean isScreenLocked, @IMPickerEntryPoint int entryPoint, int displayId,
+                @UserIdInt int userId) {
             if (mIImeSwitcherMenu != null) {
                 final var menuItems = new ArrayList<IImeSwitcherMenu.Item>();
                 for (int i = 0; i < items.size(); i++) {
@@ -494,8 +496,11 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
                     final var menuItem = new IImeSwitcherMenu.Item();
                     menuItem.imeName = item.mImeName;
                     menuItem.subtypeName = item.mSubtypeName;
+                    menuItem.subtypeShortLabel = item.mSubtypeShortLabel;
+                    menuItem.subtypeIconResId = item.mSubtypeIconResId;
                     menuItem.layoutName = item.mLayoutName;
                     menuItem.imeId = item.mImi.getId();
+                    menuItem.imePackageName = item.mImi.getPackageName();
                     menuItem.subtypeIndex = item.mSubtypeIndex;
                     menuItems.add(menuItem);
                 }
@@ -507,7 +512,7 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
                 try {
                     mIImeSwitcherMenu.show(ImeSwitcherMenuItemSafeList.create(menuItems),
                             selectedImeId, selectedSubtypeIndex, selectedImeSettingsIntent,
-                            isScreenLocked, displayId, userId);
+                            isScreenLocked, entryPoint, displayId, userId);
                 } catch (RemoteException e) {
                     Slog.w(TAG, "Failed show IME Switcher Menu for user: " + userId
                             + " on display: " + displayId, e);
@@ -807,6 +812,12 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
                     enabledChanged = true;
                 }
                 updateInputMethodsFromSettingsLocked(enabledChanged, userId);
+                break;
+            }
+            case Settings.Secure.IME_SWITCHER_BUTTON_IN_NAVBAR_ENABLED: {
+                final var userData = getUserData(userId);
+                updateSystemUiLocked(userId);
+                sendOnNavButtonFlagsChangedLocked(userData);
                 break;
             }
         }
@@ -1673,6 +1684,7 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
                                 Settings.Secure.ENABLED_INPUT_METHODS,
                                 Settings.Secure.SELECTED_INPUT_METHOD_SUBTYPE,
                                 Settings.Secure.STYLUS_HANDWRITING_ENABLED,
+                                Settings.Secure.IME_SWITCHER_BUTTON_IN_NAVBAR_ENABLED,
                         }, (key, flags, userId) -> {
                             synchronized (ImfLock.class) {
                                 onSecureSettingsChangedLocked(key, userId);
@@ -2749,11 +2761,12 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
         final var bindingController = getInputMethodBindingController(userId);
         final InputMethodInfo imi = InputMethodSettingsRepository.get(userId).getMethodMap()
                 .get(imeId);
-        if (bindingController.getSupportsStylusHandwriting() != imi.supportsStylusHandwriting()) {
+        if (imi != null && bindingController.getSupportsStylusHandwriting()
+                != imi.supportsStylusHandwriting()) {
             bindingController.setSupportsStylusHandwriting(imi.supportsStylusHandwriting());
             InputMethodManager.invalidateLocalStylusHandwritingAvailabilityCaches();
         }
-        if (bindingController.getSupportsConnectionlessStylusHandwriting()
+        if (imi != null && bindingController.getSupportsConnectionlessStylusHandwriting()
                 != imi.supportsConnectionlessStylusHandwriting()) {
             bindingController.setSupportsConnectionlessStylusHandwriting(
                     imi.supportsConnectionlessStylusHandwriting());
@@ -2867,8 +2880,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
                 .hasNavigationBar(curDisplayId != INVALID_DISPLAY ? curDisplayId : DEFAULT_DISPLAY);
         final boolean imeDrawsImeNavBar = userData.mImeDrawsNavBar.get() && hasNavigationBar;
         final boolean showImeSwitcherButton = shouldShowImeSwitcherButtonLocked(userId);
+        final boolean isImeSwitcherButtonInNavbarEnabled =
+                !Flags.imeSwitcherButtonInNavbarSetting() || InputMethodSettingsRepository.get(
+                        userId).isImeSwitcherButtonInNavBarEnabled();
         return (imeDrawsImeNavBar ? InputMethodNavButtonFlags.IME_DRAWS_IME_NAV_BAR : 0)
-                | (showImeSwitcherButton ? InputMethodNavButtonFlags.SHOW_IME_SWITCHER_BUTTON : 0);
+                | (showImeSwitcherButton ? InputMethodNavButtonFlags.SHOW_IME_SWITCHER_BUTTON : 0)
+                | (isImeSwitcherButtonInNavbarEnabled
+                ? InputMethodNavButtonFlags.IME_SWITCHER_BUTTON_ENABLED
+                : 0);
     }
 
     /**
@@ -4331,7 +4350,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
                     ? userData.mCurClient.mSelfReportedDisplayId : DEFAULT_DISPLAY;
             mHandler.post(() -> {
                 synchronized (ImfLock.class) {
-                    showInputMethodPickerLocked(auxiliarySubtypeMode, displayId, userId);
+                    showInputMethodPickerLocked(auxiliarySubtypeMode,
+                            InputMethodManager.IM_PICKER_ENTRY_POINT_DEFAULT, displayId, userId);
                 }
             });
         }
@@ -4341,13 +4361,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
             Manifest.permission.INTERACT_ACROSS_USERS_FULL,
             Manifest.permission.WRITE_SECURE_SETTINGS})
     @Override
-    public void showInputMethodPickerFromSystem(int auxiliarySubtypeMode, int displayId) {
+    public void showInputMethodPickerFromSystem(
+            int auxiliarySubtypeMode, @IMPickerEntryPoint int entryPoint, int displayId) {
         // Always call subtype picker, because subtype picker is a superset of input method
         // picker.
         mHandler.post(() -> {
             synchronized (ImfLock.class) {
                 final int userId = resolveImeUserIdFromDisplayIdLocked(displayId);
-                showInputMethodPickerLocked(auxiliarySubtypeMode, displayId, userId);
+                showInputMethodPickerLocked(auxiliarySubtypeMode, entryPoint, displayId, userId);
             }
         });
     }
@@ -4392,7 +4413,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
             switchToNextInputMethodLocked(false /* onlyCurrentIme */, userData);
         } else {
             showInputMethodPickerFromSystem(
-                    InputMethodManager.SHOW_IM_PICKER_MODE_INCLUDE_AUXILIARY_SUBTYPES, displayId);
+                    InputMethodManager.SHOW_IM_PICKER_MODE_INCLUDE_AUXILIARY_SUBTYPES,
+                    InputMethodManager.IM_PICKER_ENTRY_POINT_DEFAULT, displayId);
         }
     }
 
@@ -5189,8 +5211,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
     }
 
     @GuardedBy("ImfLock.class")
-    private void showInputMethodPickerLocked(int auxiliarySubtypeMode, int displayId,
-            @UserIdInt int userId) {
+    private void showInputMethodPickerLocked(int auxiliarySubtypeMode,
+            @IMPickerEntryPoint int entryPoint, int displayId, @UserIdInt int userId) {
         final var userData = getUserData(userId);
         final boolean showAuxSubtypes;
         switch (auxiliarySubtypeMode) {
@@ -5244,7 +5266,7 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
         }
 
         mImeSwitcherMenu.show(items, selectedImeId, selectedSubtypeIndex, isScreenLocked,
-                displayId, userId);
+                entryPoint, displayId, userId);
     }
 
     @SuppressWarnings("unchecked")
@@ -6185,6 +6207,10 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
             });
         }
 
+        /**
+         * TODO(b/481908434): remove after IME Switcher menu is migrated completely to System UI
+         * (b/460776726).
+         */
         @Override
         public void updateShouldShowImeSwitcherButton(int displayId, @UserIdInt int userId) {
             synchronized (ImfLock.class) {

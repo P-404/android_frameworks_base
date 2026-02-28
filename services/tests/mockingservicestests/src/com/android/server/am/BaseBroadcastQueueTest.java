@@ -96,6 +96,9 @@ public abstract class BaseBroadcastQueueTest {
     static final String PACKAGE_ORANGE = "com.example.orange";
 
     static final String PROCESS_SYSTEM = "system";
+    static final String PROCESS_RED = ":red";
+    static final String PROCESS_GREEN = ":green";
+    static final String PROCESS_BLUE = ":blue";
 
     static final String CLASS_RED = "com.example.red.Red";
     static final String CLASS_GREEN = "com.example.green.Green";
@@ -151,6 +154,8 @@ public abstract class BaseBroadcastQueueTest {
 
     @Mock
     AppStartInfoTracker mAppStartInfoTracker;
+    @Mock
+    AppErrors mAppErrors;
 
     Context mContext;
     ActivityManagerService mAms;
@@ -202,15 +207,22 @@ public abstract class BaseBroadcastQueueTest {
         doReturn(mPermissionManager).when(spyContext).getSystemService(PermissionManager.class);
         final ActivityManagerService realAms = new ActivityManagerService(
                 new TestInjector(spyContext), mServiceThreadRule.getThread());
+        realAms.mProcessStateController = spy(realAms.mProcessStateController);
         realAms.mActivityTaskManager = new ActivityTaskManagerService(mContext);
         realAms.mActivityTaskManager.initialize(null, null, realAms.mProcessStateController,
                 mContext.getMainLooper());
         realAms.mAtmInternal = spy(realAms.mActivityTaskManager.getAtmInternal());
         realAms.setCachedAppOptimizer(mock(CachedAppOptimizer.class));
         realAms.mOomAdjuster = spy(realAms.mOomAdjuster);
+        realAms.mPhantomProcessList = spy(realAms.mPhantomProcessList);
+        doNothing().when(realAms.mPhantomProcessList).setProcessGroupForPhantomProcessOfApp(any(),
+                anyInt());
         doNothing().when(() -> ProcessList.setOomAdj(anyInt(), anyInt(), anyInt()));
+        doNothing().when(() -> ProcessList.batchSetOomAdj(any()));
         realAms.mPackageManagerInt = mPackageManagerInt;
         realAms.mUsageStatsService = mUsageStatsManagerInt;
+        realAms.mAppProfiler = spy(realAms.mAppProfiler);
+        doNothing().when(realAms.mAppProfiler).updateLowMemStateLSP(anyInt(), anyInt(), anyLong());
         realAms.mProcessesReady = true;
         mAms = spy(realAms);
 
@@ -271,6 +283,11 @@ public abstract class BaseBroadcastQueueTest {
         @Override
         public ProcessList getProcessList(ActivityManagerService service) {
             return mProcessList;
+        }
+
+        @Override
+        public AppErrors getAppErrors() {
+            return mAppErrors;
         }
 
         @Override

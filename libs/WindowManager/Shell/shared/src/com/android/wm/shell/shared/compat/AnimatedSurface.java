@@ -16,14 +16,22 @@
 
 package com.android.wm.shell.shared.compat;
 
+import static android.app.ActivityTaskManager.INVALID_TASK_ID;
+import static android.view.WindowManager.LayoutParams.INVALID_WINDOW_TYPE;
+
 import android.annotation.Nullable;
-import android.app.TaskInfo;
+import android.app.ActivityManager;
+import android.app.WindowConfiguration;
+import android.graphics.Point;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.view.RemoteAnimationTarget;
 import android.view.SurfaceControl;
 import android.view.WindowManager;
 import android.window.TransitionInfo;
 import android.window.WindowAnimationState;
+
+import java.util.Arrays;
 
 /**
  * Abstraction layer for surfaces that can be animated as part of a remote animation or remote
@@ -36,6 +44,13 @@ import android.window.WindowAnimationState;
 public class AnimatedSurface {
     /** Used to animate this window. */
     public final SurfaceControl leash;
+
+    /**
+     * The {@link SurfaceControl} for the starting state if this transition's mode is Mode.OTHER
+     * (MODE_CHANGING) in {@link RemoteAnimationTarget}), {@code null)} otherwise. This is relative
+     * to the app window.
+     */
+    public final SurfaceControl startLeash;
 
     /** The state of this window at the beginning of the animation, if any. */
     @Nullable
@@ -52,15 +67,57 @@ public class AnimatedSurface {
 
     /** The [TaskInfo] representing the content of this window. */
     @Nullable
-    public final TaskInfo taskInfo;
+    public final ActivityManager.RunningTaskInfo taskInfo;
 
     /** Whether this Surface is opening, closing, or doing something else during the animation. */
     public final Mode mode;
 
+    /** Bounds of the surface relative to the screen. */
+    public final Rect screenSpaceBounds;
+
+    /** Bounds of the surface relative to its parent */
+    public final Rect localBounds;
+
+    /** The starting bounds of the source container in screen space coordinates. */
+    public final Rect startBounds;
+
+    /** The insets of the main app window. */
+    public final Rect contentInsets;
+
+    /** The source position of the app, in screen spaces coordinates. */
+    public final Point position;
+
+    /** Difference in surface's start and end rotation. */
+    public final int rotationChange;
+
+    /** The window configuration of the surface. */
+    public final WindowConfiguration windowConfiguration;
+
+    /** The id of the task this app belongs to. */
+    public final int taskId;
+
+    /** The {@link android.view.WindowManager.LayoutParams.WindowType} of this window. */
+    public final int windowType;
+
+    /** Whether the activity is going to show IME on the target window after the app transition. */
+    public final boolean willShowImeOnTarget;
+
+    /** Whether the task is not presented in Recents UI. */
+    public final boolean isNotInRecents;
+
+    /** {@code true} if picture-in-picture permission is granted in
+     * {@link android.app.AppOpsManager}
+     */
+    public final boolean allowEnterPip;
+
     public AnimatedSurface(
             SurfaceControl leash, @Nullable WindowAnimationState startState,
             WindowAnimationState endState, int backgroundColor, boolean isTranslucent,
-            @Nullable TaskInfo taskInfo, Mode mode) {
+            @Nullable ActivityManager.RunningTaskInfo taskInfo, Mode mode, Rect screenSpaceBounds,
+            Rect localBounds, Point position, int rotationChange,
+            WindowConfiguration windowConfiguration, int taskId, int windowType,
+            SurfaceControl startLeash, Rect startBounds, Rect contentInsets,
+            boolean willShowImeOnTarget, boolean isNotInRecents, boolean allowEnterPip) {
         this.leash = leash;
         this.startState = startState;
         this.endState = endState;
@@ -68,11 +125,31 @@ public class AnimatedSurface {
         this.isTranslucent = isTranslucent;
         this.taskInfo = taskInfo;
         this.mode = mode;
+        this.screenSpaceBounds = screenSpaceBounds;
+        this.localBounds = localBounds;
+        this.position = position;
+        this.rotationChange = rotationChange;
+        this.windowConfiguration = windowConfiguration;
+        this.taskId = taskId;
+        this.windowType = windowType;
+        this.startLeash = startLeash;
+        this.startBounds = startBounds;
+        this.contentInsets = contentInsets;
+        this.willShowImeOnTarget = willShowImeOnTarget;
+        this.isNotInRecents = isNotInRecents;
+        this.allowEnterPip = allowEnterPip;
     }
 
     /** See {@link AnimatedSurface#from(RemoteAnimationTarget, WindowAnimationState)}. */
     public static AnimatedSurface from(RemoteAnimationTarget target) {
         return from(target, null /* startState */);
+    }
+
+    /** Utility function to convert RemoteAnimationTarget array to AnimatedSurface array. */
+    public static AnimatedSurface[] mapFromTargets(RemoteAnimationTarget[] targets) {
+        return Arrays.stream(targets)
+                .map(AnimatedSurface::from)
+                .toArray(AnimatedSurface[]::new);
     }
 
     /** Factory for compat use with the pre-Shell APIs. */
@@ -88,8 +165,26 @@ public class AnimatedSurface {
         };
 
         return new AnimatedSurface(
-                target.leash, startState, endState, target.backgroundColor, target.isTranslucent,
-                target.taskInfo, mode);
+                /* leash = */ target.leash,
+                /* startState = */ startState,
+                /* endState = */ endState,
+                /* backgroundColor = */ target.backgroundColor,
+                /* isTranslucent = */ target.isTranslucent,
+                /* taskInfo = */ target.taskInfo,
+                /* mode = */ mode,
+                /* screenSpaceBounds = */ target.screenSpaceBounds,
+                /* localBounds = */ target.localBounds,
+                /* position = */ target.position,
+                /* rotationChange = */ target.rotationChange,
+                /* windowConfiguration = */ target.windowConfiguration,
+                /* taskId = */ target.taskId,
+                /* windowType = */ target.windowType,
+                /* startLeash = */ target.startLeash,
+                /* startBounds = */ target.startBounds,
+                /* contentInsets = */ target.contentInsets,
+                /* willShowImeOnTarget = */ target.willShowImeOnTarget,
+                /* isNotInRecents = */ target.isNotInRecents,
+                /* allowEnterPip = */ target.allowEnterPip);
     }
 
     /** See {@link AnimatedSurface#from(TransitionInfo.Change, WindowAnimationState)}. */
@@ -109,9 +204,49 @@ public class AnimatedSurface {
             default -> Mode.OTHER;
         };
 
+        Rect localBounds = new Rect(change.getEndAbsBounds());
+        localBounds.offsetTo(change.getEndRelOffset().x, change.getEndRelOffset().y);
+
+        int rotationChange = change.getEndRotation() - change.getStartRotation();
+
+        ActivityManager.RunningTaskInfo taskInfo = change.getTaskInfo();
+        WindowConfiguration windowConfiguration;
+        int taskId;
+        boolean isNotInRecents;
+
+        if (taskInfo != null) {
+            taskId = taskInfo.taskId;
+            windowConfiguration = taskInfo.configuration.windowConfiguration;
+            isNotInRecents = !taskInfo.isRunning;
+        } else {
+            taskId = INVALID_TASK_ID;
+            windowConfiguration = new WindowConfiguration();
+            isNotInRecents = true;
+        }
+
+        boolean willShowImeOnTarget = (change.getFlags() & TransitionInfo.FLAG_WILL_IME_SHOWN) != 0;
+
         return new AnimatedSurface(
-                change.getLeash(), startState, endState, change.getBackgroundColor(),
-                change.hasFlags(TransitionInfo.FLAG_TRANSLUCENT), change.getTaskInfo(), mode);
+                /* leash = */ change.getLeash(),
+                /* startState = */ startState,
+                /* endState = */ endState,
+                /* backgroundColor = */ change.getBackgroundColor(),
+                /* isTranslucent = */ change.hasFlags(TransitionInfo.FLAG_TRANSLUCENT),
+                /* taskInfo = */ taskInfo,
+                /* mode = */ mode,
+                /* screenSpaceBounds = */ new Rect(change.getEndAbsBounds()),
+                /* localBounds = */ localBounds,
+                /* position = */ null,
+                /* rotationChange = */ rotationChange,
+                /* windowConfiguration = */ windowConfiguration,
+                /* taskId = */ taskId,
+                /* windowType = */ INVALID_WINDOW_TYPE,
+                /* startLeash = */ null,
+                /* startBounds = */ new Rect(change.getStartAbsBounds()),
+                /* contentInsets = */ new Rect(0, 0, 0, 0),
+                /* willShowImeOnTarget = */ willShowImeOnTarget,
+                /* isNotInRecents = */ isNotInRecents,
+                /* allowEnterPip = */ change.isAllowEnterPip());
     }
 
     /** Checks whether this surface is closing based on its mode. */

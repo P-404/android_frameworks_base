@@ -57,6 +57,7 @@ import android.app.AnrTypes;
 import android.app.ApplicationExitInfo;
 import android.app.BroadcastOptions;
 import android.app.IApplicationThread;
+import android.app.RemoteServiceException;
 import android.app.UidObserver;
 import android.app.usage.UsageEvents.Event;
 import android.compat.annotation.ChangeId;
@@ -99,6 +100,7 @@ import com.android.server.am.BroadcastProcessQueue.BroadcastConsumer;
 import com.android.server.am.BroadcastProcessQueue.BroadcastPredicate;
 import com.android.server.am.BroadcastProcessQueue.BroadcastRecordConsumer;
 import com.android.server.am.BroadcastRecord.DeliveryState;
+import com.android.server.am.psc.Constants.SchedGroup;
 import com.android.server.pm.UserJourneyLogger;
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.utils.AnrTimer;
@@ -587,10 +589,12 @@ class BroadcastQueueImpl extends BroadcastQueue {
             queue = nextQueue;
         }
 
-        // TODO: We need to update oomAdj early as this currently doesn't guarantee that the
-        // procState is updated correctly when the app is handling a broadcast.
-        if (updateOomAdj) {
-            mService.updateOomAdjPendingTargetsLocked(OOM_ADJ_REASON_START_RECEIVER);
+        if (Flags.pscAutoUpdateBroadcastState()) {
+            // No need to manually trigger an update.
+        } else {
+            if (updateOomAdj) {
+                mService.updateOomAdjPendingTargetsLocked(OOM_ADJ_REASON_START_RECEIVER);
+            }
         }
 
         checkPendingColdStartValidityLocked();
@@ -694,7 +698,11 @@ class BroadcastQueueImpl extends BroadcastQueue {
             // Now that we're running warm, we can finally request that OOM
             // adjust we've been waiting for
             notifyStartedRunning(queue);
-            mService.updateOomAdjPendingTargetsLocked(OOM_ADJ_REASON_START_RECEIVER);
+            if (Flags.pscAutoUpdateBroadcastState()) {
+                // No need to manually trigger an update.
+            } else {
+                mService.updateOomAdjPendingTargetsLocked(OOM_ADJ_REASON_START_RECEIVER);
+            }
 
             queue.traceProcessEnd();
             queue.traceProcessRunningBegin();
@@ -788,7 +796,7 @@ class BroadcastQueueImpl extends BroadcastQueue {
 
     @GuardedBy("mService")
     @Override
-    public int getPreferredSchedulingGroupLocked(@NonNull ProcessRecord app) {
+    public @SchedGroup int getPreferredSchedulingGroupLocked(@NonNull ProcessRecord app) {
         final BroadcastProcessQueue queue = getProcessQueue(app);
         if ((queue != null) && getRunningIndexOf(queue) >= 0) {
             return queue.getPreferredSchedulingGroupLocked();
@@ -818,26 +826,41 @@ class BroadcastQueueImpl extends BroadcastQueue {
             return;
         }
 
-        if (Flags.limitPendingBroadcastsPerSenderUid()) {
-            final int numPending = mHistory.getPendingBroadcastCountForSenderUid(r.callingUid);
+        if (Flags.limitPendingBroadcastsPerSenderUid() && r.callerApp != null) {
+            final int numPending = mHistory.getPendingBroadcastCountForSenderProcess(
+                    r.callingUid, r.callerApp.processName);
+            // Calculating the recent pending broadcasts count would require iterating through the
+            // pending broadcasts. So, only do it if the total pending are more than the limit.
             if (numPending >= mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID) {
-                final long oldestPendingTime = mHistory.getOldestPendingBroadcastEnqueueTime(
-                        r.callingUid);
-                if (oldestPendingTime > SystemClock.uptimeMillis() - DateUtils.HOUR_IN_MILLIS) {
+                final long sinceTime = SystemClock.uptimeMillis() - DateUtils.HOUR_IN_MILLIS;
+                final int numRecentPending = mHistory.getPendingBroadcastCountForSenderProcessSince(
+                        r.callingUid, r.callerApp.processName, sinceTime);
+                if (numRecentPending >= mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID) {
                     final StringBuilder sb = new StringBuilder();
-                    sb.append("Too many enqueued broadcasts from uid ")
-                            .append(r.callingUid)
+                    sb.append("Too many enqueued broadcasts from ")
+                            .append(r.callerApp.processName)
                             .append(".");
                     mHistory.appendPendingBroadcastsSummaryForUid(sb, r.callingUid);
-                    Slog.wtf(TAG, sb.toString());
-                    if (!UserHandle.isCore(r.callingUid) && r.callerApp != null
+                    final String errorMsg = sb.toString();
+                    Slog.wtf(TAG, errorMsg);
+                    if (!UserHandle.isCore(r.callingUid)
                             && shouldEnforceBroadcastSenderLimits(r.callerApp.info)) {
-                        r.callerApp.killLocked("Too many enqueued broadcasts",
-                                ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE,
-                                ApplicationExitInfo.SUBREASON_EXCESSIVE_ENQUEUED_BROADCASTS_COUNT,
-                                true /* noisy */);
+                        mService.crashApplicationWithTypeWithExtrasLocked(r.callingUid,
+                                r.callerApp.getPid(), r.callerApp.info.packageName,
+                                r.callerApp.userId, errorMsg,
+                                true /* force */,
+                                RemoteServiceException.ExcessiveEnqueuedBroadcastsException.TYPE_ID,
+                                null /* extras */,
+                                ApplicationExitInfo.SUBREASON_EXCESSIVE_ENQUEUED_BROADCASTS_COUNT);
                         forEachMatchingBroadcast(QUEUE_PREDICATE_ANY,
-                                (testRecord, testIndex) -> r.callingUid == testRecord.callingUid,
+                                (testRecord, testIndex) -> {
+                                    if (testRecord.callerApp == null) {
+                                        return false;
+                                    }
+                                    return r.callingUid == testRecord.callingUid
+                                            && Objects.equals(r.callerApp.processName,
+                                                    testRecord.callerApp.processName);
+                                },
                                 mBroadcastConsumerSkipDueToExcessiveCount, true);
                         return;
                     }
@@ -850,6 +873,9 @@ class BroadcastQueueImpl extends BroadcastQueue {
         }
 
         final int cookie = traceBegin("enqueueBroadcast");
+        if (r.options != null && r.options.getDebugReason() != null) {
+            traceInstant("reason: " + r.options.getDebugReason());
+        }
         r.applySingletonPolicy(mService);
 
         applyDeliveryGroupPolicy(r);
@@ -1071,7 +1097,8 @@ class BroadcastQueueImpl extends BroadcastQueue {
 
         final int intentFlags = r.intent.getFlags() | Intent.FLAG_FROM_BACKGROUND;
         final HostingRecord hostingRecord = new HostingRecord(HostingRecord.HOSTING_TYPE_BROADCAST,
-                component, r.intent.getAction(), r.getHostingRecordTriggerType(), runInPccSandbox);
+                component, r.intent.getAction(), r.getHostingRecordTriggerType(), runInPccSandbox,
+                r.callingUid, r.callerApp != null ? r.callerApp.processName : null);
         final boolean isActivityCapable = (r.options != null
                 && r.options.getTemporaryAppAllowlistDuration() > 0);
         final int zygotePolicyFlags = isActivityCapable ? ZYGOTE_POLICY_FLAG_LATENCY_SENSITIVE
@@ -1571,9 +1598,11 @@ class BroadcastQueueImpl extends BroadcastQueue {
         // Emit all trace events for this process into a consistent track
         queue.runningTraceTrackName = TAG + ".mRunning[" + queueIndex + "]";
         queue.runningIndex = queueIndex;
-        queue.runningOomAdjusted = queue.isPendingManifest()
-                || queue.isPendingOrdered()
-                || queue.isPendingResultTo();
+        if (!Flags.pscAutoUpdateBroadcastState()) {
+            queue.runningOomAdjusted = queue.isPendingManifest()
+                    || queue.isPendingOrdered()
+                    || queue.isPendingResultTo();
+        }
 
         // If already warm, we can make OOM adjust request immediately;
         // otherwise we need to wait until process becomes warm
@@ -2209,15 +2238,25 @@ class BroadcastQueueImpl extends BroadcastQueue {
                 mService.updateLruProcessLocked(queue.app, false, null);
             }
 
-            mService.unfreezeTemporarily(queue.app,
-                    CachedAppOptimizer.UNFREEZE_REASON_START_RECEIVER);
+            if (Flags.pscAutoUpdateBroadcastState()) {
+                // No need to manually unfreeze, the update triggered in
+                // noteBroadcastDeliveryStarted should handle it.
+            } else {
+                mService.unfreezeTemporarily(queue.app,
+                        CachedAppOptimizer.UNFREEZE_REASON_START_RECEIVER);
+            }
 
             mService.mProcessStateController.noteBroadcastDeliveryStarted(queue.app,
                     queue.getPreferredSchedulingGroupLocked());
-            if (queue.runningOomAdjusted) {
-                mService.mProcessStateController.forceProcessStateUpTo(queue.app,
-                        ActivityManager.PROCESS_STATE_RECEIVER);
-                mService.enqueueOomAdjTargetLocked(queue.app);
+            if (Flags.pscAutoUpdateBroadcastState()) {
+                // No need to force the ProcState or enqueue, the update triggered in
+                // noteBroadcastDeliveryStarted should handle it.
+            } else {
+                if (queue.runningOomAdjusted) {
+                    mService.mProcessStateController.forceProcessStateUpTo(queue.app,
+                            ActivityManager.PROCESS_STATE_RECEIVER);
+                    mService.enqueueOomAdjTargetLocked(queue.app);
+                }
             }
         }
     }
@@ -2230,8 +2269,14 @@ class BroadcastQueueImpl extends BroadcastQueue {
     private void notifyStoppedRunning(@NonNull BroadcastProcessQueue queue) {
         if (queue.app != null) {
             mService.mProcessStateController.noteBroadcastDeliveryEnded(queue.app);
-            if (queue.runningOomAdjusted) {
-                mService.enqueueOomAdjTargetLocked(queue.app);
+
+            if (Flags.pscAutoUpdateBroadcastState()) {
+                // No need to enqueue, the update triggered in noteBroadcastDeliveryEnded should
+                // handle it.
+            } else {
+                if (queue.runningOomAdjusted) {
+                    mService.enqueueOomAdjTargetLocked(queue.app);
+                }
             }
         }
     }

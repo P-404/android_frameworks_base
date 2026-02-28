@@ -74,6 +74,16 @@ flag {
 }
 
 flag {
+  name: "avoid_intermediate_destroying_state"
+  namespace: "windowing_frontend"
+  description: "Prevent intermediate destroying state from affecting visibility"
+  bug: "479716606"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
   name: "use_client_surface"
   namespace: "windowing_frontend"
   description: "Let regular windows create their own surface"
@@ -109,6 +119,16 @@ flag {
   description: "Deprecate ActivityOptions#makeTaskLaunchBehind"
   bug: "473967290"
   is_exported: true
+}
+
+flag {
+  name: "one_way_set_task_description"
+  namespace: "windowing_frontend"
+  description: "Reduce blocking calls that are usually called on UI thread"
+  bug: "482936553"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
 }
 
 flag {
@@ -305,12 +325,6 @@ flag {
     bug: "402454136"
 }
 
-flag {
-    name: "enable_multidisplay_trackpad_back_gesture"
-    namespace: "lse_desktop_experience"
-    description: "Adds support for trackpad back gestures on connected displays"
-    bug: "382774299"
-}
 
 flag {
     name: "transition_handler_cuj_tags"
@@ -427,16 +441,6 @@ flag {
 }
 
 flag {
-    name: "enable_back_callback_for_focused_surface_control_view_host"
-    namespace: "windowing_frontend"
-    description: "Enable OnBackInvokedCallback for focused SurfaceControlViewHost"
-    bug: "390288449"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "fix_cross_activity_back_animation_in_bubbles"
     namespace: "windowing_frontend"
     description: "Enables the predictive cross-activity back animation in bubbles"
@@ -481,10 +485,10 @@ flag {
 }
 
 flag {
-    name: "no_pause_task_snapshot_persister"
+    name: "no_transfer_first_window_drawn"
     namespace: "windowing_frontend"
-    description: "The system server does not use render thread anymore, allow the persis thread to continuously execute in the background."
-    bug: "238206323"
+    description: "The firstWindowDrawn attribute should only represents main window drawn for an activity."
+    bug: "477134239"
     metadata {
       purpose: PURPOSE_BUGFIX
     }
@@ -502,6 +506,33 @@ flag {
     namespace: "web_apps_on_chromeos_and_android"
     description: "Use shell transitions to synchronize screenshot window additions."
     bug: "476223353"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "merge_predictive_back_transaction_together"
+    namespace: "windowing_frontend"
+    description: "Merge the close transition's finish transaction into the back navigation during mergeAnimation"
+    bug: "471522918"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "synced_insets_animation"
+    namespace: "windowing_frontend"
+    description: "Synchronize the applied insets to a view with the ongoing system insets animation."
+    bug: "463899193"
+}
+
+flag {
+    name: "cross_display_transition"
+    namespace: "windowing_frontend"
+    description: "Cross fade transition between two displays"
+    bug: "481219379"
     metadata {
         purpose: PURPOSE_BUGFIX
     }

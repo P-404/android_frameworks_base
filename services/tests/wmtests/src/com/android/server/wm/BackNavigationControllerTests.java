@@ -510,45 +510,45 @@ public class BackNavigationControllerTests extends WindowTestsBase {
 
     @Test
     @EnableFlags(Flags.FLAG_FIX_CROSS_ACTIVITY_BACK_ANIMATION_IN_BUBBLES)
-    public void getAnimatablePrevActivities_taskOrganizerIntercepts_nonRootActivity() {
+    public void isBackInterceptedByRootTask_taskOrganizerIntercepts_nonRootActivity() {
         // Setup: Task with 2 activities, organizer intercepts back.
         CrossActivityTestCase testCase = createTopTaskWithTwoActivities();
         spyOn(mAtm.mTaskOrganizerController);
         doReturn(true).when(mAtm.mTaskOrganizerController)
                 .shouldInterceptBackPressedOnRootTask(testCase.task);
 
-        // Action: Call getAnimatablePrevActivities for the top (non-root) activity.
+        // Action: Call isBackInterceptedByRootTask for the top (non-root) activity.
+        boolean isIntercepted = BackNavigationController.isBackInterceptedByRootTask(
+                testCase.task, testCase.recordFront);
         final ArrayList<ActivityRecord> outPrevActivities = new ArrayList<>();
         boolean predictable = BackNavigationController.getAnimatablePrevActivities(
                 testCase.task, testCase.recordFront, outPrevActivities);
 
         // Verification: Animation should be allowed for a non-root activity even if the organizer
         // intercepts.
-        assertTrue("Animation should be allowed for non-root activity", predictable);
+        assertFalse("Animation should be allowed for non-root activity", isIntercepted);
         // The method should find the previous activity as the destination.
         assertTrue(outPrevActivities.contains(testCase.recordBack));
     }
 
     @Test
     @EnableFlags(Flags.FLAG_FIX_CROSS_ACTIVITY_BACK_ANIMATION_IN_BUBBLES)
-    public void getAnimatablePrevActivities_taskOrganizerIntercepts_rootActivity() {
+    public void isBackInterceptedByRootTask_taskOrganizerIntercepts_rootActivity() {
         // Setup: Task with 1 activity (which is the root), organizer intercepts back.
         Task task = createTopTaskWithActivity();
-        ActivityRecord rootActivity = task.getTopMostActivity();
+        ActivityRecord rootActivity = task.getRootActivity(false, true);
         spyOn(mAtm.mTaskOrganizerController);
         doReturn(true).when(mAtm.mTaskOrganizerController)
                 .shouldInterceptBackPressedOnRootTask(task);
 
-        // Action: Call getAnimatablePrevActivities for the root activity.
-        final ArrayList<ActivityRecord> outPrevActivities = new ArrayList<>();
-        boolean predictable = BackNavigationController.getAnimatablePrevActivities(
-                task, rootActivity, outPrevActivities);
+        // Action: Call isBackInterceptedByRootTask for the root activity.
+        boolean isIntercepted = BackNavigationController.isBackInterceptedByRootTask(
+                task, rootActivity);
 
         // Verification: Animation should be prevented for the root activity because the organizer
         // intercepts.
-        assertFalse("Animation should be prevented for root activity when organizer intercepts",
-                predictable);
-        assertTrue(outPrevActivities.isEmpty());
+        assertTrue("Animation should be prevented for root activity when organizer intercepts",
+                isIntercepted);
     }
 
     @Test
@@ -563,6 +563,21 @@ public class BackNavigationControllerTests extends WindowTestsBase {
                 .isEqualTo(typeToString(BackNavigationInfo.TYPE_DIALOG_CLOSE));
         // verify if back animation would start.
         assertTrue("Animation scheduled", backNavigationInfo.isPrepareRemoteAnimation());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_ANIMATION_ON_BACK_NAVIGATION_INTERCEPTION)
+    public void backTypeTaskRootInterception() {
+        Task task = createTopTaskWithActivity();
+        withSystemCallback(task);
+        spyOn(mAtm.mTaskOrganizerController);
+        doReturn(true).when(mAtm.mTaskOrganizerController)
+                .shouldInterceptBackPressedOnRootTask(task);
+
+        BackNavigationInfo backNavigationInfo = startBackNavigation();
+        assertWithMessage("BackNavigationInfo").that(backNavigationInfo).isNotNull();
+        assertThat(typeToString(backNavigationInfo.getType()))
+                .isEqualTo(typeToString(BackNavigationInfo.TYPE_TASK_ROOT_INTERCEPTION));
     }
 
     @Test
@@ -793,7 +808,6 @@ public class BackNavigationControllerTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_BACK_CALLBACK_FOR_FOCUSED_SURFACE_CONTROL_VIEW_HOST)
     public void registerCallbackFromEmbeddedWindow() {
         final WindowState window = newWindowBuilder("TestWindow", TYPE_APPLICATION).build();
         addToWindowMap(window, true);

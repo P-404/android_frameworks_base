@@ -77,7 +77,7 @@ import com.android.wm.shell.windowdecor.extension.identityHashCode
 import com.android.wm.shell.windowdecor.extension.isLightCaptionBarAppearance
 import com.android.wm.shell.windowdecor.extension.isTransparentCaptionBarAppearance
 import com.android.wm.shell.windowdecor.extension.throttleFirstClicks
-import com.android.wm.shell.windowdecor.viewholder.util.AppHeaderDimensions
+import com.android.wm.shell.windowdecor.viewholder.util.HeaderDimensions
 
 /**
  * A desktop mode window decoration used when the window is floating (i.e. freeform). It hosts finer
@@ -92,7 +92,7 @@ class AppHeaderViewHolder(
     onCaptionGenericMotionListener: View.OnGenericMotionListener,
     onMaximizeHoverAnimationFinishedListener: () -> Unit,
     private val desktopModeUiEventLogger: DesktopModeUiEventLogger,
-    private val dimensions: AppHeaderDimensions,
+    private val dimensions: HeaderDimensions,
     private val focusTransitionObserver: FocusTransitionObserver,
 ) : WindowDecorationViewHolder<AppHeaderViewHolder.HeaderData>() {
 
@@ -453,7 +453,7 @@ class AppHeaderViewHolder(
     /** Populates string variables from string templates which rely on app name */
     private fun populateA11yStrings(name: CharSequence) {
         openMenuButton.contentDescription =
-            context.getString(R.string.desktop_mode_app_header_chip_text, name)
+            context.getString(R.string.desktop_mode_header_chip_text, name)
 
         closeWindowButton.contentDescription = context.getString(R.string.close_button_text, name)
         minimizeWindowButton.contentDescription =
@@ -656,7 +656,7 @@ class AppHeaderViewHolder(
             if (enableMaximizeLongClick) {
                 onLongClickListener
             } else {
-                // Disable long-click to open maximize menu when in immersive.
+                // Disable long-click to open layout menu when in immersive.
                 null
             }
     }
@@ -960,7 +960,7 @@ class AppHeaderViewHolder(
             onCaptionGenericMotionListener: View.OnGenericMotionListener,
             onMaximizeHoverAnimationFinishedListener: () -> Unit,
             desktopModeUiEventLogger: DesktopModeUiEventLogger,
-            dimensions: AppHeaderDimensions,
+            dimensions: HeaderDimensions,
             focusTransitionObserver: FocusTransitionObserver,
         ): AppHeaderViewHolder
     }
@@ -976,7 +976,7 @@ class AppHeaderViewHolder(
             onCaptionGenericMotionListener: View.OnGenericMotionListener,
             onMaximizeHoverAnimationFinishedListener: () -> Unit,
             desktopModeUiEventLogger: DesktopModeUiEventLogger,
-            dimensions: AppHeaderDimensions,
+            dimensions: HeaderDimensions,
             focusTransitionObserver: FocusTransitionObserver,
         ): AppHeaderViewHolder =
             AppHeaderViewHolder(

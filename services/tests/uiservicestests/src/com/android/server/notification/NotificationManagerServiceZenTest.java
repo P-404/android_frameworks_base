@@ -262,6 +262,8 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     @Mock private PreferencesHelper mPreferencesHelper;
     AtomicFile mPolicyFile;
     File mFile;
+    AtomicFile mRulesFile;
+    File mFile2;
     @Mock
     private NotificationUsageStats mUsageStats;
     @Mock
@@ -491,6 +493,9 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         FileOutputStream fos = mPolicyFile.startWrite();
         fos.write(preupgradeXml.getBytes());
         mPolicyFile.finishWrite(fos);
+        mFile2 = new File(mContext.getCacheDir(), "test2.xml");
+        mFile2.createNewFile();
+        mRulesFile = new AtomicFile(mFile2);
 
         // Setup managed services
         when(mListeners.setPackageOrComponentEnabled(any(), anyInt(), anyBoolean(), anyBoolean()))
@@ -575,11 +580,11 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
 
         mService.init(mWorkerHandler, mRankingHandler, mBroadcastsHandler, mPackageManager,
                 mPackageManagerClient, mLightsManager, mListeners, mAssistants, mConditionProviders,
-                mCompanionMgr, mSnoozeHelper, mUsageStats, mPolicyFile, mActivityManager,
-                mGroupHelper, mAm, mAtm, mAppUsageStats, mDevicePolicyManager, mUgm, mUgmInternal,
-                mAppOpsManager, mUm, mHistoryManager, mStatsManager, mAmi, mToastRateLimiter,
-                mPermissionHelper, mock(UsageStatsManagerInternal.class), mTelecomManager, mLogger,
-                mTestFlagResolver, mPermissionManager, mPowerManager,
+                mCompanionMgr, mSnoozeHelper, mUsageStats, mPolicyFile, mRulesFile,
+                mActivityManager, mGroupHelper, mAm, mAtm, mAppUsageStats, mDevicePolicyManager,
+                mUgm, mUgmInternal, mAppOpsManager, mUm, mHistoryManager, mStatsManager, mAmi,
+                mToastRateLimiter, mPermissionHelper, mock(UsageStatsManagerInternal.class),
+                mTelecomManager, mLogger, mTestFlagResolver, mPermissionManager, mPowerManager,
                 mock(PostNotificationTrackerFactory.class), mUiEventLogger, mBitmapOffloader,
                 new NotificationListenerStats(MAX_CHANNELS_CREATED_BY_NLS_FOR_TESTING));
 
@@ -741,59 +746,6 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         return argThat(
                 intent -> intent != null && wantedAction.equals(intent.getAction())
         );
-    }
-
-    private static Intent eqIntent(Intent wanted) {
-        return argThat(
-                new ArgumentMatcher<Intent>() {
-                    @Override
-                    public boolean matches(Intent argument) {
-                        return wanted.filterEquals(argument)
-                                && wanted.getFlags() == argument.getFlags()
-                                && equalBundles(wanted.getExtras(), argument.getExtras());
-                    }
-
-                    @Override
-                    public String toString() {
-                        return wanted.toString();
-                    }
-
-                    private boolean equalBundles(Bundle one, Bundle two) {
-                        if (one == null && two == null) {
-                            return true;
-                        }
-                        if ((one == null) != (two == null)) {
-                            return false;
-                        }
-                        if (one.size() != two.size()) {
-                            return false;
-                        }
-
-                        HashSet<String> setOne = new HashSet<>(one.keySet());
-                        setOne.addAll(two.keySet());
-
-                        for (String key : setOne) {
-                            if (!one.containsKey(key) || !two.containsKey(key)) {
-                                return false;
-                            }
-
-                            Object valueOne = one.get(key);
-                            Object valueTwo = two.get(key);
-                            if (valueOne instanceof Bundle
-                                    && valueTwo instanceof Bundle
-                                    && !equalBundles((Bundle) valueOne, (Bundle) valueTwo)) {
-                                return false;
-                            } else if (valueOne == null) {
-                                if (valueTwo != null) {
-                                    return false;
-                                }
-                            } else if (!valueOne.equals(valueTwo)) {
-                                return false;
-                            }
-                        }
-                        return true;
-                    }
-                });
     }
 
     /** Prepares for a zen-related test that uses a mocked {@link ZenModeHelper}. */

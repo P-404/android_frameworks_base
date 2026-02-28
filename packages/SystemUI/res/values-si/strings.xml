@@ -46,6 +46,7 @@
     <string name="usb_accessory_confirm_prompt" msgid="5728408382798643421">"<xliff:g id="USB_ACCESSORY">%2$s</xliff:g> හැසිරවීමට <xliff:g id="APPLICATION">%1$s</xliff:g> විවෘත කරන්නද?"</string>
     <string name="usb_accessory_uri_prompt" msgid="6756649383432542382">"මෙම USB මෙවලම සමග ක්‍රියා කරන ස්ථාපිත යෙදුම් නොමැත. <xliff:g id="URL">%1$s</xliff:g> වලින් මෙම මෙවලම ගැන තව දැනගන්න"</string>
     <string name="title_usb_accessory" msgid="1236358027511638648">"USB මෙවලම"</string>
+    <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"සැම විට ම ඉඩ දෙන්න"</string>
     <string name="usb_device_dialog_allow_only_this_time_button" msgid="3653881633944232491">"මෙම වතාවේ පමණි"</string>
     <string name="usb_device_dialog_cancel_button" msgid="9050554648474787233">"අවලංගු කරන්න"</string>
     <string name="label_view" msgid="6815442985276363364">"පෙනුම"</string>
@@ -57,6 +58,24 @@
     <string name="usb_debugging_allow" msgid="1722643858015321328">"ඉඩ දෙන්න"</string>
     <string name="usb_debugging_secondary_user_title" msgid="7843050591380107998">"USB නිදොස්කරණය වෙත අවසර නැහැ"</string>
     <string name="usb_debugging_secondary_user_message" msgid="1888835696965417845">"දැනට මෙම උපාංගයට පුරා ඇති පරිශීලකයාට USB නිදොස්කරණය ක්‍රියාත්මක කළ නොහැක. මෙම විශේෂාංගය භාවිතා කිරීම සඳහා, පරිපාලක පරිශීලකයෙකු වෙත මාරු වෙන්න."</string>
+    <!-- no translation found for usb_authorization_title (3332796080113535331) -->
+    <skip />
+    <!-- no translation found for usb_authorization_title_multi (1966181648363433366) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message (1107567912094941105) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi (4867596373922923637) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_untrusted (4407977362840907960) -->
+    <skip />
+    <!-- no translation found for usb_authorization_message_multi_untrusted (85055448435495205) -->
+    <skip />
+    <!-- no translation found for usb_authorization_unknown_device (1107933381080189970) -->
+    <skip />
+    <!-- no translation found for usb_authorization_allow (5517449937301874244) -->
+    <skip />
+    <!-- no translation found for usb_authorization_deny (8156333001876101456) -->
+    <skip />
     <string name="hdmi_cec_set_menu_language_title" msgid="1259765420091503742">"ඔබට පද්ධති භාෂාව <xliff:g id="LANGUAGE">%1$s</xliff:g> භාෂාවට වෙනස් කිරීමට අවශ්‍යද?"</string>
     <string name="hdmi_cec_set_menu_language_description" msgid="8176716678074126619">"වෙනත් උපාංගයකින් පද්ධති භාෂාව වෙනස් කිරීම ඉල්ලා ඇත"</string>
     <string name="hdmi_cec_set_menu_language_accept" msgid="2513689457281009578">"භාෂාව වෙනස් කරන්න"</string>
@@ -102,6 +121,10 @@
     <string name="screenshot_scroll_label" msgid="2930198809899329367">"තව ග්‍රහණය කරන්න"</string>
     <string name="screenshot_dismiss_description" msgid="4702341245899508786">"තිර රුව ඉවත ලන්න"</string>
     <string name="screenshot_dismiss_work_profile" msgid="3101530842987697045">"කාර්යාල පැතිකඩ පණිවිඩය අස් කරන්න"</string>
+    <!-- no translation found for screenshot_open_in_folder_label (7030308792263959983) -->
+    <skip />
+    <!-- no translation found for screenshot_open_in_folder_description (2181459418652236210) -->
+    <skip />
     <string name="screenshot_preview_description" msgid="7606510140714080474">"තිර රූ පෙර දසුන"</string>
     <string name="screenshot_top_boundary_pct" msgid="2520148599096479332">"ඉහළ සීමාව සියයට <xliff:g id="PERCENT">%1$d</xliff:g>"</string>
     <string name="screenshot_bottom_boundary_pct" msgid="3880821519814946478">"පහළ සීමාව සියයට <xliff:g id="PERCENT">%1$d</xliff:g>"</string>
@@ -137,6 +160,8 @@
     <string name="screenrecord_ongoing_screen_and_audio" msgid="5351133763125180920">"තිරය සහ ඕඩියෝ පටිගත කරමින්"</string>
     <string name="screenrecord_taps_label" msgid="1595690528298857649">"තිරය මත ස්පර්ශ පෙන්වන්න"</string>
     <string name="screenrecord_stop_label" msgid="72699670052087989">"නතර කරන්න"</string>
+    <string name="screenrecord_stop_description" msgid="4656717003438764637">"පටිගත කිරීම නවත්වන්න"</string>
+    <string name="screenrecord_start_description" msgid="8173864933793754995">"පටිගත කිරීම අරඹන්න"</string>
     <string name="screenrecord_share_label" msgid="5025590804030086930">"බෙදා ගන්න"</string>
     <string name="screenrecord_save_title" msgid="1886652605520893850">"තිර පටිගත කිරීම සුරකින ලදී"</string>
     <string name="screenrecord_save_text" msgid="3008973099800840163">"බැලීමට තට්ටු කරන්න"</string>
@@ -161,7 +186,7 @@
     <string name="screen_record_video_saved" msgid="1345283626390232282">"වීඩියෝව සුරැකිණි"</string>
     <string name="screen_record_video_deleted" msgid="30786214839944540">"වීඩියෝව මැකිණි"</string>
     <string name="screen_record_undo" msgid="7942716736019800870">"අස් කරන්න"</string>
-    <string name="screen_record_take_another" msgid="8071412867905614800">"තවත් එකක් ගන්න"</string>
+    <string name="screen_record_take_another" msgid="5877933424208100617">"නව"</string>
     <string name="screen_record_edit" msgid="8733014191240769309">"සංස්කරණය කරන්න"</string>
     <string name="screen_record_delete" msgid="1023421937978254537">"මකන්න"</string>
     <string name="screen_record_delete_dialog_title" msgid="5868561491974057044">"මෙම පටිගත කිරීම මකන්න ද?"</string>
@@ -178,19 +203,40 @@
     <string name="screen_capture_record_region_selection_button" msgid="3699353194755563053">"තෝරාගත් ප්‍රදේශය පටිගත කරන්න"</string>
     <string name="screen_capture_toolbar_screenshot_button" msgid="5676585348709494125">"තිර රුව"</string>
     <string name="screen_capture_toolbar_record_button" msgid="7533814143351870339">"පටිගත කරන්න"</string>
+    <string name="screen_capture_region_box_top_left_handle_description" msgid="3619310281612042126">"ඉහළ වම් හසුරුව - ප්‍රතිප්‍රමාණය කිරීමට ඊතල යතුරු භාවිතා කරන්න"</string>
+    <string name="screen_capture_region_box_top_right_handle_description" msgid="7732373569053287436">"ඉහළ දකුණු හසුරුව - ප්‍රමාණය වෙනස් කිරීමට ඊතල යතුරු භාවිතා කරන්න"</string>
+    <string name="screen_capture_region_box_bottom_right_handle_description" msgid="5444943380877006881">"පහළ-දකුණු හසුරුව - ප්‍රතිප්‍රමාණය කිරීමට ඊතල යතුරු භාවිතා කරන්න"</string>
+    <string name="screen_capture_region_box_bottom_left_handle_description" msgid="6095764656409143184">"පහළ වම් හසුරුව - ප්‍රතිප්‍රමාණය කිරීමට ඊතල යතුරු භාවිතා කරන්න"</string>
     <string name="screen_share_toolbar_share_button" msgid="9182050596136815833">"බෙදා ගන්න"</string>
     <string name="screen_share_no_select_app_thumbnail" msgid="1630012401570567430">"බෙදා ගැනීමට යෙදුමක් තෝරන්න"</string>
     <string name="screen_share_audio_sharing_text" msgid="7829391478284315787">"ශ්‍රව්‍ය බෙදා ගන්න"</string>
     <string name="screen_share_app_window_sharing_title" msgid="2063554880747318383">"යෙදුම් කවුළුව බෙදා ගන්න"</string>
     <string name="screen_share_tab_sharing_title" msgid="1178046793832072728">"පටිත්ත බෙදා ගන්න"</string>
     <string name="screen_share_entire_screen_sharing_title" msgid="9093580141248337998">"සම්පූර්ණ තිරය බෙදා ගන්න"</string>
-    <!-- no translation found for screen_share_disclaimer_app_sharing (1839029004749224549) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_tab_sharing (3811486274577713101) -->
-    <skip />
-    <!-- no translation found for screen_share_disclaimer_full_screen_sharing (5173795016606926338) -->
-    <skip />
+    <string name="screen_share_disclaimer_app_sharing" msgid="1839029004749224549">"ඔබ යෙදුමක් බෙදා ගන්නා විට, එම යෙදුමේ පෙන්වන හෝ වාදනය කරන ඕනෑම දෙයක් <xliff:g id="APP_NAME">%1$s</xliff:g> වෙත දෘශ්‍යමාන වේ. එබැවින් සංවේදී තොරතුරු සමග ප්‍රවේශම් වන්න."</string>
+    <string name="screen_share_disclaimer_tab_sharing" msgid="3811486274577713101">"ඔබ පටිත්තක් බෙදා ගන්නා විට, පටිත්ත තුළ ඇති ඕනෑම දෙයක් <xliff:g id="APP_NAME">%1$s</xliff:g> වෙත දෘශ්‍යමාන වේ. එබැවින් සංවේදී තොරතුරු සමග ප්‍රවේශම් වන්න."</string>
+    <string name="screen_share_disclaimer_full_screen_sharing" msgid="5173795016606926338">"ඔබ ඔබේ සම්පූර්ණ තිරය බෙදා ගන්නා විට, ඔබේ තිරයේ ඇති ඕනෑම දෙයක් <xliff:g id="APP_NAME">%1$s</xliff:g> වෙත දෘශ්‍යමාන වේ. එබැවින් සංවේදී තොරතුරු සමග ප්‍රවේශම් වන්න."</string>
     <string name="screen_share_a11y_announcement" msgid="8938007210094494367">"බෙදා ගන්නා දේ තෝරා ගන්න. පටිත්ත, යෙදුම, හෝ සම්පූර්ණ තිරය තෝරන්න. ඉන්පසු බෙදා ගන්න ඔබන්න."</string>
+    <string name="screen_share_cancel_announcement" msgid="5940879227647436383">"තිරය බෙදා ගැනීම ආරම්භ කිරීම අවසන් විය. තිරය ​​කිසිවෙකු සමග බෙදා නොගනී."</string>
+    <string name="screen_share_a11y_sharing_app" msgid="3445421300603336524">"දැන් යෙදුම බෙදා ගනිමින්: <xliff:g id="APP_NAME">%1$s</xliff:g>. බෙදා ගැනීම අවසන් කිරීමට පෞද්ගලිකත්ව දර්ශකය භාවිත කරන්න."</string>
+    <string name="screen_share_a11y_sharing_tab" msgid="2963542572740628746">"දැන් පටිත්ත බෙදා ගනිමින්: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. බෙදා ගැනීම අවසන් කිරීමට පෞද්ගලිකත්ව දර්ශකය භාවිත කරන්න."</string>
+    <string name="screen_share_a11y_sharing_display" msgid="5919924998949424031">"දැන් සංදර්ශකය බෙදා ගනිමින්: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. බෙදා ගැනීම අවසන් කිරීමට පෞද්ගලිකත්ව දර්ශකය භාවිත කරන්න."</string>
+    <string name="screen_share_a11y_stopped_sharing_app" msgid="6928492106881188404">"යෙදුම බෙදා ගැනීම නැවැත්වුවා: <xliff:g id="APP_NAME">%1$s</xliff:g>. තිරය ​​කිසිවෙකු සමග බෙදා නොගනී."</string>
+    <string name="screen_share_a11y_stopped_sharing_tab" msgid="5929089339684027985">"පටිත්ත බෙදා ගැනීම නැවැත්තුවා: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. තිරය ​​කිසිවෙකු සමග බෙදා නොගනී."</string>
+    <string name="screen_share_a11y_stopped_sharing_display" msgid="121502117308433983">"සංදර්ශකය බෙදා ගැනීම නැවැත්තුවා: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. තිරය ​​කිසිවෙකු සමග බෙදා නොගනී."</string>
+    <string name="screen_share_a11y_close_button" msgid="8017115316741874857">"වැසීමේ බොත්තම. පෙර බෙදා ගැනීමේ සංවාදය වැසීමට Enter ඔබන්න."</string>
+    <string name="screen_share_a11y_tab_button_unselected" msgid="5363622532939787310">"පටිති බෙදා ගැනීමේ බොත්තම. තෝරා නොමැත. පටිත්ත බෙදා ගැනීමට enter ඔබන්න."</string>
+    <string name="screen_share_a11y_tab_button_selected" msgid="4304681826101817704">"බෙදා ගැනීමේ පටිත්ත. ලැබෙන පටිති බැලීමට සංචාලන කරන්න."</string>
+    <string name="screen_share_a11y_app_button_unselected" msgid="4539549394242556282">"යෙදුම් බෙදා ගැනීමේ බොත්තම. තෝරා නොමැත. යෙදුම බෙදා ගැනීමට enter ඔබන්න."</string>
+    <string name="screen_share_a11y_app_button_selected" msgid="6049272377472922732">"යෙදුම බෙදා ගැනීම. පවතින යෙදුම් බැලීමට සංචාලනය කරන්න."</string>
+    <string name="screen_share_a11y_fullscreen_button_unselected" msgid="2492516552817892989">"පූර්ණ තිර බොත්තම. තෝරා නොමැත. පූර්ණ තිරය බෙදා ගැනීමට Enter ඔබන්න."</string>
+    <string name="screen_share_a11y_fullscreen_button_selected" msgid="6706822615908429473">"පූර්ණ තිරය බෙදා ගැනීම. ලබා ගත හැකි සංදර්ශක බැලීමට සංචාලනය කරන්න."</string>
+    <string name="screen_share_a11y_share_button_off" msgid="2004866083045967602">"බෙදා ගැනීමේ බොත්තම. ක්‍රියාවිරහිතයි. බෙදා ගැනීමට යෙදුම, පටිත්ත, හෝ සංදර්ශකය තෝරන්න."</string>
+    <string name="screen_share_a11y_share_button_on" msgid="1311279200212158833">"බෙදා ගැනීම ක්‍රියාත්මකයි. <xliff:g id="ITEM">%1$s</xliff:g> තෝරන ලදි. බෙදා ගැනීම ආරම්භ කිරීමට enter ඔබන්න."</string>
+    <string name="screen_share_a11y_item_unselected" msgid="7479321583507874795">"<xliff:g id="ITEM_NAME">%1$s</xliff:g>. තෝරා නොමැත. තේරීමට enter ඔබන්න."</string>
+    <string name="screen_share_a11y_item_selected" msgid="2538971376128528640">"<xliff:g id="ITEM_NAME">%1$s</xliff:g> තෝරන ලදි. බෙදා ගැනීම ආරම්භ කිරීමට බෙදා ගැනීමේ බොත්තම වෙත සංචාලනය කරන්න."</string>
+    <string name="screen_share_a11y_tab_audio_on" msgid="7240792268381508075">"පටිති ශ්‍රව්‍ය ක්‍රියාත්මකයි"</string>
+    <string name="screen_share_a11y_tab_audio_off" msgid="8545238601433952854">"පටිති ශ්‍රව්‍ය ක්‍රියාවිරහිතයි"</string>
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y" msgid="1357560392667941303">"කවුළුවේ තිර රුවක් ගන්න"</string>
     <string name="screen_capture_toolbar_app_window_button_record_a11y" msgid="8984966592912823394">"පටිගත කිරීමේ කවුළුව"</string>
     <string name="screen_capture_toolbar_region_button_screenshot_a11y" msgid="2102262602357521192">"තෝරා ගත් ප්‍රදේශයේ තිර රුවක් ගන්න"</string>
@@ -201,13 +247,15 @@
     <string name="screen_capture_post_recording_shelf_share_button_a11y" msgid="2907313384921655711">"තිර පටිගත කිරීම බෙදා ගන්න"</string>
     <string name="screen_capture_post_recording_shelf_folder_button_a11y" msgid="4217075254383938093">"ගොනු කළමනාකරු තුළ තිර පටිගත කිරීම විවෘත කරන්න"</string>
     <string name="screen_capture_post_recording_shelf_delete_button_a11y" msgid="8519897681775354217">"තිර පටිගත කිරීම මකන්න"</string>
-    <string name="screen_capture_post_recording_shelf_thumbnail_a11y" msgid="8342622016203434332">"වීඩියෝ නරඹන්නා තුළ තිර පටිගත කිරීම විවෘත කරන්න"</string>
+    <!-- no translation found for screen_capture_post_recording_shelf_thumbnail_a11y (4764732838982357845) -->
+    <skip />
     <string name="screen_capture_show_clicks_and_keys" msgid="2151690554364148717">"ක්ලික් කිරීම් සහ යතුරු පෙන්වන්න"</string>
     <string name="screen_capture_device_audio" msgid="1537290197773737349">"උපාංග ශ්‍රව්‍යය"</string>
     <string name="screen_capture_microphone_audio" msgid="1698835678818747741">"මයික්‍රෆෝනය"</string>
     <string name="screen_capture_front_camera" msgid="1214647538302639358">"ඉදිරිපස කැමරාව"</string>
     <string name="screen_capture_region_dimensions" msgid="2317064050253056256">"<xliff:g id="WIDTH">%1$d</xliff:g> x <xliff:g id="HEIGHT">%2$d</xliff:g>"</string>
     <string name="screen_share_privacy_indicator_stop_sharing" msgid="2297045039651417274">"බෙදා ගැනීම නවත්වන්න"</string>
+    <string name="share_screen_privacy_indicator_accessibility_label" msgid="8748931450480306816">"තිරය බෙදා ගැනීම ක්‍රියාත්මකයි. බෙදා ගැනීම අවසන් කිරීමට පෞද්ගලිකත්ව දර්ශකය භාවිත කරන්න."</string>
     <string name="share_to_app_chip_accessibility_label" msgid="4210256229976947065">"තිරය ​​බෙදා ගැනීම"</string>
     <string name="share_to_app_chip_accessibility_label_generic" msgid="5517431657924536133">"අන්තර්ගතය බෙදා ගැනීම"</string>
     <string name="share_to_app_stop_dialog_title" msgid="9212915050910250438">"තිරය ​​බෙදා ගැනීම නවත්වන්න ද?"</string>
@@ -393,6 +441,7 @@
     <string name="accessibility_notification_bell" msgid="7149451526721220526">"දැනුම්දීම්"</string>
     <string name="accessibility_status_bar_assistant_icon" msgid="1174898709836451013">"සහායක"</string>
     <string name="accessibility_status_bar_input_method_indicator" msgid="4911669064186093506">"යතුරු පුවරුව"</string>
+    <string name="input_method_switcher_title_large_screen" msgid="8490419050265486980">"යතුරු පුවරුව"</string>
     <string name="notification_group_overflow_indicator" msgid="7605120293801012648">"+ <xliff:g id="NUMBER">%s</xliff:g>"</string>
     <string name="notification_group_overflow_description" msgid="7176322877233433278">"{count,plural, =1{ඇතුළත තව # දැනුම්දීමක් ඇත.}one{ඇතුළත තව දැනුම්දීම් #ක් ඇත.}other{ඇතුළත තව දැනුම්දීම් #ක් ඇත.}}"</string>
     <string name="accessibility_rotation_lock_on_landscape" msgid="936972553861524360">"තිරය තිරස් දිශානතියෙහි අගුළු දමා ඇත."</string>
@@ -1792,10 +1841,11 @@
     <string name="accessibility_close_overlay_action" msgid="3581095146209387670">"ආපසු යන්න"</string>
     <string name="ambient_cue_autofill_action" msgid="9213025887835308128">"ස්වයං පිරවුම"</string>
     <string name="ambient_cue_expand_action" msgid="6803711089932959312">"දිග හරින්න"</string>
-    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"නිශ්චිත ස්ථානය බෙදා ගන්න"</string>
-    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"ඉතා නිවැරදි ස්ථානය භාවිතා කරන්න"</string>
-    <string name="location_button_text_near_precise_location" msgid="3607275724182981412">"නිශ්චිත ස්ථානය ආසන්නයේ"</string>
     <string name="location_button_text_precise_location" msgid="4441259889842542799">"ඉතා නිවැරදි ස්ථානය"</string>
+    <string name="location_button_text_use_precise_location" msgid="3499475231656390476">"ඉතා නිවැරදි ස්ථානය භාවිතා කරන්න"</string>
+    <string name="location_button_text_share_precise_location" msgid="5341882050169860712">"නිශ්චිත ස්ථානය බෙදා ගන්න"</string>
+    <string name="location_button_text_near_my_precise_location" msgid="7590342799002942963">"මගේ නිශ්චිත ස්ථානය ආසන්නයේ"</string>
+    <string name="location_button_text_near_your_precise_location" msgid="3792598666253599055">"ඔබේ නිශ්චිත ස්ථානය ආසන්නයේ"</string>
     <string name="privacy_chip_use_string" msgid="979159484631969073">"<xliff:g id="SENSOR">%1$s</xliff:g> භාවිතයේ ඇත"</string>
     <string name="privacy_chip_use_string_with_app" msgid="6807216002072346877">"<xliff:g id="SENSOR">%1$s</xliff:g> <xliff:g id="APP">%2$s</xliff:g> භාවිත කරයි"</string>
     <string name="privacy_chip_camera_and_mic_text" msgid="6254449489859255607">"කැමරාව සහ මයික්"</string>
@@ -1819,10 +1869,23 @@
     <string name="av_camera_blur_light" msgid="5666055368940059418">"සැහැල්ලු"</string>
     <string name="av_camera_blur_full" msgid="3276351992811619332">"පූර්ණ"</string>
     <string name="av_camera_improve_lighting" msgid="1540549414296669133">"ආලෝකකරණය වැඩි දියුණු කිරීම"</string>
+    <string name="av_camera_face_retouch" msgid="45890971969486224">"ප්‍රතිමූර්තියේ ගුණත්වය වැඩි කිරීම"</string>
     <string name="av_camera_framing" msgid="5108462267843042492">"කැමරා රාමුව"</string>
     <string name="av_studio_mic" msgid="2614843492629357766">"ස්ටූඩියෝ මයික්‍රොෆෝනය"</string>
     <string name="av_studio_look" msgid="621893522645557619">"ස්ටූඩියෝ පෙනුම"</string>
     <string name="av_studio_look_effects" msgid="4105109585851068415">"ප්‍රයෝග %dක්"</string>
     <string name="av_blur" msgid="405131343487260171">"නොපැහැදිලි"</string>
     <string name="av_live_captions" msgid="7819416886586903077">"සජීවී සිරස්තල"</string>
+    <string name="accessibility_hearing_device_battery_level" msgid="1032601787487328432">"බැටරිය %s"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level" msgid="5327672450604052979">"L බැටරිය %1$s    R බැටරිය %2$s"</string>
+    <string name="accessibility_hearing_device_left_battery_level" msgid="327961080394238636">"L බැටරිය %1$s"</string>
+    <string name="accessibility_hearing_device_right_battery_level" msgid="7598843215226414563">"R බැටරිය %1$s"</string>
+    <string name="accessibility_hearing_device_notification_channel_name" msgid="7365020777623709400">"ශ්‍රවණ උපාංග තත්ත්වය"</string>
+    <string name="more_options_edit" msgid="6337988646114341329">"සංස්කරණය කරන්න"</string>
+    <string name="more_options_move" msgid="2226159413422979066">"ගෙන යන්න"</string>
+    <string name="more_options_remove_all" msgid="194855000797536179">"සියල්ල ඉවත් කරන්න"</string>
+    <string name="floating_menu_more_options_label" msgid="7859269790323628599">"තවත් විකල්ප"</string>
+    <string name="dream_setup_title" msgid="7996530071414508238">"තිර සුරැකුම පිහිටුවන්න"</string>
+    <string name="dream_setup_button_not_now" msgid="8028385323668620805">"දැන් නොවේ"</string>
+    <string name="dream_setup_button_setup" msgid="4755361016017554826">"පිහිටුවන්න"</string>
 </resources>

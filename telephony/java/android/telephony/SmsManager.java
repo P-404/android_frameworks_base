@@ -871,19 +871,19 @@ public final class SmsManager {
      * @param contentUri the uri of the stored message.
      * @param sentIntent if not null this <code>PendingIntent</code> is broadcast when the message
      *                   is successfully sent, or failed. The result code will be
-     *                   <code>Activity.RESULT_OK</code> for success, or the relevant error for
-     *                   failure.<br>
+     *                   {@code Activity.RESULT_OK} for success, or one of the error codes from
+     *                   {@link Result}.
      * @param deliveryIntent if not null this <code>PendingIntent</code> is broadcast when the
      *                       message is delivered to the recipient. The raw pdu of the status
      *                       report is in the extended data ("pdu").
      * @hide
      */
-    // TODO(b/475112104): make this a system api
     @RequiresPermission(allOf = {
             android.Manifest.permission.MODIFY_PHONE_STATE,
             android.Manifest.permission.SEND_SMS
     })
     @RequiresFeature(PackageManager.FEATURE_TELEPHONY_MESSAGING)
+    @SystemApi
     @FlaggedApi(FLAG_MESSAGE_PROMOTION)
     public void sendStoredTextMessage(
             @NonNull Uri contentUri,
@@ -918,20 +918,30 @@ public final class SmsManager {
      *  {@link PackageManager#FEATURE_TELEPHONY_MESSAGING}.
      *
      * @param contentUri the uri of the stored message.
-     * @param sentIntents if not null, a <code>List</code> of <code>PendingIntent</code>s (one for
-     *                    each message part) that is broadcast when the corresponding message part
-     *                    has been sent.
-     * @param deliveryIntents if not null, a <code>List</code> of <code>PendingIntent</code>s
-     *                        (one for each message part) that is broadcast when the corresponding
-     *                        message part has been delivered to the recipient.
+     * @param sentIntents if not null, a <code>List</code> of <code>PendingIntent</code>s. Each
+     *                    {@link PendingIntent} in the list corresponds to a single part of the
+     *                    multipart message. The order of {@link PendingIntent}s in this list
+     *                    matches the order of the message parts which are created by calling
+     *                    <code>divideMessage</code>. The {@link PendingIntent} at index {@code i}
+     *                    will be broadcast when the message part at index {@code i} is
+     *                    successfully sent, or failed. The result code will be
+     *                    {@code Activity.RESULT_OK} for success, or one of the error codes from
+     *                    {@link Result}.
+     * @param deliveryIntents if not null, a <code>List</code> of <code>PendingIntent</code>s. Each
+     *                        {@link PendingIntent} in the list corresponds to a single part of the
+     *                        multipart message. The order of {@link PendingIntent}s in this list
+     *                        matches the order of the message parts which are created by calling
+     *                        <code>divideMessage</code>. The {@link PendingIntent} at index
+     *                        {@code i} will be broadcast when the message part at index {@code i}
+     *                        is successfully delivered to the recipient.
      * @hide
      */
-    // TODO(b/475112104): make this a system api
     @RequiresPermission(allOf = {
             android.Manifest.permission.MODIFY_PHONE_STATE,
             android.Manifest.permission.SEND_SMS
     })
     @RequiresFeature(PackageManager.FEATURE_TELEPHONY_MESSAGING)
+    @SystemApi
     @FlaggedApi(FLAG_MESSAGE_PROMOTION)
     public void sendStoredMultipartTextMessage(
             @NonNull Uri contentUri,

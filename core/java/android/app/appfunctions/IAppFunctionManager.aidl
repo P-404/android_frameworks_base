@@ -16,8 +16,10 @@
 
 package android.app.appfunctions;
 
+import android.app.appfunctions.AppFunctionActivityId;
 import android.app.appfunctions.AppFunctionAidlSearchSpec;
 import android.app.appfunctions.ExecuteAppFunctionAidlRequest;
+import android.app.appfunctions.IGetAppFunctionActivityStatesCallback;
 import android.app.appfunctions.IIsAppFunctionEnabledCallback;
 import android.app.appfunctions.ISetAppFunctionEnabledCallback;
 import android.app.appfunctions.IExecuteAppFunctionCallback;
@@ -25,6 +27,8 @@ import android.app.appfunctions.IOnAppFunctionAccessChangeListener;
 import android.app.appfunctions.IAppFunctionExecutor;
 import android.app.appfunctions.IObserveAppFunctionChangesCallback;
 import android.app.appfunctions.ISearchAppFunctionsCallback;
+import android.app.appfunctions.IGetAppFunctionStatesCallback;
+import android.app.appfunctions.AppFunctionName;
 import android.os.ICancellationSignal;
 import android.os.UserHandle;
 import android.content.Intent;
@@ -63,8 +67,15 @@ interface IAppFunctionManager {
     );
 
     @JavaPassthrough(annotation="@android.annotation.RequiresPermission(value = android.Manifest.permission.EXECUTE_APP_FUNCTIONS, conditional = true)")
-    void registerAppFunctionObserverCallback(
+    void observeAppFunctions(
         in AppFunctionAidlSearchSpec aidlSearchSpec,
+        in IObserveAppFunctionChangesCallback callback
+    );
+
+    @JavaPassthrough(annotation="@android.annotation.RequiresPermission(value = android.Manifest.permission.EXECUTE_APP_FUNCTIONS, conditional = true)")
+    void unregisterAppFunctionObserver(
+        in String callingPackage,
+        in UserHandle userHandle,
         in IObserveAppFunctionChangesCallback callback
     );
 
@@ -111,9 +122,9 @@ interface IAppFunctionManager {
         int flags
     );
 
-    void registerAppFunctions(in String packageName, in List<String> functionIds, in IAppFunctionExecutor executor);
+    void registerAppFunctions(in String packageName, in List<String> functionIds, in IAppFunctionExecutor executor, in IBinder activityToken);
 
-    void unregisterAppFunctions(in String packageName, in List<String> functionIds, in IAppFunctionExecutor executor);
+    void unregisterAppFunctions(in String packageName, in List<String> functionIds, in IAppFunctionExecutor executor, in IBinder activityToken);
 
     void revokeSelfAccess(in String targetPackageName);
 
@@ -130,4 +141,16 @@ interface IAppFunctionManager {
     void addOnAccessChangedListener(IOnAppFunctionAccessChangeListener listener, int userId);
 
     void removeOnAccessChangedListener(IOnAppFunctionAccessChangeListener listener, int userId);
+
+    void getAppFunctionStates(
+        in List<AppFunctionName> appFunctionNames,
+        in String callingPackageName,
+        int targetUserId,
+        in IGetAppFunctionStatesCallback callback);
+
+    void getAppFunctionActivityStates(
+        in List<AppFunctionActivityId> activityIds,
+        in String callingPackageName,
+        int targetUserId,
+        in IGetAppFunctionActivityStatesCallback callback);
 }

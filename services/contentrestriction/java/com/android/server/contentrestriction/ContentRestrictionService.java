@@ -16,6 +16,7 @@
 
 package com.android.server.contentrestriction;
 
+import static android.Manifest.permission.BYPASS_ROLE_QUALIFICATION;
 import static android.Manifest.permission.INTERACT_ACROSS_USERS;
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 
@@ -26,7 +27,7 @@ import android.annotation.Nullable;
 import android.annotation.PermissionManuallyEnforced;
 import android.annotation.RequiresNoPermission;
 import android.annotation.UserIdInt;
-import android.app.contentrestriction.Content;
+import android.app.contentrestriction.ClassifiableContent;
 import android.app.contentrestriction.IContentRestrictionCallback;
 import android.app.contentrestriction.IContentRestrictionManager;
 import android.app.contentrestriction.IContentRestrictionAppService;
@@ -46,6 +47,8 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.FunctionalUtils.RemoteExceptionIgnoringConsumer;
 import com.android.server.LocalServices;
 import com.android.internal.os.BackgroundThread;
+import com.android.internal.util.DumpUtils;
+import com.android.internal.util.IndentingPrintWriter;
 import com.android.server.LocalServices;
 import com.android.server.SystemService;
 import com.android.server.appbinding.AppBindingService;
@@ -55,6 +58,8 @@ import com.android.server.contentrestriction.ContentRestrictionSettings;
 import com.android.server.contentrestriction.ContentRestrictionUserData;
 import com.android.server.pm.UserManagerInternal;
 
+import java.io.FileDescriptor;
+import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -76,6 +81,8 @@ public class ContentRestrictionService extends IContentRestrictionManager.Stub {
     private final UserManagerInternal mUserManagerInternal;
     private final RoleObserver mRoleObserver;
     private final ContentRestrictionSettings mContentRestrictionSettings;
+
+    private boolean mAllowContentRestrictionDevicePolicyBypassing;
 
     final ContentRestrictionManagerInternal mInternal = new ContentRestrictionManagerInternalImpl();
 
@@ -102,6 +109,8 @@ public class ContentRestrictionService extends IContentRestrictionManager.Stub {
         mRoleObserver = new RoleObserver();
         mRoleObserver.register();
         mContentRestrictionSettings = new ContentRestrictionSettings();
+        mAllowContentRestrictionDevicePolicyBypassing = mContext.getResources().getBoolean(
+                com.android.internal.R.bool.config_allowContentRestrictionDevicePolicyBypassing);
     }
 
     @Override
@@ -117,8 +126,9 @@ public class ContentRestrictionService extends IContentRestrictionManager.Stub {
 
     @Override
     @PermissionManuallyEnforced
-    public void isContentAllowed(
-            @UserIdInt int userId, Content content, IContentRestrictionCallback callback) {
+    public void requestClassification(
+            @UserIdInt int userId, ClassifiableContent content,
+            IContentRestrictionCallback callback) {
         if (UserHandle.getUserId(Binder.getCallingUid()) != userId) {
             enforcePermission(INTERACT_ACROSS_USERS);
         }
@@ -149,6 +159,27 @@ public class ContentRestrictionService extends IContentRestrictionManager.Stub {
                 }
             });
         });
+    }
+
+    @Override
+    @PermissionManuallyEnforced
+    public boolean isDevicePolicyBypassingEnabledForUser(@UserIdInt int userId) {
+        if (UserHandle.getUserId(Binder.getCallingUid()) != userId) {
+            enforcePermission(INTERACT_ACROSS_USERS);
+        }
+
+        return mAllowContentRestrictionDevicePolicyBypassing;
+    }
+
+    @Override
+    @PermissionManuallyEnforced
+    public void setDevicePolicyBypassingEnabledForUser(@UserIdInt int userId, boolean enabled) {
+        if (UserHandle.getUserId(Binder.getCallingUid()) != userId) {
+            enforcePermission(INTERACT_ACROSS_USERS);
+        }
+
+        enforcePermission(BYPASS_ROLE_QUALIFICATION);
+        mAllowContentRestrictionDevicePolicyBypassing = enabled;
     }
 
     private void dispatchIsContentAllowedCallback(IContentRestrictionCallback callback,
@@ -310,6 +341,24 @@ public class ContentRestrictionService extends IContentRestrictionManager.Stub {
             synchronized (mLock) {
                 mContentRestrictionSettings.removeUserData(user.id);
             }
+        }
+    }
+
+    @Override
+    @PermissionManuallyEnforced
+    protected void dump(
+        @NonNull FileDescriptor fd, @NonNull PrintWriter printWriter, @Nullable String[] args) {
+        if (!DumpUtils.checkDumpPermission(mContext, TAG, printWriter)) {
+            return;
+        }
+
+        try (var pw = new IndentingPrintWriter(printWriter, "  ")) {
+            pw.println("ContentRestricitionService state:");
+            pw.increaseIndent();
+
+            pw.println("allowContentRestrictionDevicePolicyBypassing: "
+                    + mAllowContentRestrictionDevicePolicyBypassing);
+            pw.println();
         }
     }
 }

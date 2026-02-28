@@ -19,12 +19,11 @@ package android.service.personalcontext.insight;
 import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.annotation.SystemApi;
 import android.os.Bundle;
-import android.service.personalcontext.ComponentIdProvider;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.Token;
 import android.service.personalcontext.hint.ContextHintWithSignature;
+import android.service.personalcontext.insight.interaction.AttributionDetails;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -187,18 +186,14 @@ public final class InsightCollection extends ContextInsight implements Iterable<
         }
 
         /**
-         * Sets the originating component in the resulting {@link ContextInsight}, allowing events
-         * to be routed back to the understander that created this {@link ContextInsight}.
+         * Sets the attribution details that can be shown to the user.
          *
-         * @param originatingComponent the component that is creating this insight
-         *
-         * @hide
+         * @param attributionDetails Details to show user when they ask for how this insight was
+         *                           generated.
          */
-        @SystemApi
         @NonNull
-        public Builder setOriginatingComponentId(
-                @Nullable ComponentIdProvider originatingComponent) {
-            mBaseBuilder.setOriginatingComponentId(originatingComponent);
+        Builder setAttributionDetails(@Nullable AttributionDetails attributionDetails) {
+            mBaseBuilder.setAttributionDetails(attributionDetails);
             return this;
         }
 

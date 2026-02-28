@@ -143,6 +143,14 @@
     <public name="privateComputeCore"/>
     <!-- @FlaggedApi(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT) -->
     <public name="backupAgentProcess"/>
+    <!-- @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE) -->
+    <public name="iconColor"/>
+    <!-- @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE) -->
+    <public name="suggestionBackgroundColor"/>
+    <!-- @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE) -->
+    <public name="suggestionCornerRadius"/>
+    <!-- @FlaggedApi(com.android.window.flags.Flags.FLAG_SUPPORT_CUSTOM_DIM_COLOR) -->
+    <public name="backgroundDimColor"/>
   </staging-public-group>
 
   <staging-public-group type="id" first-id="0x01a10000">

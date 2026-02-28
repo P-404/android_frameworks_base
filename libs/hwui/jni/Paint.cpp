@@ -74,7 +74,7 @@ static void addPosTextPath(const SkFont& font, const uint16_t glyphs[], int coun
         SkPathBuilder* fDst;
         const SkPoint* fPos;
     } rec = { dst, pos };
-    font.getPaths(glyphs, count, [](const SkPath* src, const SkMatrix& mx, void* ctx) {
+    font.getPaths({glyphs, count}, [](const SkPath* src, const SkMatrix& mx, void* ctx) {
         Rec* rec = (Rec*)ctx;
         if (src) {
             SkMatrix tmp(mx);
@@ -858,7 +858,7 @@ namespace PaintGlue {
     static jboolean getFillPath(CRITICAL_JNI_PARAMS_COMMA jlong objHandle, jlong srcHandle, jlong dstHandle) {
         Paint* obj = reinterpret_cast<Paint*>(objHandle);
         SkPath* src = AsSkPath(srcHandle);
-        SkPath* dst = AsSkPath(dstHandle);
+        SkPathBuilder* dst = AsSkPathBuilder(dstHandle);
         return skpathutils::FillPathWithPaint(*src, *obj, dst) ? JNI_TRUE : JNI_FALSE;
     }
 

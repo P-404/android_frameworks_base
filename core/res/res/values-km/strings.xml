@@ -1123,6 +1123,7 @@
     <string name="lockscreen_access_pattern_cell_added_verbose" msgid="2931364927622563465">"បានបន្ថែមក្រឡាទី <xliff:g id="CELL_INDEX">%1$s</xliff:g>"</string>
     <string name="lockscreen_access_pattern_detected" msgid="3931150554035194012">"បាន​បញ្ចប់​លំនាំ"</string>
     <string name="lockscreen_access_pattern_area" msgid="1288780416685002841">"ផ្ទៃលំនាំ"</string>
+    <string name="lockscreen_access_pattern_cell_verbose" msgid="6670905066468035137">"ក្រឡា <xliff:g id="CELL_INDEX">%1$s</xliff:g>"</string>
     <string name="keyguard_accessibility_widget_changed" msgid="7298011259508200234">"%1$s. ធាតុ​ក្រាហ្វិក %2$d នៃ %3$d ។"</string>
     <string name="keyguard_accessibility_add_widget" msgid="8245795023551343672">"បន្ថែម​ធាតុ​ក្រាហ្វិក​។"</string>
     <string name="keyguard_accessibility_widget_empty_slot" msgid="544239307077644480">"ទទេ"</string>
@@ -1498,6 +1499,14 @@
     <string name="usb_contaminant_detected_message" msgid="7346100585390795743">"រន្ធ USB ត្រូវបាន​បិទ​ដោយ​ស្វ័យប្រវត្តិ។ សូមចុច​ដើម្បី​ស្វែងយល់​បន្ថែម។"</string>
     <string name="usb_contaminant_not_detected_title" msgid="2651167729563264053">"អាច​ប្រើរន្ធ USB បាន"</string>
     <string name="usb_contaminant_not_detected_message" msgid="892863190942660462">"ទូរសព្ទ​រកមិនឃើញ​ទឹក ឬ​កម្ទេចផ្សេងៗ​ទេ។"</string>
+    <string name="usb_authorization_notify_on_screenlock_title" msgid="4219670768084927681">"បានភ្ជាប់ឧបករណ៍ USB ថ្មី"</string>
+    <string name="usb_authorization_notify_on_screenlock_message" msgid="3391658768099414499">"ចូលគណនី ដើម្បីទុកចិត្តឧបករណ៍ USB នេះ និងចាប់ផ្ដើមប្រើវា។"</string>
+    <string name="usb_authorization_notify_on_screenlock_message_multiple" msgid="1722575755931059980">"ចូលគណនី ដើម្បីទុកចិត្តឧបករណ៍ USB ទាំងនេះ និងចាប់ផ្ដើមប្រើប្រាស់ពួកវា។"</string>
+    <string name="usb_authorization_notify_finish_logging_in_title" msgid="3417036506115006412">"បានភ្ជាប់ឧបករណ៍ USB ថ្មី"</string>
+    <string name="usb_authorization_notify_finish_logging_in_message" msgid="7996802340128367690">"ចូលគណនីក្នុងរយៈពេល <xliff:g id="NUM_SECONDS">%1$d</xliff:g> វិនាទី ដើម្បីទុកចិត្តឧបករណ៍ USB នេះទាំងស្រុង។ ប្រសិនបើអ្នកមិនធ្វើដូច្នេះទេ អ្នកនឹងត្រូវផ្ដាច់ រួចភ្ជាប់ឧបករណ៍នេះឡើងវិញ។"</string>
+    <string name="usb_authorization_notify_finish_logging_in_title_multiple" msgid="3184839817149193434">"បានភ្ជាប់ឧបករណ៍ USB ថ្មីៗ"</string>
+    <string name="usb_authorization_notify_finish_logging_in_message_multiple" msgid="6745916608298736853">"ចូលគណនីក្នុងរយៈពេល <xliff:g id="NUM_SECONDS">%1$d</xliff:g> វិនាទី ដើម្បីទុកចិត្តឧបករណ៍ USB ទាំងនេះទាំងស្រុង។ ប្រសិនបើអ្នកមិនធ្វើដូច្នេះទេ អ្នកនឹងត្រូវផ្ដាច់ រួចភ្ជាប់ឧបករណ៍ទាំងនេះឡើងវិញ។"</string>
+    <string name="notification_channel_usb_authorization" msgid="7567851967410736399">"ការអនុញ្ញាតឧបករណ៍ USB"</string>
     <string name="taking_remote_bugreport_notification_title" msgid="1582531382166919850">"កំពុងទទួលយករបាយការណ៍កំហុស…"</string>
     <string name="share_remote_bugreport_notification_title" msgid="6708897723753334999">"ចែករំលែករបាយការណ៍កំហុសឬ?"</string>
     <string name="sharing_remote_bugreport_notification_title" msgid="3077385149217638550">"កំពុងចែករំលែករបាយកំហុស…"</string>
@@ -2006,6 +2015,7 @@
     <string name="managed_profile_label_badge_3" msgid="6882151970556391957">"<xliff:g id="LABEL">%1$s</xliff:g> ការងារទី 3"</string>
     <string name="clone_profile_label_badge" msgid="1871997694718793964">"ក្លូន <xliff:g id="LABEL">%1$s</xliff:g>"</string>
     <string name="private_profile_label_badge" msgid="1712086003787839183">"<xliff:g id="LABEL">%1$s</xliff:g> ឯកជន"</string>
+    <string name="hsu_label_badge" msgid="1357272000281944932">"ប្រព័ន្ធ <xliff:g id="LABEL">%1$s</xliff:g>"</string>
     <string name="lock_to_app_unlock_pin" msgid="3890940811866290782">"សួរ​រក​កូដ PIN មុន​ពេលដកខ្ទាស់"</string>
     <string name="lock_to_app_unlock_pattern" msgid="2694204070499712503">"សួរ​រក​លំនាំ​ដោះ​សោ​មុន​ពេលដោះខ្ទាស់"</string>
     <string name="lock_to_app_unlock_password" msgid="9126722403506560473">"សួរ​រក​ពាក្យ​សម្ងាត់​មុន​ពេល​ផ្ដាច់"</string>
@@ -2114,50 +2124,32 @@
     <string name="app_lock_add_screen_lock_button_text" msgid="9209013414563206600">"បញ្ចូល​ការចាក់​សោ​អេក្រង់"</string>
     <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"ការចាក់សោអេក្រង់របស់អ្នកអាចជាកូដ PIN, លំនាំ ឬពាក្យសម្ងាត់។ អ្នកនឹងប្រើវា ដើម្បីដោះសោឧបករណ៍របស់អ្នក និងចូលប្រើកម្មវិធីដែលបានចាក់សោ។"</string>
     <string name="app_lock_add_screen_lock_title" msgid="6905612843620128689">"ដំបូង បញ្ចូលការចាក់សោអេក្រង់"</string>
-    <!-- no translation found for enable_app_lock_success_toast_message (3339622779190529987) -->
+    <string name="enable_app_lock_success_toast_message" msgid="3339622779190529987">"<xliff:g id="APP_NAME">%1$s</xliff:g> ត្រូវបានចាក់សោ"</string>
+    <string name="enable_app_lock_failure_toast_message" msgid="1055838896510445566">"មិនអាចចាក់សោ <xliff:g id="APP_NAME">%1$s</xliff:g> បានទេ"</string>
+    <string name="disable_app_lock_success_toast_message" msgid="70733620589071266">"ការចាក់សោកម្មវិធីត្រូវបានដកចេញពី <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
+    <!-- no translation found for locked_app_biometric_prompt_description (5892653396104581919) -->
     <skip />
-    <!-- no translation found for enable_app_lock_failure_toast_message (1055838896510445566) -->
-    <skip />
-    <!-- no translation found for disable_app_lock_success_toast_message (70733620589071266) -->
-    <skip />
-    <string name="locked_app_biometric_prompt_description" msgid="6853122652400451464">"<xliff:g id="APP_NAME">%1$s</xliff:g> ត្រូវបានចាក់សោ"</string>
     <string name="locked_app_external_display_message" msgid="5483884799685545338">"ដើម្បីចូលប្រើកម្មវិធីនៅលើផ្ទាំងអេក្រង់នេះ សូមផ្ទៀងផ្ទាត់ថាជាអ្នកនៅលើឧបករណ៍ផ្សេងទៀតរបស់អ្នកជាមុនសិន"</string>
-    <!-- no translation found for app_lock_edu_dialog_enable_app_lock_title (283314042336592322) -->
+    <string name="app_lock_edu_dialog_enable_app_lock_title" msgid="283314042336592322">"បញ្ចូលការចាក់សោកម្មវិធីទៅ <xliff:g id="APP_NAME">%1$s</xliff:g> ឬ?"</string>
+    <string name="app_lock_edu_dialog_description" msgid="8176807243219769518">"ដើម្បីសុវត្ថិភាពរបស់អ្នក មានតែអ្នកប៉ុណ្ណោះទើបអាចចូលប្រើកម្មវិធីនេះដោយប្រើការដោះ​សោ​ដោយស្កេន​មុខ និងស្នាមម្រាមដៃ ឬកូដ PIN របស់អ្នក"</string>
+    <string name="app_lock_edu_dialog_description_template" msgid="8563718120753342530">"ដើម្បីសុវត្ថិភាពរបស់អ្នក មានតែអ្នកប៉ុណ្ណោះទើបអាចចូលប្រើកម្មវិធីនេះដោយប្រើ %1$s ឬ %2$s របស់អ្នក"</string>
+    <string name="app_lock_edu_dialog_description_template_no_biometrics" msgid="7122017109150633691">"ដើម្បីសុវត្ថិភាពរបស់អ្នក មានតែអ្នកប៉ុណ្ណោះទើបអាចចូលប្រើកម្មវិធីនេះដោយប្រើ %1$s របស់អ្នក"</string>
+    <string name="app_lock_edu_dialog_info_header" msgid="5876120209204270990">"តាមរយៈការចាក់សោកម្មវិធី"</string>
+    <string name="app_lock_edu_dialog_info_notifications" msgid="1124438392204873305">"ខ្លឹមសារជូនដំណឹងនឹងត្រូវបានលាក់"</string>
+    <string name="app_lock_edu_dialog_info_widgets" msgid="8809009414650740872">"ធាតុក្រាហ្វិក និងផ្លូវកាត់នឹងត្រូវបានដកចេញ"</string>
+    <!-- no translation found for app_lock_edu_dialog_info_ai_disclaimer (5623615653703542050) -->
     <skip />
-    <!-- no translation found for app_lock_edu_dialog_description (8176807243219769518) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_description_template (8563718120753342530) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_description_template_no_biometrics (7122017109150633691) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_info_header (5876120209204270990) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_info_notifications (1124438392204873305) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_info_widgets (8809009414650740872) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_button_lock (3914687128135704801) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_biometric_description_has_face (1348151645996748654) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_biometric_description_has_fingerprint (5206107469561561455) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_biometric_description_has_fingerprint_and_face (7895807411323811641) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_lockscreen_password_name (8487096457702445059) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_lockscreen_pattern_name (991436996281983547) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_lockscreen_pin_name (6458607126966304795) -->
-    <skip />
-    <!-- no translation found for app_lock_permission_review_dialog_title (5030286398974840579) -->
-    <skip />
-    <!-- no translation found for app_lock_permission_review_dialog_sub_title (310758587817184145) -->
-    <skip />
-    <!-- no translation found for app_lock_permission_review_expand_app_list_button (3214809707125223273) -->
-    <skip />
-    <!-- no translation found for app_lock_permission_review_continue_button (4045066724173414043) -->
-    <skip />
+    <string name="app_lock_edu_dialog_button_lock" msgid="3914687128135704801">"បញ្ចូលការចាក់សោកម្មវិធី"</string>
+    <string name="app_lock_edu_dialog_biometric_description_has_face" msgid="1348151645996748654">"ការដោះសោ​ដោយស្កេនមុខ"</string>
+    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint" msgid="5206107469561561455">"ការដោះសោ​ដោយស្កេន​ស្នាមម្រាមដៃ"</string>
+    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" msgid="7895807411323811641">"ការដោះ​សោ​ដោយស្កេន​មុខ ឬស្នាមម្រាមដៃ"</string>
+    <string name="app_lock_edu_dialog_lockscreen_password_name" msgid="8487096457702445059">"ពាក្យសម្ងាត់"</string>
+    <string name="app_lock_edu_dialog_lockscreen_pattern_name" msgid="991436996281983547">"លំនាំ"</string>
+    <string name="app_lock_edu_dialog_lockscreen_pin_name" msgid="6458607126966304795">"កូដ PIN"</string>
+    <string name="app_lock_permission_review_dialog_title" msgid="5030286398974840579">"រូបថតរបស់អ្នកអាចនៅតែបង្ហាញនៅក្នុងកម្មវិធីផ្សេងទៀត"</string>
+    <string name="app_lock_permission_review_dialog_sub_title" msgid="310758587817184145">"កម្មវិធីដែលមានសិទ្ធិចូលប្រើរូបថតរបស់អ្នក"</string>
+    <string name="app_lock_permission_review_expand_app_list_button" msgid="3214809707125223273">"មើលទាំងអស់"</string>
+    <string name="app_lock_permission_review_continue_button" msgid="4045066724173414043">"បន្ត"</string>
     <string name="work_mode_off_title" msgid="6367463960165135829">"ឈប់ផ្អាកកម្មវិធីការងារឬ?"</string>
     <string name="work_mode_turn_on" msgid="5316648862401307800">"ឈប់ផ្អាក"</string>
     <string name="work_mode_emergency_call_button" msgid="6818855962881612322">"ពេលមានអាសន្ន"</string>
@@ -2638,6 +2630,7 @@
     <string name="satellite_messaging_unsupported_default_sms_app_notification_summary" msgid="17084124893763593">"ដើម្បីផ្ញើសារតាមផ្កាយរណប សូមកំណត់ Google Messages ជាកម្មវិធីផ្ញើសារលំនាំដើមរបស់អ្នក"</string>
     <string name="satellite_messaging_location_disabled_notification_title" msgid="7270641894250928494">"មិនអាចផ្ញើ​សារតាមផ្កាយរណបបានទេ"</string>
     <string name="satellite_messaging_location_disabled_notification_summary" msgid="1450824950686221810">"ដើម្បីពិនិត្យមើលថាតើអាចផ្ញើ​សារតាមផ្កាយរណបនៅក្នុងប្រទេស ឬតំបន់នេះបានឬអត់ សូមបើកការ​កំណត់​ទីតាំង​"</string>
+    <string name="satellite_indicator" msgid="6846063647532086110">"SAT"</string>
     <string name="fingerprint_dangling_notification_title" msgid="7362075195588639989">"រៀបចំការដោះសោ​ដោយស្កេន​ស្នាមម្រាមដៃម្ដងទៀត"</string>
     <string name="fingerprint_dangling_notification_msg_1" msgid="5851784577768803510">"លែងអាចសម្គាល់ <xliff:g id="FINGERPRINT">%s</xliff:g> បានទៀតហើយ។"</string>
     <string name="fingerprint_dangling_notification_msg_2" msgid="7925203589860744456">"លែងអាចសម្គាល់ <xliff:g id="FINGERPRINT_0">%1$s</xliff:g> និង <xliff:g id="FINGERPRINT_1">%2$s</xliff:g> បានទៀតហើយ។"</string>

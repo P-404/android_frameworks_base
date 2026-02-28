@@ -1823,8 +1823,14 @@ public class SettingsProvider extends ContentProvider {
             Binder.restoreCallingIdentity(token);
         }
 
-        final SettingsState ssaidSettings = mSettingsRegistry.getSettingsLocked(
-                SETTINGS_TYPE_SSAID, owningUserId, Context.DEVICE_ID_DEFAULT);
+        final long ssaidKey = makeKey(SETTINGS_TYPE_SSAID, owningUserId,
+                Context.DEVICE_ID_DEFAULT);
+        final SettingsState ssaidSettings = mSettingsRegistry.getOrCreateSettingsStateLocked(
+                ssaidKey);
+
+        if (ssaidSettings == null) {
+            return null;
+        }
 
         if (instantSsaid != null) {
             // Use the stored value if it is still valid.
@@ -3264,8 +3270,7 @@ public class SettingsProvider extends ContentProvider {
     }
 
     private int getDeviceId() {
-        int deviceId = android.companion.virtualdevice.flags.Flags.deviceAwareSettingsOverride()
-                && canAccessDeviceAwareSettings(Binder.getCallingUid(),
+        int deviceId = canAccessDeviceAwareSettings(Binder.getCallingUid(),
                 getCallingPackageUnchecked()) ? getCallingDeviceId() : Context.DEVICE_ID_DEFAULT;
         if (deviceId != Context.DEVICE_ID_DEFAULT) {
             // We have received a call for a non-default device id, so now would be a good time
@@ -3313,18 +3318,14 @@ public class SettingsProvider extends ContentProvider {
     private List<Integer> getDeviceIds() {
         final List<Integer> deviceIds = new ArrayList<>(1);
         deviceIds.add(Context.DEVICE_ID_DEFAULT);
-        VirtualDeviceManager virtualDeviceManager = getVirtualDeviceManager();
+        final VirtualDeviceManager virtualDeviceManager =
+                getContext().getSystemService(VirtualDeviceManager.class);
         if (virtualDeviceManager != null) {
             for (VirtualDevice virtualDevice : virtualDeviceManager.getVirtualDevices()) {
                 deviceIds.add(virtualDevice.getDeviceId());
             }
         }
         return deviceIds;
-    }
-
-    private VirtualDeviceManager getVirtualDeviceManager() {
-        return android.companion.virtualdevice.flags.Flags.deviceAwareSettingsOverride()
-                ? getContext().getSystemService(VirtualDeviceManager.class) : null;
     }
 
     private static boolean canAccessDeviceAwareSettings(int uid, String packageName) {
@@ -3376,8 +3377,11 @@ public class SettingsProvider extends ContentProvider {
             // Store the key in the ssaid table.
             // Note that ssaid settings are applicable only for the default device, hence pass
             // Context.DEVICE_ID_DEFAULT as the deviceId.
-            final SettingsState ssaidSettings = getSettingsLocked(SETTINGS_TYPE_SSAID, userId,
-                    Context.DEVICE_ID_DEFAULT);
+            final long ssaidKey = makeKey(SETTINGS_TYPE_SSAID, userId, Context.DEVICE_ID_DEFAULT);
+            final SettingsState ssaidSettings = getOrCreateSettingsStateLocked(ssaidKey);
+            if (ssaidSettings == null) {
+                throw new IllegalStateException("Ssaid settings not accessible");
+            }
             final boolean success = ssaidSettings.insertSettingLocked(SSAID_USER_KEY, userKey, null,
                     true, SettingsState.SYSTEM_PACKAGE_NAME);
 
@@ -3446,8 +3450,11 @@ public class SettingsProvider extends ContentProvider {
             final String uid = Integer.toString(callingPkg.applicationInfo.uid);
             // Note that ssaid settings are applicable only for the default device, hence pass
             // Context.DEVICE_ID_DEFAULT as the deviceId.
-            final SettingsState ssaidSettings = getSettingsLocked(SETTINGS_TYPE_SSAID, userId,
-                    Context.DEVICE_ID_DEFAULT);
+            final long ssaidKey = makeKey(SETTINGS_TYPE_SSAID, userId, Context.DEVICE_ID_DEFAULT);
+            final SettingsState ssaidSettings = getOrCreateSettingsStateLocked(ssaidKey);
+            if (ssaidSettings == null) {
+                throw new IllegalStateException("Ssaid settings not accessible");
+            }
             final boolean success = ssaidSettings.insertSettingLocked(uid, ssaid, null, true,
                 callingPkg.packageName);
 
@@ -3487,10 +3494,13 @@ public class SettingsProvider extends ContentProvider {
                 ssaidUids.removeAll(appUids);
 
                 // If there are ssaidUids left over they need to be removed from the table.
-                final SettingsState ssaidSettings = getSettingsLocked(SETTINGS_TYPE_SSAID,
-                        user.id, Context.DEVICE_ID_DEFAULT);
-                for (String uid : ssaidUids) {
-                    ssaidSettings.deleteSettingLocked(uid);
+                final long ssaidKey = makeKey(SETTINGS_TYPE_SSAID, user.id,
+                        Context.DEVICE_ID_DEFAULT);
+                final SettingsState ssaidSettings = getOrCreateSettingsStateLocked(ssaidKey);
+                if (ssaidSettings != null) {
+                    for (String uid : ssaidUids) {
+                        ssaidSettings.deleteSettingLocked(uid);
+                    }
                 }
             }
         }
@@ -3518,6 +3528,8 @@ public class SettingsProvider extends ContentProvider {
             return mSettingsStates.get(key);
         }
 
+        // This should only be called when the settings are modified (insert/reset/delete) and
+        // should not be called on read-only access.
         @Nullable
         private SettingsState getOrCreateSettingsStateLocked(long key) {
             SettingsState settingsState = mSettingsStates.get(key);
@@ -3565,8 +3577,7 @@ public class SettingsProvider extends ContentProvider {
             ensureSettingsStateLocked(secureKey);
 
             // Make sure the secure settings have an Android id set.
-            SettingsState secureSettings = getSettingsLocked(SETTINGS_TYPE_SECURE, userId,
-                    deviceId);
+            SettingsState secureSettings = mSettingsStates.get(secureKey);
             ensureSecureSettingAndroidIdSetLocked(secureSettings);
 
             // Ensure system settings loaded.
@@ -3931,8 +3942,9 @@ public class SettingsProvider extends ContentProvider {
         public void onUidRemovedLocked(int uid) {
             // Ssaid settings are applicable only for the default device, hence pass
             // Context.DEVICE_ID_DEFAULT as the deviceId.
-            final SettingsState ssaidSettings = getSettingsLocked(SETTINGS_TYPE_SSAID,
-                    UserHandle.getUserId(uid), Context.DEVICE_ID_DEFAULT);
+            final long ssaidKey = makeKey(SETTINGS_TYPE_SSAID, UserHandle.getUserId(uid),
+                    Context.DEVICE_ID_DEFAULT);
+            final SettingsState ssaidSettings = getOrCreateSettingsStateLocked(ssaidKey);
             if (ssaidSettings != null) {
                 ssaidSettings.deleteSettingLocked(Integer.toString(uid));
             }
@@ -6976,16 +6988,26 @@ public class SettingsProvider extends ContentProvider {
                             systemSettings.getSettingLocked(Settings.System.TEXT_SHOW_PASSWORD);
 
                     if (!showPasswordSetting.isNull()) {
-                        String value = showPasswordSetting.getValue();
-                        secureSettings.insertSettingOverrideableByRestoreLocked(
-                                Settings.Secure.TEXT_SHOW_PASSWORD_TOUCH,
-                                value,
-                                null,
-                                true,
-                                SettingsState.SYSTEM_PACKAGE_NAME);
-                        // We don't migrate the value for the PHYSICAL setting as this can be
-                        // considered new. Also some vendors may chose to not expose the physical
-                        // setting at all and we don't want the user to be stuck on these devices.
+                        final String lastUpdatedBy = showPasswordSetting.getPackageName();
+                        if (SettingsState.SYSTEM_PACKAGE_NAME.equals(lastUpdatedBy)) {
+                            // Skip migration and clear setting: it was set by the system during the
+                            // version 230 upgrade, not by the user.
+                            systemSettings.deleteSettingLocked(Settings.System.TEXT_SHOW_PASSWORD);
+                        } else {
+                            // Preserve the user's custom preference for TEXT_SHOW_PASSWORD by
+                            // migrating it to TEXT_SHOW_PASSWORD_TOUCH.
+                            String value = showPasswordSetting.getValue();
+                            secureSettings.insertSettingOverrideableByRestoreLocked(
+                                    Settings.Secure.TEXT_SHOW_PASSWORD_TOUCH,
+                                    value,
+                                    null,
+                                    true,
+                                    SettingsState.SYSTEM_PACKAGE_NAME);
+                            // We don't migrate the value for the PHYSICAL setting as this can be
+                            // considered new. Also some vendors may chose to not expose the
+                            // physical setting at all and we don't want the user to be stuck on
+                            // these devices.
+                        }
                     }
                     currentVersion = 236;
                 }

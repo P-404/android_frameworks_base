@@ -101,7 +101,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyBoolean;
 import static org.mockito.Mockito.anyInt;
-import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doNothing;
@@ -141,6 +140,8 @@ import android.util.SparseIntArray;
 
 import com.android.server.LocalServices;
 import com.android.server.am.psc.ActiveUidsInternal;
+import com.android.server.am.psc.Constants.OomAdjust;
+import com.android.server.am.psc.Constants.SchedGroup;
 import com.android.server.am.psc.MockUtils;
 import com.android.server.am.psc.OomAdjuster;
 import com.android.server.am.psc.ProcessRecordInternal;
@@ -223,7 +224,7 @@ public class MockingOomAdjusterTests {
     private final Handler mUpdateHandler = mock(Handler.class);
     // A limiter that does nothing, because it is created with no arguments, outside
     // system_server.
-    private final MemoryLimiter mMemoryLimiter = new MemoryLimiter();
+    private final MemoryLimiter mMemoryLimiter = MemoryLimiter.getDefaultMemoryLimiter(null);
 
     private HandlerThread mActivityStateHandlerThread;
     private Handler mActivityStateHandler;
@@ -347,7 +348,7 @@ public class MockingOomAdjusterTests {
                 mActivityStateHandlerThread.getLooper());
         mService.mAtmInternal = spy(mService.mActivityTaskManager.getAtmInternal());
         // Ensure clients can get a valid memory limiter.  The limiter will do nothing.
-        when(mService.newMemoryLimiter(anyString())).thenReturn(mMemoryLimiter.newLimiter(""));
+        when(mService.newMemoryLimiter()).thenReturn(mMemoryLimiter.newLimiter());
     }
 
     @SuppressWarnings("GuardedBy")
@@ -607,7 +608,11 @@ public class MockingOomAdjusterTests {
 
         setWakefulness(PowerManagerInternal.WAKEFULNESS_AWAKE);
         setIsReceivingBroadcast(app, true, SCHED_GROUP_BACKGROUND);
-        updateOomAdj(app);
+        if (Flags.pscAutoUpdateBroadcastState()) {
+            // No need to manually trigger an update.
+        } else {
+            updateOomAdj(app);
+        }
 
         assertProcStates(app, PROCESS_STATE_RECEIVER, FOREGROUND_APP_ADJ, SCHED_GROUP_BACKGROUND);
         assertThatProcess(app).hasImplicitCpuTimeCapability();
@@ -628,7 +633,11 @@ public class MockingOomAdjusterTests {
         assertTrue(app.getHasForegroundActivities());
 
         setIsReceivingBroadcast(app, true, SCHED_GROUP_BACKGROUND);
-        updateOomAdj(app);
+        if (Flags.pscAutoUpdateBroadcastState()) {
+            // No need to manually trigger an update.
+        } else {
+            updateOomAdj(app);
+        }
 
         assertProcStates(app, PROCESS_STATE_RECEIVER, FOREGROUND_APP_ADJ, SCHED_GROUP_BACKGROUND);
         assertThatProcess(app).hasImplicitCpuTimeCapability();
@@ -779,7 +788,7 @@ public class MockingOomAdjusterTests {
                 MOCKAPP_PACKAGENAME, true);
         WindowProcessController wpc = app.getWindowProcessController();
         setHasRecentTasks(wpc, true);
-        app.setLastTopTime(SystemClock.uptimeMillis());
+        MockUtils.setLastTopTime(app, SystemClock.uptimeMillis());
         setWakefulness(PowerManagerInternal.WAKEFULNESS_AWAKE);
         updateOomAdj(app);
         doCallRealMethod().when(wpc).hasRecentTasks();
@@ -840,7 +849,7 @@ public class MockingOomAdjusterTests {
             app.mServices.startService(s);
             mProcessStateController.setHasForegroundServices(app.mServices, true,
                     FOREGROUND_SERVICE_TYPE_SHORT_SERVICE, /* hasNoneType=*/false);
-            app.setLastTopTime(SystemClock.uptimeMillis());
+            MockUtils.setLastTopTime(app, SystemClock.uptimeMillis());
             setWakefulness(PowerManagerInternal.WAKEFULNESS_AWAKE);
 
             updateOomAdj(app);
@@ -858,7 +867,8 @@ public class MockingOomAdjusterTests {
             mProcessStateController.setHasForegroundServices(app.mServices, true,
                     FOREGROUND_SERVICE_TYPE_SHORT_SERVICE, /* hasNoneType=*/false);
             app.mServices.startService(s);
-            app.setLastTopTime(SystemClock.uptimeMillis() - mOomConstants.mTopToFgsGraceDuration);
+            MockUtils.setLastTopTime(app,
+                    SystemClock.uptimeMillis() - mOomConstants.mTopToFgsGraceDuration);
             mService.mWakefulness.set(PowerManagerInternal.WAKEFULNESS_AWAKE);
 
             updateOomAdj(app);
@@ -885,7 +895,8 @@ public class MockingOomAdjusterTests {
             mProcessStateController.setHasForegroundServices(app.mServices, true,
                     FOREGROUND_SERVICE_TYPE_SHORT_SERVICE, /* hasNoneType=*/false);
             app.mServices.startService(s);
-            app.setLastTopTime(SystemClock.uptimeMillis() - mOomConstants.mTopToFgsGraceDuration);
+            MockUtils.setLastTopTime(app,
+                    SystemClock.uptimeMillis() - mOomConstants.mTopToFgsGraceDuration);
             setWakefulness(PowerManagerInternal.WAKEFULNESS_AWAKE);
 
             updateOomAdj(app);
@@ -1168,11 +1179,19 @@ public class MockingOomAdjusterTests {
         assertThatProcess(app).notHasCpuTimeCapability();
 
         mProcessStateController.noteBroadcastDeliveryStarted(app, SCHED_GROUP_BACKGROUND);
-        updateOomAdj(app);
+        if (Flags.pscAutoUpdateBroadcastState()) {
+            // No need to manually trigger an update.
+        } else {
+            updateOomAdj(app);
+        }
         assertThatProcess(app).hasCpuTimeCapability();
 
         mProcessStateController.noteBroadcastDeliveryEnded(app);
-        updateOomAdj(app);
+        if (Flags.pscAutoUpdateBroadcastState()) {
+            // No need to manually trigger an update.
+        } else {
+            updateOomAdj(app);
+        }
         assertThatProcess(app).notHasCpuTimeCapability();
     }
 
@@ -1232,7 +1251,7 @@ public class MockingOomAdjusterTests {
                 MOCKAPP_PACKAGENAME, true);
         mProcessStateController.setHasForegroundServices(app.mServices, true, 0, /* hasNoneType=*/
                 true);
-        app.setLastTopTime(SystemClock.uptimeMillis());
+        MockUtils.setLastTopTime(app, SystemClock.uptimeMillis());
         setWakefulness(PowerManagerInternal.WAKEFULNESS_AWAKE);
         updateOomAdj(app);
 
@@ -1265,7 +1284,7 @@ public class MockingOomAdjusterTests {
             ProcessRecord app = makeDefaultProcessRecord(MOCKAPP2_PID, MOCKAPP2_UID,
                     MOCKAPP2_PROCESSNAME, MOCKAPP2_PACKAGENAME, true);
             long nowUptime = SystemClock.uptimeMillis();
-            app.setLastTopTime(nowUptime);
+            MockUtils.setLastTopTime(app, nowUptime);
             // Simulate the system starting and binding to a service in the app.
             ServiceRecord s = bindService(app, system,
                     null, null, Context.BIND_ALMOST_PERCEPTIBLE, mock(IBinder.class));
@@ -1298,7 +1317,7 @@ public class MockingOomAdjusterTests {
             ProcessRecord app = makeDefaultProcessRecord(MOCKAPP2_PID, MOCKAPP2_UID,
                     MOCKAPP2_PROCESSNAME, MOCKAPP2_PACKAGENAME, true);
             long nowUptime = SystemClock.uptimeMillis();
-            app.setLastTopTime(nowUptime);
+            MockUtils.setLastTopTime(app, nowUptime);
             // Simulate the system starting and binding to a service in the app.
             ServiceRecord s = bindService(app, system,
                     null, null, Context.BIND_ALMOST_PERCEPTIBLE + 2, mock(IBinder.class));
@@ -1320,7 +1339,7 @@ public class MockingOomAdjusterTests {
             ProcessRecord app = makeDefaultProcessRecord(MOCKAPP2_PID, MOCKAPP2_UID,
                     MOCKAPP2_PROCESSNAME, MOCKAPP2_PACKAGENAME, true);
             long nowUptime = SystemClock.uptimeMillis();
-            app.setLastTopTime(nowUptime);
+            MockUtils.setLastTopTime(app, nowUptime);
             // Simulate the system starting and binding to a service in the app.
             ServiceRecord s = bindService(app, system,
                     null, null, Context.BIND_ALMOST_PERCEPTIBLE, mock(IBinder.class));
@@ -1511,7 +1530,8 @@ public class MockingOomAdjusterTests {
 
         for (int i = 0; i < numberOfApps - 1; i++) {
             final int mruIndex = numberOfApps - i - 1;
-            int expectedAdj = CACHED_APP_MIN_ADJ + (mruIndex * 2 * CACHED_APP_IMPORTANCE_LEVELS);
+            @OomAdjust int expectedAdj =
+                    CACHED_APP_MIN_ADJ + (mruIndex * 2 * CACHED_APP_IMPORTANCE_LEVELS);
             if (expectedAdj > CACHED_APP_MAX_ADJ) {
                 expectedAdj = CACHED_APP_MAX_ADJ;
             }
@@ -1909,7 +1929,7 @@ public class MockingOomAdjusterTests {
         ProcessRecord client = makeDefaultProcessRecord(MOCKAPP2_PID, MOCKAPP2_UID,
                 MOCKAPP2_PROCESSNAME, MOCKAPP2_PACKAGENAME, false);
         bindService(app, client, null, null, Context.BIND_FOREGROUND_SERVICE, mock(IBinder.class));
-        client.setMaxAdj(PERSISTENT_PROC_ADJ);
+        mProcessStateController.setMaxAdj(client, PERSISTENT_PROC_ADJ);
         setWakefulness(PowerManagerInternal.WAKEFULNESS_ASLEEP);
         updateOomAdj(client, app);
         setWakefulness(PowerManagerInternal.WAKEFULNESS_AWAKE);
@@ -1977,7 +1997,7 @@ public class MockingOomAdjusterTests {
         mProcessStateController.setForegroundServiceType(s, FOREGROUND_SERVICE_TYPE_SHORT_SERVICE);
         s.setShortFgsInfo(SystemClock.uptimeMillis());
         client.mServices.startService(s);
-        client.setLastTopTime(SystemClock.uptimeMillis());
+        MockUtils.setLastTopTime(client, SystemClock.uptimeMillis());
 
         mProcessStateController.setHasForegroundServices(client.mServices, true,
                 FOREGROUND_SERVICE_TYPE_SHORT_SERVICE, /* hasNoneType=*/false);
@@ -2008,7 +2028,7 @@ public class MockingOomAdjusterTests {
         mProcessStateController.setForegroundServiceType(s, FOREGROUND_SERVICE_TYPE_SHORT_SERVICE);
         s.setShortFgsInfo(SystemClock.uptimeMillis());
         app2.mServices.startService(s);
-        app2.setLastTopTime(SystemClock.uptimeMillis());
+        MockUtils.setLastTopTime(app2, SystemClock.uptimeMillis());
 
         mProcessStateController.setHasForegroundServices(app2.mServices, true,
                 FOREGROUND_SERVICE_TYPE_SHORT_SERVICE, /* hasNoneType=*/false);
@@ -2330,7 +2350,7 @@ public class MockingOomAdjusterTests {
         mProcessStateController.setForegroundServiceType(s, FOREGROUND_SERVICE_TYPE_SHORT_SERVICE);
         s.setShortFgsInfo(SystemClock.uptimeMillis());
         client.mServices.startService(s);
-        client.setLastTopTime(SystemClock.uptimeMillis());
+        MockUtils.setLastTopTime(client, SystemClock.uptimeMillis());
 
         mProcessStateController.setHasForegroundServices(client.mServices, true,
                 FOREGROUND_SERVICE_TYPE_SHORT_SERVICE, false);
@@ -3005,8 +3025,8 @@ public class MockingOomAdjusterTests {
 
         s1.getConnections().clear();
         s2.getConnections().clear();
-        client1.mServices.removeAllConnections();
-        client2.mServices.removeAllConnections();
+        mProcessStateController.removeAllConnections(client1.mServices);
+        mProcessStateController.removeAllConnections(client2.mServices);
         mProcessStateController.setMaxAdj(client1, UNKNOWN_ADJ);
         mProcessStateController.setMaxAdj(client2, UNKNOWN_ADJ);
         mProcessStateController.setHasForegroundServices(client1.mServices, true, 0, true);
@@ -3182,7 +3202,7 @@ public class MockingOomAdjusterTests {
             setServiceMap(s2, MOCKAPP2_UID, cn2);
             setServiceMap(s3, MOCKAPP5_UID, cn3);
             setServiceMap(c2s, MOCKAPP3_UID, cn4);
-            app2UidRecord.setIdle(false);
+            mProcessStateController.setUidIdle(app2UidRecord, false);
             updateOomAdj();
 
             assertProcStates(app1, PROCESS_STATE_FOREGROUND_SERVICE, PERCEPTIBLE_APP_ADJ,
@@ -3210,10 +3230,10 @@ public class MockingOomAdjusterTests {
             app2UidRecord.reset();
             app3UidRecord.reset();
             clientUidRecord.reset();
-            app1UidRecord.setIdle(true);
-            app2UidRecord.setIdle(true);
-            app3UidRecord.setIdle(true);
-            clientUidRecord.setIdle(true);
+            mProcessStateController.setUidIdle(app1UidRecord, true);
+            mProcessStateController.setUidIdle(app2UidRecord, true);
+            mProcessStateController.setUidIdle(app3UidRecord, true);
+            mProcessStateController.setUidIdle(clientUidRecord, true);
             doReturn(ActivityManager.APP_START_MODE_DELAYED).when(mService)
                     .getAppStartModeLOSP(anyInt(), any(String.class), anyInt(),
                             anyInt(), anyBoolean(), anyBoolean(), anyBoolean());
@@ -3886,7 +3906,7 @@ public class MockingOomAdjusterTests {
     public void testUpdateOomAdj_DoAll_Isolated_stopServiceWithEntryPoint() {
         ProcessRecord app = makeSpiedProcessRecord(MOCKAPP_PID, MOCKAPP_ISOLATED_UID,
                 MOCKAPP_ISOLATED_PROCESSNAME, MOCKAPP_PACKAGENAME, false);
-        app.setIsolatedEntryPoint("test");
+        mProcessStateController.setIsolatedEntryPoint(app, "test");
 
         setProcessesToLru(app);
         ServiceRecord s = makeServiceRecord(app);
@@ -3909,7 +3929,7 @@ public class MockingOomAdjusterTests {
     public void testUpdateOomAdj_DoPending_Isolated_stopServiceWithEntryPoint() {
         ProcessRecord app = makeSpiedProcessRecord(MOCKAPP_PID, MOCKAPP_ISOLATED_UID,
                 MOCKAPP_ISOLATED_PROCESSNAME, MOCKAPP_PACKAGENAME, false);
-        app.setIsolatedEntryPoint("test");
+        mProcessStateController.setIsolatedEntryPoint(app, "test");
 
         ServiceRecord s = makeServiceRecord(app);
         mProcessStateController.setStartRequested(s, true);
@@ -4559,7 +4579,7 @@ public class MockingOomAdjusterTests {
 
         // add to the allow list
         final UidRecordInternal uidRec = app.getUidRecord();
-        uidRec.setCurAllowListed(true);
+        mProcessStateController.setUidCurAllowListed(uidRec, true);
 
         // trigger again
         updateOomAdj(app);
@@ -4568,7 +4588,7 @@ public class MockingOomAdjusterTests {
         assertThatProcess(app).hasCpuTimeCapability().withExactReasons(CPU_TIME_REASON_ALLOW_LIST);
 
         // remove from the allow list
-        uidRec.setCurAllowListed(false);
+        mProcessStateController.setUidCurAllowListed(uidRec, false);
 
         // trigger again
         updateOomAdj(app);
@@ -4794,7 +4814,7 @@ public class MockingOomAdjusterTests {
 
     @SuppressWarnings("GuardedBy")
     private void setIsReceivingBroadcast(ProcessRecord app, boolean isReceivingBroadcast,
-            int schedGroup) {
+            @SchedGroup int schedGroup) {
         if (isReceivingBroadcast) {
             mProcessStateController.noteBroadcastDeliveryStarted(app, schedGroup);
         } else {
@@ -4832,8 +4852,8 @@ public class MockingOomAdjusterTests {
     }
 
     @SuppressWarnings("GuardedBy")
-    private void assertProcStates(ProcessRecord app, int expectedProcState, int expectedAdj,
-            int expectedSchedGroup) {
+    private void assertProcStates(ProcessRecord app, int expectedProcState,
+            @OomAdjust int expectedAdj, @SchedGroup int expectedSchedGroup) {
         final ProcessRecordInternal state = app;
         final int pid = app.getPid();
         assertEquals(expectedProcState, state.getSetProcState());
@@ -4852,8 +4872,9 @@ public class MockingOomAdjusterTests {
     }
 
     @SuppressWarnings("GuardedBy")
-    private void assertProcStates(ProcessRecord app, int expectedProcState, int expectedAdj,
-            int expectedSchedGroup, String expectedAdjType) {
+    private void assertProcStates(ProcessRecord app, int expectedProcState,
+            @OomAdjust int expectedAdj, @SchedGroup int expectedSchedGroup,
+            String expectedAdjType) {
         assertProcStates(app, expectedProcState, expectedAdj, expectedSchedGroup);
         final ProcessRecordInternal state = app;
         assertEquals(expectedAdjType, state.getAdjType());
@@ -4861,7 +4882,7 @@ public class MockingOomAdjusterTests {
 
     @SuppressWarnings("GuardedBy")
     private void assertProcStates(ProcessRecord app, int expectedProcState, int expectedAdj,
-            int expectedSchedGroup, String expectedAdjType, boolean expectedCached) {
+            @SchedGroup int expectedSchedGroup, String expectedAdjType, boolean expectedCached) {
         assertProcStates(app, expectedProcState, expectedAdj, expectedSchedGroup, expectedAdjType);
         final ProcessRecordInternal state = app;
         assertEquals(expectedCached, state.isCached());
@@ -4900,12 +4921,16 @@ public class MockingOomAdjusterTests {
         long mLastPssTime;
         long mNextPssTime;
         long mLastPss = 12345;
+        @OomAdjust
         int mMaxAdj = UNKNOWN_ADJ;
+        @OomAdjust
         int mSetRawAdj = INVALID_ADJ;
+        @OomAdjust
         int mCurAdj = INVALID_ADJ;
+        @OomAdjust
         int mSetAdj = INVALID_ADJ;
-        int mCurSchedGroup = SCHED_GROUP_BACKGROUND;
-        int mSetSchedGroup = SCHED_GROUP_BACKGROUND;
+        @SchedGroup int mCurSchedGroup = SCHED_GROUP_BACKGROUND;
+        @SchedGroup int mSetSchedGroup = SCHED_GROUP_BACKGROUND;
         int mCurProcState = PROCESS_STATE_NONEXISTENT;
         int mRepProcState = PROCESS_STATE_NONEXISTENT;
         int mCurRawProcState = PROCESS_STATE_NONEXISTENT;
@@ -4974,9 +4999,9 @@ public class MockingOomAdjusterTests {
             final ProcessProfileRecord profile = app.mProfile;
             final ProcessProviderRecord providers = app.mProviders;
             app.makeActive(mock(ApplicationThreadDeferred.class), mService.mProcessStats);
-            app.setLastActivityTime(mLastActivityTime);
-            app.setKilledByAm(mKilledByAm);
-            app.setIsolatedEntryPoint(mIsolatedEntryPoint);
+            mProcessStateController.setLastActivityTime(app, mLastActivityTime);
+            mProcessStateController.setKilledByAm(app, mKilledByAm);
+            mProcessStateController.setIsolatedEntryPoint(app, mIsolatedEntryPoint);
             final WindowProcessController wpc = spy(app.getWindowProcessController());
             setFieldValue(ProcessRecord.class, app, "mWindowProcessController", wpc);
             doReturn(Long.MIN_VALUE)
@@ -4985,7 +5010,7 @@ public class MockingOomAdjusterTests {
             profile.setLastPssTime(mLastPssTime);
             profile.setNextPssTime(mNextPssTime);
             profile.setLastPss(mLastPss);
-            state.setMaxAdj(mMaxAdj);
+            mProcessStateController.setMaxAdj(state, mMaxAdj);
             state.setSetRawAdj(mSetRawAdj);
             state.setCurAdj(mCurAdj);
             state.setSetAdj(mSetAdj);
@@ -5000,21 +5025,21 @@ public class MockingOomAdjusterTests {
             state.setHasForegroundActivities(mHasForegroundActivities);
             state.setSystemNoUi(mSystemNoUi);
             state.setHasShownUi(mHasShownUi);
-            state.setHasTopUi(mHasTopUi);
-            state.setIsRunningRemoteAnimation(mRunningRemoteAnimation);
-            state.setHasOverlayUi(mHasOverlayUi);
-            state.setLastTopTime(mLastTopTime);
-            state.setForcingToImportant(mForcingToImportant);
-            services.setConnectionGroup(mConnectionGroup);
-            services.setConnectionImportance(mConnectionImportance);
-            services.setHasClientActivities(mHasClientActivities);
-            services.setHasForegroundServices(mHasForegroundServices, mFgServiceTypes,
-                    /* hasNoneType=*/false);
-            services.setHasAboveClient(mHasAboveClient);
-            services.setTreatLikeActivity(mTreatLikeActivity);
-            services.setExecServicesFg(mExecServicesFg);
+            mProcessStateController.setHasTopUi(state, mHasTopUi);
+            mProcessStateController.setRunningRemoteAnimation(state, mRunningRemoteAnimation);
+            mProcessStateController.setHasOverlayUi(state, mHasOverlayUi);
+            MockUtils.setLastTopTime(state, mLastTopTime);
+            mProcessStateController.setForcingToImportant(state, mForcingToImportant);
+            mProcessStateController.setConnectionGroup(services, mConnectionGroup);
+            mProcessStateController.setConnectionImportance(services, mConnectionImportance);
+            mProcessStateController.setHasClientActivities(services, mHasClientActivities);
+            mProcessStateController.setHasForegroundServices(services, mHasForegroundServices,
+                    mFgServiceTypes, /* hasNoneType=*/false);
+            mProcessStateController.setHasAboveClient(services, mHasAboveClient);
+            mProcessStateController.setTreatLikeActivity(services, mTreatLikeActivity);
+            mProcessStateController.setExecServicesFg(services, mExecServicesFg);
             for (int i = 0; i < mNumOfExecutingServices; i++) {
-                services.startExecutingService(makeServiceRecord());
+                mProcessStateController.startExecutingService(services, makeServiceRecord());
             }
             mProcessStateController.setLastProviderTime(app, mLastProviderTime);
 
@@ -5142,7 +5167,7 @@ public class MockingOomAdjusterTests {
         }
 
         @Override
-        public void setOomAdj(int pid, int uid, int adj, boolean forLmkdOnly) {
+        public void setOomAdj(int pid, int uid, @OomAdjust int adj, boolean forLmkdOnly) {
             if (pid <= 0) return;
             mLastSetOomAdj.put(pid, adj);
             mSetOomAdjAppliedAt.put(pid, mLastAppliedAt++);

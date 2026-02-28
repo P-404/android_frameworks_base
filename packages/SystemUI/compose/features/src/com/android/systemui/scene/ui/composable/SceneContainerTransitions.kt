@@ -15,9 +15,9 @@ import com.android.systemui.res.R
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.shared.model.TransitionKeys
-import com.android.systemui.scene.shared.model.TransitionKeys.ShadeExpandedToAlwaysOnDisplay
 import com.android.systemui.scene.shared.model.TransitionKeys.SlightlyFasterShadeTransition
 import com.android.systemui.scene.shared.model.TransitionKeys.SystemCommunalTransition
+import com.android.systemui.scene.shared.model.TransitionKeys.ToAlwaysOnDisplay
 import com.android.systemui.scene.shared.model.TransitionKeys.ToSplitShade
 import com.android.systemui.scene.ui.composable.transitions.aodToGoneTransition
 import com.android.systemui.scene.ui.composable.transitions.bouncerToGoneTransition
@@ -52,6 +52,7 @@ import com.android.systemui.scene.ui.composable.transitions.lockscreenToQuickSet
 import com.android.systemui.scene.ui.composable.transitions.lockscreenToQuickSettingsSceneTransition
 import com.android.systemui.scene.ui.composable.transitions.lockscreenToSingleShadeTransition
 import com.android.systemui.scene.ui.composable.transitions.lockscreenToSplitShadeTransition
+import com.android.systemui.scene.ui.composable.transitions.quickSettingsToAlwaysOnDisplayTransition
 import com.android.systemui.scene.ui.composable.transitions.quickSettingsToShadeTransition
 import com.android.systemui.scene.ui.composable.transitions.shadeToAlwaysOnDisplayTransition
 import com.android.systemui.scene.ui.composable.transitions.shadeToQuickSettingsTransition
@@ -229,11 +230,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 lockscreenToGoneWithAnimationOverLockscreenTransition()
             }
-            from(
-                Scenes.Gone,
-                to = Scenes.Lockscreen,
-                key = KeyguardTransitionKeys.GoneToAodEnterFromTop,
-            ) {
+            from(Scenes.Gone, to = Scenes.Lockscreen, key = ToAlwaysOnDisplay) {
                 goneToAodEnterFromTop()
             }
             from(
@@ -258,6 +255,15 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                 cujTag = TAG_COLLAPSE,
             ) {
                 reversed { lockscreenToQuickSettingsSceneTransition() }
+            }
+            from(
+                Scenes.QuickSettings,
+                to = Scenes.Lockscreen,
+                key = ToAlwaysOnDisplay,
+                cuj = Cuj.CUJ_NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE,
+                cujTag = TAG_COLLAPSE,
+            ) {
+                quickSettingsToAlwaysOnDisplayTransition()
             }
             from(
                 Scenes.QuickSettings,
@@ -290,6 +296,11 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                     )
                 }
             }
+            from(Scenes.Occluded, to = Scenes.Shade) {
+                goneToSingleShadeTransition(
+                    singleShadeMarginHorizontalPx = singleShadeMarginHorizontalPx
+                )
+            }
             from(
                 Scenes.Shade,
                 to = Scenes.Gone,
@@ -307,7 +318,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 reversed {
                     lockscreenToSingleShadeTransition(
-                        transitionDistancePx = lockscreenToShadeTransitionDistancePx,
+                        transitionDistancePx = null,
                         singleShadeMarginHorizontalPx = singleShadeMarginHorizontalPx,
                     )
                 }
@@ -333,10 +344,17 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             from(
                 Scenes.Shade,
                 to = Scenes.Lockscreen,
-                key = ShadeExpandedToAlwaysOnDisplay,
+                key = ToAlwaysOnDisplay,
                 cuj = Cuj.CUJ_NOTIFICATION_SHADE_EXPAND_COLLAPSE,
             ) {
                 shadeToAlwaysOnDisplayTransition()
+            }
+            from(Scenes.Shade, to = Scenes.Occluded) {
+                reversed {
+                    goneToSingleShadeTransition(
+                        singleShadeMarginHorizontalPx = singleShadeMarginHorizontalPx
+                    )
+                }
             }
             from(
                 Scenes.Shade,

@@ -29,12 +29,15 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.PermissionManuallyEnforced;
 import android.annotation.WorkerThread;
+import android.app.appfunctions.AppFunctionActivityId;
+import android.app.appfunctions.AppFunctionActivityState;
 import android.app.appfunctions.AppFunctionManagerHelper;
 import android.app.appfunctions.AppFunctionMetadata;
 import android.app.appfunctions.AppFunctionName;
 import android.app.appfunctions.AppFunctionPackageMetadata;
 import android.app.appfunctions.AppFunctionRuntimeMetadata;
 import android.app.appfunctions.AppFunctionSearchSpec;
+import android.app.appfunctions.AppFunctionState;
 import android.app.appfunctions.AppFunctionStaticMetadataHelper;
 import android.app.appfunctions.IAppFunctionSearchResultCallback;
 import android.app.appfunctions.IAppFunctionSearchResults;
@@ -50,6 +53,7 @@ import android.os.RemoteException;
 import android.os.UserHandle;
 import android.text.TextUtils;
 import android.util.ArrayMap;
+import android.util.ArraySet;
 import android.util.Pair;
 import android.util.Slog;
 
@@ -62,6 +66,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
@@ -130,6 +135,23 @@ final class AppFunctionMetadataReader {
     }
 
     /**
+     * Returns whether the function is activity scoped dynamic app function.
+     * Activity scoped dynamic app functions must be registered within the activity context and
+     * support multiregistration (so the same app function can be registered by multiple
+     * activities).
+     *
+     * See {@link android.app.appfunctions.AppFunctionActivityId}.
+     *
+     * @param packageName The package name of the application containing the function.
+     * @param functionIdentifier The unique identifier for the function within the package.
+     * @return {boolean} Whether app function is activity scoped dynamic.
+     */
+    public boolean isActivityScopedDynamicFunction(
+            String packageName, String functionIdentifier, UserHandle user) {
+        return mCache.isActivityScopedDynamicFunction(packageName, functionIdentifier, user);
+    }
+
+    /**
      * Checks if the {@code targetAppFunction} is enabled or not.
      *
      * @param futureGlobalSearchSession The session to search AppFunctions.
@@ -141,6 +163,17 @@ final class AppFunctionMetadataReader {
             @NonNull FutureGlobalSearchSession futureGlobalSearchSession,
             @NonNull AppFunctionName targetAppFunction,
             int userId) {
+        // Unregistered dynamic function is effectively disabled. No need to call app search.
+        if (mCache.isDynamicFunction(
+                        targetAppFunction.getPackageName(),
+                        targetAppFunction.getFunctionIdentifier(),
+                        UserHandle.of(userId))
+                && !mMultiUserDynamicAppFunctionRegistry.hasRegistrations(
+                        targetAppFunction.getPackageName(),
+                        targetAppFunction.getFunctionIdentifier(),
+                        UserHandle.of(userId))) {
+            return AndroidFuture.completedFuture(false);
+        }
         SearchSpec appFunctionJoinedStaticWithRuntimeSearchSpec =
                 new SearchSpec.Builder()
                         .addFilterDocumentIds(List.of(targetAppFunction.getQualifiedId()))
@@ -217,6 +250,126 @@ final class AppFunctionMetadataReader {
                         });
     }
 
+    /** Gets a list of {@link AppFunctionState}. */
+    @NonNull
+    AndroidFuture<List<AppFunctionState>> getAppFunctionStates(
+            @NonNull FutureGlobalSearchSession futureGlobalSearchSession,
+            @NonNull Set<AppFunctionName> appFunctionNames,
+            int userId) {
+        Objects.requireNonNull(futureGlobalSearchSession);
+        Objects.requireNonNull(appFunctionNames);
+
+        if (appFunctionNames.isEmpty()) {
+            return AndroidFuture.completedFuture(List.of());
+        }
+
+        List<String> documentIds = new ArrayList<>();
+        for (AppFunctionName name : appFunctionNames) {
+            documentIds.add(name.getQualifiedId());
+        }
+
+        SearchSpec appFunctionJoinedStaticWithRuntime =
+                new SearchSpec.Builder()
+                        .addFilterDocumentIds(documentIds)
+                        .addFilterPackageNames(APP_FUNCTION_INDEXER_PACKAGE)
+                        .addFilterSchemas(AppFunctionStaticMetadataHelper.STATIC_SCHEMA_TYPE)
+                        .addProjectionPaths(
+                                SearchSpec.SCHEMA_TYPE_WILDCARD,
+                                List.of(
+                                        new PropertyPath(
+                                                AppFunctionMetadata.PROPERTY_ENABLED_BY_DEFAULT)))
+                        .setJoinSpec(JOIN_SPEC)
+                        .setVerbatimSearchEnabled(true)
+                        .setResultCountPerPage(
+                                mServiceConfig.getSearchAppFunctionInternalPageSize())
+                        .build();
+
+        return futureGlobalSearchSession
+                .search("", appFunctionJoinedStaticWithRuntime)
+                .thenCompose(
+                        searchResults -> {
+                            List<AppFunctionState> accumulator = new ArrayList<>();
+                            return parseAppFunctionStates(searchResults, userId, accumulator)
+                                    .whenComplete(
+                                            (result, exception) -> {
+                                                searchResults.close();
+                                            });
+                        });
+    }
+
+    @WorkerThread
+    @NonNull
+    AndroidFuture<List<AppFunctionActivityState>> getAppFunctionActivityStates(
+            @NonNull List<AppFunctionActivityId> activityIds, int userId) {
+        return AndroidFuture.completedFuture(
+                mMultiUserDynamicAppFunctionRegistry.getAppFunctionActivityStates(
+                        activityIds, UserHandle.of(userId)));
+    }
+
+    @NonNull
+    private AndroidFuture<List<AppFunctionState>> parseAppFunctionStates(
+            @NonNull FutureSearchResults searchResults,
+            int userId,
+            @NonNull List<AppFunctionState> accumulator) {
+        Objects.requireNonNull(searchResults);
+        Objects.requireNonNull(accumulator);
+
+        return searchResults
+                .getNextPage()
+                .thenCompose(
+                        page -> {
+                            if (page.isEmpty()) {
+                                return AndroidFuture.completedFuture(accumulator);
+                            }
+
+                            for (SearchResult result : page) {
+                                AppFunctionState state = parseAppFunctionState(result, userId);
+                                if (state != null) accumulator.add(state);
+                            }
+
+                            return parseAppFunctionStates(searchResults, userId, accumulator);
+                        });
+    }
+
+    @Nullable
+    private AppFunctionState parseAppFunctionState(@NonNull SearchResult searchResult, int userId) {
+        Objects.requireNonNull(searchResult);
+
+        try {
+            GenericDocument staticDocument = requireNonNull(searchResult.getGenericDocument());
+            if (requireNonNull(searchResult.getJoinedResults()).size() != 1) {
+                Slog.w(
+                        TAG,
+                        TextUtils.formatSimple(
+                                "Expected 1 GenericDocument for runtimeMetadata, found %d",
+                                searchResult.getJoinedResults().size()));
+                return null;
+            }
+            GenericDocument runtimeDocument =
+                    requireNonNull(searchResult.getJoinedResults().getFirst().getGenericDocument());
+            AppFunctionName appFunctionName =
+                    AppFunctionName.fromQualifiedId(staticDocument.getId());
+
+            return new AppFunctionState(
+                    appFunctionName,
+                    calculateEffectiveEnabledState(staticDocument, runtimeDocument, userId),
+                    getActivityIdInfo(appFunctionName, UserHandle.of(userId)));
+        } catch (RuntimeException e) {
+            Slog.e(TAG, "Failed to convert SearchResult to AppFunctionState.", e);
+            return null;
+        }
+    }
+
+    @Nullable
+    private ArraySet<AppFunctionActivityId> getActivityIdInfo(
+            @NonNull AppFunctionName functionName, @NonNull UserHandle user) {
+        if (!mCache.isActivityScopedDynamicFunction(
+                functionName.getPackageName(), functionName.getFunctionIdentifier(), user)) {
+            return null;
+        }
+        return mMultiUserDynamicAppFunctionRegistry.getRegisteredActivityIds(functionName, user);
+    }
+
     /**
      * Performs a one-time search for AppFunctionMetadata with the given searchSpec and returns the
      * result.
@@ -232,19 +385,18 @@ final class AppFunctionMetadataReader {
     IAppFunctionSearchResults searchAppFunctions(
             @NonNull FutureGlobalSearchSession futureGlobalSearchSession,
             @NonNull AppFunctionSearchSpec appFunctionSearchSpec,
-            @NonNull Executor resultExecutor,
-            int userId)
+            @NonNull Executor resultExecutor)
             throws ExecutionException, InterruptedException {
         requireNonNull(futureGlobalSearchSession);
         requireNonNull(appFunctionSearchSpec);
         requireNonNull(resultExecutor);
 
-        SearchSpec appFunctionJoinedStaticWithRuntimeSearchSpec =
+        SearchSpec staticMetadataSearchSpec =
                 new SearchSpec.Builder()
                         .addFilterNamespaces(APP_FUNCTION_STATIC_NAMESPACE)
                         .addFilterPackageNames(APP_FUNCTION_INDEXER_PACKAGE)
                         .addFilterDocumentIds(appFunctionSearchSpec.getQualifiedIdsFilter())
-                        .setJoinSpec(JOIN_SPEC)
+                        .addFilterSchemas(AppFunctionStaticMetadataHelper.STATIC_SCHEMA_TYPE)
                         .setVerbatimSearchEnabled(true)
                         .setNumericSearchEnabled(true)
                         .setListFilterQueryLanguageEnabled(true)
@@ -256,10 +408,10 @@ final class AppFunctionMetadataReader {
                 futureGlobalSearchSession
                         .search(
                                 appFunctionSearchSpec.getStaticMetadataAppSearchQuery(),
-                                appFunctionJoinedStaticWithRuntimeSearchSpec)
+                                staticMetadataSearchSpec)
                         .get();
         return new AppFunctionSearchResultsImpl(
-                this, futureGlobalSearchSession, futureSearchResults, resultExecutor, userId);
+                this, futureGlobalSearchSession, futureSearchResults, resultExecutor);
     }
 
     /**
@@ -271,23 +423,10 @@ final class AppFunctionMetadataReader {
     @WorkerThread
     public AppFunctionMetadata buildAppFunctionMetadata(
             @NonNull SearchResult searchResult,
-            @NonNull AppFunctionPackageMetadata packageMetadata,
-            int userId) {
+            @NonNull AppFunctionPackageMetadata packageMetadata) {
         try {
             GenericDocument staticDocument = requireNonNull(searchResult.getGenericDocument());
-            if (requireNonNull(searchResult.getJoinedResults()).size() != 1) {
-                throw new IllegalArgumentException(
-                        TextUtils.formatSimple(
-                                "Expected 1 GenericDocument for runtimeMetadata, found %d",
-                                searchResult.getJoinedResults().size()));
-            }
-            GenericDocument runtimeDocument =
-                    requireNonNull(searchResult.getJoinedResults().getFirst().getGenericDocument());
-
-            return new AppFunctionMetadata.Builder(staticDocument, packageMetadata)
-                    .setEnabled(
-                            calculateEffectiveEnabledState(staticDocument, runtimeDocument, userId))
-                    .build();
+            return new AppFunctionMetadata.Builder(staticDocument, packageMetadata).build();
         } catch (RuntimeException e) {
             Slog.e(TAG, "Failed to convert SearchResult to AppFunctionMetadata.", e);
             return null;
@@ -313,11 +452,11 @@ final class AppFunctionMetadataReader {
 
         AppFunctionName appFunctionName = AppFunctionName.fromQualifiedId(staticDocument.getId());
         String packageName = appFunctionName.getPackageName();
-        String functionId = appFunctionName.getFunctionId();
+        String functionId = appFunctionName.getFunctionIdentifier();
 
         if (mCache.isDynamicFunction(packageName, functionId, UserHandle.of(userId))) {
             return isRuntimeEnabled
-                    && mMultiUserDynamicAppFunctionRegistry.isAppFunctionRegistered(
+                    && mMultiUserDynamicAppFunctionRegistry.hasRegistrations(
                             packageName, functionId, UserHandle.of(userId));
         } else {
             // TODO(b/467317154): Take into account AppFunctionService availability for static
@@ -339,8 +478,6 @@ final class AppFunctionMetadataReader {
 
         @NonNull private final Executor mExecutor;
 
-        private final int mUserId;
-
         private final Object mLock = new Object();
 
         @GuardedBy("mLock")
@@ -350,13 +487,11 @@ final class AppFunctionMetadataReader {
                 @NonNull AppFunctionMetadataReader reader,
                 @NonNull FutureGlobalSearchSession globalSession,
                 @NonNull FutureSearchResults searchResults,
-                @NonNull Executor executor,
-                int userId) {
+                @NonNull Executor executor) {
             mReader = Objects.requireNonNull(reader);
             mGlobalSession = Objects.requireNonNull(globalSession);
             mSearchResults = Objects.requireNonNull(searchResults);
             mExecutor = Objects.requireNonNull(executor);
-            mUserId = userId;
         }
 
         @PermissionManuallyEnforced
@@ -476,7 +611,7 @@ final class AppFunctionMetadataReader {
                 }
 
                 AppFunctionMetadata meta =
-                        mReader.buildAppFunctionMetadata(result, packageMetadata, mUserId);
+                        mReader.buildAppFunctionMetadata(result, packageMetadata);
                 if (meta != null) metadataList.add(meta);
             }
 

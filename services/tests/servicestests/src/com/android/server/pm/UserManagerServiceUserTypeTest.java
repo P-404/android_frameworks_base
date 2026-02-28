@@ -26,13 +26,7 @@ import static android.content.pm.UserInfo.FLAG_RESTRICTED;
 import static android.content.pm.UserInfo.FLAG_SYSTEM;
 import static android.os.UserManager.USER_TYPE_SYSTEM_HEADLESS;
 
-import static com.google.common.truth.Truth.assertWithMessage;
-
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNotSame;
-import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 import static org.testng.Assert.assertThrows;
 
@@ -118,6 +112,22 @@ public class UserManagerServiceUserTypeTest {
     }
 
     @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_HSU_ALLOWLIST_ACTIVITIES)
+    public void testUserTypeBuilder_systemHeadless_hsuActivitiesAllowlistResourceAndMode()
+            throws Exception {
+        assumeTrue("Feature supported only on Headless System User Mode devices",
+                UserManager.isHeadlessSystemUserMode());
+
+        UserTypeDetails type = UserTypeFactory.getUserTypes().get(USER_TYPE_SYSTEM_HEADLESS);
+
+        expect.withMessage("getActivitiesAllowlist()").that(type.getActivitiesAllowlist())
+                .isEqualTo(com.android.internal.R.array.hsu_allowlist_activities);
+        expect.withMessage("getActivitiesAllowlistMode()").that(type.getActivitiesAllowlistMode())
+                .isEqualTo(Resources.getSystem().getInteger(
+                        com.android.internal.R.integer.config_hsuActivitiesAllowlistMode));
+    }
+
+    @Test
     public void testUserTypeBuilder_createUserType() {
         final Bundle restrictions = makeRestrictionsBundle("r1", "r2");
         final Bundle systemSettings = makeSettingsBundle("s1", "s2");
@@ -171,86 +181,122 @@ public class UserManagerServiceUserTypeTest {
                 .setActivitiesAllowlist(activitiesAllowlistResId)
                 .createUserTypeDetails();
 
-        assertEquals("a.name", type.getName());
-        assertTrue(type.isEnabled());
-        assertEquals(21, type.getMaxAllowed());
-        assertEquals(FLAG_PROFILE | FLAG_EPHEMERAL, type.getDefaultUserInfoFlags());
-        assertTrue(type.isProfileParentRequired());
-        assertEquals(28, type.getIconBadge());
-        assertEquals(29, type.getBadgePlain());
-        assertEquals(30, type.getBadgeNoBackground());
-        assertEquals(32, type.getMaxAllowedPerParent());
-        assertEquals(33, type.getStatusBarIcon());
-        assertEquals(34, type.getLabel(0));
-        assertEquals(35, type.getLabel(1));
-        assertEquals(36, type.getLabel(2));
+        expect.withMessage("getName()").that(type.getName()).isEqualTo("a.name");
+        expect.withMessage("isEnabled()").that(type.isEnabled()).isTrue();
+        expect.withMessage("getMaxAllowed()").that(type.getMaxAllowed()).isEqualTo(21);
+        expect.withMessage("getDefaultUserInfoFlags()").that(type.getDefaultUserInfoFlags())
+                .isEqualTo(FLAG_PROFILE | FLAG_EPHEMERAL);
+        expect.withMessage("isProfileParentRequired()")
+                .that(type.isProfileParentRequired()).isTrue();
+        expect.withMessage("getIconBadge()").that(type.getIconBadge()).isEqualTo(28);
+        expect.withMessage("getBadgePlain()").that(type.getBadgePlain()).isEqualTo(29);
+        expect.withMessage("getBadgeNoBackground()")
+                .that(type.getBadgeNoBackground()).isEqualTo(30);
+        expect.withMessage("getMaxAllowedPerParent()")
+                .that(type.getMaxAllowedPerParent()).isEqualTo(32);
+        expect.withMessage("getStatusBarIcon()").that(type.getStatusBarIcon()).isEqualTo(33);
+        expect.withMessage("getLabel(0)").that(type.getLabel(0)).isEqualTo(34);
+        expect.withMessage("getLabel(1)").that(type.getLabel(1)).isEqualTo(35);
+        expect.withMessage("getLabel(2)").that(type.getLabel(2)).isEqualTo(36);
 
-        assertTrue(UserRestrictionsUtils.areEqual(restrictions, type.getDefaultRestrictions()));
-        assertNotSame(restrictions, type.getDefaultRestrictions());
+        expect.withMessage("getDefaultRestrictions() equality")
+                .that(UserRestrictionsUtils.areEqual(restrictions, type.getDefaultRestrictions()))
+                .isTrue();
+        expect.withMessage("getDefaultRestrictions() identity")
+                .that(type.getDefaultRestrictions()).isNotSameInstanceAs(restrictions);
 
-        assertNotSame(systemSettings, type.getDefaultSystemSettings());
-        assertEquals(systemSettings.size(), type.getDefaultSystemSettings().size());
+        expect.withMessage("getDefaultSystemSettings() identity")
+                .that(type.getDefaultSystemSettings()).isNotSameInstanceAs(systemSettings);
+        expect.withMessage("getDefaultSystemSettings() size")
+                .that(type.getDefaultSystemSettings().size()).isEqualTo(systemSettings.size());
         for (String key : systemSettings.keySet()) {
-            assertEquals(
-                    systemSettings.getString(key),
-                    type.getDefaultSystemSettings().getString(key));
+            expect.withMessage("getDefaultSystemSettings() key " + key)
+                    .that(type.getDefaultSystemSettings().getString(key))
+                    .isEqualTo(systemSettings.getString(key));
         }
 
-        assertNotSame(secureSettings, type.getDefaultSecureSettings());
-        assertEquals(secureSettings.size(), type.getDefaultSecureSettings().size());
+        expect.withMessage("getDefaultSecureSettings() identity")
+                .that(type.getDefaultSecureSettings()).isNotSameInstanceAs(secureSettings);
+        expect.withMessage("getDefaultSecureSettings() size")
+                .that(type.getDefaultSecureSettings().size()).isEqualTo(secureSettings.size());
         for (String key : secureSettings.keySet()) {
-            assertEquals(
-                    secureSettings.getString(key),
-                    type.getDefaultSecureSettings().getString(key));
+            expect.withMessage("getDefaultSecureSettings() key " + key)
+                    .that(type.getDefaultSecureSettings().getString(key))
+                    .isEqualTo(secureSettings.getString(key));
         }
 
-        assertNotSame(filters, type.getDefaultCrossProfileIntentFilters());
-        assertEquals(filters.size(), type.getDefaultCrossProfileIntentFilters().size());
+        expect.withMessage("getDefaultCrossProfileIntentFilters() identity")
+                .that(type.getDefaultCrossProfileIntentFilters()).isNotSameInstanceAs(filters);
+        expect.withMessage("getDefaultCrossProfileIntentFilters() size")
+                .that(type.getDefaultCrossProfileIntentFilters().size()).isEqualTo(filters.size());
         for (int i = 0; i < filters.size(); i++) {
-            assertEquals(filters.get(i), type.getDefaultCrossProfileIntentFilters().get(i));
+            expect.withMessage("getDefaultCrossProfileIntentFilters() index " + i)
+                    .that(type.getDefaultCrossProfileIntentFilters().get(i))
+                    .isEqualTo(filters.get(i));
         }
 
-        assertEquals(17, type.getDefaultUserPropertiesReference().getShowInLauncher());
-        assertTrue(type.getDefaultUserPropertiesReference().getUseParentsContacts());
-        assertEquals(10, type.getDefaultUserPropertiesReference()
-                .getCrossProfileIntentFilterAccessControl());
-        assertEquals(1, type.getDefaultUserPropertiesReference()
-                .getCrossProfileIntentResolutionStrategy());
-        assertTrue(type.getDefaultUserPropertiesReference().isMediaSharedWithParent());
-        assertFalse(type.getDefaultUserPropertiesReference().isCredentialShareableWithParent());
-        assertTrue(type.getDefaultUserPropertiesReference()
-                .isAuthAlwaysRequiredToDisableQuietMode());
-        assertTrue(type.getDefaultUserPropertiesReference()
-                .getAllowStoppingUserWithDelayedLocking());
-        assertEquals(900, type.getDefaultUserPropertiesReference().getShowInSettings());
-        assertEquals(20, type.getDefaultUserPropertiesReference().getShowInSharingSurfaces());
-        assertEquals(30,
-                type.getDefaultUserPropertiesReference().getShowInQuietMode());
-        assertEquals(340, type.getDefaultUserPropertiesReference()
-                .getInheritDevicePolicy());
-        assertTrue(type.getDefaultUserPropertiesReference().getDeleteAppWithParent());
-        assertTrue(type.getDefaultUserPropertiesReference().getAlwaysVisible());
-        assertEquals(1, type.getDefaultUserPropertiesReference()
-                .getCrossProfileContentSharingStrategy());
-        assertEquals(34, type.getDefaultUserPropertiesReference().getProfileApiVisibility());
-        assertTrue(type.getDefaultUserPropertiesReference().areItemsRestrictedOnHomeScreen());
+        expect.withMessage("getShowInLauncher()")
+                .that(type.getDefaultUserPropertiesReference().getShowInLauncher()).isEqualTo(17);
+        expect.withMessage("getUseParentsContacts()")
+                .that(type.getDefaultUserPropertiesReference().getUseParentsContacts()).isTrue();
+        expect.withMessage("getCrossProfileIntentFilterAccessControl()")
+                .that(type.getDefaultUserPropertiesReference()
+                .getCrossProfileIntentFilterAccessControl()).isEqualTo(10);
+        expect.withMessage("getCrossProfileIntentResolutionStrategy()")
+                .that(type.getDefaultUserPropertiesReference()
+                .getCrossProfileIntentResolutionStrategy()).isEqualTo(1);
+        expect.withMessage("isMediaSharedWithParent()")
+                .that(type.getDefaultUserPropertiesReference().isMediaSharedWithParent()).isTrue();
+        expect.withMessage("isCredentialShareableWithParent()")
+                .that(type.getDefaultUserPropertiesReference().isCredentialShareableWithParent())
+                .isFalse();
+        expect.withMessage("isAuthAlwaysRequiredToDisableQuietMode()")
+                .that(type.getDefaultUserPropertiesReference()
+                .isAuthAlwaysRequiredToDisableQuietMode()).isTrue();
+        expect.withMessage("getAllowStoppingUserWithDelayedLocking()")
+                .that(type.getDefaultUserPropertiesReference()
+                .getAllowStoppingUserWithDelayedLocking()).isTrue();
+        expect.withMessage("getShowInSettings()")
+                .that(type.getDefaultUserPropertiesReference().getShowInSettings()).isEqualTo(900);
+        expect.withMessage("getShowInSharingSurfaces()")
+                .that(type.getDefaultUserPropertiesReference().getShowInSharingSurfaces())
+                .isEqualTo(20);
+        expect.withMessage("getShowInQuietMode()")
+                .that(type.getDefaultUserPropertiesReference().getShowInQuietMode()).isEqualTo(30);
+        expect.withMessage("getInheritDevicePolicy()").that(type.getDefaultUserPropertiesReference()
+                .getInheritDevicePolicy()).isEqualTo(340);
+        expect.withMessage("getDeleteAppWithParent()")
+                .that(type.getDefaultUserPropertiesReference().getDeleteAppWithParent()).isTrue();
+        expect.withMessage("getAlwaysVisible()")
+                .that(type.getDefaultUserPropertiesReference().getAlwaysVisible()).isTrue();
+        expect.withMessage("getCrossProfileContentSharingStrategy()")
+                .that(type.getDefaultUserPropertiesReference()
+                .getCrossProfileContentSharingStrategy()).isEqualTo(1);
+        expect.withMessage("getProfileApiVisibility()")
+                .that(type.getDefaultUserPropertiesReference().getProfileApiVisibility())
+                .isEqualTo(34);
+        expect.withMessage("areItemsRestrictedOnHomeScreen()")
+                .that(type.getDefaultUserPropertiesReference().areItemsRestrictedOnHomeScreen())
+                .isTrue();
 
-        assertEquals(23, type.getBadgeLabel(0));
-        assertEquals(24, type.getBadgeLabel(1));
-        assertEquals(25, type.getBadgeLabel(2));
-        assertEquals(25, type.getBadgeLabel(3));
-        assertEquals(25, type.getBadgeLabel(4));
-        assertEquals(Resources.ID_NULL, type.getBadgeLabel(-1));
+        expect.withMessage("getBadgeLabel(0)").that(type.getBadgeLabel(0)).isEqualTo(23);
+        expect.withMessage("getBadgeLabel(1)").that(type.getBadgeLabel(1)).isEqualTo(24);
+        expect.withMessage("getBadgeLabel(2)").that(type.getBadgeLabel(2)).isEqualTo(25);
+        expect.withMessage("getBadgeLabel(3)").that(type.getBadgeLabel(3)).isEqualTo(25);
+        expect.withMessage("getBadgeLabel(4)").that(type.getBadgeLabel(4)).isEqualTo(25);
+        expect.withMessage("getBadgeLabel(-1)")
+                .that(type.getBadgeLabel(-1)).isEqualTo(Resources.ID_NULL);
 
-        assertEquals(26, type.getBadgeColor(0));
-        assertEquals(27, type.getBadgeColor(1));
-        assertEquals(27, type.getBadgeColor(2));
-        assertEquals(27, type.getBadgeColor(3));
-        assertEquals(Resources.ID_NULL, type.getBadgeColor(-100));
+        expect.withMessage("getBadgeColor(0)").that(type.getBadgeColor(0)).isEqualTo(26);
+        expect.withMessage("getBadgeColor(1)").that(type.getBadgeColor(1)).isEqualTo(27);
+        expect.withMessage("getBadgeColor(2)").that(type.getBadgeColor(2)).isEqualTo(27);
+        expect.withMessage("getBadgeColor(3)").that(type.getBadgeColor(3)).isEqualTo(27);
+        expect.withMessage("getBadgeColor(-100)")
+                .that(type.getBadgeColor(-100)).isEqualTo(Resources.ID_NULL);
 
-        assertTrue(type.hasBadge());
+        expect.withMessage("hasBadge()").that(type.hasBadge()).isTrue();
 
-        assertWithMessage("getActivitiesAllowlist()")
+        expect.withMessage("getActivitiesAllowlist()")
                 .that(type.getActivitiesAllowlist()).isEqualTo(activitiesAllowlistResId);
     }
 
@@ -258,45 +304,66 @@ public class UserManagerServiceUserTypeTest {
     public void testUserTypeBuilder_defaults() {
         UserTypeDetails type = getMinimalBuilder().createUserTypeDetails();
 
-        assertTrue(type.isEnabled());
-        assertEquals(0, type.getMaxAllowed());
-        assertEquals(0, type.getMaxAllowedPerParent());
-        assertEquals(FLAG_FULL, type.getDefaultUserInfoFlags());
-        assertEquals(Resources.ID_NULL, type.getIconBadge());
-        assertEquals(Resources.ID_NULL, type.getBadgePlain());
-        assertEquals(Resources.ID_NULL, type.getBadgeNoBackground());
-        assertEquals(Resources.ID_NULL, type.getStatusBarIcon());
-        assertEquals(Resources.ID_NULL, type.getBadgeLabel(0));
-        assertEquals(Resources.ID_NULL, type.getBadgeColor(0));
-        assertEquals(Resources.ID_NULL, type.getLabel(0));
-        assertTrue(type.getDefaultRestrictions().isEmpty());
-        assertTrue(type.getDefaultSystemSettings().isEmpty());
-        assertTrue(type.getDefaultSecureSettings().isEmpty());
-        assertTrue(type.getDefaultCrossProfileIntentFilters().isEmpty());
+        expect.withMessage("isEnabled()").that(type.isEnabled()).isTrue();
+        expect.withMessage("getMaxAllowed()").that(type.getMaxAllowed()).isEqualTo(0);
+        expect.withMessage("getMaxAllowedPerParent()")
+                .that(type.getMaxAllowedPerParent()).isEqualTo(0);
+        expect.withMessage("getDefaultUserInfoFlags()")
+                .that(type.getDefaultUserInfoFlags()).isEqualTo(FLAG_FULL);
+        expect.withMessage("getIconBadge()")
+                .that(type.getIconBadge()).isEqualTo(Resources.ID_NULL);
+        expect.withMessage("getBadgePlain()")
+                .that(type.getBadgePlain()).isEqualTo(Resources.ID_NULL);
+        expect.withMessage("getBadgeNoBackground()")
+                .that(type.getBadgeNoBackground()).isEqualTo(Resources.ID_NULL);
+        expect.withMessage("getStatusBarIcon()")
+                .that(type.getStatusBarIcon()).isEqualTo(Resources.ID_NULL);
+        expect.withMessage("getBadgeLabel(0)")
+                .that(type.getBadgeLabel(0)).isEqualTo(Resources.ID_NULL);
+        expect.withMessage("getBadgeColor(0)")
+                .that(type.getBadgeColor(0)).isEqualTo(Resources.ID_NULL);
+        expect.withMessage("getLabel(0)").that(type.getLabel(0)).isEqualTo(Resources.ID_NULL);
+        expect.withMessage("getDefaultRestrictions() is empty")
+                .that(type.getDefaultRestrictions().isEmpty()).isTrue();
+        expect.withMessage("getDefaultSystemSettings() is empty")
+                .that(type.getDefaultSystemSettings().isEmpty()).isTrue();
+        expect.withMessage("getDefaultSecureSettings() is empty")
+                .that(type.getDefaultSecureSettings().isEmpty()).isTrue();
+        expect.withMessage("getDefaultCrossProfileIntentFilters() is empty")
+                .that(type.getDefaultCrossProfileIntentFilters()).isEmpty();
 
         final UserProperties props = type.getDefaultUserPropertiesReference();
         assertNotNull(props);
-        assertFalse(props.getStartWithParent());
-        assertFalse(props.getUseParentsContacts());
-        assertEquals(UserProperties.CROSS_PROFILE_INTENT_FILTER_ACCESS_LEVEL_ALL,
-                props.getCrossProfileIntentFilterAccessControl());
-        assertEquals(UserProperties.SHOW_IN_LAUNCHER_WITH_PARENT, props.getShowInLauncher());
-        assertEquals(UserProperties.CROSS_PROFILE_INTENT_RESOLUTION_STRATEGY_DEFAULT,
-                props.getCrossProfileIntentResolutionStrategy());
-        assertFalse(props.isMediaSharedWithParent());
-        assertFalse(props.isCredentialShareableWithParent());
-        assertFalse(props.getDeleteAppWithParent());
-        assertFalse(props.getAlwaysVisible());
-        assertEquals(UserProperties.SHOW_IN_LAUNCHER_SEPARATE, props.getShowInSharingSurfaces());
-        assertEquals(UserProperties.SHOW_IN_QUIET_MODE_PAUSED,
-                props.getShowInQuietMode());
-        assertEquals(UserProperties.CROSS_PROFILE_CONTENT_SHARING_NO_DELEGATION,
-                props.getCrossProfileContentSharingStrategy());
-        assertEquals(UserProperties.PROFILE_API_VISIBILITY_VISIBLE,
-                props.getProfileApiVisibility());
+        expect.withMessage("getStartWithParent()").that(props.getStartWithParent()).isFalse();
+        expect.withMessage("getUseParentsContacts()").that(props.getUseParentsContacts()).isFalse();
+        expect.withMessage("getCrossProfileIntentFilterAccessControl()")
+                .that(props.getCrossProfileIntentFilterAccessControl())
+                .isEqualTo(UserProperties.CROSS_PROFILE_INTENT_FILTER_ACCESS_LEVEL_ALL);
+        expect.withMessage("getShowInLauncher()").that(props.getShowInLauncher())
+                .isEqualTo(UserProperties.SHOW_IN_LAUNCHER_WITH_PARENT);
+        expect.withMessage("getCrossProfileIntentResolutionStrategy()")
+                .that(props.getCrossProfileIntentResolutionStrategy())
+                .isEqualTo(UserProperties.CROSS_PROFILE_INTENT_RESOLUTION_STRATEGY_DEFAULT);
+        expect.withMessage("isMediaSharedWithParent()")
+                .that(props.isMediaSharedWithParent()).isFalse();
+        expect.withMessage("isCredentialShareableWithParent()")
+                .that(props.isCredentialShareableWithParent()).isFalse();
+        expect.withMessage("getDeleteAppWithParent()")
+                .that(props.getDeleteAppWithParent()).isFalse();
+        expect.withMessage("getAlwaysVisible()").that(props.getAlwaysVisible()).isFalse();
+        expect.withMessage("getShowInSharingSurfaces()").that(props.getShowInSharingSurfaces())
+                .isEqualTo(UserProperties.SHOW_IN_LAUNCHER_SEPARATE);
+        expect.withMessage("getShowInQuietMode()").that(props.getShowInQuietMode())
+                .isEqualTo(UserProperties.SHOW_IN_QUIET_MODE_PAUSED);
+        expect.withMessage("getCrossProfileContentSharingStrategy()")
+                .that(props.getCrossProfileContentSharingStrategy())
+                .isEqualTo(UserProperties.CROSS_PROFILE_CONTENT_SHARING_NO_DELEGATION);
+        expect.withMessage("getProfileApiVisibility()")
+                .that(props.getProfileApiVisibility())
+                .isEqualTo(UserProperties.PROFILE_API_VISIBILITY_VISIBLE);
 
-        assertFalse(type.hasBadge());
-        assertWithMessage("getActivitiesAllowlist()")
+        expect.withMessage("hasBadge()").that(type.hasBadge()).isFalse();
+        expect.withMessage("getActivitiesAllowlist()")
                 .that(type.getActivitiesAllowlist()).isEqualTo(Resources.ID_NULL);
     }
 
@@ -337,32 +404,45 @@ public class UserManagerServiceUserTypeTest {
 
     @Test
     public void testCheckUserTypeConsistency() {
-        assertTrue(UserManagerService.checkUserTypeConsistency(FLAG_GUEST));
-        assertTrue(UserManagerService.checkUserTypeConsistency(FLAG_GUEST | FLAG_EPHEMERAL));
-        assertTrue(UserManagerService.checkUserTypeConsistency(FLAG_PROFILE));
+        expect.withMessage("FLAG_GUEST")
+                .that(UserManagerService.checkUserTypeConsistency(FLAG_GUEST)).isTrue();
+        expect.withMessage("FLAG_GUEST | FLAG_EPHEMERAL")
+                .that(UserManagerService.checkUserTypeConsistency(FLAG_GUEST | FLAG_EPHEMERAL))
+                .isTrue();
+        expect.withMessage("FLAG_PROFILE")
+                .that(UserManagerService.checkUserTypeConsistency(FLAG_PROFILE)).isTrue();
 
-        assertFalse(UserManagerService.checkUserTypeConsistency(FLAG_DEMO | FLAG_RESTRICTED));
-        assertFalse(UserManagerService.checkUserTypeConsistency(FLAG_PROFILE | FLAG_SYSTEM));
-        assertFalse(UserManagerService.checkUserTypeConsistency(FLAG_PROFILE | FLAG_FULL));
+        expect.withMessage("FLAG_DEMO | FLAG_RESTRICTED")
+                .that(UserManagerService.checkUserTypeConsistency(FLAG_DEMO | FLAG_RESTRICTED))
+                .isFalse();
+        expect.withMessage("FLAG_PROFILE | FLAG_SYSTEM")
+                .that(UserManagerService.checkUserTypeConsistency(FLAG_PROFILE | FLAG_SYSTEM))
+                .isFalse();
+        expect.withMessage("FLAG_PROFILE | FLAG_FULL")
+                .that(UserManagerService.checkUserTypeConsistency(FLAG_PROFILE | FLAG_FULL))
+                .isFalse();
     }
 
     @Test
     public void testGetDefaultUserType() {
         // Simple example.
-        assertEquals(UserManager.USER_TYPE_FULL_RESTRICTED,
-                UserInfo.getDefaultUserType(FLAG_RESTRICTED));
+        expect.withMessage("USER_TYPE_FULL_RESTRICTED")
+                .that(UserInfo.getDefaultUserType(FLAG_RESTRICTED))
+                .isEqualTo(UserManager.USER_TYPE_FULL_RESTRICTED);
 
         // Type plus a non-type flag.
-        assertEquals(UserManager.USER_TYPE_FULL_GUEST,
-                UserInfo.getDefaultUserType(FLAG_GUEST | FLAG_EPHEMERAL));
+        expect.withMessage("USER_TYPE_FULL_GUEST")
+                .that(UserInfo.getDefaultUserType(FLAG_GUEST | FLAG_EPHEMERAL))
+                .isEqualTo(UserManager.USER_TYPE_FULL_GUEST);
 
         // Two types, which is illegal.
         assertThrows(IllegalArgumentException.class,
                 () -> UserInfo.getDefaultUserType(FLAG_MANAGED_PROFILE | FLAG_GUEST));
 
         // No type, which defaults to {@link UserManager#USER_TYPE_FULL_SECONDARY}.
-        assertEquals(UserManager.USER_TYPE_FULL_SECONDARY,
-                UserInfo.getDefaultUserType(FLAG_EPHEMERAL));
+        expect.withMessage("USER_TYPE_FULL_SECONDARY")
+                .that(UserInfo.getDefaultUserType(FLAG_EPHEMERAL))
+                .isEqualTo(UserManager.USER_TYPE_FULL_SECONDARY);
     }
 
     /** Tests {@link UserTypeFactory#customizeBuilders} for a reasonable xml file. */
@@ -415,100 +495,183 @@ public class UserManagerServiceUserTypeTest {
 
         // userTypeAosp1 should not be modified.
         UserTypeDetails aospType = builders.get(userTypeAosp1).createUserTypeDetails();
-        assertEquals(31, aospType.getMaxAllowedPerParent());
-        assertEquals(Resources.ID_NULL, aospType.getIconBadge());
-        assertTrue(UserRestrictionsUtils.areEqual(restrictions, aospType.getDefaultRestrictions()));
-        assertEquals(19, aospType.getDefaultUserPropertiesReference().getShowInLauncher());
-        assertEquals(10, aospType.getDefaultUserPropertiesReference()
-                .getCrossProfileIntentFilterAccessControl());
-        assertEquals(1, aospType.getDefaultUserPropertiesReference()
-                .getCrossProfileIntentResolutionStrategy());
-        assertTrue(aospType.getDefaultUserPropertiesReference().getStartWithParent());
-        assertTrue(aospType.getDefaultUserPropertiesReference()
-                .getUseParentsContacts());
-        assertFalse(aospType.getDefaultUserPropertiesReference().isMediaSharedWithParent());
-        assertTrue(aospType.getDefaultUserPropertiesReference()
-                .isCredentialShareableWithParent());
-        assertFalse(aospType.getDefaultUserPropertiesReference()
-                .isAuthAlwaysRequiredToDisableQuietMode());
-        assertFalse(aospType.getDefaultUserPropertiesReference()
-                .getAllowStoppingUserWithDelayedLocking());
-        assertEquals(20, aospType.getDefaultUserPropertiesReference().getShowInSettings());
-        assertEquals(21, aospType.getDefaultUserPropertiesReference()
-                .getInheritDevicePolicy());
-        assertEquals(22, aospType.getDefaultUserPropertiesReference().getShowInSharingSurfaces());
-        assertEquals(24,
-                aospType.getDefaultUserPropertiesReference().getShowInQuietMode());
-        assertTrue(aospType.getDefaultUserPropertiesReference().getDeleteAppWithParent());
-        assertFalse(aospType.getDefaultUserPropertiesReference().getAlwaysVisible());
-        assertEquals(1, aospType.getDefaultUserPropertiesReference()
-                .getCrossProfileContentSharingStrategy());
-        assertEquals(36, aospType.getDefaultUserPropertiesReference().getProfileApiVisibility());
-        assertFalse(aospType.getDefaultUserPropertiesReference().areItemsRestrictedOnHomeScreen());
+        expect.withMessage("getMaxAllowedPerParent")
+                .that(aospType.getMaxAllowedPerParent()).isEqualTo(31);
+        expect.withMessage("getIconBadge")
+                .that(aospType.getIconBadge()).isEqualTo(Resources.ID_NULL);
+        expect.withMessage("restrictions")
+                .that(UserRestrictionsUtils
+                        .areEqual(restrictions, aospType.getDefaultRestrictions()))
+                .isTrue();
+        expect.withMessage("getShowInLauncher")
+                .that(aospType.getDefaultUserPropertiesReference().getShowInLauncher())
+                .isEqualTo(19);
+        expect.withMessage("getCrossProfileIntentFilterAccessControl")
+                .that(aospType.getDefaultUserPropertiesReference()
+                .getCrossProfileIntentFilterAccessControl()).isEqualTo(10);
+        expect.withMessage("getCrossProfileIntentResolutionStrategy")
+                .that(aospType.getDefaultUserPropertiesReference()
+                .getCrossProfileIntentResolutionStrategy()).isEqualTo(1);
+        expect.withMessage("getStartWithParent")
+                .that(aospType.getDefaultUserPropertiesReference().getStartWithParent()).isTrue();
+        expect.withMessage("getUseParentsContacts")
+                .that(aospType.getDefaultUserPropertiesReference().getUseParentsContacts())
+                .isTrue();
+        expect.withMessage("isMediaSharedWithParent")
+                .that(aospType.getDefaultUserPropertiesReference().isMediaSharedWithParent())
+                .isFalse();
+        expect.withMessage("isCredentialShareableWithParent")
+                .that(aospType.getDefaultUserPropertiesReference()
+                        .isCredentialShareableWithParent())
+                .isTrue();
+        expect.withMessage("isAuthAlwaysRequiredToDisableQuietMode")
+        .that(aospType.getDefaultUserPropertiesReference()
+                .isAuthAlwaysRequiredToDisableQuietMode()).isFalse();
+        expect.withMessage("getAllowStoppingUserWithDelayedLocking")
+                .that(aospType.getDefaultUserPropertiesReference()
+                .getAllowStoppingUserWithDelayedLocking()).isFalse();
+        expect.withMessage("getShowInSettings")
+                .that(aospType.getDefaultUserPropertiesReference().getShowInSettings())
+                .isEqualTo(20);
+        expect.withMessage("getInheritDevicePolicy")
+                .that(aospType.getDefaultUserPropertiesReference()
+                .getInheritDevicePolicy()).isEqualTo(21);
+        expect.withMessage("getShowInSharingSurfaces")
+                .that(aospType.getDefaultUserPropertiesReference().getShowInSharingSurfaces())
+                .isEqualTo(22);
+        expect.withMessage("getShowInQuietMode")
+                .that(aospType.getDefaultUserPropertiesReference().getShowInQuietMode())
+                .isEqualTo(24);
+        expect.withMessage("getDeleteAppWithParent")
+                .that(aospType.getDefaultUserPropertiesReference().getDeleteAppWithParent())
+                .isTrue();
+        expect.withMessage("getAlwaysVisible")
+                .that(aospType.getDefaultUserPropertiesReference().getAlwaysVisible()).isFalse();
+        expect.withMessage("getCrossProfileContentSharingStrategy")
+                .that(aospType.getDefaultUserPropertiesReference()
+                        .getCrossProfileContentSharingStrategy())
+                .isEqualTo(1);
+        expect.withMessage("getProfileApiVisibility")
+                .that(aospType.getDefaultUserPropertiesReference().getProfileApiVisibility())
+                .isEqualTo(36);
+        expect.withMessage("areItemsRestrictedOnHomeScreen")
+                .that(aospType.getDefaultUserPropertiesReference()
+                        .areItemsRestrictedOnHomeScreen())
+                .isFalse();
 
         // userTypeAosp2 should be modified.
         aospType = builders.get(userTypeAosp2).createUserTypeDetails();
-        assertEquals(12, aospType.getMaxAllowedPerParent());
-        assertEquals(com.android.internal.R.drawable.ic_corp_icon_badge_case,
-                aospType.getIconBadge());
-        assertEquals(Resources.ID_NULL, aospType.getBadgePlain()); // No resId for 'garbage'
-        assertEquals(com.android.internal.R.drawable.ic_corp_badge_no_background,
-                aospType.getBadgeNoBackground());
-        assertEquals(com.android.internal.R.drawable.ic_test_badge_experiment,
-                aospType.getStatusBarIcon());
-        assertEquals(com.android.internal.R.string.managed_profile_label_badge,
-                aospType.getBadgeLabel(0));
-        assertEquals(com.android.internal.R.string.managed_profile_label_badge_2,
-                aospType.getBadgeLabel(1));
-        assertEquals(com.android.internal.R.string.managed_profile_label_badge_2,
-                aospType.getBadgeLabel(2));
-        assertEquals(com.android.internal.R.string.managed_profile_label_badge_2,
-                aospType.getBadgeLabel(3));
-        assertEquals(com.android.internal.R.color.profile_badge_1,
-                aospType.getBadgeColor(0));
-        assertEquals(com.android.internal.R.color.profile_badge_2,
-                aospType.getBadgeColor(1));
-        assertEquals(com.android.internal.R.color.profile_badge_2,
-                aospType.getBadgeColor(2));
-        assertEquals(com.android.internal.R.color.profile_badge_2,
-                aospType.getBadgeColor(3));
-        assertTrue(UserRestrictionsUtils.areEqual(
-                makeRestrictionsBundle("no_remove_user", "no_bluetooth"),
-                aospType.getDefaultRestrictions()));
-        assertEquals(2020, aospType.getDefaultUserPropertiesReference().getShowInLauncher());
-        assertEquals(20, aospType.getDefaultUserPropertiesReference()
-                .getCrossProfileIntentFilterAccessControl());
-        assertEquals(0, aospType.getDefaultUserPropertiesReference()
-                .getCrossProfileIntentResolutionStrategy());
-        assertFalse(aospType.getDefaultUserPropertiesReference().getStartWithParent());
-        assertFalse(aospType.getDefaultUserPropertiesReference()
-                .getUseParentsContacts());
-        assertTrue(aospType.getDefaultUserPropertiesReference().isMediaSharedWithParent());
-        assertFalse(aospType.getDefaultUserPropertiesReference()
-                .isCredentialShareableWithParent());
-        assertTrue(aospType.getDefaultUserPropertiesReference()
-                .isAuthAlwaysRequiredToDisableQuietMode());
-        assertTrue(aospType.getDefaultUserPropertiesReference()
-                .getAllowStoppingUserWithDelayedLocking());
-        assertEquals(23, aospType.getDefaultUserPropertiesReference().getShowInSettings());
-        assertEquals(22,
-                aospType.getDefaultUserPropertiesReference().getShowInSharingSurfaces());
-        assertEquals(24,
-                aospType.getDefaultUserPropertiesReference().getShowInQuietMode());
-        assertEquals(450, aospType.getDefaultUserPropertiesReference()
-                .getInheritDevicePolicy());
-        assertFalse(aospType.getDefaultUserPropertiesReference().getDeleteAppWithParent());
-        assertTrue(aospType.getDefaultUserPropertiesReference().getAlwaysVisible());
-        assertEquals(0, aospType.getDefaultUserPropertiesReference()
-                .getCrossProfileContentSharingStrategy());
-        assertEquals(36, aospType.getDefaultUserPropertiesReference().getProfileApiVisibility());
-        assertTrue(aospType.getDefaultUserPropertiesReference().areItemsRestrictedOnHomeScreen());
+        expect.withMessage("getMaxAllowedPerParent")
+                .that(aospType.getMaxAllowedPerParent()).isEqualTo(12);
+        expect.withMessage("getIconBadge")
+                .that(aospType.getIconBadge())
+                .isEqualTo(com.android.internal.R.drawable.ic_corp_icon_badge_case);
+        expect.withMessage("getBadgePlain")
+                .that(aospType.getBadgePlain())
+                .isEqualTo(Resources.ID_NULL); // No resId for 'garbage'
+        expect.withMessage("getBadgeNoBackground")
+                .that(aospType.getBadgeNoBackground())
+                .isEqualTo(com.android.internal.R.drawable.ic_corp_badge_no_background);
+        expect.withMessage("getStatusBarIcon")
+                .that(aospType.getStatusBarIcon())
+                .isEqualTo(com.android.internal.R.drawable.ic_test_badge_experiment);
+        expect.withMessage("getBadgeLabel(0)")
+                .that(aospType.getBadgeLabel(0))
+                .isEqualTo(com.android.internal.R.string.managed_profile_label_badge);
+        expect.withMessage("getBadgeLabel(1)")
+                .that(aospType.getBadgeLabel(1))
+                .isEqualTo(com.android.internal.R.string.managed_profile_label_badge_2);
+        expect.withMessage("getBadgeLabel(2)")
+                .that(aospType.getBadgeLabel(2))
+                .isEqualTo(com.android.internal.R.string.managed_profile_label_badge_2);
+        expect.withMessage("getBadgeLabel(3)")
+                .that(aospType.getBadgeLabel(3))
+                .isEqualTo(com.android.internal.R.string.managed_profile_label_badge_2);
+        expect.withMessage("getBadgeColor(0)")
+                .that(aospType.getBadgeColor(0))
+                .isEqualTo(com.android.internal.R.color.profile_badge_1);
+        expect.withMessage("getBadgeColor(1)")
+                .that(aospType.getBadgeColor(1))
+                .isEqualTo(com.android.internal.R.color.profile_badge_2);
+        expect.withMessage("getBadgeColor(2)")
+                .that(aospType.getBadgeColor(2))
+                .isEqualTo(com.android.internal.R.color.profile_badge_2);
+        expect.withMessage("getBadgeColor(3)")
+                .that(aospType.getBadgeColor(3))
+                .isEqualTo(com.android.internal.R.color.profile_badge_2);
+        expect.withMessage("restrictions")
+                .that(UserRestrictionsUtils.areEqual(
+                        makeRestrictionsBundle("no_remove_user", "no_bluetooth"),
+                        aospType.getDefaultRestrictions()))
+                .isTrue();
+        expect.withMessage("getShowInLauncher")
+                .that(aospType.getDefaultUserPropertiesReference().getShowInLauncher())
+                .isEqualTo(2020);
+        expect.withMessage("getCrossProfileIntentFilterAccessControl")
+                .that(aospType.getDefaultUserPropertiesReference()
+                        .getCrossProfileIntentFilterAccessControl())
+                .isEqualTo(20);
+        expect.withMessage("getCrossProfileIntentResolutionStrategy")
+                .that(aospType.getDefaultUserPropertiesReference()
+                        .getCrossProfileIntentResolutionStrategy())
+                .isEqualTo(0);
+        expect.withMessage("getStartWithParent")
+                .that(aospType.getDefaultUserPropertiesReference().getStartWithParent())
+                .isFalse();
+        expect.withMessage("getUseParentsContacts")
+                .that(aospType.getDefaultUserPropertiesReference().getUseParentsContacts())
+                .isFalse();
+        expect.withMessage("isMediaSharedWithParent")
+                .that(aospType.getDefaultUserPropertiesReference().isMediaSharedWithParent())
+                .isTrue();
+        expect.withMessage("isCredentialShareableWithParent")
+                .that(aospType.getDefaultUserPropertiesReference()
+                        .isCredentialShareableWithParent())
+                 .isFalse();
+        expect.withMessage("isAuthAlwaysRequiredToDisableQuietMode")
+                .that(aospType.getDefaultUserPropertiesReference()
+                        .isAuthAlwaysRequiredToDisableQuietMode())
+                .isTrue();
+        expect.withMessage("getAllowStoppingUserWithDelayedLocking")
+                .that(aospType.getDefaultUserPropertiesReference()
+                        .getAllowStoppingUserWithDelayedLocking())
+                .isTrue();
+        expect.withMessage("getShowInSettings")
+                .that(aospType.getDefaultUserPropertiesReference().getShowInSettings())
+                .isEqualTo(23);
+        expect.withMessage("getShowInSharingSurfaces")
+                .that(aospType.getDefaultUserPropertiesReference().getShowInSharingSurfaces())
+                .isEqualTo(22);
+        expect.withMessage("getShowInQuietMode")
+                .that(aospType.getDefaultUserPropertiesReference().getShowInQuietMode())
+                .isEqualTo(24);
+        expect.withMessage("getInheritDevicePolicy")
+                .that(aospType.getDefaultUserPropertiesReference().getInheritDevicePolicy())
+                .isEqualTo(450);
+        expect.withMessage("getDeleteAppWithParent")
+                .that(aospType.getDefaultUserPropertiesReference().getDeleteAppWithParent())
+                .isFalse();
+        expect.withMessage("getAlwaysVisible")
+                .that(aospType.getDefaultUserPropertiesReference().getAlwaysVisible())
+                .isTrue();
+        expect.withMessage("getCrossProfileContentSharingStrategy")
+                .that(aospType.getDefaultUserPropertiesReference()
+                        .getCrossProfileContentSharingStrategy())
+                .isEqualTo(0);
+        expect.withMessage("getProfileApiVisibility")
+                .that(aospType.getDefaultUserPropertiesReference().getProfileApiVisibility())
+                .isEqualTo(36);
+        expect.withMessage("areItemsRestrictedOnHomeScreen")
+                .that(aospType.getDefaultUserPropertiesReference().areItemsRestrictedOnHomeScreen())
+                .isTrue();
 
         // userTypeOem1 should be created.
         assertNotNull(builders.get(userTypeOem1));
         UserTypeDetails customType = builders.get(userTypeOem1).createUserTypeDetails();
-        assertEquals(14, customType.getMaxAllowedPerParent());
-        assertTrue(customType.isProfileParentRequired());
+        expect.withMessage("customType getMaxAllowedPerParent")
+                .that(customType.getMaxAllowedPerParent()).isEqualTo(14);
+        expect.withMessage("customType isProfileParentRequired")
+                .that(customType.isProfileParentRequired()).isTrue();
     }
 
     /** Tests {@link UserTypeFactory#customizeBuilders} for customizing a FULL user. */
@@ -529,13 +692,17 @@ public class UserManagerServiceUserTypeTest {
         UserTypeFactory.customizeBuilders(builders, parser);
 
         UserTypeDetails details = builders.get(userTypeFull).createUserTypeDetails();
-        assertEquals(0, details.getMaxAllowedPerParent());
-        assertFalse(details.isEnabled());
-        assertEquals(17, details.getMaxAllowed());
-        assertTrue(UserRestrictionsUtils.areEqual(
-                makeRestrictionsBundle("no_remove_user", "no_bluetooth"),
-                details.getDefaultRestrictions()));
-        assertEquals(Resources.ID_NULL, details.getBadgeColor(0));
+        expect.withMessage("getMaxAllowedPerParent")
+                .that(details.getMaxAllowedPerParent()).isEqualTo(0);
+        expect.withMessage("isEnabled").that(details.isEnabled()).isFalse();
+        expect.withMessage("getMaxAllowed").that(details.getMaxAllowed()).isEqualTo(17);
+        expect.withMessage("restrictions")
+                .that(UserRestrictionsUtils.areEqual(
+                        makeRestrictionsBundle("no_remove_user", "no_bluetooth"),
+                        details.getDefaultRestrictions()))
+                .isTrue();
+        expect.withMessage("getBadgeColor(0)")
+                .that(details.getBadgeColor(0)).isEqualTo(Resources.ID_NULL);
     }
 
     /**
@@ -558,10 +725,14 @@ public class UserManagerServiceUserTypeTest {
         UserTypeFactory.customizeBuilders(builders, parser);
 
         UserTypeDetails typeDetails =  builders.get(typeName).createUserTypeDetails();
-        assertEquals(2, typeDetails.getMaxAllowedPerParent());
-        assertEquals(Resources.ID_NULL, typeDetails.getBadgeColor(0));
-        assertEquals(Resources.ID_NULL, typeDetails.getBadgeColor(1));
-        assertTrue(typeDetails.getDefaultRestrictions().isEmpty());
+        expect.withMessage("getMaxAllowedPerParent")
+                .that(typeDetails.getMaxAllowedPerParent()).isEqualTo(2);
+        expect.withMessage("getBadgeColor(0)")
+                .that(typeDetails.getBadgeColor(0)).isEqualTo(Resources.ID_NULL);
+        expect.withMessage("getBadgeColor(1)")
+                .that(typeDetails.getBadgeColor(1)).isEqualTo(Resources.ID_NULL);
+        expect.withMessage("getDefaultRestrictions")
+                .that(typeDetails.getDefaultRestrictions().isEmpty()).isTrue();
     }
 
     /** Tests {@link UserTypeFactory#customizeBuilders} when custom user type has illegal name. */
@@ -607,13 +778,15 @@ public class UserManagerServiceUserTypeTest {
     @Test
     public void testUserTypeFactoryVersion_versionMissing() {
         final XmlResourceParser parser = mResources.getXml(R.xml.usertypes_test_eraseArray);
-        assertEquals(0, UserTypeFactory.getUserTypeVersion(parser));
+        expect.withMessage("getUserTypeVersion")
+                .that(UserTypeFactory.getUserTypeVersion(parser)).isEqualTo(0);
     }
 
     @Test
     public void testUserTypeFactoryVersion_versionPresent() {
         final XmlResourceParser parser = mResources.getXml(R.xml.usertypes_test_profile);
-        assertEquals(1234, UserTypeFactory.getUserTypeVersion(parser));
+        expect.withMessage("getUserTypeVersion")
+                .that(UserTypeFactory.getUserTypeVersion(parser)).isEqualTo(1234);
     }
 
     @Test
@@ -622,14 +795,14 @@ public class UserManagerServiceUserTypeTest {
         builders.put("name", getMinimalBuilder());
 
         final XmlResourceParser parser = mResources.getXml(R.xml.usertypes_test_profile);
-        List<UserTypeFactory.UserTypeUpgrade> upgrades = UserTypeFactory.parseUserUpgrades(builders,
-                parser);
+        List<UserTypeFactory.UserTypeUpgrade> upgrades =
+                UserTypeFactory.parseUserUpgrades(builders, parser);
 
-        assertFalse(upgrades.isEmpty());
+        expect.withMessage("upgrades not empty").that(upgrades).isNotEmpty();
         UserTypeFactory.UserTypeUpgrade upgrade = upgrades.get(0);
-        assertEquals("android.test.1", upgrade.getFromType());
-        assertEquals("android.test.2", upgrade.getToType());
-        assertEquals(1233, upgrade.getUpToVersion());
+        expect.withMessage("getFromType").that(upgrade.getFromType()).isEqualTo("android.test.1");
+        expect.withMessage("getToType").that(upgrade.getToType()).isEqualTo("android.test.2");
+        expect.withMessage("getUpToVersion").that(upgrade.getUpToVersion()).isEqualTo(1233);
     }
 
     @Test

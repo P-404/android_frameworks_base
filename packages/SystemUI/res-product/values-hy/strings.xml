@@ -70,4 +70,7 @@
     <string name="finder_active" product="tablet" msgid="8045583079989970505">"«Գտնել իմ սարքը» ծառայության օգնությամբ դուք կարող եք տեղորոշել այս պլանշետը, նույնիսկ եթե այն անջատված է"</string>
     <string name="find_hub_active" product="default" msgid="8884083861904230143">"Find Hub-ի օգնությամբ կարող եք տեղորոշել այս հեռախոսը, նույնիսկ եթե այն անջատված է"</string>
     <string name="find_hub_active" product="tablet" msgid="7422713080929515642">"Find Hub-ի օգնությամբ կարող եք տեղորոշել այս պլանշետը, նույնիսկ եթե այն անջատված է"</string>
+    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"Ժամացույցի, լուսանկարների կամ եղանակի ցուցադրում հեռախոսի լիցքավորման ժամանակ"</string>
+    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"Ժամացույցի, լուսանկարների կամ եղանակի ցուցադրում պլանշետի լիցքավորման ժամանակ"</string>
+    <string name="dream_setup_description" product="device" msgid="3098487756905462324">"Ժամացույցի, լուսանկարների կամ եղանակի ցուցադրում սարքի լիցքավորման ժամանակ"</string>
 </resources>

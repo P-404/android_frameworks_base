@@ -28,6 +28,7 @@ filegroup {
         ":webapp_mock_initializer",
         ":systemfeatures-gen-srcs",
         ":framework-network-security-config-sources",
+        ":GeneratedPolicyMetadata",
     ],
     // Exactly one MessageQueue.java will be added to srcs by messagequeue-gen
     exclude_srcs: [
@@ -327,6 +328,15 @@ aidl_interface {
     name: "dynamic_instrumentation_manager_aidl",
     srcs: [":dynamic_instrumentation_manager_aidl_sources"],
     unstable: true,
+}
+
+filegroup {
+    name: "pcc_sandbox_manager_native_aidl",
+    srcs: ["android/app/privatecompute/IPccSandboxManagerNative.aidl"],
+    visibility: [
+        "//frameworks/native/libs/binder",
+        "//cts/tests/privatecompute/native",
+    ],
 }
 
 aidl_interface {
@@ -1067,7 +1077,7 @@ filegroup {
 aidl_interface {
     name: "attentionmanager_native_aidl",
     srcs: [
-        "android/attention/*.aidl",
+        "android/attention/InteractionState.aidl",
     ],
     host_supported: true,
     unstable: true,

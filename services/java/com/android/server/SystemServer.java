@@ -44,7 +44,6 @@ import android.app.admin.DevicePolicySafetyChecker;
 import android.app.appfunctions.AppFunctionManagerConfiguration;
 import android.app.usage.UsageStatsManagerInternal;
 import android.content.ComponentName;
-import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageItemInfo;
@@ -125,7 +124,9 @@ import com.android.internal.widget.ILockSettings;
 import com.android.server.accessibility.AccessibilityManagerService;
 import com.android.server.accounts.AccountManagerService;
 import com.android.server.adb.AdbService;
+import com.android.server.aiseal.AiSealSystemService;
 import com.android.server.alarm.AlarmManagerService;
+import com.android.server.allowlist.AllowlistService;
 import com.android.server.am.ActivityManagerService;
 import com.android.server.ambientcontext.AmbientContextManagerService;
 import com.android.server.app.GameManagerService;
@@ -180,6 +181,7 @@ import com.android.server.display.DisplayManagerService;
 import com.android.server.display.color.ColorDisplayService;
 import com.android.server.dreams.DreamManagerService;
 import com.android.server.emergency.EmergencyAffordanceService;
+import com.android.server.files.FileService;
 import com.android.server.flags.FeatureFlagsService;
 import com.android.server.gpu.GpuService;
 import com.android.server.grammaticalinflection.GrammaticalInflectionService;
@@ -265,10 +267,10 @@ import com.android.server.security.FileIntegrityService;
 import com.android.server.security.KeyAttestationApplicationIdProviderService;
 import com.android.server.security.KeyChainSystemService;
 import com.android.server.security.advancedprotection.AdvancedProtectionService;
-import com.android.server.security.authenticationpolicy.AgentAuthService;
 import com.android.server.security.authenticationpolicy.AuthenticationPolicyService;
 import com.android.server.security.authenticationpolicy.SecureLockDeviceService;
 import com.android.server.security.authenticationpolicy.WatchRangingService;
+import com.android.server.security.authenticationpolicy.agent.AgentAuthService;
 import com.android.server.security.intrusiondetection.IntrusionDetectionService;
 import com.android.server.security.rkp.RemoteProvisioningService;
 import com.android.server.selectiontoolbar.SelectionToolbarManagerService;
@@ -523,7 +525,6 @@ public final class SystemServer implements Dumpable {
     private DisplayManagerService mDisplayManagerService;
     private PackageManagerService mPackageManagerService;
     private PackageManager mPackageManager;
-    private ContentResolver mContentResolver;
     private EntropyMixer mEntropyMixer;
     private DataLoaderManagerService mDataLoaderManagerService;
     private long mIncrementalServiceHandle = 0;
@@ -1621,6 +1622,12 @@ public final class SystemServer implements Dumpable {
             ServiceManager.addService("scheduling_policy", new SchedulingPolicyService());
             t.traceEnd();
 
+            if (com.android.server.ui_latency_stats.Flags.uiLatencyStatsService()) {
+                t.traceBegin("StartUiLatencyStatsService");
+                mSystemServiceManager.startService(
+                        com.android.server.uilatencystats.UiLatencyStatsService.class);
+                t.traceEnd();
+            }
 
             // TelecomLoader hooks into classes with defined HFP logic,
             // so check for either telephony or microphone.
@@ -1641,8 +1648,6 @@ public final class SystemServer implements Dumpable {
             t.traceBegin("StartEntropyMixer");
             mEntropyMixer = new EntropyMixer(context);
             t.traceEnd();
-
-            mContentResolver = context.getContentResolver();
 
             // The AccountManager must come before the ContentService
             t.traceBegin("StartAccountManagerService");
@@ -1684,6 +1689,12 @@ public final class SystemServer implements Dumpable {
             t.traceBegin("StartHintManager");
             mSystemServiceManager.startService(HintManagerService.class);
             t.traceEnd();
+
+            if (android.app.appfunctions.flags.Flags.enableAppFunctionPermissionV2()) {
+                t.traceBegin("StartAllowlistService");
+                mSystemServiceManager.startService(AllowlistService.class);
+                t.traceEnd();
+            }
 
             // Grants default permissions and defines roles
             t.traceBegin("StartRoleManagerService");
@@ -1944,6 +1955,16 @@ public final class SystemServer implements Dumpable {
                     reportWtf("starting StorageStatsService", e);
                 }
                 t.traceEnd();
+
+                if (android.app.privatecompute.flags.Flags.enablePccFrameworkSupport()) {
+                    t.traceBegin("StartFileService");
+                    try {
+                        mSystemServiceManager.startService(FileService.class);
+                    } catch (Throwable e) {
+                        reportWtf("starting FileService", e);
+                    }
+                    t.traceEnd();
+                }
             }
         }
 
@@ -2432,10 +2453,12 @@ public final class SystemServer implements Dumpable {
                 Slog.i(TAG, "Wallpaper service disabled by config");
             }
 
-            if (!isWatch && android.server.Flags.enableThemeService()) {
-                t.traceBegin("StartThemeService");
-                mSystemServiceManager.startService(ThemeManagerService.class);
-                t.traceEnd();
+            if (android.server.Flags.enableThemeService()) {
+                if (!isWatch || android.server.Flags.enableWearThemeService()) {
+                    t.traceBegin("StartThemeService");
+                    mSystemServiceManager.startService(ThemeManagerService.class);
+                    t.traceEnd();
+                }
             }
 
             // WallpaperEffectsGeneration manager service
@@ -2798,7 +2821,7 @@ public final class SystemServer implements Dumpable {
                     mSystemServiceManager.startService(WatchRangingService.Lifecycle.class);
                     t.traceEnd();
                 }
-                if (android.hardware.biometrics.Flags.agentAuthApi()) {
+                if (android.companion.Flags.supportAiAgent()) {
                     t.traceBegin("AgentAuthService.Lifecycle");
                     mSystemServiceManager.startService(AgentAuthService.Lifecycle.class);
                     t.traceEnd();
@@ -3001,6 +3024,16 @@ public final class SystemServer implements Dumpable {
             t.traceEnd();
         }
 
+        // AiSeal
+        if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_AISEAL)) {
+            t.traceBegin("StartAiSealSystemService");
+            try {
+                mSystemServiceManager.startService(AiSealSystemService.class);
+            } finally {
+                t.traceEnd();
+            }
+        }
+
         // Profiling
         t.traceBegin("StartProfilingCompanion");
         mSystemServiceManager.startServiceFromJar(PROFILING_SERVICE_LIFECYCLE_CLASS,
@@ -3140,8 +3173,7 @@ public final class SystemServer implements Dumpable {
                 HsumBootUserInitializer.createInstance(mUserManagerService, mActivityManagerService,
                         // NOTE: there is no need to pass the whole dpms because it just need to
                         // to check if the device is managed (at boot time).
-                        mPackageManagerService, dpms.isDeviceManaged(), mContentResolver,
-                        mSystemContext);
+                        mPackageManagerService, dpms.isDeviceManaged(), mSystemContext);
         if (hsumBootUserInitializer != null) {
             t.traceBegin("HsumBootUserInitializer.init");
             hsumBootUserInitializer.init(t);
@@ -3747,18 +3779,24 @@ public final class SystemServer implements Dumpable {
     private void startAttentionService(@NonNull Context context, @NonNull TimingsTraceAndSlog t) {
         // We start service only if either AttentionManager service is configured on the device or
         // InteractionProviderService is enabled.
-        if (!com.android.input.flags.Flags.enableAttentionServiceApis()
-                && !AttentionManagerService.isServiceConfigured(context)) {
+        boolean startService = false;
+        if (AttentionManagerService.isServiceConfigured(context)) {
+            startService = true;
+        } else {
             Slog.d(TAG, "AttentionService is not configured on this device");
-            return;
-        } else if (!AttentionManagerService.isInteractionProviderServiceEnabled(context)) {
+        }
+        if (com.android.input.flags.Flags.enableAttentionServiceApis()
+                && AttentionManagerService.isInteractionProviderServiceEnabled(context)) {
+            startService = true;
+        } else {
             Slog.d(TAG, "InteractionProviderService is not enabled on this device");
-            return;
         }
 
-        t.traceBegin("StartAttentionManagerService");
-        mSystemServiceManager.startService(AttentionManagerService.class);
-        t.traceEnd();
+        if (startService) {
+            t.traceBegin("StartAttentionManagerService");
+            mSystemServiceManager.startService(AttentionManagerService.class);
+            t.traceEnd();
+        }
     }
 
     private void startRotationResolverService(@NonNull Context context,

@@ -1125,6 +1125,7 @@
     <string name="lockscreen_access_pattern_cell_added_verbose" msgid="2931364927622563465">"Pridėtas <xliff:g id="CELL_INDEX">%1$s</xliff:g> taškas"</string>
     <string name="lockscreen_access_pattern_detected" msgid="3931150554035194012">"Šablonas užbaigtas"</string>
     <string name="lockscreen_access_pattern_area" msgid="1288780416685002841">"Atrakinimo pagal piešinį sritis."</string>
+    <string name="lockscreen_access_pattern_cell_verbose" msgid="6670905066468035137">"<xliff:g id="CELL_INDEX">%1$s</xliff:g> langelis"</string>
     <string name="keyguard_accessibility_widget_changed" msgid="7298011259508200234">"%1$s. %2$d valdiklis iš %3$d."</string>
     <string name="keyguard_accessibility_add_widget" msgid="8245795023551343672">"Pridėti valdiklį."</string>
     <string name="keyguard_accessibility_widget_empty_slot" msgid="544239307077644480">"Tuščia"</string>
@@ -1500,6 +1501,14 @@
     <string name="usb_contaminant_detected_message" msgid="7346100585390795743">"USB prievadas automatiškai išjungtas. Palieskite, kad sužinotumėte daugiau."</string>
     <string name="usb_contaminant_not_detected_title" msgid="2651167729563264053">"Saugu naudoti USB prievadą"</string>
     <string name="usb_contaminant_not_detected_message" msgid="892863190942660462">"Telefonas nebeaptinka skysčių ar smulkių dalelių."</string>
+    <string name="usb_authorization_notify_on_screenlock_title" msgid="4219670768084927681">"Prijungtas naujas USB įrenginys"</string>
+    <string name="usb_authorization_notify_on_screenlock_message" msgid="3391658768099414499">"Prisijunkite, kad nustatytumėte šį USB įrenginį kaip patikimą ir pradėtumėte jį naudoti."</string>
+    <string name="usb_authorization_notify_on_screenlock_message_multiple" msgid="1722575755931059980">"Prisijunkite, kad nustatytumėte šiuos USB įrenginius kaip patikimus ir pradėtumėte juos naudoti."</string>
+    <string name="usb_authorization_notify_finish_logging_in_title" msgid="3417036506115006412">"Prijungtas naujas USB įrenginys"</string>
+    <string name="usb_authorization_notify_finish_logging_in_message" msgid="7996802340128367690">"Prisijunkite per <xliff:g id="NUM_SECONDS">%1$d</xliff:g> sek., kad nustatytumėte šį USB įrenginį kaip visiškai patikimą. Jei to nepadarysite, turėsite jį atjungti ir vėl prijungti."</string>
+    <string name="usb_authorization_notify_finish_logging_in_title_multiple" msgid="3184839817149193434">"Prijungti nauji USB įrenginiai"</string>
+    <string name="usb_authorization_notify_finish_logging_in_message_multiple" msgid="6745916608298736853">"Prisijunkite per <xliff:g id="NUM_SECONDS">%1$d</xliff:g> sek., kad nustatytumėte šiuos USB įrenginius kaip visiškai patikimus. Jei to nepadarysite, turėsite juos atjungti ir vėl prijungti."</string>
+    <string name="notification_channel_usb_authorization" msgid="7567851967410736399">"USB įrenginio prieigos teisė"</string>
     <string name="taking_remote_bugreport_notification_title" msgid="1582531382166919850">"Pateikiamas pranešimas apie riktą…"</string>
     <string name="share_remote_bugreport_notification_title" msgid="6708897723753334999">"Bendrinti pranešimą apie riktą?"</string>
     <string name="sharing_remote_bugreport_notification_title" msgid="3077385149217638550">"Bendrinamas pranešimas apie riktą..."</string>
@@ -2008,6 +2017,7 @@
     <string name="managed_profile_label_badge_3" msgid="6882151970556391957">"3-iasis darbo <xliff:g id="LABEL">%1$s</xliff:g>"</string>
     <string name="clone_profile_label_badge" msgid="1871997694718793964">"„<xliff:g id="LABEL">%1$s</xliff:g>“ kopija"</string>
     <string name="private_profile_label_badge" msgid="1712086003787839183">"Privat. „<xliff:g id="LABEL">%1$s</xliff:g>“"</string>
+    <string name="hsu_label_badge" msgid="1357272000281944932">"Sistema: <xliff:g id="LABEL">%1$s</xliff:g>"</string>
     <string name="lock_to_app_unlock_pin" msgid="3890940811866290782">"Prašyti PIN kodo prieš atsegant"</string>
     <string name="lock_to_app_unlock_pattern" msgid="2694204070499712503">"Prašyti atrakinimo piešinio prieš atsegant"</string>
     <string name="lock_to_app_unlock_password" msgid="9126722403506560473">"Prašyti slaptažodžio prieš atsegant"</string>
@@ -2116,50 +2126,32 @@
     <string name="app_lock_add_screen_lock_button_text" msgid="9209013414563206600">"Pridėti ekrano užraktą"</string>
     <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"Ekrano užraktas gali būti PIN kodas, atrakinimo piešinys arba slaptažodis. Naudosite jį įrenginiui atrakinti ir užrakintoms programoms pasiekti."</string>
     <string name="app_lock_add_screen_lock_title" msgid="6905612843620128689">"Pirmiausia pridėkite ekrano užraktą"</string>
-    <!-- no translation found for enable_app_lock_success_toast_message (3339622779190529987) -->
+    <string name="enable_app_lock_success_toast_message" msgid="3339622779190529987">"„<xliff:g id="APP_NAME">%1$s</xliff:g>“ yra užrakinta"</string>
+    <string name="enable_app_lock_failure_toast_message" msgid="1055838896510445566">"Nepavyko užrakinti „<xliff:g id="APP_NAME">%1$s</xliff:g>“"</string>
+    <string name="disable_app_lock_success_toast_message" msgid="70733620589071266">"Programos užraktas pašalintas iš „<xliff:g id="APP_NAME">%1$s</xliff:g>“"</string>
+    <!-- no translation found for locked_app_biometric_prompt_description (5892653396104581919) -->
     <skip />
-    <!-- no translation found for enable_app_lock_failure_toast_message (1055838896510445566) -->
-    <skip />
-    <!-- no translation found for disable_app_lock_success_toast_message (70733620589071266) -->
-    <skip />
-    <string name="locked_app_biometric_prompt_description" msgid="6853122652400451464">"„<xliff:g id="APP_NAME">%1$s</xliff:g>“ yra užrakinta"</string>
     <string name="locked_app_external_display_message" msgid="5483884799685545338">"Jei norite pasiekti programą šiame ekrane, pirmiausia patvirtinkite savo tapatybę kitame įrenginyje"</string>
-    <!-- no translation found for app_lock_edu_dialog_enable_app_lock_title (283314042336592322) -->
+    <string name="app_lock_edu_dialog_enable_app_lock_title" msgid="283314042336592322">"Pridėti programos užraktą prie „<xliff:g id="APP_NAME">%1$s</xliff:g>“?"</string>
+    <string name="app_lock_edu_dialog_description" msgid="8176807243219769518">"Saugumo sumetimais tik jūs galite pasiekti šią programą naudodami atrakinimą piršto atspaudu, PIN kodu ir pagal veidą."</string>
+    <string name="app_lock_edu_dialog_description_template" msgid="8563718120753342530">"Saugumo sumetimais tik jūs galite pasiekti šią programą naudodami %1$s arba %2$s"</string>
+    <string name="app_lock_edu_dialog_description_template_no_biometrics" msgid="7122017109150633691">"Saugumo sumetimais tik jūs galite pasiekti šią programą naudodami %1$s"</string>
+    <string name="app_lock_edu_dialog_info_header" msgid="5876120209204270990">"Su programos užraktu"</string>
+    <string name="app_lock_edu_dialog_info_notifications" msgid="1124438392204873305">"Pranešimo turinys bus paslėptas"</string>
+    <string name="app_lock_edu_dialog_info_widgets" msgid="8809009414650740872">"Valdikliai ir spartieji klavišai bus pašalinti"</string>
+    <!-- no translation found for app_lock_edu_dialog_info_ai_disclaimer (5623615653703542050) -->
     <skip />
-    <!-- no translation found for app_lock_edu_dialog_description (8176807243219769518) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_description_template (8563718120753342530) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_description_template_no_biometrics (7122017109150633691) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_info_header (5876120209204270990) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_info_notifications (1124438392204873305) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_info_widgets (8809009414650740872) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_button_lock (3914687128135704801) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_biometric_description_has_face (1348151645996748654) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_biometric_description_has_fingerprint (5206107469561561455) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_biometric_description_has_fingerprint_and_face (7895807411323811641) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_lockscreen_password_name (8487096457702445059) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_lockscreen_pattern_name (991436996281983547) -->
-    <skip />
-    <!-- no translation found for app_lock_edu_dialog_lockscreen_pin_name (6458607126966304795) -->
-    <skip />
-    <!-- no translation found for app_lock_permission_review_dialog_title (5030286398974840579) -->
-    <skip />
-    <!-- no translation found for app_lock_permission_review_dialog_sub_title (310758587817184145) -->
-    <skip />
-    <!-- no translation found for app_lock_permission_review_expand_app_list_button (3214809707125223273) -->
-    <skip />
-    <!-- no translation found for app_lock_permission_review_continue_button (4045066724173414043) -->
-    <skip />
+    <string name="app_lock_edu_dialog_button_lock" msgid="3914687128135704801">"Pridėti programos užraktą"</string>
+    <string name="app_lock_edu_dialog_biometric_description_has_face" msgid="1348151645996748654">"Atrakinimas pagal veidą"</string>
+    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint" msgid="5206107469561561455">"Atrakinimas piršto atspaudu"</string>
+    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" msgid="7895807411323811641">"Atrakinimas piršto atspaudu arba pagal veidą"</string>
+    <string name="app_lock_edu_dialog_lockscreen_password_name" msgid="8487096457702445059">"Slaptažodis"</string>
+    <string name="app_lock_edu_dialog_lockscreen_pattern_name" msgid="991436996281983547">"Atrakinimo piešinys"</string>
+    <string name="app_lock_edu_dialog_lockscreen_pin_name" msgid="6458607126966304795">"PIN kodas"</string>
+    <string name="app_lock_permission_review_dialog_title" msgid="5030286398974840579">"Nuotraukos vis tiek gali būti rodomos kitose programose"</string>
+    <string name="app_lock_permission_review_dialog_sub_title" msgid="310758587817184145">"Programos, turinčios prieigą prie jūsų nuotraukų"</string>
+    <string name="app_lock_permission_review_expand_app_list_button" msgid="3214809707125223273">"Žr. viską"</string>
+    <string name="app_lock_permission_review_continue_button" msgid="4045066724173414043">"Tęsti"</string>
     <string name="work_mode_off_title" msgid="6367463960165135829">"Atš. darbo progr. pristabd.?"</string>
     <string name="work_mode_turn_on" msgid="5316648862401307800">"Atšaukti pristabdymą"</string>
     <string name="work_mode_emergency_call_button" msgid="6818855962881612322">"Pagalbos tarnyba"</string>
@@ -2640,6 +2632,7 @@
     <string name="satellite_messaging_unsupported_default_sms_app_notification_summary" msgid="17084124893763593">"Jei norite siųsti pranešimus per palydovą, nustatykite „Google Messages“ kaip numatytąją pranešimų programą"</string>
     <string name="satellite_messaging_location_disabled_notification_title" msgid="7270641894250928494">"Susirašinėjimo palydoviniais pranešimais paslauga nepasiekiama"</string>
     <string name="satellite_messaging_location_disabled_notification_summary" msgid="1450824950686221810">"Jei norite patikrinti, ar susirašinėjimo palydoviniais pranešimais paslauga pasiekiama šioje šalyje ar regione, įjunkite vietovės nustatymus"</string>
+    <string name="satellite_indicator" msgid="6846063647532086110">"SAT"</string>
     <string name="fingerprint_dangling_notification_title" msgid="7362075195588639989">"Atrakinimo piršto atspaudu nustatymas dar kartą"</string>
     <string name="fingerprint_dangling_notification_msg_1" msgid="5851784577768803510">"<xliff:g id="FINGERPRINT">%s</xliff:g> nebegalima atpažinti."</string>
     <string name="fingerprint_dangling_notification_msg_2" msgid="7925203589860744456">"<xliff:g id="FINGERPRINT_0">%1$s</xliff:g> ir <xliff:g id="FINGERPRINT_1">%2$s</xliff:g> nebegalima atpažinti."</string>

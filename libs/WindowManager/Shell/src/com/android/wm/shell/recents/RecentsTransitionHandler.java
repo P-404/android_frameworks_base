@@ -376,6 +376,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                     "RecentsTransitionHandler.mergeAnimation: no controller found");
             return;
         }
+
         controller.merge(info, startT, finishT, finishCallback);
     }
 
@@ -434,10 +435,10 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
          */
         private ArrayList<TaskState> mPausingTasks = null;
         /**
-         * The desk that we are switching away from via this transition. Upon finish it will become
-         * invisible. It may be included in {@link RecentsController#mPausingTasks}.
+         * The id of the desk that we are switching away from via this transition. Upon finish, it
+         * will become invisible. It may be included in {@link RecentsController#mPausingTasks}.
          */
-        private WindowContainerToken mPausingDesk = null;
+        private int mPausingDeskId = -1;
 
         /**
          * List of tasks were pausing but closed in a subsequent merged transition. If a
@@ -662,7 +663,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
             mFinishTransaction = null;
             mTaskStates.clear();
             mPausingTasks = null;
-            mPausingDesk = null;
+            mPausingDeskId = -1;
             mClosingTasks = null;
             mOpeningTasks = null;
             mInfo = null;
@@ -845,7 +846,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
             mFinishCB = wrappedCallback;
             mFinishTransaction = finishT;
             mPausingTasks = new ArrayList<>();
-            mPausingDesk = null;
+            mPausingDeskId = -1;
             mClosingTasks = new ArrayList<>();
             mOpeningTasks = new ArrayList<>();
             mLeashMap = new ArrayMap<>();
@@ -935,7 +936,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                         t.setLayer(change.getLeash(), layer);
                         mPausingTasks.add(updateTaskState(change, null /* leash */));
                         if (mDesksOrganizer.isDeskChange(change)) {
-                            mPausingDesk = change.getContainer();
+                            mPausingDeskId = taskInfo.taskId;
                             ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                                     "  adding pausing deskId=%d at layer=%d", taskInfo.taskId,
                                     layer);
@@ -1076,7 +1077,9 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
          * Note: because we use a book-end transition to finish the recents transition, we must
          * either always merge the incoming transition, or always cancel the recents transition
          * if we don't handle the incoming transition to ensure that the end transition is queued
-         * before any unhandled transitions.
+         * before any unhandled transitions. These must be done by calling either
+         * {@link RecentsController#consumeMerge} or {@link RecentsController#refuseMerge},
+         * respectively.
          */
         @SuppressLint("NewApi")
         void merge(TransitionInfo info, SurfaceControl.Transaction startT,
@@ -1087,6 +1090,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                         "[%d] RecentsController.merge: skip, no finish callback",
                         mInstanceId);
                 // This was no-op'd (likely a repeated start) and we've already completed finish.
+                refuseMerge(startT, null /* action */);
                 return;
             }
 
@@ -1105,7 +1109,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                         "[%d] RecentsController.merge: Awaiting TRANSIT_END_RECENTS_TRANSITION",
                         mInstanceId);
-                onFinishInner(null /* wct */);
+                refuseMerge(startT, () -> onFinishInner(null /* wct */) /* action */);
                 return;
             }
 
@@ -1113,7 +1117,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                         "[%d] RecentsController.merge: transit_sleep", mInstanceId);
                 // A sleep event means we need to stop animations immediately, so cancel here.
-                cancel("transit_sleep");
+                refuseMerge(startT, () -> cancel("transit_sleep") /* action */);
                 return;
             }
 
@@ -1122,8 +1126,9 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                         "[%d] RecentsController.merge: transit_remove_pip", mInstanceId);
                 // Cancel the merge if transition is resizing/removing PiP; PiP is always on top.
-                cancel(true /* toHome */, mWillFinishToHome /* withScreenshots */,
-                        "transit_remove_pip");
+                refuseMerge(startT, () -> cancel(
+                        true /* toHome */, mWillFinishToHome /* withScreenshots */,
+                                "transit_remove_pip") /* action */);
                 return;
             }
 
@@ -1131,7 +1136,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                         "[%d] RecentsController.merge: keyguard is locked", mInstanceId);
                 // We will not accept new changes if we are swiping over the keyguard.
-                cancel("keyguard_locked");
+                refuseMerge(startT, () -> cancel("keyguard_locked") /* action */);
                 return;
             }
 
@@ -1172,7 +1177,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                     "[%d] RecentsController.merge", mInstanceId);
             // Keep all tasks in one list because order matters.
             ArrayList<TransitionInfo.Change> openingTasks = null;
-            TransitionInfo.Change openingDesk = null;
+            int openingDeskId = -1;
             IntArray openingTaskIsLeafs = null;
             ArrayList<TransitionInfo.Change> closingTasks = null;
             mOpeningSeparateHome = false;
@@ -1191,7 +1196,8 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                     // Explicitly check for bubble tasks as bubbles may have always_on_top reset
                     // when they are collapsing. Bubbles handle their own transition and can't be
                     // merged.
-                    cancel("task #" + taskInfo.taskId + " is bubble");
+                    refuseMerge(startT,
+                            () -> cancel("task #" + taskInfo.taskId + " is bubble") /* action */);
                     return;
                 }
                 if (taskInfo != null
@@ -1200,7 +1206,9 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                             "[%d]   Canceling due to always on top task", mInstanceId);
                     // Tasks that are always on top (e.g. bubbles), will handle their own transition
                     // as they are on top of everything else. So cancel the merge here.
-                    cancel("task #" + taskInfo.taskId + " is always_on_top");
+                    refuseMerge(startT,
+                            () -> cancel(
+                                    "task #" + taskInfo.taskId + " is always_on_top") /* action */);
                     return;
                 }
                 if (TransitionUtil.isClosingType(change.getMode())
@@ -1209,7 +1217,9 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                             "[%d]   Canceling due to restoring PIP activity", mInstanceId);
                     // Pinned task is closing as a side effect of the removal of its original Task,
                     // such transition should be handled by PiP. So cancel the merge here.
-                    cancel("task #" + taskInfo.taskId + " is removed with its original parent");
+                    refuseMerge(startT, () -> cancel(
+                            "task #" + taskInfo.taskId + " is removed with its original "
+                                    + "parent") /* action */);
                     return;
                 }
                 final boolean isRootTask = taskInfo != null
@@ -1238,8 +1248,11 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                         }
                         openingTasks.add(change);
                         if (mDesksOrganizer.isDeskChange(change)) {
-                            openingDesk = change;
+                            openingDeskId = mDesksOrganizer.getDeskIdFromChange(change);
                             containerTypeMsg = "desk";
+                        } else if (mDesksOrganizer.getDeskAtEnd(change) != null) {
+                            // This is a desktop task, save its deskId as the openingDeskId.
+                            openingDeskId = mDesksOrganizer.getDeskAtEnd(change);
                         }
                         openingTaskIsLeafs.add(isLeafTask ? 1 : 0);
                         ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
@@ -1267,7 +1280,9 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                                 "[%d]   Canceling due to display change", mInstanceId);
                         // This call to cancel will use the screenshots taken preemptively in
                         // handleMidTransitionRequest() prior to the display changing
-                        cancel(true /* toHome */, true /* withScreenshots */, "display change");
+                        refuseMerge(startT, () -> cancel(
+                                true /* toHome */, true /* withScreenshots */,
+                                "display change") /* action */);
                         return;
                     }
                     // Don't consider order-only & non-leaf changes as changing apps.
@@ -1309,10 +1324,12 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 // This happens when a visible app is expanding (usually PiP). In this case,
                 // that transition probably has a special-purpose animation, so finish recents
                 // now and let it do its animation (since recents is going to be occluded).
-                sendCancelWithSnapshots();
-                mExecutor.executeDelayed(
-                        () -> finishInner(true /* toHome */, false /* userLeaveHint */,
-                                null /* finishCb */, "merge"), 0);
+                refuseMerge(startT, () -> {
+                    sendCancelWithSnapshots();
+                    mExecutor.executeDelayed(
+                            () -> finishInner(true /* toHome */, false /* userLeaveHint */,
+                                    null /* finishCb */, "merge"), 0);
+                } /* action */);
                 return;
             }
             if (recentsOpening != null) {
@@ -1377,9 +1394,9 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 // An initially paused and now opening desk means we're returning to the desk. We
                 // save it here to identify whether any of the opening tasks below belong to the
                 // desk, and are thus part of a returning-to-desk operation.
-                final TransitionInfo.Change openingPausedDesk = mPausingDesk != null
-                        && openingDesk != null
-                        && mPausingDesk.equals(openingDesk.getContainer()) ? openingDesk : null;
+                final int openingPausedDeskId = mPausingDeskId != -1 && openingDeskId != -1
+                        && mPausingDeskId == openingDeskId ? openingDeskId : -1;
+
                 boolean onlyOpeningPausedTasksOrPausedDesk = true;
                 for (int i = 0; i < openingTasks.size(); ++i) {
                     final TransitionInfo.Change change = openingTasks.get(i);
@@ -1446,9 +1463,8 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                                     target.taskId, wasClosing);
                             onlyOpeningPausedTasksOrPausedDesk = false;
                         } else {
-                            final boolean childOfOpeningPausedDesk = openingPausedDesk != null
-                                     && change.getTaskInfo().parentTaskId
-                                    == openingPausedDesk.getTaskInfo().taskId;
+                            final boolean childOfOpeningPausedDesk = openingPausedDeskId != -1
+                                    && mDesksOrganizer.getDeskAtEnd(change) == openingPausedDeskId;
                             ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                                     "  opening new leaf taskId=%d wasClosing=%b "
                                             + "childOfOpeningPausedDesk=%b",
@@ -1492,10 +1508,12 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 final boolean recentsChanging = (recentsOpening != null) || foundRecentsClosing;
                 Slog.w(TAG, "Don't know how to merge this transition, recentsChanging="
                         + recentsChanging + " recentsTaskId=" + mRecentsTaskId);
-                if (recentsChanging || mRecentsTaskId < 0) {
-                    mWillFinishToHome = false;
-                    cancel("didn't merge");
-                }
+                refuseMerge(startT, () -> {
+                    if (recentsChanging || mRecentsTaskId < 0) {
+                        mWillFinishToHome = false;
+                        cancel("didn't merge");
+                    }
+                });
                 return;
             }
 
@@ -1535,6 +1553,30 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
             // that transaction will be applied on top of those of the merged transitions
             mFinishTransaction = finishT;
             finishCallback.onTransitionFinished(null /* wct */);
+        }
+
+        /**
+         * Refuses a merge request, cleaning up any local changes made to the merge request data
+         * before performing notifying the transitions framework.
+         *
+         * @param t The transaction to be used to clean up local changes.
+         * @param action The specific work necessary to cancel or finish the transition that is
+         *               refusing the merge request.
+         */
+        private void refuseMerge(SurfaceControl.Transaction t, @Nullable Runnable action) {
+            // If the action calls the original finish callback, the transitions framework is
+            // immediately notified that the transition is done, and it starts processing its queue.
+            // The local changes to the info must be undone before that, or they could leak into
+            // other transitions.
+            if (addOneOffHandlerLeashes()) {
+                if (mTransition != null && mMergingInfo != null) {
+                    mTransitions.getLeashManager().detachLeashes(mTransition, mMergingInfo, t);
+                }
+            }
+
+            if (action != null) {
+                action.run();
+            }
         }
 
         /** For now, just set-up a jump-cut to the new activity. */

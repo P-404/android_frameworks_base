@@ -70,4 +70,7 @@
     <string name="finder_active" product="tablet" msgid="8045583079989970505">"Vous pouvez localiser cette tablette à l\'aide de Localiser mon appareil, même lorsqu\'elle est éteinte"</string>
     <string name="find_hub_active" product="default" msgid="8884083861904230143">"Vous pouvez localiser ce téléphone à l\'aide de Localisateur, même lorsqu\'il est éteint"</string>
     <string name="find_hub_active" product="tablet" msgid="7422713080929515642">"Vous pouvez localiser cette tablette à l\'aide de Localisateur, même lorsqu\'elle est éteinte"</string>
+    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"Affichez une horloge, des photos ou la météo lorsque votre téléphone est en cours de recharge"</string>
+    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"Affichez une horloge, des photos ou la météo lorsque votre tablette est en cours de recharge"</string>
+    <string name="dream_setup_description" product="device" msgid="3098487756905462324">"Affichez une horloge, des photos ou la météo lorsque votre appareil est en cours de recharge"</string>
 </resources>

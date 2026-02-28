@@ -169,14 +169,6 @@ flag {
 }
 
 flag {
-    name: "battery_service_support_current_adb_command"
-    namespace: "backstage_power"
-    description: "Whether or not BatteryService supports adb commands for Current values."
-    is_fixed_read_only: true
-    bug: "315037695"
-}
-
-flag {
     name: "binder_frozen_state_change_callback"
     is_exported: true
     namespace: "system_performance"
@@ -229,13 +221,6 @@ flag {
     description: "Feature flag for adding CPU/GPU headroom API"
     bug: "346604998"
     is_exported: true
-}
-
-flag {
-     name: "disable_madvise_artfile_default"
-     namespace: "system_performance"
-     description: "Disables madvise of .art files by default during app start."
-     bug: "382110550"
 }
 
 flag {
@@ -392,13 +377,6 @@ flag {
     namespace: "bluetooth"
     description: "Guards the Context.sendOrderedBroadcastMultiplePermissions API"
     bug: "345802719"
-}
-
-flag {
-    name: "parcel_string_cache_enabled"
-    namespace: "system_performance"
-    description: "Enable JNIStringCache in Parcel"
-    bug: "442140362"
 }
 
 flag {

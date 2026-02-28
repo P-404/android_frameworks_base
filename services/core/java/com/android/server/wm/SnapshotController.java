@@ -279,12 +279,12 @@ class SnapshotController {
         boolean convertToLow;
         synchronized (mService.mGlobalLock) {
             inCacheSnapshot = mTaskSnapshotController.getSnapshot(
-                    taskId, retrieveResolution);
+                    taskId, retrieveResolution, TaskSnapshot.REFERENCE_WRITE_TO_PARCEL);
             if (inCacheSnapshot != null) {
                 if (inCacheSnapshot.getCaptureTime() > latestCaptureTime) {
-                    inCacheSnapshot.addReference(TaskSnapshot.REFERENCE_WRITE_TO_PARCEL);
                     return inCacheSnapshot;
                 } else {
+                    inCacheSnapshot.removeReference(TaskSnapshot.REFERENCE_WRITE_TO_PARCEL);
                     return null;
                 }
             }
@@ -314,7 +314,7 @@ class SnapshotController {
                             "waitSnapshotUpdated_Id=" + taskId);
                 }
                 Thread.yield();
-                mTaskSnapshotController.mCache.waitForSnapshotEntryPutOrRemoved(taskId);
+                mTaskSnapshotController.mCache.waitForLowResSnapshotEntryPutOrRemoved(taskId);
                 if (traceEnabled) {
                     Trace.traceEnd(TRACE_TAG_WINDOW_MANAGER);
                     Trace.traceBegin(TRACE_TAG_WINDOW_MANAGER, "waitSnapshotUpdated_reload");
@@ -327,14 +327,17 @@ class SnapshotController {
                 if (knownSnapshot != null) {
                     return knownSnapshot;
                 }
-            } else {
-                final TaskSnapshot convertLowResSnapshot =
-                    convertToLowResSnapshot(taskId, inCacheSnapshot);
-                if (convertLowResSnapshot != null) {
-                    convertLowResSnapshot.addReference(TaskSnapshot.REFERENCE_WRITE_TO_PARCEL);
-                    return convertLowResSnapshot;
-                }
             }
+            // Conversion timed out before completion; creating low-res snapshot immediately.
+            final TaskSnapshot convertLowResSnapshot =
+                    convertToLowResSnapshot(task, true /* updateCache */, inCacheSnapshot);
+            if (convertLowResSnapshot != null) {
+                convertLowResSnapshot.addReference(TaskSnapshot.REFERENCE_WRITE_TO_PARCEL);
+                return convertLowResSnapshot;
+            }
+        }
+        if (mSnapshotPersistQueue.isDeleting(taskId, task.mUserId)) {
+            return null;
         }
         // Don't call this while holding the lock as this operation might hit the disk.
         return mTaskSnapshotController.getSnapshotFromDisk(taskId,
@@ -351,13 +354,18 @@ class SnapshotController {
      *
      * @param snapshot The high resolution snapshot.
      */
-    TaskSnapshot convertToLowResSnapshot(int taskId, TaskSnapshot snapshot) {
+    TaskSnapshot convertToLowResSnapshot(Task task, boolean updateCache, TaskSnapshot snapshot) {
         try {
             Trace.traceBegin(TRACE_TAG_WINDOW_MANAGER, "createLowResSnapshot");
             final TaskSnapshot lowResSnapshot = mTaskSnapshotController
                     .createLowResSnapshot(snapshot);
             if (lowResSnapshot != null) {
-                mSnapshotPersistQueue.updateKnownLowResSnapshotIfPossible(taskId, lowResSnapshot);
+                mSnapshotPersistQueue.updateKnownLowResSnapshotIfPossible(
+                        task.mTaskId, lowResSnapshot);
+                if (updateCache) {
+                    mTaskSnapshotController.updateCacheWithLowResSnapshotIfNeeded(
+                            task, lowResSnapshot);
+                }
             }
             return lowResSnapshot;
         } finally {
@@ -447,7 +455,7 @@ class SnapshotController {
                 }
                 if (convertToLow) {
                     final TaskSnapshot convert = SnapshotController.this
-                            .convertToLowResSnapshot(taskId, freshSnapshot);
+                            .convertToLowResSnapshot(task, updateCache, freshSnapshot);
                     if (convert != null) {
                         convert.addReference(TaskSnapshot.REFERENCE_WRITE_TO_PARCEL);
                         return convert;

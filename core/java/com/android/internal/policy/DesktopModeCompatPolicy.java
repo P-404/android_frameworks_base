@@ -24,6 +24,7 @@ import static android.os.UserManager.isHeadlessSystemUserMode;
 import android.Manifest;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RequiresPermission;
 import android.app.AppCompatTaskInfo;
 import android.app.TaskInfo;
 import android.app.WindowConfiguration;
@@ -34,6 +35,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.provider.Settings;
 
 import com.android.internal.R;
 import com.android.window.flags.Flags;
@@ -52,6 +54,8 @@ public class DesktopModeCompatPolicy {
     private final String mSystemUiPackage;
     @NonNull
     private final List<String> mConfigExemptPackages;
+    @NonNull
+    private final List<String> mConfigTransparentExemptionIgnoreList;
     private final Map<String, Boolean> mPackageInfoCache = new HashMap<>();
     private PackageManager mPackageManager = null;
 
@@ -62,6 +66,8 @@ public class DesktopModeCompatPolicy {
         mSystemUiPackage = context.getResources().getString(R.string.config_systemUi);
         mConfigExemptPackages = Arrays.asList(context.getResources().getStringArray(
                 R.array.config_desktopExemptPackages));
+        mConfigTransparentExemptionIgnoreList = Arrays.asList(context.getResources().getStringArray(
+                R.array.config_desktopTransparentExemptionIgnoreList));
     }
 
     public void setDefaultHomePackageSupplier(
@@ -128,7 +134,6 @@ public class DesktopModeCompatPolicy {
         if (topActivityType == ACTIVITY_TYPE_DREAM) {
             return true;
         }
-        // TODO: b/434943016 - Replace with permission.
         // If activity belongs to package exempt via device config, force out of desktop.
         if (isPackageExemptViaConfig(packageName) && !isActivityStackTransparent) {
             return true;
@@ -144,9 +149,13 @@ public class DesktopModeCompatPolicy {
         // If all activities in task stack are transparent AND package has the relevant
         // fullscreen transparent permission OR is signed with platform key, safe to force out
         // of desktop.
+        // TODO: b/458693972 - Replace with permission and manifest check.
         return isTransparentTask(isActivityStackTransparent, numActivities)
-                && (hasFullscreenTransparentPermission(packageName, userId)
-                || hasPlatformSignature(info));
+                && (hasFullscreenTransparentPermission(packageName, userId, info)
+                    || hasPlatformSignature(info)
+                    || (Flags.enablePrivilegedAppTransparentWindowingExemptions()
+                        && isPrivilegedApp(info)))
+                && !mConfigTransparentExemptionIgnoreList.contains(packageName);
     }
 
     /** @see #shouldDisableDesktopEntryPoints(String, int, boolean, boolean, int, int) */
@@ -195,7 +204,6 @@ public class DesktopModeCompatPolicy {
         if (isPartOfDefaultHomePackageOrNoHomeAvailable(packageName, userId)) {
             return true;
         }
-        // TODO: b/434943016 - Replace with permission.
         // If activity belongs to package exempt via device config, hide desktop entry point.
         if (isPackageExemptViaConfig(packageName)) {
             return true;
@@ -244,12 +252,19 @@ public class DesktopModeCompatPolicy {
     }
 
     // Checks if the app for the given package has the SYSTEM_ALERT_WINDOW permission.
-    private boolean hasFullscreenTransparentPermission(@NonNull String packageName, int userId) {
+    private boolean hasFullscreenTransparentPermission(
+            @NonNull String packageName, int userId, ActivityInfo info) {
+        if (info != null && info.applicationInfo != null) {
+            int uid = info.applicationInfo.uid;
+            Boolean appOpState = Settings.isCallingPackageAllowedToDrawOverlays(
+                    mContext, uid, packageName, false);
+            if (appOpState) return true;
+        }
+
         final String cacheKey = userId + "@" + packageName;
         if (mPackageInfoCache.containsKey(cacheKey)) {
             return mPackageInfoCache.get(cacheKey);
         }
-
         boolean hasPermission = false;
         try {
             PackageInfo packageInfo = getPackageManager().getPackageInfoAsUser(
@@ -275,7 +290,6 @@ public class DesktopModeCompatPolicy {
         }
         mPackageInfoCache.put(cacheKey, hasPermission);
         return hasPermission;
-
     }
 
     // Checks if the app is signed with the platform signature.
@@ -283,6 +297,14 @@ public class DesktopModeCompatPolicy {
         return info != null
                 && info.applicationInfo != null
                 && info.applicationInfo.isSignedWithPlatformKey();
+    }
+
+    // Checks if the app is a privileged application.
+    @RequiresPermission(Manifest.permission.INSTALL_PACKAGES)
+    private boolean isPrivilegedApp(@Nullable ActivityInfo info) {
+        return info != null
+                && info.applicationInfo != null
+                && info.applicationInfo.isPrivilegedApp();
     }
 
     /**

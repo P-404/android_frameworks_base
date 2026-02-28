@@ -35,8 +35,8 @@ import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_WINDOW_DECORATION
 import com.android.wm.shell.shared.annotations.ShellBackgroundThread
 import com.android.wm.shell.windowdecor.HandleMenuController
+import com.android.wm.shell.windowdecor.LayoutMenuController
 import com.android.wm.shell.windowdecor.ManageWindowsMenuController
-import com.android.wm.shell.windowdecor.MaximizeMenuController
 import com.android.wm.shell.windowdecor.TaskFocusStateConsumer
 import com.android.wm.shell.windowdecor.WindowDecoration2.RelayoutParams
 import com.android.wm.shell.windowdecor.WindowDecorationInsets
@@ -69,6 +69,7 @@ abstract class CaptionController<T>(
     protected lateinit var captionLayoutResult: CaptionRelayoutResult
     private lateinit var decorWindowContext: Context
     private var windowDecorationInsets: WindowDecorationInsets? = null
+    protected lateinit var display: Display
 
     protected var isCaptionVisible = false
     var isRecentsTransitionRunning = false
@@ -76,8 +77,8 @@ abstract class CaptionController<T>(
     var isDragging = false
     var setExcludeLayerJob: Job? = null
 
-    /** Controller for maximize menu or null if caption does not implement a maximize menu. */
-    open val maximizeMenuController: MaximizeMenuController? = null
+    /** Controller for layout menu or null if caption does not implement a layout menu. */
+    open val layoutMenuController: LayoutMenuController? = null
     /** Controller for handle menu or null if caption does not implement a handle menu. */
     open val handleMenuController: HandleMenuController? = null
     /**
@@ -126,6 +127,7 @@ abstract class CaptionController<T>(
             traceTag = Trace.TRACE_TAG_WINDOW_MANAGER,
             name = "CaptionController#relayout",
         ) {
+            this.display = display
             taskInfo = params.runningTaskInfo
             hasGlobalFocus = params.hasGlobalFocus
             this.decorWindowContext = decorWindowContext
@@ -160,14 +162,13 @@ abstract class CaptionController<T>(
 
             logD(
                 "relayout with taskBounds=%s captionSize=%dx%d captionTopPadding=%d " +
-                    "captionX=%d captionY=%d elements=%s customizableCaptionRegion=%s " +
+                    "captionX=%d captionY=$captionY elements=%s customizableCaptionRegion=%s " +
                     "touchableRegion=%s",
                 taskBounds,
                 captionHeight,
                 captionWidth,
                 captionTopPadding,
                 captionX,
-                captionY,
                 elements,
                 customizableCaptionRegion.toReadableString(),
                 touchableRegion,

@@ -15,34 +15,142 @@
  */
 package com.android.systemui.locationbutton.domain.interactor
 
+import android.app.permissionui.LocationButtonRequest
+import android.app.permissionui.LocationButtonSession.TextType
+import android.content.Context
 import android.content.res.Configuration
 import android.util.Slog
+import androidx.annotation.ColorInt
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.android.internal.graphics.ColorUtils
+import com.android.internal.util.ContrastColorUtil
+import com.android.settingslib.Utils
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.locationbutton.data.repository.LocationButtonRepository
 import com.android.systemui.locationbutton.shared.model.ButtonModel
+import com.android.systemui.res.R
+import com.android.systemui.shade.ShadeDisplayAware
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
 @SysUISingleton
 class LocationButtonInteractor
 @Inject
-constructor(private val repository: LocationButtonRepository) {
+constructor(
+    @ShadeDisplayAware private val ctx: Context,
+    private val repository: LocationButtonRepository,
+) {
     fun getButtonState(sessionId: Int): ButtonModel? = repository.getButtonState(sessionId)
 
-    fun setButtonState(sessionId: Int, buttonModel: ButtonModel) {
+    fun setButtonState(sessionId: Int, request: LocationButtonRequest, density: Float) {
+        val rawBackgroundColor =
+            if (request.hasBackgroundColor()) {
+                request.backgroundColor
+            } else {
+                Utils.getColorAttrDefaultColor(ctx, com.android.internal.R.attr.colorAccentPrimary)
+            }
+        val backgroundColor = validateBackgroundColor(rawBackgroundColor)
+
+        val rawTextColor =
+            if (request.hasTextColor()) {
+                request.textColor
+            } else {
+                Utils.getColorAttrDefaultColor(ctx, com.android.internal.R.attr.textColorOnAccent)
+            }
+        val textColor = validateForegroundColor("Text color", Color(rawTextColor), backgroundColor)
+
+        val rawIconTint =
+            if (request.hasIconTint()) {
+                request.iconTint
+            } else {
+                Utils.getColorAttrDefaultColor(ctx, com.android.internal.R.attr.textColorOnAccent)
+            }
+        val iconTint = validateForegroundColor("Icon tint", Color(rawIconTint), backgroundColor)
+
+        val strokeColor =
+            if (request.hasStrokeColor()) {
+                Color(request.strokeColor)
+            } else {
+                backgroundColor
+            }
+
+        val width = validateWidth(request.width, density)
+        val height = validateHeight(request.height, density)
+
+        val paddingLeft =
+            if (request.hasPaddingLeft()) {
+                validatePadding(request.paddingLeft, density)
+            } else {
+                0
+            }
+        val paddingTop =
+            if (request.hasPaddingTop()) {
+                validatePadding(request.paddingTop, density)
+            } else {
+                0
+            }
+        val paddingRight =
+            if (request.hasPaddingRight()) {
+                validatePadding(request.paddingRight, density)
+            } else {
+                0
+            }
+        val paddingBottom =
+            if (request.hasPaddingBottom()) {
+                validatePadding(request.paddingBottom, density)
+            } else {
+                0
+            }
+
+        val strokeWidth =
+            if (request.hasStrokeWidth()) {
+                validateStrokeWidth(request.strokeWidth, density)
+            } else {
+                0
+            }
+
+        val cornerRadius =
+            if (request.hasCornerRadius()) {
+                validateCornerRadius(request.cornerRadius)
+            } else {
+                null
+            }
+        val pressedCornerRadius =
+            if (request.hasPressedCornerRadius()) {
+                validateCornerRadius(request.pressedCornerRadius)
+            } else {
+                null
+            }
+
+        val textType =
+            if (request.hasTextType()) {
+                request.textType
+            } else {
+                android.app.permissionui.LocationButtonSession.TEXT_TYPE_NONE
+            }
+
         val validatedModel =
-            buttonModel.copy(
-                width = validateWidth(buttonModel.width, buttonModel.configuration),
-                height = validateHeight(buttonModel.height, buttonModel.configuration),
-                strokeWidth =
-                    validateStrokeWidth(buttonModel.strokeWidth, buttonModel.configuration),
+            ButtonModel(
+                width = width,
+                height = height,
+                paddingLeft = paddingLeft,
+                paddingTop = paddingTop,
+                paddingRight = paddingRight,
+                paddingBottom = paddingBottom,
+                backgroundColor = backgroundColor,
+                strokeColor = strokeColor,
+                strokeWidth = strokeWidth,
+                cornerRadius = cornerRadius,
+                pressedCornerRadius = pressedCornerRadius,
+                iconTint = iconTint,
+                textResId = getTextResourceId(textType),
+                textColor = textColor,
+                configuration = request.configuration,
+                density = density,
             )
         repository.setButtonState(sessionId, validatedModel)
-        logColorContrastWarning(validatedModel)
     }
 
     fun removeButtonState(sessionId: Int) {
@@ -50,35 +158,47 @@ constructor(private val repository: LocationButtonRepository) {
     }
 
     fun setCornerRadius(sessionId: Int, cornerRadius: Float) {
-        repository.updateButtonState(sessionId) { it.copy(cornerRadius = cornerRadius) }
+        repository.updateButtonState(sessionId) {
+            it.copy(cornerRadius = validateCornerRadius(cornerRadius))
+        }
+    }
+
+    fun setPressedCornerRadius(sessionId: Int, pressedCornerRadius: Float) {
+        repository.updateButtonState(sessionId) {
+            it.copy(pressedCornerRadius = validateCornerRadius(pressedCornerRadius))
+        }
     }
 
     fun setBackgroundColor(sessionId: Int, color: Int) {
         repository.updateButtonState(sessionId) {
-            val updatedModel = it.copy(backgroundColor = Color(color))
-            logColorContrastWarning(updatedModel)
-            updatedModel
+            val backgroundColor = validateBackgroundColor(color)
+            it.copy(
+                backgroundColor = backgroundColor,
+                iconTint = validateForegroundColor("Icon tint", it.iconTint, backgroundColor),
+                textColor = validateForegroundColor("Text color", it.textColor, backgroundColor),
+            )
         }
     }
 
     fun setTextColor(sessionId: Int, textColor: Int) {
         repository.updateButtonState(sessionId) {
-            val updatedModel = it.copy(textColor = Color(textColor))
-            logColorContrastWarning(updatedModel)
-            updatedModel
+            it.copy(
+                textColor =
+                    validateForegroundColor("Text color", Color(textColor), it.backgroundColor)
+            )
         }
     }
 
     fun setIconTint(sessionId: Int, color: Int) {
         repository.updateButtonState(sessionId) {
-            val updatedModel = it.copy(iconTint = Color(color))
-            logColorContrastWarning(updatedModel)
-            updatedModel
+            it.copy(
+                iconTint = validateForegroundColor("Icon tint", Color(color), it.backgroundColor)
+            )
         }
     }
 
-    fun setTextId(sessionId: Int, @StringRes textId: Int?) {
-        repository.updateButtonState(sessionId) { it.copy(textResId = textId) }
+    fun setTextType(sessionId: Int, textType: Int) {
+        repository.updateButtonState(sessionId) { it.copy(textResId = getTextResourceId(textType)) }
     }
 
     fun setStrokeColor(sessionId: Int, color: Int) {
@@ -86,120 +206,190 @@ constructor(private val repository: LocationButtonRepository) {
     }
 
     fun setStrokeWidth(sessionId: Int, width: Int) {
-        val currentState = repository.getButtonState(sessionId)
-        if (currentState == null) {
-            Slog.e(TAG, "Cannot setStrokeWidth: No state found for session $sessionId")
-            return
+        repository.updateButtonState(sessionId) {
+            it.copy(strokeWidth = validateStrokeWidth(width, it.density))
         }
-        val validatedWidth = validateStrokeWidth(width, currentState.configuration)
-        repository.updateButtonState(sessionId) { it.copy(strokeWidth = validatedWidth) }
     }
 
     fun setSize(sessionId: Int, width: Int, height: Int) {
-        val currentState = repository.getButtonState(sessionId)
-        if (currentState == null) {
-            Slog.e(TAG, "Cannot setSize: No state found for session $sessionId")
-            return
-        }
-
-        // Validate the incoming width and height
-        val validatedWidth = validateWidth(width, currentState.configuration)
-        val validatedHeight = validateHeight(height, currentState.configuration)
-
         repository.updateButtonState(sessionId) {
-            it.copy(width = validatedWidth, height = validatedHeight)
+            it.copy(
+                width = validateWidth(width, it.density),
+                height = validateHeight(height, it.density),
+            )
         }
     }
 
-    fun setConfiguration(sessionId: Int, newConfig: Configuration) {
-        val currentState = repository.getButtonState(sessionId)
-        if (currentState == null) {
-            Slog.e(TAG, "Cannot setConfiguration: No state found for session $sessionId")
+    fun setPadding(sessionId: Int, left: Int, top: Int, right: Int, bottom: Int) {
+        val model = repository.getButtonState(sessionId)
+        if (model == null) {
+            Slog.e(LOG_TAG, "Cannot setPadding: No state found for session $sessionId")
             return
         }
 
-        // Re-validate existing values against the NEW configuration
-        val validatedWidth = validateWidth(currentState.width, newConfig)
-        val validatedHeight = validateHeight(currentState.height, newConfig)
-        val validatedStrokeWidth = validateStrokeWidth(currentState.strokeWidth, newConfig)
-
         repository.updateButtonState(sessionId) {
             it.copy(
-                configuration = newConfig,
-                width = validatedWidth,
-                height = validatedHeight,
-                strokeWidth = validatedStrokeWidth,
+                paddingLeft = validatePadding(left, model.density),
+                paddingTop = validatePadding(top, model.density),
+                paddingRight = validatePadding(right, model.density),
+                paddingBottom = validatePadding(bottom, model.density),
             )
         }
-        logColorContrastWarning(repository.getButtonState(sessionId)!!)
+    }
+
+    fun setConfiguration(sessionId: Int, newConfig: Configuration, density: Float) {
+        repository.updateButtonState(sessionId) {
+            val backgroundColor = validateBackgroundColor(it.backgroundColor.toArgb())
+            it.copy(
+                configuration = newConfig,
+                density = density,
+                width = validateWidth(it.width, density),
+                height = validateHeight(it.height, density),
+                paddingLeft = validatePadding(it.paddingLeft, density),
+                paddingTop = validatePadding(it.paddingTop, density),
+                paddingRight = validatePadding(it.paddingRight, density),
+                paddingBottom = validatePadding(it.paddingBottom, density),
+                strokeWidth = validateStrokeWidth(it.strokeWidth, density),
+                backgroundColor = backgroundColor,
+                iconTint = validateForegroundColor("Icon tint", it.iconTint, backgroundColor),
+                textColor = validateForegroundColor("Text color", it.textColor, backgroundColor),
+            )
+        }
     }
 
     fun clearRepositoryState() {
         repository.clear()
     }
 
-    private fun logColorContrastWarning(buttonModel: ButtonModel) {
-        val textColorArg = buttonModel.textColor.toArgb()
-        val iconTintArg = buttonModel.iconTint.toArgb()
-        val backgroundColorArg = buttonModel.backgroundColor.toArgb()
-
-        val textContrast =
-            buttonModel.textResId?.let {
-                ColorUtils.calculateContrast(textColorArg, backgroundColorArg)
-            } ?: MIN_CONTRAST_RATIO
-        val iconContrast = ColorUtils.calculateContrast(iconTintArg, backgroundColorArg)
-
-        if (textContrast < MIN_CONTRAST_RATIO || iconContrast < MIN_CONTRAST_RATIO) {
+    /**
+     * Ensures that the given [foregroundColor] meets the minimum accessibility contrast ratio
+     * against the [backgroundColor].
+     *
+     * If the color does not meet the required ratio, it will be adjusted by modifying its lightness
+     * while attempting to preserve the hue, using [ContrastColorUtil].
+     *
+     * @param colorName A string indicating which color is being adjusted (e.g., "Text color", "Icon
+     *   tint").
+     * @param foregroundColor The color to check and potentially adjust.
+     * @param backgroundColor The background color to contrast against.
+     * @return The foreground [Color], adjusted if necessary to ensure sufficient contrast against
+     *   the background color.
+     */
+    private fun validateForegroundColor(
+        colorName: String,
+        foregroundColor: Color,
+        backgroundColor: Color,
+    ): Color {
+        val foregroundArgb = foregroundColor.toArgb()
+        val backgroundArgb = backgroundColor.toArgb()
+        val validatedArgb =
+            ContrastColorUtil.ensureContrast(foregroundArgb, backgroundArgb, MIN_CONTRAST_RATIO)
+        if (foregroundArgb != validatedArgb) {
             Slog.w(
-                TAG,
-                "Low contrast ratio detected. Text contrast: $textContrast, Icon contrast: $iconContrast, Minimum expected contrast is $MIN_CONTRAST_RATIO",
+                LOG_TAG,
+                "$colorName color #${Integer.toHexString(foregroundArgb)} adjusted to #${
+                    Integer.toHexString(validatedArgb)
+                } for contrast against #${Integer.toHexString(backgroundArgb)}",
             )
         }
+        return Color(validatedArgb)
     }
 
-    /** Helper to get min 48dp size in pixels */
-    private fun getMinPixelSize(configuration: Configuration): Int {
-        val density = configuration.densityDpi / 160f
-        return (MIN_TOUCH_TARGET_DP * density).roundToInt() // 48dp in pixels
-    }
+    // Make background color fully opaque.
+    private fun validateBackgroundColor(@ColorInt backgroundColor: Int) =
+        Color(ColorUtils.setAlphaComponent(backgroundColor, 255))
 
-    private fun validateWidth(widthInPixels: Int, configuration: Configuration): Int {
-        val minPixelWidth = getMinPixelSize(configuration)
-        val validatedWidth = widthInPixels.coerceAtLeast(minPixelWidth)
-
-        if (widthInPixels < validatedWidth) {
-            Slog.w(TAG, "Clamping width from $widthInPixels px to $validatedWidth px (min 48dp)")
+    private fun validateWidth(width: Int, density: Float): Int {
+        val minWidth = (MIN_TOUCH_TARGET_SIZE_DP * density).roundToInt()
+        if (width < minWidth) {
+            Slog.w(LOG_TAG, "Clamping width up from $width to $minWidth px (min 48dp)")
+            return minWidth
         }
-        return validatedWidth
+        return width
     }
 
-    private fun validateHeight(heightInPixels: Int, configuration: Configuration): Int {
-        val minPixelHeight = getMinPixelSize(configuration)
-        val validatedHeight = heightInPixels.coerceAtLeast(minPixelHeight)
+    private fun validateHeight(height: Int, density: Float): Int {
+        val minHeight = (MIN_TOUCH_TARGET_SIZE_DP * density).roundToInt()
+        val maxHeight = (MAX_HEIGHT_DP * density).roundToInt()
 
-        if (heightInPixels < validatedHeight) {
-            Slog.w(TAG, "Clamping height from $heightInPixels px to $validatedHeight px (min 48dp)")
+        if (height < minHeight) {
+            Slog.w(LOG_TAG, "Clamping height up from $height to $minHeight px (min 48dp)")
+            return minHeight
         }
-        return validatedHeight
+        if (height > maxHeight) {
+            Slog.w(LOG_TAG, "Clamping height down from $height to $maxHeight px (max 136dp)")
+            return maxHeight
+        }
+
+        return height
     }
 
-    private fun validateStrokeWidth(widthInPixels: Int, configuration: Configuration): Int {
-        val density = configuration.densityDpi / 160f
-        val maxPixelWidth = (MAX_STROKE_WIDTH_DP * density).roundToInt()
-        val validatedWidth = widthInPixels.coerceAtMost(maxPixelWidth)
-        if (widthInPixels > validatedWidth) {
+    private fun validateCornerRadius(cornerRadius: Float): Float {
+        if (cornerRadius < 0) {
+            Slog.w(LOG_TAG, "cornerRadius can't be negative.")
+            return 0f
+        }
+        return cornerRadius
+    }
+
+    private fun validateStrokeWidth(strokeWidth: Int, density: Float): Int {
+        if (strokeWidth < 0) {
+            Slog.w(LOG_TAG, "strokeWidth can't be negative.")
+            return 0
+        }
+        val maxStrokeWidth = (MAX_STROKE_WIDTH_DP * density).roundToInt()
+
+        if (strokeWidth > maxStrokeWidth) {
             Slog.w(
-                TAG,
-                "Clamping strokeWidth from $widthInPixels px to $validatedWidth px (max 4dp)",
+                LOG_TAG,
+                "Clamping strokeWidth from $strokeWidth to $maxStrokeWidth px (max 3dp)",
             )
+            return maxStrokeWidth
         }
-        return validatedWidth
+        return strokeWidth
     }
+
+    private fun validatePadding(padding: Int, density: Float): Int {
+        if (padding < 0) {
+            Slog.w(LOG_TAG, "Padding can't be negative.")
+            return 0
+        }
+
+        val maxPadding = (MAX_PADDING_DP * density).roundToInt()
+
+        if (padding > maxPadding) {
+            Slog.w(LOG_TAG, "Clamping padding from $padding to $maxPadding px (max 8dp)")
+            return maxPadding
+        }
+        return padding
+    }
+
+    @StringRes
+    private fun getTextResourceId(@TextType textType: Int): Int? =
+        when (textType) {
+            android.app.permissionui.LocationButtonSession.TEXT_TYPE_PRECISE_LOCATION ->
+                R.string.location_button_text_precise_location
+            android.app.permissionui.LocationButtonSession.TEXT_TYPE_USE_PRECISE_LOCATION ->
+                R.string.location_button_text_use_precise_location
+            android.app.permissionui.LocationButtonSession.TEXT_TYPE_SHARE_PRECISE_LOCATION ->
+                R.string.location_button_text_share_precise_location
+            android.app.permissionui.LocationButtonSession.TEXT_TYPE_NEAR_MY_PRECISE_LOCATION ->
+                R.string.location_button_text_near_my_precise_location
+            android.app.permissionui.LocationButtonSession.TEXT_TYPE_NEAR_YOUR_PRECISE_LOCATION ->
+                R.string.location_button_text_near_your_precise_location
+            android.app.permissionui.LocationButtonSession.TEXT_TYPE_NONE -> null
+            else -> {
+                Slog.w(LOG_TAG, "Text type $textType is not supported. Using no text.")
+                null
+            }
+        }
 
     private companion object {
         const val MIN_CONTRAST_RATIO = 4.5
-        const val MAX_STROKE_WIDTH_DP = 4
-        const val MIN_TOUCH_TARGET_DP = 48
-        const val TAG = "LocationButton"
+        const val MAX_STROKE_WIDTH_DP = 3
+        const val MIN_TOUCH_TARGET_SIZE_DP = 48
+        const val MAX_HEIGHT_DP = 136
+        const val MAX_PADDING_DP = 8
+        const val LOG_TAG = "LocationButton"
     }
 }

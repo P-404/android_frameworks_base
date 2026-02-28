@@ -54,6 +54,7 @@ constructor(
         EDIT_TARGETS,
         TOGGLE_TARGETS,
         QUICK_ACCESS,
+        NAV_BAR_CHOOSER,
     }
 
     override suspend fun onActivated() {
@@ -68,14 +69,15 @@ constructor(
         }
     }
 
+    private val _dialogRequest =
+        MutableStateFlow(DialogRequestModel(UserShortcutType.DEFAULT, INVALID_DISPLAY))
     /**
-     * Latest snapshot of the dialog request that's kept up to date once the view model is
-     * activated.
+     * Latest snapshot of the dialog request.
+     *
+     * Kept up to date only while the view model is activated. Should only be read after activation
+     * and at least one dialog request has been received.
      */
-    val dialogRequest by
-        interactor.dialogRequest.hydratedStateOf(
-            DialogRequestModel(UserShortcutType.DEFAULT, INVALID_DISPLAY)
-        )
+    val dialogRequest = _dialogRequest.asStateFlow()
 
     private val _dialogType = MutableStateFlow(DialogType.NONE)
     /** The type of dialog that should be shown. */
@@ -97,6 +99,12 @@ constructor(
             applicationContext = applicationContext,
         )
 
+    val accessibilityButtonTargetComponent: String? by
+        interactor.accessibilityButtonTargetComponent.hydratedStateOf(null)
+
+    suspend fun setAccessibilityButtonTargetComponent(target: String) =
+        interactor.setAccessibilityButtonTargetComponent(target)
+
     fun enableShortcutForTarget(
         enable: Boolean,
         @UserShortcutType shortcutType: Int,
@@ -108,6 +116,10 @@ constructor(
         @UserShortcutType shortcutType: Int,
         targetName: String,
     ) = interactor.performAccessibilityShortcut(displayId, shortcutType, targetName)
+
+    suspend fun onNavBarTargetSelected(targetName: String) {
+        interactor.setAccessibilityButtonTargetComponent(targetName)
+    }
 
     fun dismissDialog() {
         _dialogType.value = DialogType.NONE
@@ -136,7 +148,14 @@ constructor(
     }
 
     private suspend fun onDialogRequest(requestModel: DialogRequestModel) {
+        _dialogRequest.value = requestModel
+
         val shortcutType = requestModel.shortcutType
+
+        if (shortcutType == UserShortcutType.SOFTWARE) {
+            _dialogType.value = DialogType.NAV_BAR_CHOOSER
+            return
+        }
 
         if (shortcutType == UserShortcutType.QUICK_ACCESS) {
             if (Flags.quickAccessShortcutType()) {

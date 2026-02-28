@@ -388,7 +388,7 @@
   <java-symbol type="bool" name="config_experimental_designateMainUser"/>
   <java-symbol type="bool" name="config_canSwitchToHeadlessSystemUser"/>
   <java-symbol type="bool" name="config_hideUserSwitchingUiDuringSetup"/>
-  <java-symbol type="bool" name="config_enableMultiUserManagement"/>
+  <java-symbol type="bool" name="config_enableMultiuserManagement"/>
   <java-symbol type="bool" name="config_enableMultiUserUI"/>
   <java-symbol type="bool" name="config_enableMultipleAdmins"/>
   <java-symbol type="bool" name="config_allowAlarmsOnStoppedUsers"/>
@@ -396,6 +396,7 @@
   <java-symbol type="bool" name="config_omnipresentCommunalUser"/>
   <java-symbol type="bool" name="config_enableNewAutoSelectNetworkUI"/>
   <java-symbol type="bool" name="config_disableUsbPermissionDialogs"/>
+  <java-symbol type="bool" name="config_allowContentRestrictionDevicePolicyBypassing"/>
   <java-symbol type="dimen" name="config_highResTaskSnapshotScale" />
   <java-symbol type="dimen" name="config_lowResTaskSnapshotScale" />
   <java-symbol type="dimen" name="config_resActivitySnapshotScale" />
@@ -416,6 +417,7 @@
   <java-symbol type="string" name="config_usbAccessoryUriActivity" />
   <java-symbol type="string" name="config_usbConfirmActivity" />
   <java-symbol type="string" name="config_usbResolverActivity" />
+  <java-symbol type="string" name="config_usbAuthorizationActivity" />
   <java-symbol type="string" name="config_sensorUseStartedActivity" />
   <java-symbol type="string" name="config_sensorUseStartedActivity_hwToggle" />
   <java-symbol type="string" name="config_sensorStateChangedActivity" />
@@ -1440,6 +1442,8 @@
   <java-symbol type="drawable" name="expander_open_holo_dark" />
   <java-symbol type="drawable" name="ic_audio_alarm" />
   <java-symbol type="drawable" name="ic_audio_alarm_mute" />
+  <java-symbol type="drawable" name="ic_volume_voice_chat" />
+  <java-symbol type="drawable" name="ic_volume_voice_chat_mute" />
   <java-symbol type="drawable" name="ic_audio_media" />
   <java-symbol type="drawable" name="ic_audio_media_mute" />
   <java-symbol type="drawable" name="ic_audio_notification" />
@@ -2107,7 +2111,7 @@
   <java-symbol type="array" name="config_tether_wifi_regexs" />
   <java-symbol type="array" name="config_usbHostDenylist" />
   <java-symbol type="array" name="config_serialPorts" />
-  <java-symbol type="array" name="config_blockedSerialPorts" />
+  <java-symbol type="array" name="config_blockedUsbSerialIds" />
   <java-symbol type="string" name="config_portAccessDialogComponent" />
   <java-symbol type="array" name="radioAttributes" />
   <java-symbol type="array" name="config_oemUsbModeOverride" />
@@ -2118,9 +2122,7 @@
   <java-symbol type="bool" name="config_enablePopulationDensityProviderOverlay" />
   <java-symbol type="array" name="config_testLocationProviders" />
   <java-symbol type="array" name="config_defaultNotificationVibePattern" />
-  <java-symbol type="array" name="config_defaultNotificationVibeWaveform" />
   <java-symbol type="array" name="config_notificationFallbackVibePattern" />
-  <java-symbol type="array" name="config_notificationFallbackVibeWaveform" />
   <java-symbol type="bool" name="config_enableServerNotificationEffectsForAutomotive" />
   <java-symbol type="bool" name="config_useAttentionLight" />
   <java-symbol type="bool" name="config_enableNotificationAccessibilityEvents" />
@@ -2255,7 +2257,6 @@
   <java-symbol type="bool" name="config_ringtoneVibrationSettingsSupported" />
   <java-symbol type="array" name="config_ringtoneVibrationPatternToMetricIdMapping" />
   <java-symbol type="array" name="config_notificationVibrationPatternToMetricIdMapping" />
-  <java-symbol type="integer" name="config_vibrationWaveformRampStepDuration" />
   <java-symbol type="bool" name="config_ignoreVibrationsOnWirelessCharger" />
   <java-symbol type="integer" name="config_vibrationWaveformRampDownDuration" />
   <java-symbol type="integer" name="config_vibrationPipelineMaxDuration" />
@@ -2418,6 +2419,14 @@
   <java-symbol type="string" name="usb_contaminant_detected_message" />
   <java-symbol type="string" name="usb_contaminant_not_detected_title" />
   <java-symbol type="string" name="usb_contaminant_not_detected_message" />
+  <java-symbol type="string" name="usb_authorization_notify_on_screenlock_title" />
+  <java-symbol type="string" name="usb_authorization_notify_on_screenlock_message" />
+  <java-symbol type="string" name="usb_authorization_notify_on_screenlock_message_multiple" />
+  <java-symbol type="string" name="usb_authorization_notify_finish_logging_in_title" />
+  <java-symbol type="string" name="usb_authorization_notify_finish_logging_in_message" />
+  <java-symbol type="string" name="usb_authorization_notify_finish_logging_in_title_multiple" />
+  <java-symbol type="string" name="usb_authorization_notify_finish_logging_in_message_multiple" />
+  <java-symbol type="string" name="notification_channel_usb_authorization" />
   <java-symbol type="string" name="config_UsbDeviceConnectionHandling_component" />
   <java-symbol type="string" name="vpn_text" />
   <java-symbol type="string" name="vpn_text_long" />
@@ -3673,6 +3682,7 @@
 
   <java-symbol type="drawable" name="app_lock_scrollbar_handle" />
 
+  <java-symbol type="id" name="app_lock_activity_layout" />
   <java-symbol type="id" name="app_lock_dialog_add_screen_lock_button" />
   <java-symbol type="id" name="app_lock_dialog_cancel_button" />
   <java-symbol type="id" name="app_lock_dialog_message" />
@@ -3681,19 +3691,25 @@
   <java-symbol type="id" name="app_lock_edu_dialog_btn_cancel" />
   <java-symbol type="id" name="app_lock_edu_dialog_btn_lock_app" />
   <java-symbol type="id" name="app_lock_edu_dialog_desc" />
+  <java-symbol type="id" name="app_lock_edu_dialog_info_ai_text" />
   <java-symbol type="id" name="app_lock_edu_dialog_title" />
+  <java-symbol type="id" name="app_lock_edu_layout" />
   <java-symbol type="id" name="app_lock_permission_review_app_list_recycler_view" />
   <java-symbol type="id" name="app_lock_permission_review_btn_cancel" />
   <java-symbol type="id" name="app_lock_permission_review_btn_continue" />
   <java-symbol type="id" name="app_lock_permission_review_btn_view_all" />
   <java-symbol type="id" name="app_lock_permission_review_bottom_sheet_divider" />
+  <java-symbol type="id" name="app_lock_permission_review_dialog_subtitle" />
+  <java-symbol type="id" name="app_lock_permission_review_dialog_title" />
   <java-symbol type="id" name="app_lock_permission_review_list_app_icon" />
   <java-symbol type="id" name="app_lock_permission_review_list_app_name" />
+  <java-symbol type="id" name="locked_app_activity_external_display_message_id" />
 
   <java-symbol type="layout" name="app_lock_add_screen_lock_dialog" />
   <java-symbol type="layout" name="app_lock_edu_activity" />
   <java-symbol type="layout" name="app_lock_permission_app_item" />
   <java-symbol type="layout" name="app_lock_permission_review_sheet" />
+  <java-symbol type="layout" name="locked_app_activity_layout" />
 
   <java-symbol type="string" name="app_lock_add_screen_lock_button_text" />
   <java-symbol type="string" name="app_lock_add_screen_lock_message" />
@@ -3704,14 +3720,19 @@
   <java-symbol type="string" name="app_lock_edu_dialog_description_template" />
   <java-symbol type="string" name="app_lock_edu_dialog_description_template_no_biometrics" />
   <java-symbol type="string" name="app_lock_edu_dialog_enable_app_lock_title" />
+  <java-symbol type="string" name="app_lock_edu_dialog_info_ai_disclaimer" />
   <java-symbol type="string" name="app_lock_edu_dialog_lockscreen_password_name" />
   <java-symbol type="string" name="app_lock_edu_dialog_lockscreen_pattern_name" />
   <java-symbol type="string" name="app_lock_edu_dialog_lockscreen_pin_name" />
+  <java-symbol type="string" name="app_lock_permission_review_dialog_subtitle_files" />
+  <java-symbol type="string" name="app_lock_permission_review_dialog_subtitle_photos" />
+  <java-symbol type="string" name="app_lock_permission_review_dialog_title_files" />
+  <java-symbol type="string" name="app_lock_permission_review_dialog_title_photos" />
+  <java-symbol type="string" name="disable_app_lock_biometric_prompt_subtitle" />
   <java-symbol type="string" name="disable_app_lock_success_toast_message" />
+  <java-symbol type="string" name="enable_app_lock_biometric_prompt_subtitle" />
   <java-symbol type="string" name="enable_app_lock_failure_toast_message" />
   <java-symbol type="string" name="enable_app_lock_success_toast_message" />
-  <java-symbol type="id" name="locked_app_activity_external_display_message_id" />
-  <java-symbol type="layout" name="locked_app_activity_layout" />
   <java-symbol type="string" name="locked_app_biometric_prompt_description" />
 
   <java-symbol type="string" name="app_blocked_title" />
@@ -3954,6 +3975,7 @@
   <java-symbol type="string" name="accessibility_shortcut_spoken_feedback" />
   <java-symbol type="array" name="config_trustedAccessibilityServices" />
   <java-symbol type="array" name="config_forceInvertPackageBlocklist" />
+  <java-symbol type="array" name="hsu_accessibility_targets_blocklist" />
 
   <java-symbol type="string" name="accessibility_select_shortcut_menu_title" />
   <java-symbol type="string" name="accessibility_edit_shortcut_menu_button_title" />
@@ -4282,6 +4304,7 @@
   <java-symbol type="string" name="config_retailDemoPackageSignature" />
 
   <java-symbol type="bool" name="config_systemCaptionsServiceCallsEnabled" />
+  <java-symbol type="bool" name="config_easyReaderCaptionsSupported" />
 
   <java-symbol type="string" name="notification_channel_foreground_service" />
   <java-symbol type="string" name="foreground_service_app_in_background" />
@@ -6210,6 +6233,7 @@
   <java-symbol type="string" name="satellite_messaging_unsupported_default_sms_app_notification_summary" />
   <java-symbol type="string" name="satellite_messaging_location_disabled_notification_title" />
   <java-symbol type="string" name="satellite_messaging_location_disabled_notification_summary" />
+  <java-symbol type="string" name="satellite_indicator" />
 
   <!-- DisplayManager configs. -->
   <java-symbol type="bool" name="config_evenDimmerEnabled" />
@@ -6260,6 +6284,9 @@
 
   <!-- List of packages which should be exempt from desktop mode. -->
   <java-symbol type="array" name="config_desktopExemptPackages" />
+
+  <!-- List of packages which should be excluded from transparency based desktop exemptions. -->
+  <java-symbol type="array" name="config_desktopTransparentExemptionIgnoreList" />
 
   <!-- Frame rate compatibility value for Wallpaper -->
   <java-symbol type="integer" name="config_wallpaperFrameRateCompatibility" />
@@ -6402,6 +6429,7 @@
 
   <!-- Device CMF Theming Settings -->
   <java-symbol type="array" name="theming_defaults" />
+  <java-symbol type="array" name="theming_legacy_overlays" />
 
   <java-symbol type="string" name="config_help_url_action_disabled_by_advanced_protection" />
 
@@ -6518,8 +6546,14 @@
   <!-- Whether contextual mode (e.g. Do Not Disturb Mode) sync is supported by this device. -->
   <java-symbol type="bool" name="config_supportContextualModeSync"/>
 
+  <!-- Whether the native_serial service is supported by this device. -->
+  <java-symbol type="bool" name="config_supportNativeSerialService" />
+
   <!-- Whether Airplane Mode sync is supported by this device. -->
   <java-symbol type="bool" name="config_supportAirplaneModeSync"/>
+
+   <!-- The package name of the AllowlistProviderService -->
+   <java-symbol type="string" name="config_allowlistProviderServicePackage"/>
 
   <!-- TV Watchdog configuration -->
   <java-symbol type="integer" name="config_tvWatchdogUidIoUsageSummaryTopCount" />
@@ -6527,4 +6561,7 @@
   <java-symbol type="integer" name="config_tvWatchdogUserPackageSettingsResetDays" />
   <java-symbol type="integer" name="config_tvWatchdogRecurringOverusePeriodInDays" />
   <java-symbol type="integer" name="config_tvWatchdogRecurringOveruseTimes" />
+
+  <!-- Wallpaper Local Color Extraction configuration -->
+  <java-symbol type="bool" name="config_enableWallpaperLocalColorExtraction"/>
 </resources>

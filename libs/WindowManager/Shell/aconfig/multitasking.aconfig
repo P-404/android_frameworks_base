@@ -41,6 +41,13 @@ flag {
 }
 
 flag {
+    name: "enable_bubble_transition_planner"
+    namespace: "multitasking"
+    description: "Enables BubbleTransitionsPlanner to handle bubble transitions"
+    bug: "473881387"
+}
+
+flag {
     name: "fix_bubbles_long_press_nav_handle"
     namespace: "multitasking"
     description: "Allows handling of long-press on nav handle when bubbles are expanded"
@@ -278,8 +285,18 @@ flag {
 flag {
     name: "disable_bubble_scrim_large_screens"
     namespace: "multitasking"
-    description: "Disable the transparent scrim when a bubble is expanded on large screen devices."
+    description: "Disable the transparent scrim when a bubble is expanded on large screen devices that are eligible for Desktop Windowing."
     bug: "463292965"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "disable_bubble_anything_desktop_windowing"
+    namespace: "multitasking"
+    description: "Disable Bubble Anything on large screen devices that are eligible for Desktop Windowing."
+    bug: "469240263"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
@@ -300,6 +317,46 @@ flag {
     namespace: "multitasking"
     description: "Fix a bug where the ime animation wasn't being started on leash ready, which was occuring for Bubbles."
     bug: "457615714"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "use_bubble_icon_from_activity_info"
+    namespace: "multitasking"
+    description: "Load Bubble app icon from specific ActivityInfo rather than just the ApplicationInfo."
+    bug: "462281202"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "update_bubble_bounds_during_rotation"
+    namespace: "multitasking"
+    description: "Update the bounds of the expanded bubble task as part of the rotation transition"
+    bug: "471756214"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "fix_flicker_when_app_bubble_from_overflow"
+    namespace: "multitasking"
+    description: "Fixes a flicker issue that happens when promoting an app bubble from overflow"
+    bug: "472080053"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "fix_bubble_notification_showing_in_lock_screen"
+    namespace: "multitasking"
+    description: "Fixes a bug where bubble notification persist on lock screen"
+    bug: "466186520"
     metadata {
         purpose: PURPOSE_BUGFIX
     }

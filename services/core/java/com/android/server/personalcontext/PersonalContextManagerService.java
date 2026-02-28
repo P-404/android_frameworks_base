@@ -18,16 +18,24 @@ package com.android.server.personalcontext;
 
 import static java.util.Collections.emptySet;
 
+import android.annotation.EnforcePermission;
 import android.annotation.PermissionManuallyEnforced;
 import android.annotation.RequiresNoPermission;
 import android.annotation.UserIdInt;
 import android.app.ActivityManagerInternal;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.PackageManagerInternal;
+import android.database.ContentObserver;
 import android.os.Binder;
 import android.os.ParcelUuid;
+import android.os.PermissionEnforcer;
 import android.os.Process;
 import android.os.UserHandle;
+import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
+import android.service.personalcontext.Flags;
 import android.service.personalcontext.IPersonalContextManager;
 import android.service.personalcontext.PersonalContextManager;
 import android.service.personalcontext.RenderToken;
@@ -42,6 +50,8 @@ import android.service.personalcontext.hint.NotificationHint;
 import android.service.personalcontext.hint.TextClassificationHint;
 import android.service.personalcontext.insight.ContextInsight;
 import android.service.personalcontext.insight.ContextInsightWrapper;
+import android.service.personalcontext.insight.PublishedContextInsight;
+import android.service.personalcontext.insight.interaction.AttributionDetails;
 import android.service.personalcontext.insight.interaction.InsightEvent;
 import android.util.Log;
 import android.util.Slog;
@@ -73,6 +83,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 
@@ -100,6 +111,33 @@ public class PersonalContextManagerService extends SystemService {
         HINT_SIGNING_KEY = new SecretKeySpec(key, ContextHintWithSignature.HMAC_ALGORITHM);
     }
 
+    private static class SettingObserver extends ContentObserver {
+        private final Context mContext;
+
+        SettingObserver(@NonNull Context context, @Nullable Executor executor, int unused) {
+            super(executor, unused);
+            mContext = context;
+        }
+
+        @Override
+        public void onChange(boolean selfChange) {
+            mContext.sendBroadcastAsUser(
+                    new Intent(PersonalContextManager.ACTION_PERSONAL_CONTEXT_ENABLED_CHANGED)
+                            .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY),
+                    UserHandle.ALL);
+        }
+
+        public void register() {
+            mContext.getContentResolver().registerContentObserver(
+                    Settings.Secure.getUriFor(Settings.Secure.PERSONAL_CONTEXT_ENABLED), false,
+                    this, UserHandle.USER_ALL);
+        }
+
+        public void unregister() {
+            mContext.getContentResolver().unregisterContentObserver(this);
+        }
+    }
+
     /** Encapsulates all state associated with a specific user. */
     private record UserState(
             @NonNull ContextComponentManager componentManager,
@@ -107,10 +145,12 @@ public class PersonalContextManagerService extends SystemService {
             @NonNull HintInvalidationUnderstander hintInvalidationUnderstander,
             @NonNull NotificationActionRenderer notificationActionRenderer,
             @NonNull EmbeddedInsightRenderer embeddedInsightRenderer,
-            @Nullable TextClassificationActionRenderer textClassificationActionRenderer) {
-        /** Unregisters the monitor, cleaning up the user state. */
+            @Nullable TextClassificationActionRenderer textClassificationActionRenderer,
+            @NonNull SettingObserver observer) {
+        /** Unregisters the monitor and setting observer, cleaning up the user state. */
         void cleanup() {
             monitor.unregister();
+            observer.unregister();
         }
     }
 
@@ -120,17 +160,20 @@ public class PersonalContextManagerService extends SystemService {
     private final ContextLogger mLogger = new ContextLogger();
 
     private final ActivityManagerInternal mActivityManager;
+    private final PackageManagerInternal mPackageManager;
     private final PersonalContextManagerInternal mInternalService = new LocalService();
     public PersonalContextManagerService(Context context) {
         super(context);
 
         mActivityManager = getLocalService(ActivityManagerInternal.class);
+        mPackageManager = getLocalService(PackageManagerInternal.class);
     }
 
     @Override
     public void onStart() {
         publishBinderService(
-                PersonalContextManager.PERSONAL_CONTEXT_SERVICE, new BinderService(this));
+                PersonalContextManager.PERSONAL_CONTEXT_SERVICE,
+                new BinderService(this, mPackageManager));
         publishLocalService(PersonalContextManagerInternal.class, mInternalService);
         Slog.i(TAG, "Personal Context Service started");
     }
@@ -148,11 +191,13 @@ public class PersonalContextManagerService extends SystemService {
             Slog.i(TAG, "Creating new state for user " + userId);
             Context userContext = getContext().createContextAsUser(user.getUserHandle(), 0);
             final ContextComponentManager componentManager =
-                    new ContextComponentManager(userContext);
+                    new ContextComponentManager(userContext, user.getUserHandle());
             final ContextComponentMonitor monitor = new ContextComponentMonitor(componentManager);
             final HintInvalidationUnderstander hintInvalidationUnderstander =
                     new HintInvalidationUnderstander(
-                            insight -> startInsightWorkflow(userId, Set.of(insight)));
+                            (insight, componentId) ->
+                                    startInsightWorkflow(userId, componentId, Set.of(insight)));
+            final SettingObserver observer = new SettingObserver(userContext, mExecutor, 0);
             final NotificationActionRenderer notificationActionRenderer =
                     new NotificationActionRenderer(
                             getLocalService(NotificationManagerInternal.class),
@@ -185,7 +230,8 @@ public class PersonalContextManagerService extends SystemService {
                             hintInvalidationUnderstander,
                             notificationActionRenderer,
                             embeddedInsightRenderer,
-                            textClassificationActionRenderer));
+                            textClassificationActionRenderer,
+                            observer));
         }
     }
 
@@ -233,6 +279,11 @@ public class PersonalContextManagerService extends SystemService {
                         /* looper= */ null,
                         user.getUserHandle(),
                         /* externalStorage= */ false);
+
+        if (Log.isLoggable(TAG, Log.DEBUG)) {
+            Slog.d(TAG, "Registering setting observer for user " + userId);
+        }
+        userState.observer().register();
     }
 
     @Override
@@ -284,26 +335,45 @@ public class PersonalContextManagerService extends SystemService {
                 signedHints.add(signHint(hint, processId, renderTokens, signedAttributionHints));
             }
 
-            RefinerWorkflow.start(
-                    componentManager,
-                    signedHints,
-                    renderTokens,
-                    HINT_SIGNING_KEY,
-                    mLogger,
-                    mExecutor);
+            if (Flags.enablePersonalContextServiceFeature()) {
+                RefinerWorkflow.start(
+                        componentManager,
+                        signedHints,
+                        renderTokens,
+                        HINT_SIGNING_KEY,
+                        mLogger,
+                        mExecutor);
+            } else {
+                Log.w(TAG, "Hint processing disabled by "
+                        + "enable_personal_context_service_breaking_bug_fixes flag");
+            }
         } catch (GeneralSecurityException e) {
             throw new RuntimeException(e);
         }
     }
 
-    private void startInsightWorkflow(@UserIdInt int userId, Set<ContextInsight> insights) {
+    private void startInsightWorkflow(@UserIdInt int userId, UUID componentId,
+            Set<ContextInsight> insights) {
+        final HashSet<PublishedContextInsight> publishedInsights = new HashSet<>();
+        for (ContextInsight insight : insights) {
+            publishedInsights.add(new PublishedContextInsight(insight, componentId));
+        }
+
+        startPublishedInsightWorkflow(userId, componentId, publishedInsights);
+    }
+
+    private void startPublishedInsightWorkflow(@UserIdInt int userId, UUID componentId,
+            Set<PublishedContextInsight> insights) {
         final ContextComponentManager componentManager = getComponentManagerForUser(userId);
+        final HashSet<PublishedContextInsight> publishedInsights = new HashSet<>();
+
         if (componentManager == null) {
             Slog.w(TAG, "Cannot start renderer workflow, no component manager for user " + userId);
             return;
         }
 
-        RendererWorkflow.start(componentManager, insights, HINT_SIGNING_KEY, mLogger, mExecutor);
+        RendererWorkflow.start(componentManager, publishedInsights, HINT_SIGNING_KEY, mLogger,
+                mExecutor);
     }
 
     /** Returns the component manager for the given user, for testing purposes. */
@@ -317,22 +387,13 @@ public class PersonalContextManagerService extends SystemService {
     private void registerInsightSurfaceClient(
             int userId,
             int processId,
-            Set<ContextHint> clientHints,
             InsightSurfaceClientInfo clientInfo) {
         final UserState userState = getUserStateSynchronized(userId);
         if (userState == null) {
             return;
         }
 
-        userState.embeddedInsightRenderer.registerInsightSurfaceClient(
-                clientInfo, renderToken -> {
-                    if (renderToken == null) {
-                        Slog.e(TAG, "No render token for client " + clientInfo.getId());
-                        return;
-                    }
-                    startRefinerWorkflow(
-                            userId, processId, clientHints, Set.of(renderToken), emptySet());
-                });
+        userState.embeddedInsightRenderer.registerInsightSurfaceClient(clientInfo);
     }
 
     private void unregisterInsightSurfaceClient(int userId, UUID id) {
@@ -373,7 +434,8 @@ public class PersonalContextManagerService extends SystemService {
             return;
         }
 
-        final UUID componentId = event.getInsight().getOriginatingComponentId();
+        final UUID componentId = event.getInsight().getPublisherComponentId();
+
         final Refiner refiner = userState.componentManager.getRefinerById(componentId);
         if (refiner == null) {
             Slog.e(
@@ -384,6 +446,19 @@ public class PersonalContextManagerService extends SystemService {
 
         final String packageName = mActivityManager.getPackageNameByPid(processId);
         refiner.handleEvent(packageName, event);
+    }
+
+    private void updateEmbeddedClientInfo(
+            int userId,
+            InsightSurfaceClientInfo oldClientInfo,
+            InsightSurfaceClientInfo newClientInfo) {
+        final UserState userState = getUserStateSynchronized(userId);
+        if (userState == null) {
+            Slog.e(TAG, "No user state when updating embedded client info");
+            return;
+        }
+
+        userState.embeddedInsightRenderer().updateClientInfo(oldClientInfo, newClientInfo);
     }
 
     private UserState getUserStateSynchronized(int userId) {
@@ -408,10 +483,14 @@ public class PersonalContextManagerService extends SystemService {
     @VisibleForTesting
     static final class BinderService extends IPersonalContextManager.Stub {
         private final WeakReference<PersonalContextManagerService> mService;
+        private final PackageManagerInternal mPackageManager;
 
         @VisibleForTesting
-        BinderService(PersonalContextManagerService service) {
+        BinderService(
+                PersonalContextManagerService service, PackageManagerInternal packageManager) {
+            super(PermissionEnforcer.fromContext(service.getContext()));
             mService = new WeakReference<>(service);
+            mPackageManager = packageManager;
         }
 
         private PersonalContextManagerService getService() {
@@ -439,6 +518,41 @@ public class PersonalContextManagerService extends SystemService {
 
         @PermissionManuallyEnforced
         @Override
+        public boolean isPersonalContextModeEnabled(String packageName, int userId) {
+            final int callingUid = Binder.getCallingUid();
+
+            // Manifest.permission.QUERY_ALL_PACKAGES permission is enforced inside package manager.
+            return Boolean.TRUE.equals(
+                    Binder.withCleanCallingIdentity(
+                            () -> {
+                                int personalContextMode =
+                                        mPackageManager.getPersonalContextMode(
+                                                packageName, callingUid, userId);
+                                return personalContextMode
+                                                == PackageManager.PERSONAL_CONTEXT_MODE_UNSET
+                                        || personalContextMode
+                                                == PackageManager.PERSONAL_CONTEXT_MODE_USER_ON;
+                            }));
+        }
+
+        @EnforcePermission(android.Manifest.permission.CHANGE_PERSONAL_CONTEXT_MODE)
+        @Override
+        public void setPersonalContextModeEnabled(String packageName, int userId, boolean enabled) {
+            setPersonalContextModeEnabled_enforcePermission();
+            final int callingUid = Binder.getCallingUid();
+            Binder.withCleanCallingIdentity(
+                    () -> {
+                        int mode =
+                                enabled
+                                        ? PackageManager.PERSONAL_CONTEXT_MODE_USER_ON
+                                        : PackageManager.PERSONAL_CONTEXT_MODE_USER_OFF;
+                        mPackageManager.setPersonalContextMode(
+                                packageName, callingUid, userId, mode);
+                    });
+        }
+
+        @PermissionManuallyEnforced
+        @Override
         public void publishTriggeringHint(
                 List<ContextHintWrapper> hints,
                 List<RenderToken> renderTokens,
@@ -462,7 +576,8 @@ public class PersonalContextManagerService extends SystemService {
 
         @PermissionManuallyEnforced
         @Override
-        public void publishInsight(List<ContextInsightWrapper> insights, int userId) {
+        public void publishInsight(List<ContextInsightWrapper> insights, ParcelUuid componentId,
+                int userId) {
             verifyUser(userId);
 
             // TODO(b/450547433): Add security checks.
@@ -471,6 +586,7 @@ public class PersonalContextManagerService extends SystemService {
                             getService()
                                     .startInsightWorkflow(
                                             userId,
+                                            componentId.getUuid(),
                                             ContextInsightWrapper.unwrapInto(
                                                     insights, new HashSet<>())));
         }
@@ -506,7 +622,6 @@ public class PersonalContextManagerService extends SystemService {
         @PermissionManuallyEnforced
         @Override
         public void registerInsightSurfaceClient(
-                List<ContextHintWrapper> clientHints,
                 InsightSurfaceClientInfo clientInfo,
                 int userId) {
             verifyUser(userId);
@@ -520,8 +635,6 @@ public class PersonalContextManagerService extends SystemService {
                                     .registerInsightSurfaceClient(
                                             userId,
                                             callingPid,
-                                            ContextHintWrapper.unwrapInto(
-                                                    clientHints, new HashSet<>()),
                                             clientInfo));
         }
 
@@ -577,6 +690,15 @@ public class PersonalContextManagerService extends SystemService {
 
         @PermissionManuallyEnforced
         @Override
+        public void showAttribution(ContextInsightWrapper insight) {
+            final AttributionDetails attributionDetails =
+                    insight.getContextInsight().getAttributionDetails();
+
+            // TODO(b/475328786): Handle showing the attribution.
+        }
+
+        @PermissionManuallyEnforced
+        @Override
         protected void dump(
                 @NonNull FileDescriptor fd, @NonNull PrintWriter fout, @Nullable String[] args) {
             final PersonalContextManagerService service = getService();
@@ -594,6 +716,18 @@ public class PersonalContextManagerService extends SystemService {
             }
 
             service.mLogger.dump(fout);
+        }
+
+        @PermissionManuallyEnforced
+        @Override
+        public void updateEmbeddedClientInfo(
+                InsightSurfaceClientInfo oldClientInfo,
+                InsightSurfaceClientInfo newClientInfo,
+                int userId) {
+            verifyUser(userId);
+            Binder.withCleanCallingIdentity(
+                    () -> getService().updateEmbeddedClientInfo(
+                            userId, oldClientInfo, newClientInfo));
         }
     }
 

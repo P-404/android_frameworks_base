@@ -21,6 +21,7 @@ import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.app.Service;
 import android.content.Intent;
+import android.os.Bundle;
 import android.os.IBinder;
 import android.os.ParcelUuid;
 import android.os.RemoteException;
@@ -30,6 +31,7 @@ import android.service.personalcontext.hint.ContextHintWithSignature;
 import android.service.personalcontext.hint.ContextHintWithSignatureWrapper;
 import android.service.personalcontext.hint.ContextHintWrapper;
 import android.service.personalcontext.hint.HintFilter;
+import android.service.personalcontext.insight.PublishedContextInsightWrapper;
 import android.service.personalcontext.insight.interaction.InsightEvent;
 import android.util.Log;
 
@@ -48,6 +50,11 @@ import java.util.function.Consumer;
  * device screenshot), or they can be derived from other hints (e.g. OCR text from a screenshot).
  * Generated hints will be forwarded to understanding components to be analyzed, and to other
  * refiners that may be interested in them.
+ *
+ * <p>A refiner receives incoming hints based on the filter specified in
+ * {@link #onInitializeFilter()}. While a refiner only processes a particular {@link ContextHint}
+ * once, it may encounter {@link ContextHint} derived by another refiner from a previously seen
+ * {@link ContextHint} if it matches the filter as well.
  *
  * <p>The Personal Context service will manage the lifetime of this service, and this service may be
  * stopped if not utilized for some time. Services should start as rapidly as possible to minimize
@@ -164,6 +171,11 @@ public abstract class HintRefinerService extends Service {
         @Override
         public void handleEvent(String packageName, InsightEvent event) {
             throw new UnsupportedOperationException("Can not handle insight events in a refiner");
+        }
+
+        @Override
+        public void handleFeedback(PublishedContextInsightWrapper insight, Bundle feedback) {
+            throw new UnsupportedOperationException("Can not handle user feedback in a refiner");
         }
     }
 }

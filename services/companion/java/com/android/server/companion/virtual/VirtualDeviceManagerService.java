@@ -84,11 +84,14 @@ import android.window.DisplayWindowPolicyController;
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.Initializer;
+import com.android.internal.annotations.SystemServerLock;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.DumpUtils;
+import com.android.internal.util.NamedLock;
 import com.android.internal.widget.LockPatternUtils;
 import com.android.modules.expresslog.Counter;
 import com.android.server.LocalServices;
+import com.android.server.LockGuard;
 import com.android.server.SystemService;
 import com.android.server.companion.virtual.VirtualDeviceImpl.PendingTrampoline;
 import com.android.server.companion.virtual.computercontrol.AutomatedPackagesRepository;
@@ -146,7 +149,8 @@ public class VirtualDeviceManagerService extends SystemService {
      * Making a call to another service while holding this lock creates lock order inversion and
      * will potentially cause a deadlock.
      */
-    private final Object mVirtualDeviceManagerLock = new Object();
+    @SystemServerLock(LockGuard.INDEX_VIRTUAL_DEVICE_MANAGER)
+    private final Object mVirtualDeviceManagerLock = NamedLock.create("VirtualDeviceManager");
 
     @SuppressWarnings("NullAway") // Initialized on start, not in constructor
     private ActivityTaskManagerInternal mActivityTaskManagerInternal;
@@ -208,7 +212,7 @@ public class VirtualDeviceManagerService extends SystemService {
         mNativeImpl = new VirtualDeviceManagerNativeImpl();
         mLocalService = new LocalService();
         mComputerControlSessionProcessor =
-                new ComputerControlSessionProcessor(context,
+                new ComputerControlSessionProcessor(context, mLocalService,
                         (token, attributionSource, params) ->
                                 new VirtualDeviceManager.VirtualDevice(context,
                                         mImpl.createLocalVirtualDevice(
@@ -293,10 +297,9 @@ public class VirtualDeviceManagerService extends SystemService {
             Slog.e(TAG, "Failed to find CompanionDeviceManager. No CDM association info "
                     + " will be available.");
         }
-        if (android.companion.virtualdevice.flags.Flags.deviceAwareDisplayPower()) {
-            mStrongAuthTracker = new StrongAuthTracker(getContext());
-            new LockPatternUtils(getContext()).registerStrongAuthTracker(mStrongAuthTracker);
-        }
+
+        mStrongAuthTracker = new StrongAuthTracker(getContext());
+        new LockPatternUtils(getContext()).registerStrongAuthTracker(mStrongAuthTracker);
 
         mComputerControlSessionProcessor.initialize();
     }
@@ -707,8 +710,7 @@ public class VirtualDeviceManagerService extends SystemService {
             }
             VirtualDeviceImpl virtualDevice = getVirtualDeviceForId(deviceId);
             if (virtualDevice == null) {
-                return Flags.handleInvalidDeviceId()
-                        ? DEVICE_POLICY_INVALID : DEVICE_POLICY_DEFAULT;
+                return DEVICE_POLICY_INVALID;
             }
             return virtualDevice.getDevicePolicy(policyType);
         }
@@ -789,6 +791,16 @@ public class VirtualDeviceManagerService extends SystemService {
             if (virtualDevice != null) {
                 virtualDevice.playSoundEffect(effectType);
             }
+        }
+
+        @Override // Binder call
+        @Nullable
+        public IBinder getAudioFocusEnvironment(int deviceId) {
+            VirtualDeviceImpl virtualDevice = getVirtualDeviceForId(deviceId);
+            if (virtualDevice == null) {
+                return null;
+            }
+            return virtualDevice.getAudioFocusEnvironment();
         }
 
         @Override // Binder call

@@ -1209,12 +1209,29 @@ class UserController implements Handler.Callback {
                 shouldSwitchUser = true;
             }
         }
-        logUserJourneyBegin(userId, USER_JOURNEY_USER_LOGOUT);
+        mInjector
+                .getUserJourneyLogger()
+                .logUserLifecycleEvent(userId, USER_JOURNEY_USER_LOGOUT, EVENT_STATE_NONE);
 
         if (shouldSwitchUser) {
-            if (!switchUser(UserHandle.USER_SYSTEM)) {
-                Slogf.e(TAG, "Cannot logout user %d; switch to system user failed", userId);
-                return false;
+            boolean signoutMessageSet = false;
+            if (android.multiuser.Flags.userSwitchingDialogSignoutMessage()
+                    && getSwitchingFromUserMessageUnchecked(userId) == null
+                    && getSwitchingToUserMessageUnchecked(UserHandle.USER_SYSTEM) == null) {
+                signoutMessageSet = true;
+                setSwitchingToUserMessage(UserHandle.USER_SYSTEM, mInjector.getContext()
+                        .getResources().getString(R.string.user_logging_out_message));
+            }
+            try {
+                if (!switchUser(UserHandle.USER_SYSTEM)) {
+                    Slogf.e(TAG, "Cannot logout user %d; switch to system user failed", userId);
+                    return false;
+                }
+            } finally {
+                if (android.multiuser.Flags.userSwitchingDialogSignoutMessage()
+                        && signoutMessageSet) {
+                    mUiHandler.post(() -> setSwitchingToUserMessage(UserHandle.USER_SYSTEM, null));
+                }
             }
         }
         // Now, userId is not current, so we can simply stop it.
@@ -1779,12 +1796,9 @@ class UserController implements Handler.Callback {
      * either due to a global device configuration or an individual user's property.
      */
     private boolean canDelayDataLockingForUser(@UserIdInt int userIdToLock) {
-        if (android.multiuser.Flags.enableBiometricsToUnlockPrivateSpace()) {
-            final UserProperties userProperties = getUserProperties(userIdToLock);
-            return (mDelayUserDataLocking || (userProperties != null
-                    && userProperties.getAllowStoppingUserWithDelayedLocking()));
-        }
-        return mDelayUserDataLocking;
+        final UserProperties userProperties = getUserProperties(userIdToLock);
+        return (mDelayUserDataLocking || (userProperties != null
+                && userProperties.getAllowStoppingUserWithDelayedLocking()));
     }
 
     /**

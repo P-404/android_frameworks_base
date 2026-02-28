@@ -11,34 +11,11 @@ package: "android.companion.virtualdevice.flags"
 container: "system"
 
 flag {
-    namespace: "virtual_devices"
-    name: "virtual_display_rotation_api"
-    description: "API for on-demand rotation of virtual displays"
-    bug: "291748430"
-    is_exported: true
-}
-
-flag {
-    namespace: "virtual_devices"
-    name: "high_resolution_scroll"
-    description: "Enable high resolution scroll"
-    bug: "335160780"
-}
-
-flag {
     name: "camera_multiple_input_streams"
     is_exported: true
     namespace: "virtual_devices"
     description: "Expose multiple surface for the virtual camera owner for different stream resolution"
     bug: "341083465"
-}
-
-flag {
-    namespace: "virtual_devices"
-    name: "device_aware_display_power"
-    description: "Device awareness in power and display APIs"
-    bug: "285020111"
-    is_exported: true
 }
 
 flag {
@@ -93,23 +70,6 @@ flag {
     description: "API for default device camera access policy"
     bug: "371173368"
     is_exported: true
-}
-
-flag {
-    name: "correct_virtual_display_power_state"
-    namespace: "virtual_devices"
-    description: "Fix the virtual display power state"
-    bug: "371125136"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "device_aware_settings_override"
-    namespace: "virtual_devices"
-    description: "Settings override for virtual devices"
-    bug: "371801645"
 }
 
 flag {
@@ -169,16 +129,6 @@ flag {
 }
 
 flag {
-    name: "handle_invalid_device_id"
-    namespace: "virtual_devices"
-    description: "Handle invalid device ids in various system services"
-    bug: "394613051"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "external_camera_default_policy"
     namespace: "virtual_devices"
     description: "Allow virtual external cameras to be aded to a virtual device with a default camera policy"
@@ -193,16 +143,6 @@ flag {
     namespace: "virtual_devices"
     description: "Assign the index at which a stream has been added to the virtual camera config as its id."
     bug: "430870772"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "gwpc_secure_window_state_tracking"
-    namespace: "virtual_devices"
-    description: "Track secure window states across activity launches in GenericWindowPolicyController"
-    bug: "449765707"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
@@ -229,6 +169,7 @@ flag {
     namespace: "virtual_devices"
     description: "API for setting the view behavior for virtual input devices"
     bug: "434658418"
+    is_exported: true
 }
 
 flag {
@@ -242,9 +183,39 @@ flag {
 }
 
 flag {
+    name: "remove_start_mode_from_blocked_intents"
+    namespace: "virtual_devices"
+    description: "Remove the start mode from the blocked intents list"
+    bug: "474610879"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "associated_display_id_input_api"
     namespace: "virtual_devices"
     description: "API for getting the associated display id for an input device"
     bug: "441661489"
     is_exported: true
+}
+
+flag {
+    name: "computer_control_managed_profiles"
+    namespace: "virtual_devices"
+    description: "Improve computer control support for managed profiles."
+    bug: "440352486"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+  name: "virtual_camera_stream_close_device_close"
+  namespace: "virtual_devices"
+  description: "Call onStreamClosed when the virtual device or virtual camera is closed"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+  bug: "470486743"
 }

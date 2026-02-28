@@ -35,6 +35,7 @@ import android.view.View.SCALE_Y
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.ViewGroup.MarginLayoutParams
 import android.view.WindowManager
+import android.view.WindowManagerPolicyConstants.APPLICATION_MEDIA_OVERLAY_SUBLAYER
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.window.TaskSnapshot
@@ -87,8 +88,8 @@ abstract class ManageWindowsViewContainer(
     }
 
     /** Play the animation for opening the menu. */
-    fun animateOpen() {
-        menuView.animateOpen()
+    fun animateOpen(onEnd: (() -> Unit)? = null) {
+        menuView.animateOpen(onEnd)
     }
 
     /**
@@ -187,7 +188,7 @@ abstract class ManageWindowsViewContainer(
                     }
                 val appSnapshotButton = SurfaceView(context)
                 appSnapshotButton.cornerRadius = iconRadius
-                appSnapshotButton.setZOrderOnTop(true)
+                appSnapshotButton.compositionOrder = APPLICATION_MEDIA_OVERLAY_SUBLAYER
                 appSnapshotButton.contentDescription =
                     context.resources.getString(R.string.manage_windows_icon_text, iconCount + 1)
                 appSnapshotButton.setOnClickListener { onIconClickListener?.invoke(taskId) }
@@ -245,7 +246,7 @@ abstract class ManageWindowsViewContainer(
         }
 
         /** Play the animation for opening the menu. */
-        fun animateOpen() {
+        fun animateOpen(onEnd: (() -> Unit)? = null) {
             animateView(
                 scrollableMenuView,
                 MENU_BOUNDS_SHRUNK_SCALE,
@@ -263,7 +264,18 @@ abstract class ManageWindowsViewContainer(
                     delay = MENU_ALPHA_ANIM_DELAY,
                 )
             }
-            createAnimatorSet().start()
+            createAnimatorSet().apply {
+                onEnd?.let {
+                    addListener(
+                        object : AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: Animator) {
+                                it.invoke()
+                            }
+                        }
+                    )
+                }
+                start()
+            }
         }
 
         /** Play the animation for closing the menu. */

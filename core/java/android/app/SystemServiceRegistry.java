@@ -18,8 +18,10 @@ package android.app;
 
 import static android.aiseal.Flags.aisealHostApis;
 import static android.app.appfunctions.flags.Flags.enableAppFunctionManager;
+import static android.app.appfunctions.flags.Flags.enableAppFunctionPermissionV2;
 import static android.app.lskfreset.flags.Flags.enableLskfResetManager;
 import static android.app.privatecompute.flags.Flags.enablePccFrameworkSupport;
+import static android.content.pm.PackageManager.FEATURE_AISEAL;
 import static android.hardware.serial.flags.Flags.enableWiredSerialApi;
 import static android.permission.flags.Flags.assistSettingsPrivacyImprovementsEnabled;
 import static android.provider.flags.Flags.newStoragePublicApi;
@@ -84,6 +86,8 @@ import android.app.wearable.IWearableSensingManager;
 import android.app.wearable.WearableSensingManager;
 import android.apphibernation.AppHibernationManager;
 import android.appwidget.AppWidgetManager;
+import android.attention.AttentionManager;
+import android.attention.IAttentionManager;
 import android.bluetooth.BluetoothFrameworkInitializer;
 import android.companion.CompanionDeviceManager;
 import android.companion.ICompanionDeviceManager;
@@ -234,6 +238,8 @@ import android.os.UserHandle;
 import android.os.UserManager;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.os.allowlist.AllowlistManager;
+import android.os.allowlist.IAllowlistService;
 import android.os.flagging.ConfigInfrastructureFrameworkInitializer;
 import android.os.health.SystemHealthManager;
 import android.os.image.DynamicSystemManager;
@@ -241,6 +247,8 @@ import android.os.image.IDynamicSystemService;
 import android.os.incremental.IIncrementalService;
 import android.os.incremental.IncrementalManager;
 import android.os.profiling.anomaly.AnomalyDetectorFrameworkInitializer;
+import android.os.storage.FileManager;
+import android.os.storage.IFileService;
 import android.os.storage.StorageManager;
 import android.permission.LegacyPermissionManager;
 import android.permission.PermissionCheckerManager;
@@ -814,6 +822,17 @@ public final class SystemServiceRegistry {
             public StorageManager createService(ContextImpl ctx) throws ServiceNotFoundException {
                 return new StorageManager(ctx, ctx.mMainThread.getHandler().getLooper());
             }});
+
+        if (android.app.privatecompute.flags.Flags.enablePccFrameworkSupport()) {
+            registerService(Context.FILE_SERVICE, FileManager.class,
+                    new CachedServiceFetcher<FileManager>() {
+                @Override
+                public FileManager createService(ContextImpl ctx) throws ServiceNotFoundException {
+                    IBinder b = ServiceManager.getServiceOrThrow(Context.FILE_SERVICE);
+                    IFileService service = IFileService.Stub.asInterface(b);
+                    return new FileManager(ctx, service);
+                }});
+        }
 
         registerService(Context.STORAGE_STATS_SERVICE, StorageStatsManager.class,
                 new CachedServiceFetcher<StorageStatsManager>() {
@@ -2063,7 +2082,25 @@ public final class SystemServiceRegistry {
                         @Override
                         public AiSealManager createService(ContextImpl ctx)
                                 throws ServiceNotFoundException {
+                            if (!ctx.getPackageManager().hasSystemFeature(FEATURE_AISEAL)) {
+                                return null;
+                            }
                             return new AiSealManager(ctx);
+                        }
+                    });
+        }
+
+        if (enableAppFunctionPermissionV2()) {
+            registerService(
+                    Context.ALLOWLIST_SERVICE,
+                    AllowlistManager.class,
+                    new CachedServiceFetcher<>() {
+                        @Override
+                        public AllowlistManager createService(ContextImpl ctx)
+                                throws ServiceNotFoundException {
+                            IBinder b = ServiceManager.getServiceOrThrow(Context.ALLOWLIST_SERVICE);
+                            IAllowlistService service = IAllowlistService.Stub.asInterface(b);
+                            return new AllowlistManager(ctx, service);
                         }
                     });
         }
@@ -2081,6 +2118,21 @@ public final class SystemServiceRegistry {
                         return new DynamicInstrumentationManager(ctx);
                     }
                 });
+
+        if (com.android.input.flags.Flags.enableAttentionServiceApis()) {
+            registerService(Context.ATTENTION_SERVICE, AttentionManager.class,
+                    new CachedServiceFetcher<>() {
+                        @Override
+                        public AttentionManager createService(ContextImpl ctx)
+                                throws ServiceNotFoundException {
+                            return new AttentionManager(
+                                    Objects.requireNonNull(IAttentionManager.Stub.asInterface(
+                                            ServiceManager.getService(
+                                                    Context.ATTENTION_SERVICE))));
+                        }
+                    });
+        }
+
 
         sInitializing = true;
         try {

@@ -1689,13 +1689,13 @@ public class ActivityInfo extends ComponentInfo implements Parcelable {
      * When the override is enabled, the activity receives configuration coupled with caption bar
      * insets. Normally, caption bar insets are decoupled from configuration.
      *
-     * <p>Override applies only if the activity targets SDK level 34 or earlier version.
-     *
      * @hide
      */
     @ChangeId
     @Overridable
     @Disabled
+    @TestApi
+    @FlaggedApi(Flags.FLAG_EXCLUDE_CAPTION_INSETS_OPT_OUT_API)
     public static final long OVERRIDE_EXCLUDE_CAPTION_INSETS_FROM_APP_BOUNDS = 388014743L;
 
     /**
@@ -1766,12 +1766,15 @@ public class ActivityInfo extends ComponentInfo implements Parcelable {
      * This change id skips the activity recreation by default on config change of
      * {@link #CONFIG_KEYBOARD}, {@link #CONFIG_KEYBOARD_HIDDEN}, {@link #CONFIG_NAVIGATION},
      * {@link #CONFIG_TOUCHSCREEN}, {@link #CONFIG_COLOR_MODE} and {@link #CONFIG_UI_MODE} (only if
-     * it is changed from or to {@link Configuration#UI_MODE_TYPE_DESK}).
+     * it is changed from or to {@link Configuration#UI_MODE_TYPE_DESK}), unless the corresponding
+     * flag is explicitly defined in the {@link android.R.attr#recreateOnConfigChanges} attribute.
      *
      * @hide
      */
     @ChangeId
     @Overridable
+    @FlaggedApi(Flags.FLAG_ENABLE_LESS_ACTIVITY_RECREATION_ON_CONFIG_CHANGE)
+    @TestApi
     public static final long SKIP_ACTIVITY_RECREATION_ON_CONFIG_CHANGE = 454795633L;
 
     /**

@@ -26,6 +26,7 @@ import static com.android.dx.mockito.inline.extended.ExtendedMockito.when;
 
 import static com.google.common.truth.Truth.assertThat;
 
+import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -61,7 +62,6 @@ import android.util.SparseArray;
 
 import androidx.annotation.Nullable;
 import androidx.test.filters.SmallTest;
-import androidx.test.runner.AndroidJUnit4;
 
 import com.android.server.LocalServices;
 import com.android.server.appop.AppOpsService;
@@ -69,6 +69,11 @@ import com.android.server.pm.UserManagerInternal;
 import com.android.server.wm.ActivityAssistInfo;
 import com.android.server.wm.ActivityTaskManagerInternal;
 import com.android.server.wm.ActivityTaskManagerService;
+
+import com.google.common.collect.ImmutableList;
+import com.google.testing.junit.testparameterinjector.TestParameter;
+import com.google.testing.junit.testparameterinjector.TestParameterInjector;
+import com.google.testing.junit.testparameterinjector.TestParameterValuesProvider;
 
 import org.junit.After;
 import org.junit.Before;
@@ -96,7 +101,7 @@ import java.util.concurrent.TimeUnit;
  */
 @Presubmit
 @SmallTest
-@RunWith(AndroidJUnit4.class)
+@RunWith(TestParameterInjector.class)
 public class AppLockLocalServiceTest {
 
     private static final String TEST_PACKAGE_1 = "testpackage1";
@@ -105,7 +110,8 @@ public class AppLockLocalServiceTest {
     private static final int TEST_USER_ID_1 = 1234;
     private static final int TEST_USER_ID_2 = 2234;
     private static final int TEST_USER_ID_3 = 3334;
-    private static final int TEST_UID = 12345;
+    private static final int APP_UID = 12345;
+    private static final int TEST_UID = UserHandle.getUid(TEST_USER_ID_1, APP_UID);
     private static final ComponentName TEST_COMPONENT = new ComponentName(TEST_PACKAGE_1,
             TEST_PACKAGE_1 + ".Foo");
     private static final ComponentName TEST_COMPONENT_2 = new ComponentName(TEST_PACKAGE_1,
@@ -134,13 +140,14 @@ public class AppLockLocalServiceTest {
     private final Context mContext = getInstrumentation().getTargetContext();
     private final TestPackageLockedStateListener mListener = new TestPackageLockedStateListener();
     private final List<UserInfo> mUserInfos = new ArrayList<>();
-    private final List<ApplicationInfo> mInstalledApplications1 = new ArrayList<>();
-    private final List<ApplicationInfo> mInstalledApplications2 = new ArrayList<>();
+    private final List<String> mInstalledPackagesWithAppLockEnabled1 = new ArrayList<>();
+    private final List<String> mInstalledPackagesWithAppLockEnabled2 = new ArrayList<>();
     private AppLockLocalService mAppLockLocalService;
     private TestHandler mTestHandler;
     private ActivityManagerService mAms;
     private MockitoSession mMockingSession;
     private AutoCloseable mCloseable;
+    private int mCallingUid;
     @Mock
     private AppOpsService mAppOpsService;
     @Mock
@@ -168,8 +175,8 @@ public class AppLockLocalServiceTest {
     public void setUp() throws Exception {
         getInstrumentation().getUiAutomation().adoptShellPermissionIdentity(
                 Manifest.permission.SUBSCRIBE_TO_KEYGUARD_LOCKED_STATE);
-        mMockingSession = mockitoSession().initMocks(this).mockStatic(AppGlobals.class).mockStatic(
-                UserHandle.class).strictness(Strictness.LENIENT).startMocking();
+        mMockingSession = mockitoSession().initMocks(this).mockStatic(AppGlobals.class)
+                .strictness(Strictness.LENIENT).startMocking();
         mCloseable = MockitoAnnotations.openMocks(this);
 
         // Add Local Services
@@ -182,7 +189,7 @@ public class AppLockLocalServiceTest {
         when(AppGlobals.getPermissionManager()).thenReturn(mPermissionManager);
         when(mPackageManager.getPackagesForUid(eq(Process.myUid()))).thenReturn(new String[]{""});
         when(AppGlobals.getPackageManager()).thenReturn(mPackageManager);
-        when(UserHandle.getUserId(eq(TEST_UID))).thenReturn(TEST_USER_ID_1);
+        mCallingUid = Process.SYSTEM_UID;
 
         // Set up ActivityManagerService
         TestActivityManagerServiceInjector amsInjector = new TestActivityManagerServiceInjector(
@@ -213,13 +220,13 @@ public class AppLockLocalServiceTest {
         mUserInfos.add(TEST_USER_FULL_1);
         mUserInfos.add(TEST_USER_FULL_2);
         mUserInfos.add(TEST_USER_PROFILE_1);
-        mInstalledApplications1.add(createAppInfo(TEST_PACKAGE_1, /* appLockEnabled= */ true));
-        when(mPackageManagerInternal.getInstalledApplications(anyLong(), eq(TEST_USER_ID_1),
-                anyInt())).thenReturn(mInstalledApplications1);
-        mInstalledApplications2.add(createAppInfo(TEST_PACKAGE_1, /* appLockEnabled= */ true));
-        mInstalledApplications2.add(createAppInfo(TEST_PACKAGE_2, /* appLockEnabled= */ true));
-        when(mPackageManagerInternal.getInstalledApplications(anyLong(), eq(TEST_USER_ID_2),
-                anyInt())).thenReturn(mInstalledApplications2);
+        mInstalledPackagesWithAppLockEnabled1.add(TEST_PACKAGE_1);
+        when(mPackageManagerInternal.getAppLockEnabledPackagesForUser(
+                eq(TEST_USER_ID_1))).thenReturn(mInstalledPackagesWithAppLockEnabled1);
+        mInstalledPackagesWithAppLockEnabled2.add(TEST_PACKAGE_1);
+        mInstalledPackagesWithAppLockEnabled2.add(TEST_PACKAGE_2);
+        when(mPackageManagerInternal.getAppLockEnabledPackagesForUser(
+                eq(TEST_USER_ID_2))).thenReturn(mInstalledPackagesWithAppLockEnabled2);
         when(mUserManagerInternal.getUsers(
                 eq(UserManagerInternal.USER_FILTER_WITH_ALL_COMPLETE_USERS))).thenReturn(
                 mUserInfos);
@@ -268,8 +275,28 @@ public class AppLockLocalServiceTest {
     }
 
     @Test
-    public void isPackageLocked_neverAuthenticatedNoVisibleActivitiesAndInBackground_true()
-            throws Exception {
+    public void setAppLockEnabledPackageSuccessfullyAuthenticated_unAuthorizedUid_exception(
+            @TestParameter(valuesProvider = UnauthorizedUidProvider.class) int callingUid
+    ) {
+        mCallingUid = callingUid;
+
+        assertThrows(SecurityException.class,
+                () -> mAppLockLocalService.setAppLockEnabledPackageSuccessfullyAuthenticated(
+                        TEST_PACKAGE_1, TEST_USER_ID_1));
+    }
+
+    @Test
+    public void setAppLockEnabledPackageSuccessfullyAuthenticated_authorizedUid_noException(
+            @TestParameter(valuesProvider = AuthorizedUidProvider.class) int callingUid
+    ) {
+        mCallingUid = callingUid;
+
+        mAppLockLocalService.setAppLockEnabledPackageSuccessfullyAuthenticated(TEST_PACKAGE_1,
+                TEST_USER_ID_1);
+    }
+
+    @Test
+    public void isPackageLocked_neverAuthenticatedNoVisibleActivitiesAndInBackground_true() {
         mAppLockLocalService.systemServicesReady();
         when(mActivityTaskManagerInternal.getTopVisibleActivities()).thenReturn(List.of());
         when(mPackageManagerInternal.getPackageUid(eq(TEST_PACKAGE_1), anyLong(),
@@ -282,7 +309,7 @@ public class AppLockLocalServiceTest {
     }
 
     @Test
-    public void isPackageLocked_appLockNotEnabled_false() throws Exception {
+    public void isPackageLocked_appLockNotEnabled_false() {
         assertThat(mAppLockLocalService.isPackageLocked(TEST_PACKAGE_2, TEST_USER_ID_1)).isFalse();
     }
 
@@ -313,6 +340,33 @@ public class AppLockLocalServiceTest {
     }
 
     @Test
+    public void isPackageLocked_deviceLockedAndUnlockedWithinGracePeriod_true() throws Exception {
+        mAppLockLocalService.handleAppLockEnabled(TEST_PACKAGE_1, TEST_USER_ID_1);
+        mAppLockLocalService.setAppLockEnabledPackageSuccessfullyAuthenticated(TEST_PACKAGE_1,
+                TEST_USER_ID_1);
+        mTestHandler.executeRunnables();
+
+        // Verify unlocked initially
+        assertThat(mAppLockLocalService.isPackageLocked(TEST_PACKAGE_1, TEST_USER_ID_1)).isFalse();
+        assertThat(mListener.mLocked).isFalse();
+
+        // Lock device
+        mAppLockLocalService.onDeviceLockedStateChanged(true);
+        mTestHandler.executeRunnables();
+
+        // Verify locked immediately
+        assertThat(mListener.mLocked).isTrue();
+
+        // Unlock device
+        mAppLockLocalService.onDeviceLockedStateChanged(false);
+
+        // Verify still locked, even if within grace period of original auth
+        assertThat(mAppLockLocalService.isPackageLocked(TEST_PACKAGE_1, TEST_USER_ID_1)).isTrue();
+        assertThat(mAppLockLocalService.getLastSuccessfulAuthTimeForLockedPackage(TEST_PACKAGE_1,
+                TEST_USER_ID_1)).isEqualTo(-1L);
+    }
+
+    @Test
     public void isPackageLocked_activityHasVisibleTaskWithShowWhenLocked_true() throws Exception {
         mAppLockLocalService.systemServicesReady();
         when(mPackageManager.isPackageAppLockEnabled(eq(TEST_PACKAGE_1),
@@ -328,8 +382,7 @@ public class AppLockLocalServiceTest {
     }
 
     @Test
-    public void isPackageLocked_activityHasVisibleTaskWithoutShowWhenLocked_false()
-            throws Exception {
+    public void isPackageLocked_activityHasVisibleTaskWithoutShowWhenLocked_false() {
         when(mActivityTaskManagerInternal.getTopVisibleActivities()).thenReturn(
                 List.of(mActivityAssistInfo));
         when(mPackageManagerInternal.getActivityInfo(eq(TEST_COMPONENT), anyLong(), anyInt(),
@@ -339,8 +392,7 @@ public class AppLockLocalServiceTest {
     }
 
     @Test
-    public void isPackageLocked_activityMultipleVisibleTasksWithoutShowWhenLocked_false()
-            throws Exception {
+    public void isPackageLocked_activityMultipleVisibleTasksWithoutShowWhenLocked_false() {
         when(mActivityTaskManagerInternal.getTopVisibleActivities()).thenReturn(
                 List.of(mActivityAssistInfo, mActivityAssistInfo));
         when(mPackageManagerInternal.getActivityInfo(eq(TEST_COMPONENT), anyLong(), anyInt(),
@@ -367,7 +419,7 @@ public class AppLockLocalServiceTest {
     }
 
     @Test
-    public void isPackageLocked_packageIsInForegroundWithoutVisibleTasks_false() throws Exception {
+    public void isPackageLocked_packageIsInForegroundWithoutVisibleTasks_false() {
         when(mActivityTaskManagerInternal.getTopVisibleActivities()).thenReturn(List.of());
 
         setupProcessAndUidRecord(PROCESS_STATE_TOP);
@@ -376,7 +428,7 @@ public class AppLockLocalServiceTest {
     }
 
     @Test
-    public void isPackageLocked_lockJobQueued_false() throws Exception {
+    public void isPackageLocked_lockJobQueued_false() {
         when(mActivityTaskManagerInternal.getTopVisibleActivities()).thenReturn(List.of());
         setupProcessAndUidRecord(PROCESS_STATE_IMPORTANT_BACKGROUND);
 
@@ -449,8 +501,7 @@ public class AppLockLocalServiceTest {
     }
 
     @Test
-    public void handleUidChangeLocked_enqueuedChangedNotProcessRelevant_noUpdate()
-            throws Exception {
+    public void handleUidChangeLocked_enqueuedChangedNotProcessRelevant_noUpdate() {
         when(mActivityTaskManagerInternal.getTopVisibleActivities()).thenReturn(List.of());
         UidRecord record = setupProcessAndUidRecord(PROCESS_STATE_TOP);
 
@@ -462,7 +513,7 @@ public class AppLockLocalServiceTest {
     }
 
     @Test
-    public void handleUidChangeLocked_noPackagesWithAppLockEnabled_noUpdate() throws Exception {
+    public void handleUidChangeLocked_noPackagesWithAppLockEnabled_noUpdate() {
         when(mActivityTaskManagerInternal.getTopVisibleActivities()).thenReturn(List.of());
 
         UidRecord record = setupProcessAndUidRecord(PROCESS_STATE_TOP);
@@ -549,6 +600,7 @@ public class AppLockLocalServiceTest {
         latch.await(SHORT_WAIT_MS, TimeUnit.MILLISECONDS);
         UidRecord record = setupProcessAndUidRecord(PROCESS_STATE_IMPORTANT_BACKGROUND);
         when(mActivityTaskManagerInternal.getTopVisibleActivities()).thenReturn(List.of());
+        mTestHandler.executeRunnables();
 
         mAppLockLocalService.handleUidChangeLocked(record, TEST_UID, UidRecord.CHANGE_PROCSTATE,
                 PROCESS_STATE_IMPORTANT_BACKGROUND);
@@ -556,6 +608,94 @@ public class AppLockLocalServiceTest {
         mTestHandler.executeRunnables();
 
         assertThat(mListener.mLocked).isTrue();
+        assertThat(mListener.mPackageName).isEqualTo(TEST_PACKAGE_1);
+        assertThat(mListener.mUserId).isEqualTo(TEST_USER_ID_1);
+        assertThat(mAppLockLocalService.packageHasQueuedAppLockedJob(TEST_USER_ID_1,
+                TEST_PACKAGE_1)).isFalse();
+    }
+
+    @Test
+    public void handleUidChangeLocked_packageMovesToBackgroundImmediatelyAfterAuth_lockJobQueued()
+            throws Exception {
+        mAppLockLocalService.systemServicesReady();
+        mAppLockLocalService.handleAppLockEnabled(TEST_PACKAGE_1, TEST_USER_ID_1);
+        mAppLockLocalService.setAppLockEnabledPackageSuccessfullyAuthenticated(
+                TEST_PACKAGE_1, TEST_USER_ID_1);
+        mTestHandler.executeRunnables();
+
+        // Verify the package is unlocked
+        assertThat(mListener.mLocked).isFalse();
+        assertThat(mListener.mPackageName).isEqualTo(TEST_PACKAGE_1);
+        assertThat(mListener.mUserId).isEqualTo(TEST_USER_ID_1);
+        assertThat(mAppLockLocalService.packageHasQueuedAppLockedJob(TEST_USER_ID_1,
+                TEST_PACKAGE_1)).isFalse();
+
+        // Move the package to the background
+        UidRecord record = setupProcessAndUidRecord(PROCESS_STATE_IMPORTANT_BACKGROUND);
+        when(mActivityTaskManagerInternal.getTopVisibleActivities()).thenReturn(List.of());
+        mAppLockLocalService.handleUidChangeLocked(record, TEST_UID, UidRecord.CHANGE_PROCSTATE,
+                PROCESS_STATE_IMPORTANT_BACKGROUND);
+
+        // Verify the lock job is queued
+        assertThat(mAppLockLocalService.packageHasQueuedAppLockedJob(TEST_USER_ID_1,
+                TEST_PACKAGE_1)).isTrue();
+    }
+
+    @Test
+    public void handleUidChangeLocked_alreadyLocked_noOp() throws Exception {
+        mAppLockLocalService.systemServicesReady();
+        UidRecord record = setupProcessAndUidRecord(PROCESS_STATE_IMPORTANT_BACKGROUND);
+        when(mActivityTaskManagerInternal.getTopVisibleActivities()).thenReturn(List.of());
+
+        // 1. Move package to background and let it become locked.
+        mAppLockLocalService.handleUidChangeLocked(record, TEST_UID, UidRecord.CHANGE_PROCSTATE,
+                PROCESS_STATE_IMPORTANT_BACKGROUND);
+        // The TestHandler in this suite executes delayed runnables immediately upon executing
+        // the queue, so we can process it right away without waiting.
+        mTestHandler.executeRunnables();
+
+        // Verify it's locked and the listener was notified.
+        assertThat(mListener.mLocked).isTrue();
+        assertThat(mListener.mPackageName).isEqualTo(TEST_PACKAGE_1);
+
+        // Reset listener state to detect any new notifications.
+        mListener.mLocked = null;
+        mListener.mPackageName = "";
+        mListener.mUserId = -1;
+
+        // 2. Trigger another UID change while still in the background.
+        mAppLockLocalService.handleUidChangeLocked(record, TEST_UID, UidRecord.CHANGE_PROCSTATE,
+                PROCESS_STATE_IMPORTANT_BACKGROUND);
+        mTestHandler.executeRunnables();
+
+        // 3. Verify that the listener was not notified again, as there was no state change.
+        assertThat(mListener.hasDefaultValues()).isTrue();
+    }
+
+    @Test
+    public void handleLockedState_runnable_abortsIfAppReturnsToForeground() throws Exception {
+        mAppLockLocalService.systemServicesReady();
+        mAppLockLocalService.handleAppLockEnabled(TEST_PACKAGE_1, TEST_USER_ID_1);
+        mAppLockLocalService.setAppLockEnabledPackageSuccessfullyAuthenticated(
+                TEST_PACKAGE_1, TEST_USER_ID_1);
+        mTestHandler.executeRunnables();
+
+        // Verify the package is unlocked
+        assertThat(mListener.mLocked).isFalse();
+        assertThat(mListener.mPackageName).isEqualTo(TEST_PACKAGE_1);
+        assertThat(mListener.mUserId).isEqualTo(TEST_USER_ID_1);
+        assertThat(mAppLockLocalService.packageHasQueuedAppLockedJob(TEST_USER_ID_1,
+                TEST_PACKAGE_1)).isFalse();
+
+        mAppLockLocalService.handleLockedStateLocked(TEST_PACKAGE_1, TEST_USER_ID_1,
+                /* lockImmediately= */ false);
+        UidRecord record = setupProcessAndUidRecord(PROCESS_STATE_TOP);
+        CountDownLatch latch = new CountDownLatch(1);
+        latch.await(SHORT_WAIT_MS, TimeUnit.MILLISECONDS);
+        mTestHandler.executeRunnables();
+
+        // Verify the package is still unlocked
+        assertThat(mListener.mLocked).isFalse();
         assertThat(mListener.mPackageName).isEqualTo(TEST_PACKAGE_1);
         assertThat(mListener.mUserId).isEqualTo(TEST_USER_ID_1);
         assertThat(mAppLockLocalService.packageHasQueuedAppLockedJob(TEST_USER_ID_1,
@@ -582,11 +722,13 @@ public class AppLockLocalServiceTest {
         assertThat(mListener.mUserId).isEqualTo(TEST_USER_ID_1);
         assertThat(mAppLockLocalService.packageHasQueuedAppLockedJob(TEST_USER_ID_1,
                 TEST_PACKAGE_1)).isFalse();
+        assertThat(mAppLockLocalService.isPackageLocked(TEST_PACKAGE_1, TEST_USER_ID_1)).isTrue();
+        assertThat(mAppLockLocalService.getLastSuccessfulAuthTimeForLockedPackage(TEST_PACKAGE_1,
+                TEST_USER_ID_1)).isEqualTo(-1L);
     }
 
     @Test
-    public void systemServicesReady_packageMonitorRegistered_appLockEnabledPackagesInitialized()
-            throws Exception {
+    public void systemServicesReady_packageMonitorRegistered_appLockEnabledPackagesInitialized() {
         mAppLockLocalService.systemServicesReady();
         SparseArray<Set<String>> appLockEnabledPackages =
                 mAppLockLocalService.getAppLockEnabledPackages();
@@ -650,6 +792,27 @@ public class AppLockLocalServiceTest {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_APP_LOCK_APIS)
+    public void onPackageAppLockDisabled_pendingLockJob_jobCanceled() throws Exception {
+        mAppLockLocalService.systemServicesReady();
+        // 1. Queue a delayed lock job.
+        mAppLockLocalService.handleLockedStateLocked(TEST_PACKAGE_1, TEST_USER_ID_1,
+                /* lockImmediately= */ false);
+        assertThat(mAppLockLocalService.packageHasQueuedAppLockedJob(TEST_USER_ID_1,
+                TEST_PACKAGE_1)).isTrue();
+
+        // 2. Simulate App Lock being disabled for the package.
+        Intent intent = createPackageAppLockBroadcast(TEST_PACKAGE_1, TEST_USER_ID_1,
+                PackageManager.ACTION_PACKAGE_APP_LOCK_ENABLED_STATE_CHANGED, false);
+        mAppLockLocalService.mPackageMonitor.doHandlePackageEvent(intent);
+        mTestHandler.executeRunnables();
+
+        // 3. Assert that the pending lock job was canceled.
+        assertThat(mAppLockLocalService.packageHasQueuedAppLockedJob(TEST_USER_ID_1,
+                TEST_PACKAGE_1)).isFalse();
+    }
+
+    @Test
     public void onPackageRemoved_packageRemovedFromMap() throws Exception {
         mAppLockLocalService.systemServicesReady();
         Intent intent = createPackageRemovedBroadcast(TEST_PACKAGE_2, TEST_USER_ID_2,
@@ -670,6 +833,26 @@ public class AppLockLocalServiceTest {
         assertThat(appLockEnabledPackages.get(TEST_USER_ID_3)).isNull();
     }
 
+    @Test
+    public void onPackageRemoved_pendingLockJob_jobCanceled() throws Exception {
+        mAppLockLocalService.systemServicesReady();
+        // 1. Queue a delayed lock job.
+        mAppLockLocalService.handleLockedStateLocked(TEST_PACKAGE_1, TEST_USER_ID_1,
+                /* lockImmediately= */ false);
+        assertThat(mAppLockLocalService.packageHasQueuedAppLockedJob(TEST_USER_ID_1,
+                TEST_PACKAGE_1)).isTrue();
+
+        // 2. Simulate the package being removed.
+        Intent intent = createPackageRemovedBroadcast(TEST_PACKAGE_1, TEST_USER_ID_1,
+                Intent.ACTION_PACKAGE_REMOVED);
+        mAppLockLocalService.mPackageMonitor.doHandlePackageEvent(intent);
+        mTestHandler.executeRunnables();
+
+        // 3. Assert that the pending lock job was canceled.
+        assertThat(mAppLockLocalService.packageHasQueuedAppLockedJob(TEST_USER_ID_1,
+                TEST_PACKAGE_1)).isFalse();
+    }
+
     private UidRecord setupProcessAndUidRecord(int processState) {
         ApplicationInfo info = new ApplicationInfo();
         info.packageName = TEST_PACKAGE_1;
@@ -678,7 +861,7 @@ public class AppLockLocalServiceTest {
         final ProcessRecord appRec = new ProcessRecord(mAms, info, info.processName, TEST_UID);
         appRec.setCurProcState(processState);
         final UidRecord record = new UidRecord(TEST_UID, mAms);
-        record.setCurProcState(processState);
+        mAms.mProcessStateController.setUidCurProcState(record, processState);
         record.addProcess(appRec);
         mAms.mProcessList.addProcessNameLocked(appRec);
         mAms.mProcessList.mActiveUids.put(TEST_UID, record);
@@ -707,6 +890,24 @@ public class AppLockLocalServiceTest {
         appInfo.packageName = packageName;
         appInfo.isAppLockEnabled = appLockEnabled;
         return appInfo;
+    }
+
+    private static final class UnauthorizedUidProvider extends TestParameterValuesProvider {
+        @Override
+        protected List<Integer> provideValues(Context context) {
+            return ImmutableList.of(Process.INVALID_UID, APP_UID, TEST_UID);
+        }
+    }
+
+    private static final class AuthorizedUidProvider extends TestParameterValuesProvider {
+        @Override
+        protected List<Integer> provideValues(Context context) {
+            return ImmutableList.of(
+                    Process.SYSTEM_UID,
+                    Process.ROOT_UID,
+                    UserHandle.getUid(TEST_USER_ID_1, Process.SYSTEM_UID),
+                    UserHandle.getUid(TEST_USER_ID_1, Process.ROOT_UID));
+        }
     }
 
     private static class TestHandler extends Handler {
@@ -758,6 +959,11 @@ public class AppLockLocalServiceTest {
         @Override
         public Handler getHandler() {
             return mTestHandler;
+        }
+
+        @Override
+        public int getCallingUid() {
+            return mCallingUid;
         }
     }
 

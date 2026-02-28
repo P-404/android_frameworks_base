@@ -53,6 +53,16 @@ flag {
     bug: "308105403"
 }
 
+flag {
+    name: "upgrade_user_summary_behaviour"
+    namespace: "multiuser"
+    description: "Make \"Not set up\" status reflect whether SUW has been completed instead of started."
+    bug: "463339398"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
 # Begin Multiuser Widget flags #
 
 flag {
@@ -416,10 +426,24 @@ flag {
 }
 
 flag {
+     name: "user_switching_dialog_entry_exit_animations"
+     namespace: "multiuser"
+     description: "Slight upwards translation when showing/hiding the UserSwitchingDialog"
+     bug: "433910583"
+}
+
+flag {
      name: "credential_capture"
      namespace: "multiuser"
      description: "Perform authentication in the login app on desktop before switching to a user"
      bug: "448603243"
+}
+
+flag {
+     name: "user_switching_dialog_signout_message"
+     namespace: "multiuser"
+     description: "Show a signout message when the user switch is triggered by a logout"
+     bug: "448578631"
 }
 
 flag {

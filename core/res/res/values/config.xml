@@ -2727,6 +2727,18 @@
         <item>*|TONAL_SPOT|home_wallpaper</item>
     </string-array>
 
+    <!-- A list of legacy theme overlays that ThemeManagerService removes during the boot process.
+         Previously, these overlays were managed SystemUI but, because their ownership has moved to
+         the Android System, cleaning previous overlays up is necessary to prevent duplicate or
+         conflicting overlays from being active at the same time. If not removed, the system might
+         try to apply both the old and new overlays, leading to undefined color behavior.
+         Each item should be in the format "packageName|overlayName". -->
+    <string-array name="theming_legacy_overlays">
+        <item>com.android.systemui|neutral</item>
+        <item>com.android.systemui|accent</item>
+        <item>com.android.systemui|dynamic</item>
+    </string-array>
+
     <!-- National Language Identifier codes for the following two config items.
          (from 3GPP TS 23.038 V9.1.1 Table 6.2.1.2.4.1):
           0  - reserved
@@ -3298,6 +3310,10 @@
          away from them. -->
     <bool name="config_multiuserSkipKeyguardWhenSwitchingToUnlockedUsers">false</bool>
 
+    <!-- Whether the bouncer screen during initial user sign-in on desktop platforms should indicate
+         a neutral space (e.g. system instead of user's lockscreen wallpaper). -->
+    <bool name="config_multiuserNeutralSpace">false</bool>
+
     <!-- Whether to automatically switch to the designated Dock User (the user chosen for
          displaying dreams, etc.) after a timeout when the device is docked.  -->
     <bool name="config_enableTimeoutToDockUserWhenDocked">false</bool>
@@ -3402,21 +3418,19 @@
          This config has no effect if the device is not in HSUM.
          0 (Default): disabled
          1: enabled (allowlist read from arrays/hsu_allowlist_activities)
-         2: log-only (disabled, but logs what would be blocked if enabled)
     -->
     <integer name="config_hsuActivitiesAllowlistMode">0</integer>
-
 
     <!-- Whether multiple admins are allowed on the device. If set to true, new users can be created
          with admin privileges and admin privileges can be granted/revoked from existing users. -->
     <bool name="config_enableMultipleAdmins">false</bool>
 
-    <!-- Enables or disables multi-user management capabilities.
+    <!-- Enables or disables multiuser management capabilities.
          This is checked by DevicePolicyManager during provisioning. If set to false, provisioning
-         for multi-user managed device and users will fail.
+         for multiuser managed device and users will fail.
          Multi user management capabilities are only possible on Headless System User Mode (HSUM)
          devices. -->
-    <bool name="config_enableMultiUserManagement">false</bool>
+    <bool name="config_enableMultiuserManagement">false</bool>
 
 
     <!-- Whether to start stopped users before their scheduled alarms. If set to true, users will be
@@ -3599,16 +3613,6 @@
         <item>350</item>
     </integer-array>
 
-    <!-- A vibration waveform for notifications that specify DEFAULT_VIBRATE.
-         This value is a float array with values grouped as
-         { targetAmplitude (within [0,1]), targetFrequency (in hertz), duration (in milliseconds) }
-         This is only applied on devices with vibration frequency control. If the device doesn't
-         support frequency control, then the vibration specified in
-         config_defaultNotificationVibePattern is used instead.
-     -->
-    <array name="config_defaultNotificationVibeWaveform">
-    </array>
-
     <!-- Vibrator pattern to be used as the default for notifications
          that do not specify vibration but vibrate anyway because the device
          is in vibrate mode.
@@ -3619,16 +3623,6 @@
         <item>150</item>
         <item>100</item>
     </integer-array>
-
-    <!-- A vibration waveform for notifications that do not specify vibration but vibrate anyway,
-         because the device is in vibrate mode. This value is a float array with values grouped as
-         { targetAmplitude (within [0,1]), targetFrequency (in hertz), duration (in milliseconds) }
-         This is only applied on devices with vibration frequency control. If the device doesn't
-         support frequency control, then the vibration specified in
-         config_notificationFallbackVibePattern is used instead.
-     -->
-    <array name="config_notificationFallbackVibeWaveform">
-    </array>
 
     <!-- Flag indicating if the speed up audio on mt call code should be executed -->
     <bool name="config_speed_up_audio_on_mt_calls">false</bool>
@@ -3709,6 +3703,11 @@
          in. -->
     <string name="config_usbResolverActivity" translatable="false"
             >com.android.systemui/com.android.systemui.usb.UsbResolverActivity</string>
+
+    <!-- Component name of the activity to select the activity to start when a usb device is plugged
+         in. -->
+    <string name="config_usbAuthorizationActivity" translatable="false"
+            >com.android.systemui/com.android.systemui.usb.UsbAuthorizationActivity</string>
 
     <!-- Component name of the activity used to inform a user about a sensor privacy state chage. -->
     <string name="config_sensorStateChangedActivity" translatable="false"></string>
@@ -4584,10 +4583,6 @@
      (e.g. accessibility, alarms). This is mainly for Wear devices that don't have speakers. -->
     <bool name="config_allowPriorityVibrationsInLowPowerMode">false</bool>
 
-    <!-- The duration (in milliseconds) that should be used to convert vibration ramps to a sequence
-         of fixed amplitude steps on devices without PWLE support. -->
-    <integer name="config_vibrationWaveformRampStepDuration">5</integer>
-
     <!-- The duration (in milliseconds) that should be applied to waveform vibrations that ends in
          non-zero amplitudes, to bring the vibrator amplitude down to zero using this timing. -->
     <integer name="config_vibrationWaveformRampDownDuration">0</integer>
@@ -5267,6 +5262,9 @@
          call captioning.
     -->
     <bool name="config_systemCaptionsServiceCallsEnabled" translatable="false"></bool>
+
+    <!-- Indicates whether the device supports easy reader caption settings. -->
+    <bool name="config_easyReaderCaptionsSupported">false</bool>
 
     <!-- The package name for the incident report approver app.
         This app is usually PermissionController or an app that replaces it.  When
@@ -7744,6 +7742,9 @@
     <!-- List of packages which should be exempt from desktop mode. -->
     <string-array name="config_desktopExemptPackages" translatable="false"/>
 
+    <!-- List of packages which should be excluded from transparency based desktop exemptions. -->
+    <string-array name="config_desktopTransparentExemptionIgnoreList" translatable="false"/>
+
     <!-- Frame rate compatibility value for Wallpaper
          FRAME_RATE_COMPATIBILITY_MIN (102) is used by default for lower power consumption -->
     <integer name="config_wallpaperFrameRateCompatibility">102</integer>
@@ -7815,7 +7816,7 @@
     <!-- Package name of the on-device intelligent processor for vendor specific
          features. Examples include the search functionality or the app
          predictor. -->
-    <string name="config_systemVendorIntelligence" translatable="false"></string>
+    <string name="config_systemVendorIntelligence" translatable="false">com.android.personalcontext</string>
 
     <!-- Whether the device supports Wi-Fi USD feature. -->
     <bool name="config_deviceSupportsWifiUsd">false</bool>
@@ -7976,6 +7977,18 @@
      <!-- Whether to enable app launch blur -->
     <bool name="config_enableAppLaunchBlur">true</bool>
 
+    <!-- Whether the native_serial service is supported by this device. -->
+    <bool name="config_supportNativeSerialService">false</bool>
+
     <!-- Whether Airplane Mode sync is supported by this device. -->
     <bool name="config_supportAirplaneModeSync">true</bool>
+
+    <!-- Enable wallpaper local color extraction by default -->
+    <bool name="config_enableWallpaperLocalColorExtraction">true</bool>
+
+    <!-- Whether to allow content restriction device policy bypassing. -->
+    <bool name="config_allowContentRestrictionDevicePolicyBypassing">false</bool>
+
+    <!-- The package name of the allowlist provider service -->
+    <string name="config_allowlistProviderServicePackage" />
 </resources>

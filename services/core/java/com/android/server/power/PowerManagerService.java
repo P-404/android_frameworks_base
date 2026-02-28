@@ -127,6 +127,7 @@ import android.view.DisplayInfo;
 import android.view.KeyEvent;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.SystemServerLock;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.app.IBatteryStats;
 import com.android.internal.display.BrightnessSynchronizer;
@@ -369,6 +370,7 @@ public final class PowerManagerService extends SystemService
     private final InattentiveSleepWarningController mInattentiveSleepWarningOverlayController;
     private final AmbientDisplaySuppressionController mAmbientDisplaySuppressionController;
 
+    @SystemServerLock(LockGuard.INDEX_POWER)
     private final Object mLock = LockGuard.installNewLock(LockGuard.INDEX_POWER);
 
     // A bitfield that indicates what parts of the power state have
@@ -753,6 +755,7 @@ public final class PowerManagerService extends SystemService
 
     private final class PowerGroupWakefulnessChangeListener implements
             PowerGroup.PowerGroupListener {
+        @SuppressWarnings("AndroidFrameworkSystemServerLock")
         @GuardedBy("mLock")
         @Override
         public void onWakefulnessChangedLocked(int groupId, int wakefulness, long eventTime,
@@ -878,6 +881,7 @@ public final class PowerManagerService extends SystemService
     // 1. The device will lock only when all the groups with this flag and the default group are
     // made non interactive
     // 2. The power button will sleep only these groups and the default group
+    @SuppressWarnings("AndroidFrameworkSystemServerLock")
     private boolean isDefaultGroupAdjacent(int groupId) {
         long flags = mDisplayManagerInternal.getDisplayGroupFlags(groupId);
         return (flags & DisplayGroup.FLAG_DEFAULT_GROUP_ADJACENT) != 0;
@@ -1348,6 +1352,7 @@ public final class PowerManagerService extends SystemService
 
     private void onFlip(boolean isFaceDown) {
         long millisUntilNormalTimeout = 0;
+        final long currentTime = mClock.uptimeMillis();
         synchronized (mLock) {
             if (!mBootCompleted) {
                 return;
@@ -1356,19 +1361,18 @@ public final class PowerManagerService extends SystemService
             Slog.i(TAG, "onFlip(): Face " + (isFaceDown ? "down." : "up."));
             mIsFaceDown = isFaceDown;
             if (isFaceDown) {
-                final long currentTime = mClock.uptimeMillis();
                 mLastFlipTime = currentTime;
                 final long sleepTimeout = mScreenTimeoutConstants.getSleepTimeoutLocked(-1);
                 final long screenOffTimeout = getScreenOffTimeoutLocked(sleepTimeout, -1L);
                 final PowerGroup powerGroup = mPowerGroups.get(Display.DEFAULT_DISPLAY_GROUP);
                 millisUntilNormalTimeout =
                         powerGroup.getLastUserActivityTimeLocked() + screenOffTimeout - currentTime;
-                userActivityInternal(Display.DEFAULT_DISPLAY, currentTime,
-                        PowerManager.USER_ACTIVITY_EVENT_FACE_DOWN,
-                        PowerManager.USER_ACTIVITY_FLAG_NO_CHANGE_LIGHTS, Process.SYSTEM_UID);
             }
         }
         if (isFaceDown) {
+            userActivityInternal(Display.DEFAULT_DISPLAY, currentTime,
+                    PowerManager.USER_ACTIVITY_EVENT_FACE_DOWN,
+                    PowerManager.USER_ACTIVITY_FLAG_NO_CHANGE_LIGHTS, Process.SYSTEM_UID);
             mFaceDownDetector.setMillisSaved(millisUntilNormalTimeout);
         }
     }
@@ -1417,6 +1421,7 @@ public final class PowerManagerService extends SystemService
         }
     }
 
+    @SuppressWarnings("AndroidFrameworkSystemServerLock")
     private void systemReady() {
         synchronized (mLock) {
             mSystemReady = true;
@@ -1437,6 +1442,16 @@ public final class PowerManagerService extends SystemService
                     mInjector.createSuspendBlocker(this, "PowerManagerService.Broadcasts"),
                     mPolicy, mFaceDownDetector, mScreenUndimDetector,
                     BackgroundThread.getExecutor(), mFeatureFlags, mWakelockMapper);
+
+            mNotifier.registerWakeLockChangedListener(wakeLock -> {
+                mHandler.postAtTime(() -> {
+                    synchronized (mLock) {
+                        if (setWakeLockDisabledStateLocked(wakeLock)) {
+                            updatePowerStateLocked();
+                        }
+                    }
+                }, mClock.uptimeMillis());
+            });
 
             mPowerGroups.append(Display.DEFAULT_DISPLAY_GROUP,
                     new PowerGroup(WAKEFULNESS_AWAKE, mPowerGroupWakefulnessChangeListener,
@@ -2173,7 +2188,7 @@ public final class PowerManagerService extends SystemService
         }
     }
 
-    @SuppressWarnings("deprecation")
+    @SuppressWarnings({"AndroidFrameworkSystemServerLock", "deprecation"})
     private boolean isWakeLockLevelSupportedInternal(int level, int displayId) {
         synchronized (mLock) {
             switch (level) {
@@ -2206,8 +2221,17 @@ public final class PowerManagerService extends SystemService
         userActivityInternal(displayId, eventTime, event, flags, Process.SYSTEM_UID);
     }
 
+    /**
+     * Notifies user activity without checking permissions.
+     *
+     * This should <b>not</b> be called with {@link #mLock} held.
+     */
     private void userActivityInternal(int displayId, long eventTime,
             @PowerManager.UserActivityEvent int event, int flags, int uid) {
+        final DisplayInfo displayInfo = mDisplayManagerInternal.getDisplayInfo(displayId);
+        final int groupId =
+                (displayInfo != null ? displayInfo.displayGroupId : Display.INVALID_DISPLAY_GROUP);
+
         synchronized (mLock) {
             if (displayId == Display.INVALID_DISPLAY) {
                 if (userActivityNoUpdateLocked(eventTime, event, flags, uid)) {
@@ -2216,16 +2240,9 @@ public final class PowerManagerService extends SystemService
                 return;
             }
 
-            final DisplayInfo displayInfo = mDisplayManagerInternal.getDisplayInfo(displayId);
-            if (displayInfo == null) {
-                return;
+            if (groupId != Display.INVALID_DISPLAY_GROUP) {
+                userActivityGroup(groupId, eventTime, event, flags, uid);
             }
-            final int groupId = displayInfo.displayGroupId;
-            if (groupId == Display.INVALID_DISPLAY_GROUP) {
-                return;
-            }
-
-            userActivityGroup(groupId, eventTime, event, flags, uid);
         }
     }
 
@@ -2982,6 +2999,7 @@ public final class PowerManagerService extends SystemService
      *
      * This function must have no other side effects.
      */
+    @SuppressWarnings("AndroidFrameworkSystemServerLock")
     @GuardedBy("mLock")
     private void updateWakeLockSummaryLocked(int dirty) {
         if ((dirty & (DIRTY_WAKE_LOCKS | DIRTY_WAKEFULNESS | DIRTY_DISPLAY_GROUP_WAKEFULNESS))
@@ -3950,6 +3968,7 @@ public final class PowerManagerService extends SystemService
      *
      * @return {@code true} if all {@link PowerGroup}s became ready; {@code false} otherwise
      */
+    @SuppressWarnings("AndroidFrameworkSystemServerLock")
     @GuardedBy("mLock")
     private boolean updatePowerGroupsLocked(int dirty) {
         final boolean oldPowerGroupsReady = areAllPowerGroupsReadyLocked();
@@ -4325,15 +4344,17 @@ public final class PowerManagerService extends SystemService
             if (!mSystemReady) {
                 return isGloballyInteractiveInternal();
             }
-            DisplayInfo displayInfo = mDisplayManagerInternal.getDisplayInfo(displayId);
-            if (displayInfo == null) {
-                Slog.w(TAG, "Did not find DisplayInfo for displayId " + displayId);
-                return false;
-            }
-            if (!displayInfo.hasAccess(uid)) {
-                throw new SecurityException(
-                        "uid " + uid + " does not have access to display " + displayId);
-            }
+        }
+        final DisplayInfo displayInfo = mDisplayManagerInternal.getDisplayInfo(displayId);
+        if (displayInfo == null) {
+            Slog.w(TAG, "Did not find DisplayInfo for displayId " + displayId);
+            return false;
+        }
+        if (!displayInfo.hasAccess(uid)) {
+            throw new SecurityException(
+                    "uid " + uid + " does not have access to display " + displayId);
+        }
+        synchronized (mLock) {
             PowerGroup powerGroup = mPowerGroups.get(displayInfo.displayGroupId);
             if (powerGroup == null) {
                 Slog.w(TAG, "Did not find PowerGroup for displayId " + displayId);
@@ -4739,6 +4760,10 @@ public final class PowerManagerService extends SystemService
     @GuardedBy("mLock")
     private boolean setWakeLockDisabledStateLocked(WakeLock wakeLock) {
         boolean disabled = false;
+        if (wakeLock.isAttributedUidCached()) {
+            disabled = true;
+            return wakeLock.setDisabled(disabled);
+        }
         if (wakeLock.isFrozenLocked()) {
             if (DEBUG_SPEW) {
                 Slog.d(TAG, "Process frozen. Disabling the wakelock " + wakeLock.mTag);
@@ -4987,6 +5012,7 @@ public final class PowerManagerService extends SystemService
         }
     }
 
+    @SuppressWarnings("AndroidFrameworkSystemServerLock")
     @GuardedBy("mLock")
     private void addPowerGroupsForNonDefaultDisplayGroupLocked() {
         IntArray displayGroupIds = mDisplayManagerInternal.getDisplayGroupIds();
@@ -5866,7 +5892,7 @@ public final class PowerManagerService extends SystemService
         public int mFlags;
         public String mTag;
         public final String mPackageName;
-        public WorkSource mWorkSource;
+        @Nullable public WorkSource mWorkSource;
         public String mHistoryTag;
         public final int mOwnerUid;
         public final int mOwnerPid;
@@ -5877,6 +5903,8 @@ public final class PowerManagerService extends SystemService
         public boolean mDisabled;
         private boolean mIsFrozen;
         public IWakeLockCallback mCallback;
+
+        private boolean mIsAttributedUidCached;
 
         public WakeLock(IBinder lock, int displayId, int flags, String tag, String packageName,
                 WorkSource workSource, String historyTag, int ownerUid, int ownerPid,
@@ -5916,6 +5944,14 @@ public final class PowerManagerService extends SystemService
 
         public void setFrozenLocked(int state) {
             mIsFrozen = (state == IBinder.FrozenStateChangeCallback.STATE_FROZEN);
+        }
+
+        public void setAttributedUidCached(boolean isCached) {
+            mIsAttributedUidCached = isCached;
+        }
+
+        public boolean isAttributedUidCached() {
+            return mIsAttributedUidCached;
         }
 
         private void linkToDeath() {
@@ -6020,6 +6056,9 @@ public final class PowerManagerService extends SystemService
 
             sb.append(" isFrozen=");
             sb.append(mIsFrozen);
+
+            sb.append(" isAttributedUidCached=");
+            sb.append(mIsAttributedUidCached);
 
             if (mOwnerPid != 0) {
                 sb.append(" pid=");
@@ -6697,8 +6736,7 @@ public final class PowerManagerService extends SystemService
                     return info != null && isValidBrightnessValue(info.brightnessDefault)
                             ? info.brightnessDefault : mScreenBrightnessDefault;
                 case PowerManager.BRIGHTNESS_CONSTRAINT_TYPE_DIM:
-                    return android.companion.virtualdevice.flags.Flags.deviceAwareDisplayPower()
-                            && info != null && isValidBrightnessValue(info.brightnessDim)
+                    return info != null && isValidBrightnessValue(info.brightnessDim)
                             ? info.brightnessDim : mScreenBrightnessDim;
                 default:
                     return PowerManager.BRIGHTNESS_INVALID_FLOAT;
@@ -8078,15 +8116,16 @@ public final class PowerManagerService extends SystemService
                             Process.SYSTEM_UID);
                 } else {
                     // Nudge user activity on all displays that are default or adjacent, and awake.
+                    userActivityInternal(Display.DEFAULT_DISPLAY, uptime,
+                            PowerManager.USER_ACTIVITY_EVENT_DEVICE_STATE,
+                            /* flags= */ 0, Process.SYSTEM_UID);
+
                     synchronized (mLock) {
                         for (int i = 0; i < mPowerGroups.size(); i++) {
                             PowerGroup pg = mPowerGroups.valueAt(i);
                             final int groupId = pg.getGroupId();
-                            if (groupId == Display.DEFAULT_DISPLAY_GROUP) {
-                                userActivityInternal(Display.DEFAULT_DISPLAY, uptime,
-                                        PowerManager.USER_ACTIVITY_EVENT_DEVICE_STATE,
-                                        /* flags= */ 0, Process.SYSTEM_UID);
-                            } else if (pg.isDefaultGroupAdjacent()
+                            if (groupId != Display.DEFAULT_DISPLAY_GROUP
+                                    && pg.isDefaultGroupAdjacent()
                                     && pg.getWakefulnessLocked() == WAKEFULNESS_AWAKE) {
                                 userActivityGroup(groupId, uptime,
                                         PowerManager.USER_ACTIVITY_EVENT_DEVICE_STATE,

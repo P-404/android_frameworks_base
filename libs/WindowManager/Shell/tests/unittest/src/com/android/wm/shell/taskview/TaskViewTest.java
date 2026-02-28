@@ -21,7 +21,6 @@ import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_ADD_INSETS_FRAME_PROVIDER;
 
-import static com.android.window.flags.Flags.FLAG_ENABLE_SEE_THROUGH_TASK_FRAGMENTS;
 import static com.android.window.flags.Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK;
 import static com.android.wm.shell.Flags.FLAG_ENABLE_CREATE_ANY_BUBBLE;
 
@@ -69,7 +68,7 @@ import com.android.wm.shell.bubbles.BubbleHelper;
 import com.android.wm.shell.common.HandlerExecutor;
 import com.android.wm.shell.common.SyncTransactionQueue;
 import com.android.wm.shell.common.SyncTransactionQueue.TransactionRunnable;
-import com.android.wm.shell.shared.bubbles.BubbleAnythingFlagHelper;
+import com.android.wm.shell.shared.bubbles.BubbleFlagHelper;
 import com.android.wm.shell.transition.Transitions;
 
 import org.junit.After;
@@ -111,7 +110,6 @@ public class TaskViewTest extends ShellTestCase {
     public static List<FlagsParameterization> getParams() {
         return FlagsParameterization.progressionOf(
                 FLAG_ENABLE_CREATE_ANY_BUBBLE,
-                FLAG_ENABLE_SEE_THROUGH_TASK_FRAGMENTS,
                 FLAG_ENABLE_BUBBLE_ROOT_TASK);
     }
 
@@ -181,8 +179,8 @@ public class TaskViewTest extends ShellTestCase {
                 mOrganizer, Optional.of(mBubbleHelper), /* taskViewRootTask= */ Optional.empty()));
         mTaskViewTaskController = new TaskViewTaskController(mContext, mOrganizer,
                 mTaskViewTransitions, mSyncQueue);
-        mTaskView = new TaskView(mContext, mTaskViewTransitions, mTaskViewTaskController);
-        mTaskView.setHandler(mViewHandler);
+        mTaskView = new TaskView(mContext, mTaskViewTransitions, mTaskViewTaskController,
+                mViewHandler);
         mTaskView.setListener(mExecutor, mViewListener);
     }
 
@@ -337,7 +335,7 @@ public class TaskViewTest extends ShellTestCase {
         mTaskViewTaskController.onTaskVanished(newTaskInfo);
 
         verify(mViewListener).onTaskRemovalStarted(taskId);
-        if (BubbleAnythingFlagHelper.enableCreateAnyBubble()) {
+        if (BubbleFlagHelper.enableCreateAnyBubble()) {
             // Verify TaskViewBase and listener updates with new task info.
             verify(mTaskViewBase).onTaskVanished(same(newTaskInfo));
             assertThat(capturedTaskInfo[0]).isSameInstanceAs(newTaskInfo);

@@ -227,22 +227,6 @@ flag {
 }
 
 flag {
-  name: "custom_fallback_for_customization"
-  namespace: "text"
-  description: "Add fallback attribute for custom fallback for customization"
-  bug: "430485331"
-}
-
-flag {
-  name: "do_not_overwrite_static_final_field"
-  namespace: "text"
-  description: "Removing code that write static final field which will not be supported in the upcoming Java"
-  bug: "421199194"
-  # Being read only because this is used in Zygote
-  is_fixed_read_only: true
-}
-
-flag {
   name: "fix_paint_reset_inconsistency"
   namespace: "text"
   description: "Paint.reset method clears members but some of them doesn't clear in native members. Call setter to clear members and native instances."
@@ -280,4 +264,18 @@ flag {
     description: "Splits the 'Show passwords' setting into two new settings: one for touch inputs and one for physical inputs."
     bug: "417951523"
     is_exported: true
+}
+
+flag {
+  name: "lazy_hyphenator_init"
+  namespace: "text"
+  description: "Initialize hyphenator lazily"
+  bug: "473856914"
+}
+
+flag {
+  name: "check_attach_state_in_start_action_mode"
+  namespace: "text"
+  description: "Fix Editor.startActionModeInternal will crash if the TextView is not attached to the window."
+  bug: "481597603"
 }

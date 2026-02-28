@@ -17,7 +17,7 @@
 package com.android.systemui.screencapture.sharescreen.ui.viewmodel
 
 import android.content.applicationContext
-import android.content.pm.PackageManager
+import android.content.packageManager
 import android.view.accessibility.accessibilityManager
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.Kosmos.Fixture
@@ -27,6 +27,7 @@ import com.android.systemui.screencapture.common.ui.viewmodel.displaysViewModel
 import com.android.systemui.screencapture.common.ui.viewmodel.drawableLoaderViewModel
 import com.android.systemui.screencapture.common.ui.viewmodel.recentTasksViewModel
 import com.android.systemui.screencapture.sharescreen.domain.interactor.shareScreenUiInteractor
+import com.android.systemui.statusbar.quickactions.sharescreen.domain.interactor.shareScreenPrivacyIndicatorInteractor
 import com.android.systemui.util.mockito.mock
 
 val Kosmos.screenCaptureShareScreenViewModelFactory by Fixture {
@@ -36,7 +37,7 @@ val Kosmos.screenCaptureShareScreenViewModelFactory by Fixture {
             thumbnailHeightPx: Int,
         ): ScreenCaptureShareScreenViewModel {
             return ScreenCaptureShareScreenViewModel(
-                mock<PackageManager>(),
+                packageManager,
                 drawableLoaderViewModel,
                 shareScreenUiInteractor,
                 mock<MediaProjectionMetricsLogger>(),
@@ -47,6 +48,7 @@ val Kosmos.screenCaptureShareScreenViewModelFactory by Fixture {
                 displaysViewModel,
                 accessibilityManager,
                 applicationContext,
+                shareScreenPrivacyIndicatorInteractor,
             )
         }
     }

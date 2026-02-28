@@ -21,13 +21,6 @@ flag {
 }
 
 flag {
-    name: "enable_device_address_as_identifier_in_media_router_2"
-    namespace: "media_better_together"
-    description: "Allows audio devices to retain address in identifier and selection in MR2."
-    bug: "384408833"
-}
-
-flag {
     name: "enable_audio_policies_device_and_bluetooth_controller"
     is_exported: true
     namespace: "media_solutions"
@@ -36,26 +29,18 @@ flag {
 }
 
 flag {
-    name: "enable_cross_user_routing_in_media_router2"
-    is_exported: true
-    namespace: "media_solutions"
-    description: "Allows clients of privileged MediaRouter2 that hold INTERACT_ACROSS_USERS_FULL to control routing across users."
-    bug: "288580225"
+    name: "enable_device_address_as_identifier_in_media_router_2"
+    namespace: "media_better_together"
+    description: "Allows audio devices to retain address in identifier and selection in MR2."
+    bug: "384408833"
 }
 
 flag {
-    name: "enable_remove_preferred_device_fixes"
-    namespace: "media_better_together"
-    description: "Prevents MediaRouter2 from changing routing policies in specific situations where it shouldn't change them."
-    bug: "448815259"
-}
-
-flag {
-    name: "enable_suggested_device_api"
+    name: "enable_device_manufacturer_and_model_info"
     is_exported: true
     namespace: "media_better_together"
-    description: "Enables the API allowing proxy routers to suggest routes."
-    bug: "393216553"
+    description: "Adds device model information in MediaRouter2Info."
+    bug: "446801535"
 }
 
 flag {
@@ -77,10 +62,10 @@ flag {
 }
 
 flag {
-    name: "enable_media_route_2_provider_info_builder_caching"
+    name: "enable_media_output_switcher_entry_point_theming"
     namespace: "media_better_together"
-    description: "Enables caching for mPackageName and mIsSystem of provider info in MediaRoute2ProviderInfo."
-    bug: "441980279"
+    description: "Theme the Output Switcher dialog based on the entry point (e.g. System colors for Volume Settings)."
+    bug: "394098431"
 }
 
 flag {
@@ -89,6 +74,13 @@ flag {
     description: "Enables a new API to obtain the provider package name from MediaRoute2Info."
     bug: "378788958"
     is_exported: true
+}
+
+flag {
+    name: "enable_media_route_2_provider_info_builder_caching"
+    namespace: "media_better_together"
+    description: "Enables caching for mPackageName and mIsSystem of provider info in MediaRoute2ProviderInfo."
+    bug: "441980279"
 }
 
 flag {
@@ -141,6 +133,20 @@ flag {
 }
 
 flag {
+    name: "enable_output_switcher_compose"
+    namespace: "media_better_together"
+    description: "Enables migration of Output Switcher to Compose."
+    bug: "472871384"
+}
+
+flag {
+    name: "enable_output_switcher_personal_audio_sharing"
+    namespace: "cross_device_experiences"
+    description: "Enables personal audio sharing in the output switcher."
+    bug: "338479898"
+}
+
+flag {
     name: "enable_output_switcher_session_grouping"
     namespace: "media_better_together"
     description: "Enables selected items in Output Switcher to be grouped together."
@@ -156,6 +162,13 @@ flag {
     namespace: "media_solutions"
     description: "Allow access to privileged routing capabilities to MEDIA_ROUTING_CONTROL holders."
     bug: "305919655"
+}
+
+flag {
+    name: "enable_remove_preferred_device_fixes"
+    namespace: "media_better_together"
+    description: "Prevents MediaRouter2 from changing routing policies in specific situations where it shouldn't change them."
+    bug: "448815259"
 }
 
 flag {
@@ -185,11 +198,21 @@ flag {
 }
 
 flag {
-    name: "enable_screen_off_scanning"
+    name: "enable_suggested_device_api"
     is_exported: true
-    namespace: "media_solutions"
-    description: "Enable new MediaRouter2 API to enable watch companion apps to scan while the phone screen is off."
-    bug: "281072508"
+    namespace: "media_better_together"
+    description: "Enables the API allowing proxy routers to suggest routes."
+    bug: "393216553"
+}
+
+flag {
+    name: "enable_use_of_session_release_type_for_stop_button"
+    namespace: "media_better_together"
+    description: "Use LocalMediaManager#getSessionReleaseType exclusively for stop button logic."
+    bug: "448827170"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -204,41 +227,10 @@ flag {
 }
 
 flag {
-    name: "enable_use_of_bluetooth_device_get_alias_for_mr2info_get_name"
-    namespace: "media_solutions"
-    description: "Use BluetoothDevice.getAlias to populate the name of Bluetooth MediaRoute2Infos."
-    bug: "314324170"
-}
-
-flag {
-    name: "enable_use_of_session_release_type_for_stop_button"
-    namespace: "media_better_together"
-    description: "Use LocalMediaManager#getSessionReleaseType exclusively for stop button logic."
-    bug: "448827170"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "enable_waiting_state_for_system_session_creation_request"
     namespace: "media_solutions"
     description: "Introduces a waiting state for the session creation request and prevents it from early failing when the selectedRoute from the bluetooth stack doesn't match the pending request route id."
     bug: "307723189"
-}
-
-flag {
-    name: "enable_output_switcher_compose"
-    namespace: "media_better_together"
-    description: "Enables migration of Output Switcher to Compose."
-    bug: "472871384"
-}
-
-flag {
-    name: "enable_output_switcher_personal_audio_sharing"
-    namespace: "cross_device_experiences"
-    description: "Enables personal audio sharing in the output switcher."
-    bug: "338479898"
 }
 
 flag {
@@ -249,13 +241,6 @@ flag {
     metadata {
         purpose: PURPOSE_BUGFIX
     }
-}
-
-flag {
-    name: "enable_device_suggestions_preference"
-    namespace: "media_better_together"
-    description: "Add a preference for device suggestions in the media settings page"
-    bug: "415096359"
 }
 
 flag {
@@ -292,3 +277,18 @@ flag {
      bug: "279555229"
 }
 
+flag {
+    name: "enable_cross_user_routing_in_media_router2"
+    is_exported: true
+    namespace: "media_solutions"
+    description: "Allows clients of privileged MediaRouter2 that hold INTERACT_ACROSS_USERS_FULL to control routing across users."
+    bug: "288580225"
+}
+
+flag {
+    name: "enable_screen_off_scanning"
+    is_exported: true
+    namespace: "media_solutions"
+    description: "Enable new MediaRouter2 API to enable watch companion apps to scan while the phone screen is off."
+    bug: "281072508"
+}

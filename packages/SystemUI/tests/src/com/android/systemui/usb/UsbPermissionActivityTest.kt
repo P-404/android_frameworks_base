@@ -16,6 +16,9 @@
 
 package com.android.systemui.usb
 
+import android.app.PendingIntent
+import android.content.Intent
+import android.hardware.usb.UsbManager
 import android.hardware.usb.flags.Flags.FLAG_ENABLE_PERSISTENT_USB_DEVICE_PERMISSIONS
 import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
@@ -30,8 +33,14 @@ import com.android.internal.app.AlertController
 import com.android.systemui.res.R
 import com.google.common.truth.Truth.assertThat
 import javax.inject.Inject
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoMoreInteractions
 
 /** UsbPermissionActivityTest */
 @RunWith(AndroidJUnit4::class)
@@ -39,6 +48,10 @@ import org.junit.runner.RunWith
 @TestableLooper.RunWithLooper
 class UsbPermissionActivityTest :
     UsbDialogActivityTest<UsbPermissionActivityTest.UsbPermissionActivityTestable>() {
+    companion object {
+        private const val REQUEST_CODE: Int = 334
+        private const val INTENT_ACTION: String = "NO_ACTION"
+    }
 
     class UsbPermissionActivityTestable
     @Inject
@@ -57,6 +70,25 @@ class UsbPermissionActivityTest :
         return UsbPermissionActivityTestable::class.java
     }
 
+    override fun createIntent(canBeDefault: Boolean): Intent {
+        return super.createIntent(canBeDefault)
+            .putExtra(UsbManager.EXTRA_PACKAGE, EXTRA_PACKAGE)
+            .putExtra(Intent.EXTRA_UID, EXTRA_UID)
+            .putExtra(
+                Intent.EXTRA_INTENT,
+                PendingIntent.getBroadcast(
+                    mContext,
+                    REQUEST_CODE,
+                    Intent(INTENT_ACTION).apply { setPackage(PACKAGE) },
+                    PendingIntent.FLAG_MUTABLE,
+                ),
+            )
+    }
+
+    override fun getTitleResId(): Int {
+        return R.string.usb_audio_device_permission_prompt_title
+    }
+
     // Tests for old Usb Dialog UI
 
     @Test
@@ -66,13 +98,7 @@ class UsbPermissionActivityTest :
 
         checkNewUiIsNotInitialized()
 
-        val expectedTitle: String =
-            context.getString(
-                R.string.usb_audio_device_permission_prompt_title,
-                mAppName,
-                USB_ACCESSORY_DESCRIPTION,
-            )
-        assertThat(mAlertParams.mTitle).isEqualTo(expectedTitle)
+        assertThat(mAlertParams.mTitle.toString()).isEqualTo(getTitle())
 
         // Usb Accessory shouldn't have a message.
         assertThat(mAlertParams.mMessage).isNull()
@@ -88,27 +114,14 @@ class UsbPermissionActivityTest :
 
         checkNewUiIsNotInitialized()
 
-        val expectedTitle: String =
-            context.getString(
-                R.string.usb_audio_device_permission_prompt_title,
-                mAppName,
-                USB_ACCESSORY_DESCRIPTION,
-            )
-        assertThat(mAlertParams.mTitle).isEqualTo(expectedTitle)
+        assertThat(mAlertParams.mTitle.toString()).isEqualTo(getTitle())
 
         // Usb Accessory shouldn't have a message.
         assertThat(mAlertParams.mMessage).isNull()
 
         val alwaysUseView: CheckBox? =
             mAlertParams.mView.findViewById(com.android.internal.R.id.alwaysUse)
-        assertThat(alwaysUseView!!.text)
-            .isEqualTo(
-                context.getString(
-                    R.string.always_use_accessory,
-                    mAppName,
-                    USB_ACCESSORY_DESCRIPTION,
-                )
-            )
+        assertThat(alwaysUseView!!.text).isEqualTo(getAlwaysUseCheckboxMessage())
     }
 
     @Test
@@ -118,13 +131,7 @@ class UsbPermissionActivityTest :
 
         checkNewUiIsNotInitialized()
 
-        val expectedTitle: String =
-            context.getString(
-                R.string.usb_audio_device_permission_prompt_title,
-                mAppName,
-                USB_DEVICE_PRODUCT_NAME,
-            )
-        assertThat(mAlertParams.mTitle).isEqualTo(expectedTitle)
+        assertThat(mAlertParams.mTitle.toString()).isEqualTo(getTitle())
 
         // Dialog shouldn't have a message, if it is not an audio device.
         assertThat(mAlertParams.mMessage).isNull()
@@ -139,17 +146,8 @@ class UsbPermissionActivityTest :
 
         checkNewUiIsNotInitialized()
 
-        val expectedTitle: String =
-            context.getString(
-                R.string.usb_audio_device_permission_prompt_title,
-                mAppName,
-                USB_DEVICE_PRODUCT_NAME,
-            )
-        assertThat(mAlertParams.mTitle).isEqualTo(expectedTitle)
-
-        val expectedMessage: String =
-            context.getString(R.string.usb_audio_device_prompt, mAppName, USB_DEVICE_PRODUCT_NAME)
-        assertThat(mAlertParams.mMessage).isEqualTo(expectedMessage)
+        assertThat(mAlertParams.mTitle.toString()).isEqualTo(getTitle())
+        assertThat(mAlertParams.mMessage).isEqualTo(getMessage(R.string.usb_audio_device_prompt))
 
         // Dialog shouldn't have a checkbox, if it can't be default.
         assertThat(mAlertParams.mView).isNull()
@@ -167,24 +165,12 @@ class UsbPermissionActivityTest :
 
         checkNewUiIsNotInitialized()
 
-        val expectedTitle: String =
-            context.getString(
-                R.string.usb_audio_device_permission_prompt_title,
-                mAppName,
-                USB_DEVICE_PRODUCT_NAME,
-            )
-        assertThat(mAlertParams.mTitle).isEqualTo(expectedTitle)
-
-        val expectedMessage: String =
-            context.getString(R.string.usb_audio_device_prompt, mAppName, USB_DEVICE_PRODUCT_NAME)
-        assertThat(mAlertParams.mMessage).isEqualTo(expectedMessage)
+        assertThat(mAlertParams.mTitle.toString()).isEqualTo(getTitle())
+        assertThat(mAlertParams.mMessage).isEqualTo(getMessage(R.string.usb_audio_device_prompt))
 
         val alwaysUseView: CheckBox? =
             mAlertParams.mView.findViewById(com.android.internal.R.id.alwaysUse)
-        assertThat(alwaysUseView!!.text)
-            .isEqualTo(
-                context.getString(R.string.always_use_device, mAppName, USB_DEVICE_PRODUCT_NAME)
-            )
+        assertThat(alwaysUseView!!.text).isEqualTo(getAlwaysUseCheckboxMessage())
     }
 
     // Tests for new Usb Dialog UI
@@ -198,14 +184,8 @@ class UsbPermissionActivityTest :
 
         val dialogView: View = mAlertParams.mView
 
-        val expectedTitle: String =
-            context.getString(
-                R.string.usb_audio_device_permission_prompt_title,
-                mAppName,
-                USB_ACCESSORY_DESCRIPTION,
-            )
-        assertThat(dialogView.findViewById<TextView>(R.id.usb_device_dialog_title).text)
-            .isEqualTo(expectedTitle)
+        assertThat(dialogView.findViewById<TextView>(R.id.usb_device_dialog_title).text.toString())
+            .isEqualTo(getTitle())
 
         // Usb Accessory shouldn't have a message.
         assertThat(dialogView.findViewById<TextView>(R.id.usb_device_dialog_message).visibility)
@@ -229,14 +209,8 @@ class UsbPermissionActivityTest :
 
         val dialogView: View = mAlertParams.mView
 
-        val expectedTitle: String =
-            context.getString(
-                R.string.usb_audio_device_permission_prompt_title,
-                mAppName,
-                USB_ACCESSORY_DESCRIPTION,
-            )
-        assertThat(dialogView.findViewById<TextView>(R.id.usb_device_dialog_title).text)
-            .isEqualTo(expectedTitle)
+        assertThat(dialogView.findViewById<TextView>(R.id.usb_device_dialog_title).text.toString())
+            .isEqualTo(getTitle())
 
         // Usb Accessory shouldn't have a message.
         assertThat(dialogView.findViewById<TextView>(R.id.usb_device_dialog_message).visibility)
@@ -248,13 +222,45 @@ class UsbPermissionActivityTest :
                     .findViewById<CheckBox>(com.android.internal.R.id.alwaysUse)
                     .text
             )
-            .isEqualTo(
-                context.getString(
-                    R.string.always_use_accessory,
-                    mAppName,
-                    USB_ACCESSORY_DESCRIPTION,
-                )
-            )
+            .isEqualTo(getAlwaysUseCheckboxMessage())
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_PERSISTENT_USB_DEVICE_PERMISSIONS)
+    fun testUsbAccessoryNewDialogCancel() {
+        prepareNewDialogCancel(isUsbDevice = false)
+
+        verifyNoMoreInteractions(mUsbService)
+
+        assertFalse(activityRule.activity.mPermissionGranted)
+        assertFalse(activityRule.activity.isAlwaysUseChecked)
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_PERSISTENT_USB_DEVICE_PERMISSIONS)
+    fun testUsbAccessoryNewDialogAllowOnlyThisTime() {
+        prepareNewDialogAllowOnlyThisTime(isUsbDevice = false)
+
+        verify(mUsbService)
+            .grantAccessoryPermission(eq(mUsbAccessory), eq(EXTRA_PACKAGE), eq(EXTRA_UID))
+        verifyNoMoreInteractions(mUsbService)
+
+        assertTrue(activityRule.activity.mPermissionGranted)
+        assertFalse(activityRule.activity.isAlwaysUseChecked)
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_PERSISTENT_USB_DEVICE_PERMISSIONS)
+    fun testUsbAccessoryNewDialogAllowOnlyThisTimeWithAlwaysUse() {
+        prepareNewDialogAllowOnlyThisTimeWithAlwaysUse(isUsbDevice = false)
+
+        verify(mUsbService)
+            .grantAccessoryPermission(eq(mUsbAccessory), eq(EXTRA_PACKAGE), eq(EXTRA_UID))
+        verify(mUsbService).setAccessoryPackage(eq(mUsbAccessory), eq(EXTRA_PACKAGE), any())
+        verifyNoMoreInteractions(mUsbService)
+
+        assertTrue(activityRule.activity.mPermissionGranted)
+        assertTrue(activityRule.activity.isAlwaysUseChecked)
     }
 
     @Test
@@ -266,14 +272,8 @@ class UsbPermissionActivityTest :
 
         val dialogView: View = mAlertParams.mView
 
-        val expectedTitle: String =
-            context.getString(
-                R.string.usb_audio_device_permission_prompt_title,
-                mAppName,
-                USB_DEVICE_PRODUCT_NAME,
-            )
-        assertThat(dialogView.findViewById<TextView>(R.id.usb_device_dialog_title).text)
-            .isEqualTo(expectedTitle)
+        assertThat(dialogView.findViewById<TextView>(R.id.usb_device_dialog_title).text.toString())
+            .isEqualTo(getTitle())
 
         // Dialog shouldn't have a message, if it is not an audio device.
         assertThat(dialogView.findViewById<TextView>(R.id.usb_device_dialog_message).visibility)
@@ -296,19 +296,10 @@ class UsbPermissionActivityTest :
 
         val dialogView: View = mAlertParams.mView
 
-        val expectedTitle: String =
-            context.getString(
-                R.string.usb_audio_device_permission_prompt_title,
-                mAppName,
-                USB_DEVICE_PRODUCT_NAME,
-            )
-        assertThat(dialogView.findViewById<TextView>(R.id.usb_device_dialog_title).text)
-            .isEqualTo(expectedTitle)
-
-        val expectedMessage: String =
-            context.getString(R.string.usb_audio_device_prompt, mAppName, USB_DEVICE_PRODUCT_NAME)
+        assertThat(dialogView.findViewById<TextView>(R.id.usb_device_dialog_title).text.toString())
+            .isEqualTo(getTitle())
         assertThat(dialogView.findViewById<TextView>(R.id.usb_device_dialog_message).text)
-            .isEqualTo(expectedMessage)
+            .isEqualTo(getMessage(R.string.usb_audio_device_prompt))
 
         // Dialog shouldn't have a checkbox, if it can't be default.
         assertThat(
@@ -333,19 +324,10 @@ class UsbPermissionActivityTest :
 
         val dialogView: View = mAlertParams.mView
 
-        val expectedTitle: String =
-            context.getString(
-                R.string.usb_audio_device_permission_prompt_title,
-                mAppName,
-                USB_DEVICE_PRODUCT_NAME,
-            )
-        assertThat(dialogView.findViewById<TextView>(R.id.usb_device_dialog_title).text)
-            .isEqualTo(expectedTitle)
-
-        val expectedMessage: String =
-            context.getString(R.string.usb_audio_device_prompt, mAppName, USB_DEVICE_PRODUCT_NAME)
+        assertThat(dialogView.findViewById<TextView>(R.id.usb_device_dialog_title).text.toString())
+            .isEqualTo(getTitle())
         assertThat(dialogView.findViewById<TextView>(R.id.usb_device_dialog_message).text)
-            .isEqualTo(expectedMessage)
+            .isEqualTo(getMessage(R.string.usb_audio_device_prompt))
 
         assertThat(
                 dialogView
@@ -353,8 +335,57 @@ class UsbPermissionActivityTest :
                     .findViewById<CheckBox>(com.android.internal.R.id.alwaysUse)
                     .text
             )
-            .isEqualTo(
-                context.getString(R.string.always_use_device, mAppName, USB_DEVICE_PRODUCT_NAME)
-            )
+            .isEqualTo(getAlwaysUseCheckboxMessage())
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_PERSISTENT_USB_DEVICE_PERMISSIONS)
+    fun testUsbDeviceNewDialogCancel() {
+        prepareNewDialogCancel(isUsbDevice = true)
+
+        verifyNoMoreInteractions(mUsbService)
+
+        assertFalse(activityRule.activity.mPermissionGranted)
+        assertFalse(activityRule.activity.isAlwaysUseChecked)
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_PERSISTENT_USB_DEVICE_PERMISSIONS)
+    fun testUsbDeviceNewDialogAllowOnlyThisTime() {
+        prepareNewDialogAllowOnlyThisTime(isUsbDevice = true)
+
+        verify(mUsbService)
+            .grantDevicePermission(eq(mUsbDevice), eq(EXTRA_PACKAGE), eq(EXTRA_UID), eq(false))
+        verifyNoMoreInteractions(mUsbService)
+
+        assertTrue(activityRule.activity.mPermissionGranted)
+        assertFalse(activityRule.activity.isAlwaysUseChecked)
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_PERSISTENT_USB_DEVICE_PERMISSIONS)
+    fun testUsbDeviceNewDialogAllowOnlyThisTimeWithAlwaysUse() {
+        prepareNewDialogAllowOnlyThisTimeWithAlwaysUse(isUsbDevice = true)
+
+        verify(mUsbService)
+            .grantDevicePermission(eq(mUsbDevice), eq(EXTRA_PACKAGE), eq(EXTRA_UID), eq(false))
+        verify(mUsbService).setDevicePackage(eq(mUsbDevice), eq(EXTRA_PACKAGE), any())
+        verifyNoMoreInteractions(mUsbService)
+
+        assertTrue(activityRule.activity.mPermissionGranted)
+        assertTrue(activityRule.activity.isAlwaysUseChecked)
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_PERSISTENT_USB_DEVICE_PERMISSIONS)
+    fun testUsbDeviceNewDialogAlwaysAllow() {
+        prepareNewDialogAlwaysAllow()
+
+        verify(mUsbService)
+            .grantDevicePermission(eq(mUsbDevice), eq(EXTRA_PACKAGE), eq(EXTRA_UID), eq(true))
+        verifyNoMoreInteractions(mUsbService)
+
+        assertTrue(activityRule.activity.mPermissionGranted)
+        assertFalse(activityRule.activity.isAlwaysUseChecked)
     }
 }

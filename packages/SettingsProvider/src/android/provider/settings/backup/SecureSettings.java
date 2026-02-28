@@ -61,6 +61,7 @@ public class SecureSettings {
         Settings.Secure.ACCESSIBILITY_CAPTIONING_PRESET,
         Settings.Secure.ACCESSIBILITY_CAPTIONING_ENABLED,
         Settings.Secure.ACCESSIBILITY_CAPTIONING_LOCALE,
+        Settings.Secure.ACCESSIBILITY_CAPTIONING_EASY_READER_ENABLED,
         Settings.Secure.ACCESSIBILITY_CAPTIONING_BACKGROUND_COLOR,
         Settings.Secure.ACCESSIBILITY_CAPTIONING_FOREGROUND_COLOR,
         Settings.Secure.ACCESSIBILITY_CAPTIONING_EDGE_TYPE,
@@ -164,6 +165,7 @@ public class SecureSettings {
         Settings.Secure.NOTIFICATION_DISMISS_RTL,
         Settings.Secure.SCREENSAVER_ENABLED,
         Settings.Secure.SCREENSAVER_COMPONENTS,
+        Settings.Secure.SCREENSAVER_ACTIVE_COMPONENT,
         Settings.Secure.SCREENSAVER_ACTIVATE_ON_DOCK,
         Settings.Secure.SCREENSAVER_ACTIVATE_ON_SLEEP,
         Settings.Secure.SCREENSAVER_ACTIVATE_ON_POSTURED,
@@ -342,5 +344,7 @@ public class SecureSettings {
         Settings.Secure.TEXT_SHOW_PASSWORD_TOUCH,
         Settings.Secure.TEXT_SHOW_PASSWORD_PHYSICAL,
         Settings.Secure.PERSONAL_CONTEXT_ENABLED,
+        Settings.Secure.LIGHT_ANIMATION_FAVORITE_CALLS_ENABLED,
+        Settings.Secure.IME_SWITCHER_BUTTON_IN_NAVBAR_ENABLED,
     };
 }

@@ -28,7 +28,6 @@ import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shade.data.repository.ShadeDisplaysRepository
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
-import com.android.systemui.shade.shared.flag.ShadeWindowGoesAround
 import com.android.systemui.shade.shared.model.ShadeMode
 import com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_BOUNCER_SHOWING
 import com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_COMMUNAL_HUB_SHOWING
@@ -84,7 +83,9 @@ constructor(
             return null
         }
 
-        if (ShadeWindowGoesAround.isEnabled && shadeDisplayId.value != displayId) {
+        val evaluator = EvaluatorByFlag[flag] ?: return null
+
+        if (shadeDisplayId.value != displayId) {
             // The shade is in another display. All flags related to the shade container will map to
             // false on other displays now.
             //
@@ -94,19 +95,31 @@ constructor(
         }
         val transitionState = sceneInteractor.get().transitionStateFlow.value
         val idleTransitionStateOrNull = transitionState as? ObservableTransitionState.Idle
-        val sceneBehind = sceneBackInteractor.get().backStack.value.peek()
-        val shadeMode = shadeModeInteractor.get().shadeMode.value
-        return idleTransitionStateOrNull?.let { idleState ->
-            EvaluatorByFlag[flag]?.invoke(
-                SceneContainerPlugin.SceneContainerPluginState(
-                    scene = idleState.currentScene,
-                    sceneBehind = sceneBehind,
-                    overlays = idleState.currentOverlays,
-                    isVisible = sceneInteractor.get().isVisibleFlow.value,
-                    shadeMode = shadeMode,
+        if (idleTransitionStateOrNull != null) {
+            val sceneBehind = sceneBackInteractor.get().backStack.value.peek()
+            val shadeMode = shadeModeInteractor.get().shadeMode.value
+            return idleTransitionStateOrNull.let { idleState ->
+                evaluator.invoke(
+                    SceneContainerPlugin.SceneContainerPluginState(
+                        scene = idleState.currentScene,
+                        sceneBehind = sceneBehind,
+                        overlays = idleState.currentOverlays,
+                        isVisible = sceneInteractor.get().isVisibleFlow.value,
+                        shadeMode = shadeMode,
+                    )
                 )
-            )
+            }
+        } else if (
+            flag == SYSUI_STATE_NOTIFICATION_PANEL_EXPANDED &&
+                transitionState is ObservableTransitionState.Transition
+        ) {
+            // The one scene container state that activates at the start of a transition instead of
+            // an Idle scene is that the SYSUI_STATE_NOTIFICATION_PANEL_EXPANDED flag should be set
+            // as soon at the notification shade (note: does not include QS) starts expanding
+            return transitionState.toContent == Overlays.NotificationsShade ||
+                transitionState.toContent == Scenes.Shade
         }
+        return false
     }
 
     companion object {

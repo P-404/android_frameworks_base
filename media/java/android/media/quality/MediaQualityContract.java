@@ -38,7 +38,9 @@ public class MediaQualityContract {
             LEVEL_LOW,
             LEVEL_MEDIUM,
             LEVEL_HIGH,
-            LEVEL_OFF
+            LEVEL_OFF,
+            LEVEL_USER,
+            LEVEL_UNKNOWN,
     })
     public @interface Level {}
 
@@ -73,6 +75,24 @@ public class MediaQualityContract {
      */
     public static final String LEVEL_OFF = "level_off";
 
+    /**
+     * User level option for a parameter.
+     *
+     * <p>This level represents that the corresponding feature is controlled by the user.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String LEVEL_USER = "level_user";
+
+    /**
+     * Unknown level for a parameter.
+     *
+     * <p>This value is used to represent a level that is not recognized by the current version
+     * of the SDK. It serves as a fallback to ensure backwards compatibility when new levels
+     * are introduced in future platform versions.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String LEVEL_UNKNOWN = "level_unknown";
+
     /** @hide */
     @Retention(RetentionPolicy.SOURCE)
     @StringDef(prefix = "COLOR_TEMP", value = {
@@ -86,6 +106,7 @@ public class MediaQualityContract {
             COLOR_TEMP_WARM_HDR10PLUS,
             COLOR_TEMP_FMMSDR,
             COLOR_TEMP_FMMHDR,
+            COLOR_TEMP_UNKNOWN,
     })
     public @interface ColorTempValue {}
 
@@ -196,12 +217,23 @@ public class MediaQualityContract {
     @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
     public static final String COLOR_TEMP_FMMHDR = "color_temp_fmmhdr";
 
+    /**
+     * Key for an unknown color temperature preset.
+     *
+     * <p>Represents a color temperature state that the system cannot identify or that is
+     * defined in a newer version of the API than the one the application is currently using.
+     * This ensures the application remains stable even when encountering undefined presets.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String COLOR_TEMP_UNKNOWN = "color_temp_unknown";
+
     /** @hide */
     @Retention(RetentionPolicy.SOURCE)
     @StringDef(prefix = "LEVEL_RANGE", value = {
             LEVEL_RANGE_AUTO,
             LEVEL_RANGE_LIMITED,
             LEVEL_RANGE_FULL,
+            LEVEL_RANGE_UNKNOWN,
     })
     public @interface LevelRangeValue {}
 
@@ -229,12 +261,23 @@ public class MediaQualityContract {
     @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
     public static final String LEVEL_RANGE_FULL = "FULL";
 
+    /**
+     * Unknown level range option.
+     *
+     * <p>This value is used to represent a quantization level range that is not recognized
+     * by the current version of the SDK. It serves as a fallback to ensure backwards
+     * compatibility when new level range options are introduced in future platform versions.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String LEVEL_RANGE_UNKNOWN = "UNKNOWN";
+
     /** @hide */
     @Retention(RetentionPolicy.SOURCE)
     @StringDef(prefix = "HDMIRGB_RANGE", value = {
             HDMIRGB_RANGE_AUTO,
             HDMIRGB_RANGE_LIMITED,
             HDMIRGB_RANGE_FULL,
+            HDMIRGB_RANGE_UNKNOWN,
     })
     public @interface HdmiRgbRangeValue {}
 
@@ -262,6 +305,16 @@ public class MediaQualityContract {
     @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
     public static final String HDMIRGB_RANGE_FULL = "FULL";
 
+    /**
+     * Unknown HDMI RGB range option.
+     *
+     * <p>This value is used to represent an HDMI RGB range that is not recognized by the
+     * current version of the SDK. It serves as a fallback to ensure backwards compatibility
+     * when new HDMI RGB range options are introduced in future platform versions.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String HDMIRGB_RANGE_UNKNOWN = "UNKNOWN";
+
     /** @hide */
     @Retention(RetentionPolicy.SOURCE)
     @StringDef(prefix = "COLOR_SPACE", value = {
@@ -272,6 +325,7 @@ public class MediaQualityContract {
             COLOR_SPACE_BT2020,
             COLOR_SPACE_ON,
             COLOR_SPACE_OFF,
+            COLOR_SPACE_UNKNOWN,
     })
     public @interface ColorSpaceValue {}
 
@@ -332,6 +386,16 @@ public class MediaQualityContract {
     public static final String COLOR_SPACE_OFF = "OFF";
 
     /**
+     * Unknown color space option.
+     *
+     * <p>This value is used to represent a color space that is not recognized by the current
+     * version of the SDK. It serves as a fallback to ensure backwards compatibility when new
+     * color space options are introduced in future platform versions.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String COLOR_SPACE_UNKNOWN = "UNKNOWN";
+
+    /**
      * Defines the supported display panel technology types.
      * <p>
      * This is used with
@@ -343,7 +407,8 @@ public class MediaQualityContract {
      */
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = { "PANEL_TECHNOLOGY" }, value = {
-            PANEL_TECHNOLOGY_OLED
+            PANEL_TECHNOLOGY_OLED,
+            PANEL_TECHNOLOGY_UNKNOWN,
     })
     public @interface PanelTechnology {}
 
@@ -356,12 +421,23 @@ public class MediaQualityContract {
     @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
     public static final int PANEL_TECHNOLOGY_OLED = 0;
 
+    /**
+     * Unknown display panel technology type.
+     *
+     * <p>This value is used to represent a panel technology that is not recognized by the current
+     * version of the SDK. It serves as a fallback to ensure backwards compatibility when new
+     * technologies are introduced in future platform versions.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final int PANEL_TECHNOLOGY_UNKNOWN = -1;
+
     /** @hide */
     @Retention(RetentionPolicy.SOURCE)
     @StringDef(prefix = "GAMMA", value = {
             GAMMA_DARK,
             GAMMA_MIDDLE,
             GAMMA_BRIGHT,
+            GAMMA_UNKNOWN,
     })
     public @interface GammaValue {}
 
@@ -389,6 +465,16 @@ public class MediaQualityContract {
     @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
     public static final String GAMMA_BRIGHT = "BRIGHT";
 
+    /**
+     * Unknown gamma option.
+     *
+     * <p>This value is used to represent a gamma setting that is not recognized by the current
+     * version of the SDK. It serves as a fallback to ensure backwards compatibility when new
+     * gamma settings are introduced in future platform versions.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String GAMMA_UNKNOWN = "UNKNOWN";
+
     /** @hide */
     @Retention(RetentionPolicy.SOURCE)
     @StringDef(prefix = "PICTURE_QUALITY_EVENT_TYPE", value = {
@@ -400,6 +486,7 @@ public class MediaQualityContract {
             EXTRA_PICTURE_QUALITY_EVENT_TYPE_FRAME_CHANGE,
             PICTURE_QUALITY_EVENT_TYPE_DOLBY_IQ_CHANGE,
             PICTURE_QUALITY_EVENT_TYPE_DOLBY_APO_CHANGE,
+            PICTURE_QUALITY_EVENT_TYPE_UNKNOWN,
     })
     public @interface PictureQualityEventTypeValue {}
 
@@ -469,6 +556,16 @@ public class MediaQualityContract {
     @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
     public static final String PICTURE_QUALITY_EVENT_TYPE_DOLBY_APO_CHANGE = "DOLBY_APO_CHANGE";
 
+    /**
+     * Unknown picture quality event type.
+     *
+     * <p>This value is used to represent a picture quality event type that is not recognized
+     * by the current version of the SDK. It serves as a fallback to ensure backwards
+     * compatibility when new event types are introduced in future platform versions.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String PICTURE_QUALITY_EVENT_TYPE_UNKNOWN = "UNKNOWN";
+
     /** @hide */
     @Retention(RetentionPolicy.SOURCE)
     @StringDef(prefix = "STREAM_STATUS", value = {
@@ -490,6 +587,7 @@ public class MediaQualityContract {
             STREAM_STATUS_FMM_DOLBY,
             STREAM_STATUS_FMM_TCH,
             STREAM_STATUS_FMM_HDR_VIVID,
+            STREAM_STATUS_UNKNOWN,
     })
     public @interface StreamStatusValue {}
 
@@ -629,11 +727,22 @@ public class MediaQualityContract {
     @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
     public static final String STREAM_STATUS_FMM_HDR_VIVID = "FMMHDRVIVID";
 
+    /**
+     * Unknown stream status.
+     *
+     * <p>This value is used to represent a stream status that is not recognized by the current
+     * version of the SDK. It serves as a fallback to ensure backwards compatibility when new
+     * stream statuses are introduced in future platform versions.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String STREAM_STATUS_UNKNOWN = "UNKNOWN";
+
     /** @hide */
     @Retention(RetentionPolicy.SOURCE)
     @StringDef(prefix = "DOWN_MIX_MODE", value = {
             DOWN_MIX_MODE_STEREO,
             DOWN_MIX_MODE_SURROUND,
+            DOWN_MIX_MODE_UNKNOWN,
     })
     public @interface DownMixModeValue {}
 
@@ -655,6 +764,16 @@ public class MediaQualityContract {
     @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
     public static final String DOWN_MIX_MODE_SURROUND = "SURROUND";
 
+    /**
+     * Unknown down-mix mode option.
+     *
+     * <p>This value is used to represent a down-mix mode that is not recognized by the current
+     * version of the SDK. It serves as a fallback to ensure backwards compatibility when new
+     * down-mix modes are introduced in future platform versions.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String DOWN_MIX_MODE_UNKNOWN = "UNKNOWN";
+
     /** @hide */
     @Retention(RetentionPolicy.SOURCE)
     @StringDef(prefix = "SOUND_STYLE", value = {
@@ -666,6 +785,7 @@ public class MediaQualityContract {
             SOUND_STYLE_MUSIC,
             SOUND_STYLE_NEWS,
             SOUND_STYLE_AUTO,
+            SOUND_STYLE_UNKNOWN,
     })
     public @interface SoundStyleValue {}
 
@@ -733,6 +853,74 @@ public class MediaQualityContract {
     @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
     public static final String SOUND_STYLE_AUTO = "AUTO";
 
+    /**
+     * Unknown sound style.
+     *
+     * <p>This value is used to represent a sound style that is not recognized by the current
+     * version of the SDK. It serves as a fallback to ensure backwards compatibility when new
+     * sound styles are introduced in future platform versions.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String SOUND_STYLE_UNKNOWN = "UNKNOWN";
+
+    /**
+     * Defines the allowed values for the 3D mode parameter.
+     * <p>
+     * 3D mode specifies the format of the incoming stereoscopic video signal,
+     * allowing the display to correctly interpret and render the separate images
+     * intended for the left and right eyes. The mode typically corresponds to
+     * common 3D formats such as Side-by-Side, Top-and-Bottom, or Frame Packing.
+     *
+     * @hide
+     */
+    @Retention(RetentionPolicy.SOURCE)
+    @StringDef(prefix = "THREE_D_MODE_", value = {
+            THREE_D_MODE_OFF,
+            THREE_D_MODE_SIDE_BY_SIDE,
+            THREE_D_MODE_TOP_AND_BOTTOM,
+            THREE_D_MODE_FRAME_PACKING,
+            THREE_D_MODE_UNKNOWN,
+    })
+    public @interface ThreeDModeValue {}
+
+    /**
+     * Disables 3D mode.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String THREE_D_MODE_OFF = "off";
+
+    /**
+     * Side-by-side 3D mode, where the left and right views are in the same
+     * frame, placed horizontally next to each other.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String THREE_D_MODE_SIDE_BY_SIDE = "side_by_side";
+
+    /**
+     * Top-and-bottom 3D mode, where the left and right views are in the same
+     * frame, placed vertically on top of each other.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String THREE_D_MODE_TOP_AND_BOTTOM = "top_and_bottom";
+
+    /**
+     * Frame packing 3D mode, where left and right eye views are packed into
+     * a single frame. This format typically provides full resolution for
+     * each eye.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String THREE_D_MODE_FRAME_PACKING = "frame_packing";
+
+    /**
+     * Unknown 3D mode.
+     *
+     * <p>This value is used to represent a 3D mode that is not recognized by the current version
+     * of the SDK. It serves as a fallback to ensure backwards compatibility when new 3D modes
+     * are introduced in future platform versions.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String THREE_D_MODE_UNKNOWN = "unknown";
+
     /** @hide */
     @Retention(RetentionPolicy.SOURCE)
     @StringDef(prefix = "DIGITAL_OUTPUT_MODE", value = {
@@ -742,6 +930,7 @@ public class MediaQualityContract {
             DIGITAL_OUTPUT_MODE_DOLBY_DIGITAL_PLUS,
             DIGITAL_OUTPUT_MODE_DOLBY_DIGITAL,
             DIGITAL_OUTPUT_MODE_DOLBY_MAT,
+            DIGITAL_OUTPUT_MODE_UNKNOWN,
     })
     public @interface DigitalOutputModeValue {}
 
@@ -795,6 +984,16 @@ public class MediaQualityContract {
     @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
     public static final String DIGITAL_OUTPUT_MODE_DOLBY_MAT = "DolbyMat";
 
+    /**
+     * Unknown digital output mode.
+     *
+     * <p>This value is used to represent a digital audio output mode that is not recognized
+     * by the current version of the SDK. It serves as a fallback to ensure backwards
+     * compatibility when new digital output modes are introduced in future platform versions.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String DIGITAL_OUTPUT_MODE_UNKNOWN = "UNKNOWN";
+
     /** @hide */
     @Retention(RetentionPolicy.SOURCE)
     @StringDef(prefix = "DOLBY_SOUND_MODE", value = {
@@ -805,6 +1004,7 @@ public class MediaQualityContract {
             DOLBY_SOUND_MODE_STANDARD,
             DOLBY_SOUND_MODE_STADIUM,
             DOLBY_SOUND_MODE_USER,
+            DOLBY_SOUND_MODE_UNKNOWN,
     })
     public @interface DolbySoundModeValue {}
 
@@ -863,6 +1063,16 @@ public class MediaQualityContract {
      */
     @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
     public static final String DOLBY_SOUND_MODE_USER = "USER";
+
+    /**
+     * Unknown Dolby sound mode.
+     *
+     * <p>This value is used to represent a Dolby sound mode that is not recognized by the current
+     * version of the SDK. It serves as a fallback to ensure backwards compatibility when new
+     * Dolby sound modes are introduced in future platform versions.
+     */
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+    public static final String DOLBY_SOUND_MODE_UNKNOWN = "UNKNOWN";
 
 
     /** @hide */
@@ -2053,6 +2263,61 @@ public class MediaQualityContract {
         public static final String PARAMETER_STREAM_STATUS =
                 "stream_status";
 
+        /**
+         * Adjusts the 'MEMC' (Motion Estimation, Motion Compensation) effect.
+         *
+         * <p>Possible values:
+         * <ul>
+         * <li>{@link #LEVEL_OFF}
+         * <li>{@link #LEVEL_LOW}
+         * <li>{@link #LEVEL_MEDIUM}
+         * <li>{@link #LEVEL_HIGH}
+         * <li>{@link #LEVEL_USER}
+         * </ul>
+         *
+         * <p>The default value is {@link #LEVEL_OFF}.
+         *
+         * <p>Type: STRING
+         */
+        @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+        public static final String PARAMETER_MEMC_EFFECT = "memc_effect";
+
+        /**
+         * Adjusts the 'Deblur' component of MEMC. The range is from 0 to 10.
+         * <p>Type: INTEGER
+         */
+        @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+        public static final String PARAMETER_MEMC_DEBLUR = "memc_deblur";
+
+        /**
+         * Adjusts the 'De-judder' component of MEMC. The range is from 0 to 10.
+         * <p>Type: INTEGER
+         */
+        @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+        public static final String PARAMETER_MEMC_DEJUDDER = "memc_dejudder";
+
+        /**
+         * Enables a mode to play content at its original frame rate.
+         * <p>Type: BOOLEAN
+         */
+        @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+        public static final String PARAMETER_ORIGINAL_FRAMERATE = "original_framerate";
+
+        /**
+         * Selects the 3D display mode based on the source format.
+         * <p>Type: STRING
+         * <p>See {@link ThreeDModeValue} for possible values.
+         */
+        @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+        public static final String PARAMETER_3D_MODE = "3d_mode";
+
+        /**
+         * Controls the conversion from a 3D source to a 2D image.
+         * <p>Type: STRING
+         * <p>See {@link ThreeDModeValue} for possible values.
+         */
+        @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+        public static final String PARAMETER_3D_TO_2D = "3d_to_2d";
 
         private PictureQuality() {
         }
@@ -2105,9 +2370,14 @@ public class MediaQualityContract {
         public static final String PARAMETER_SURROUND_SOUND = "surround_sound";
 
         /**
-         * @hide
+         * Equalizer can fine-tune the audio output by adjusting the loudness of different
+         * frequency bands;
+         * Normally each band have a value of -50 to 50.
+         *
+         * <p>Type: String
          */
-        public static final String PARAMETER_EQUALIZER_DETAIL = "equalizer_detail";
+        @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+        public static final String PARAMETER_EQUALIZER_SETTINGS = "equalizer_settings";
 
         /**
          * Enable/disable speaker output.
@@ -2409,6 +2679,46 @@ public class MediaQualityContract {
          */
         @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
         public static final String PARAMETER_SOUND_STYLE = "sound_style";
+
+        /**
+         * Adjusts the left/right audio balance for the built-in speakers.
+         * The range is -50 (left) to 50 (right), with 0 being centered.
+         * <p>Type: INTEGER
+         */
+        @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+        public static final String PARAMETER_BALANCE_SPEAKER = "balance_speaker";
+
+        /**
+         * Adjusts the left/right audio balance for a connected Bluetooth device.
+         * The range is -50 (left) to 50 (right), with 0 being centered.
+         * <p>Type: INTEGER
+         */
+        @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+        public static final String PARAMETER_BALANCE_BLUETOOTH = "balance_bluetooth";
+
+        /**
+         * Adjusts the left/right audio balance for a connected headphone.
+         * The range is -50 (left) to 50 (right), with 0 being centered.
+         * <p>Type: INTEGER
+         */
+        @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+        public static final String PARAMETER_BALANCE_HEADPHONES = "balance_headphones";
+
+        /**
+         * Toggles the High-Resolution Audio path, which offers better-than-CD quality
+         * playback with higher sampling rates and/or bit depth.
+         * <p>Type: BOOLEAN
+         */
+        @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+        public static final String PARAMETER_HI_RES_AUDIO = "hi_res_audio";
+
+        /**
+         * Reports the audio latency of the connected Bluetooth (BT) media device in microseconds.
+         * This value can be used by A/V sync logic to maintain lip-sync.
+         * <p>Type: INTEGER
+         */
+        @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
+        public static final String PARAMETER_BT_LATENCY_US = "bt_latency_us";
 
         /**
          * Controls the output routing of the Audio Description track to the internal speakers.

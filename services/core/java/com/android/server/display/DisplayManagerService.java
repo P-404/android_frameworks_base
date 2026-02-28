@@ -182,6 +182,7 @@ import android.window.ScreenCapture.ScreenCaptureParams;
 import android.window.ScreenCaptureInternal;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.SystemServerLock;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.display.BrightnessSynchronizer;
 import com.android.internal.display.BrightnessUtils;
@@ -190,10 +191,12 @@ import com.android.internal.os.BackgroundThread;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.DumpUtils;
 import com.android.internal.util.FrameworkStatsLog;
+import com.android.internal.util.NamedLock;
 import com.android.internal.util.SettingsWrapper;
 import com.android.server.AnimationThread;
 import com.android.server.DisplayThread;
 import com.android.server.LocalServices;
+import com.android.server.LockGuard;
 import com.android.server.SystemService;
 import com.android.server.UiThread;
 import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
@@ -353,11 +356,15 @@ public final class DisplayManagerService extends SystemService {
     private int mSystemPreferredHdrOutputType = HDR_TYPE_INVALID;
 
 
-    // The synchronization root for the display manager.
-    // This lock guards most of the display manager's state.
-    // NOTE: This is synchronized on while holding WindowManagerService.mWindowMap so never call
-    // into WindowManagerService methods that require mWindowMap while holding this unless you are
-    // very very sure that no deadlock can occur.
+    /**
+     * The synchronization root for the display manager.
+     *
+     * <p>This lock guards most of the display manager's state.
+     * NOTE: This is synchronized on while holding WindowManagerService.mGlobalLock so never call
+     * into WindowManagerService methods while holding this unless you are very very sure that no
+     * deadlock can occur.
+     */
+    @SystemServerLock(LockGuard.INDEX_DISPLAY_MANAGER_SERVICE)
     private final SyncRoot mSyncRoot = new SyncRoot();
 
     // True if in safe mode.
@@ -1586,7 +1593,8 @@ public final class DisplayManagerService extends SystemService {
             CachedDisplayInfo info = mDisplayInfoCache.get(displayId);
             if (info == null) {
                 if (displayId != Display.DEFAULT_DISPLAY) {
-                    Slog.e(TAG, "Display info not found in cache for display " + displayId);
+                    Slog.w(TAG, "Display info not found in cache for display " + displayId
+                            + ", callingUid " + callingUid);
                     return null;
                 }
                 Slog.w(TAG, "Default display not found in cache");
@@ -3473,6 +3481,23 @@ public final class DisplayManagerService extends SystemService {
                     Slog.d(TAG, "Display " + displayId + " content scaling disabled = " + disable);
                 }
                 display.setDisplayScalingDisabledLocked(disable);
+                scheduleTraversalLocked(false);
+            }
+        }
+    }
+
+    private void setPowerOptimizationInternal(int displayId, boolean enabled) {
+        synchronized (mSyncRoot) {
+            final LogicalDisplay display = mLogicalDisplayMapper.getDisplayLocked(displayId);
+            if (display == null) {
+                return;
+            }
+            if (display.isPowerOptimizationEnabledLocked() != enabled) {
+                if (DEBUG) {
+                    Slog.d(TAG, "Display " + displayId
+                            +  " power optimization enabled = " + enabled);
+                }
+                display.setPowerOptimizationLocked(enabled);
                 scheduleTraversalLocked(false);
             }
         }
@@ -5549,12 +5574,19 @@ public final class DisplayManagerService extends SystemService {
             // Except for configure wifi display permission, which is required to get the wifi
             // display address.
             final int callingUid = Binder.getCallingUid();
-            final boolean hasConfigureWifiDisplayPermission = (callingUid == Process.SYSTEM_UID)
-                    || checkCallingPermission(android.Manifest.permission.CONFIGURE_WIFI_DISPLAY,
-                            "getWifiDisplayStatus()");
+            final boolean isDeviceAddressVisible = (callingUid == Process.SYSTEM_UID)
+                    || (PackageManager.PERMISSION_GRANTED == mContext.checkCallingPermission(
+                            android.Manifest.permission.CONFIGURE_WIFI_DISPLAY))
+                    || (PackageManager.PERMISSION_GRANTED == mContext.checkCallingPermission(
+                            android.Manifest.permission.ACCESS_FINE_LOCATION));
+            if (!isDeviceAddressVisible) {
+                Slog.w(TAG, "getWifiDisplayStatus called without CONFIGURE_WIFI_DISPLAY or"
+                        + " ACCESS_FINE_LOCATION permission, and is not the system UID, uid="
+                        + callingUid + ", device address will be hidden.");
+            }
             final long token = Binder.clearCallingIdentity();
             try {
-                return getWifiDisplayStatusInternal(hasConfigureWifiDisplayPermission);
+                return getWifiDisplayStatusInternal(isDeviceAddressVisible);
             } finally {
                 Binder.restoreCallingIdentity(token);
             }
@@ -5673,9 +5705,6 @@ public final class DisplayManagerService extends SystemService {
         @Override // Binder call
         public void setVirtualDisplayRotation(IVirtualDisplayCallback callback,
                 @Surface.Rotation int rotation) {
-            if (!android.companion.virtualdevice.flags.Flags.virtualDisplayRotationApi()) {
-                return;
-            }
             final long token = Binder.clearCallingIdentity();
             try {
                 setVirtualDisplayRotationInternal(callback.asBinder(), rotation);
@@ -6358,6 +6387,11 @@ public final class DisplayManagerService extends SystemService {
     }
 
     @VisibleForTesting
+    SyncRoot getSyncRoot() {
+        return mSyncRoot;
+    }
+
+    @VisibleForTesting
     final class LocalService extends DisplayManagerInternal {
 
         @Override
@@ -6573,6 +6607,11 @@ public final class DisplayManagerService extends SystemService {
         @Override
         public void setDisplayScalingDisabled(int displayId, boolean disableScaling) {
             setDisplayScalingDisabledInternal(displayId, disableScaling);
+        }
+
+        @Override
+        public void setPowerOptimization(int displayId, boolean enabled) {
+            setPowerOptimizationInternal(displayId, enabled);
         }
 
         @Override

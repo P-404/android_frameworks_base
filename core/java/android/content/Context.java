@@ -92,6 +92,7 @@ import android.os.Looper;
 import android.os.StatFs;
 import android.os.UserHandle;
 import android.os.UserManager;
+import android.os.allowlist.AllowlistManager;
 import android.os.storage.StorageManager;
 import android.provider.E2eeContactKeysManager;
 import android.provider.MediaStore;
@@ -763,6 +764,8 @@ public abstract class Context {
      *
      * @hide
      */
+    @TestApi
+    @SuppressWarnings("UnflaggedApi") // @TestApi without associated feature.
     public static final long BIND_ALLOW_FREEZE = 0x4_0000_0000L;
 
     /**
@@ -4942,6 +4945,17 @@ public abstract class Context {
     public static final String POWER_STATS_SERVICE = "powerstats";
 
     /**
+     * Use with {@link #getSystemService(String)} to retrieve a {@link
+     * android.uilatencystats.UiLatencyStatsManager} for accessing UI latency stats
+     * service.
+     *
+     * @hide
+     * @see #getSystemService(String)
+     */
+    @FlaggedApi(com.android.server.ui_latency_stats.Flags.FLAG_UI_LATENCY_STATS_SERVICE)
+    public static final String UI_LATENCY_STATS_SERVICE = "ui_latency_stats";
+
+    /**
      * Use with {@link #getSystemService(String)} to retrieve a
      * {@link android.os.RecoverySystem} for accessing the recovery system
      * service.
@@ -5023,6 +5037,16 @@ public abstract class Context {
      * @hide
      */
     public static final String URI_GRANTS_SERVICE = "uri_grants";
+
+    /**
+     * Use with {@link #getSystemService(String)} to retrieve a
+     * {@link android.os.storage.FileManager} for handling file operations.
+     *
+     * @see #getSystemService(String)
+     * @see android.os.storage.FileManager
+     */
+    @FlaggedApi(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    public static final String FILE_SERVICE = "file";
 
     /**
      * Use with {@link #getSystemService(String)} to retrieve a
@@ -5750,12 +5774,13 @@ public abstract class Context {
     /**
      * Use with {@link #getSystemService(String)} to retrieve a
      * {@link com.android.server.attention.AttentionManagerService} for attention services.
+     * @hide
      *
      * @see #getSystemService(String)
-     * @see android.server.attention.AttentionManagerService
-     * @hide
+     * @see com.android.server.attention.AttentionManagerService
      */
-    @TestApi
+    @SystemApi
+    @FlaggedApi(com.android.input.flags.Flags.FLAG_ENABLE_ATTENTION_SERVICE_APIS)
     public static final String ATTENTION_SERVICE = "attention";
 
     /**
@@ -6825,9 +6850,9 @@ public abstract class Context {
 
     /**
      * Use with {@link #getSystemService(String)} to retrieve an
-     * {@link android.security.talisman.TrustTokenManager}.
+     * {@link android.security.trusttoken.TrustTokenManager}.
      * @see #getSystemService(String)
-     * @see android.security.talisman.TrustTokenManager
+     * @see android.security.trusttoken.TrustTokenManager
      * @hide
      */
     public static final String TRUST_TOKEN_SERVICE = "trust_token";
@@ -7356,6 +7381,17 @@ public abstract class Context {
     public static final String AISEAL_HOST_SERVICE = "aiseal_host";
 
     /**
+     * Use with {@link #getSystemService(String)} to retrieve an
+     * {@link AllowlistManager}.
+     *
+     * @see #getSystemService(String)
+     * @hide
+     */
+    @FlaggedApi(android.app.appfunctions.flags.Flags.FLAG_ENABLE_APP_FUNCTION_PERMISSION_V2)
+    @SystemApi
+    public static final String ALLOWLIST_SERVICE = "allowlist";
+
+    /**
      * Use with {@link #getSystemService(String)} to retrieve a
      * {@link android.bettertogether.D2dConnectivityManager}.
      *
@@ -7386,6 +7422,8 @@ public abstract class Context {
     @CheckResult(suggest="#enforcePermission(String,int,int,String)")
     @PackageManager.PermissionResult
     @PermissionMethod
+    @RavenwoodSupported(type = SupportType.SUBCLASS, subclass = "ContextImpl",
+            comment = "Returns PERMISSION_DENIED by default on Ravenwood")
     public abstract int checkPermission(
             @NonNull @PermissionName String permission, int pid, int uid);
 
@@ -7393,6 +7431,8 @@ public abstract class Context {
     @SuppressWarnings("HiddenAbstractMethod")
     @PackageManager.PermissionResult
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
+    @RavenwoodSupported(type = SupportType.SUBCLASS, subclass = "ContextImpl",
+            comment = "Returns PERMISSION_DENIED by default on Ravenwood")
     public abstract int checkPermission(@NonNull String permission, int pid, int uid,
             IBinder callerToken);
 
@@ -7420,6 +7460,8 @@ public abstract class Context {
     @CheckResult(suggest="#enforceCallingPermission(String,String)")
     @PackageManager.PermissionResult
     @PermissionMethod
+    @RavenwoodSupported(type = SupportType.SUBCLASS, subclass = "ContextImpl",
+            comment = "Returns PERMISSION_DENIED by default on Ravenwood")
     public abstract int checkCallingPermission(@NonNull @PermissionName String permission);
 
     /**
@@ -7441,6 +7483,8 @@ public abstract class Context {
     @CheckResult(suggest="#enforceCallingOrSelfPermission(String,String)")
     @PackageManager.PermissionResult
     @PermissionMethod(orSelf = true)
+    @RavenwoodSupported(type = SupportType.SUBCLASS, subclass = "ContextImpl",
+            comment = "Returns PERMISSION_DENIED by default on Ravenwood")
     public abstract int checkCallingOrSelfPermission(@NonNull @PermissionName String permission);
 
     /**
@@ -7455,6 +7499,8 @@ public abstract class Context {
      * @see #checkCallingPermission(String)
      */
     @PackageManager.PermissionResult
+    @RavenwoodSupported(type = SupportType.SUBCLASS, subclass = "ContextImpl",
+            comment = "Returns PERMISSION_DENIED by default on Ravenwood")
     public abstract int checkSelfPermission(@NonNull String permission);
 
     /**
@@ -7470,6 +7516,8 @@ public abstract class Context {
      * @see #checkPermission(String, int, int)
      */
     @PermissionMethod
+    @RavenwoodSupported(type = SupportType.SUBCLASS, subclass = "ContextImpl",
+            comment = "Returns PERMISSION_DENIED by default on Ravenwood")
     public abstract void enforcePermission(
             @NonNull @PermissionName String permission, int pid, int uid, @Nullable String message);
 
@@ -7492,6 +7540,8 @@ public abstract class Context {
      * @see #checkCallingPermission(String)
      */
     @PermissionMethod
+    @RavenwoodSupported(type = SupportType.SUBCLASS, subclass = "ContextImpl",
+            comment = "Returns PERMISSION_DENIED by default on Ravenwood")
     public abstract void enforceCallingPermission(
             @NonNull @PermissionName String permission, @Nullable String message);
 
@@ -7509,6 +7559,8 @@ public abstract class Context {
      * @see #checkCallingOrSelfPermission(String)
      */
     @PermissionMethod(orSelf = true)
+    @RavenwoodSupported(type = SupportType.SUBCLASS, subclass = "ContextImpl",
+            comment = "Returns PERMISSION_DENIED by default on Ravenwood")
     public abstract void enforceCallingOrSelfPermission(
             @NonNull @PermissionName String permission, @Nullable String message);
 
@@ -8191,6 +8243,7 @@ public abstract class Context {
      *
      * @return A {@link Context} with the given configuration override.
      */
+    @RavenwoodSupported(type = SupportType.SUBCLASS, subclass = "ContextImpl")
     public abstract Context createConfigurationContext(
             @NonNull Configuration overrideConfiguration);
 
@@ -8517,6 +8570,7 @@ public abstract class Context {
      * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
+    @RavenwoodSupported(type = SupportType.SUBCLASS, subclass = "ContextImpl")
     public abstract DisplayAdjustments getDisplayAdjustments(int displayId);
 
     /**
@@ -8540,6 +8594,8 @@ public abstract class Context {
      * @hide
      */
     @Nullable
+    @RavenwoodSupported(type = SupportType.SUBCLASS, subclass = "ContextImpl",
+            comment = "Always returns null for now, until we fully support Display")
     public Display getDisplayNoVerify() {
         throw new RuntimeException("Not implemented. Must override in a subclass.");
     }
@@ -8553,6 +8609,8 @@ public abstract class Context {
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @TestApi
+    @RavenwoodSupported(type = SupportType.SUBCLASS, subclass = "ContextImpl",
+            comment = "Always returns DEFAULT_DISPLAY for now, until we fully support Display")
     public abstract int getDisplayId();
 
     /**

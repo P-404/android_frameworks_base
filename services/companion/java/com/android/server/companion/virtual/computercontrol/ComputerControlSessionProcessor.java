@@ -29,14 +29,16 @@ import static com.android.server.companion.virtual.computercontrol.ComputerContr
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.UserIdInt;
 import android.app.Activity;
 import android.app.ActivityOptions;
 import android.app.AppOpsManager;
 import android.app.IApplicationThread;
 import android.app.KeyguardManager;
 import android.app.PendingIntent;
+import android.app.admin.DevicePolicyManager;
 import android.app.admin.DevicePolicyManagerInternal;
-import android.companion.virtual.VirtualDeviceManager.VirtualDevice;
+import android.companion.virtual.VirtualDeviceManager;
 import android.companion.virtual.VirtualDeviceParams;
 import android.companion.virtual.computercontrol.ComputerControlSession;
 import android.companion.virtual.computercontrol.ComputerControlSessionParams;
@@ -45,6 +47,7 @@ import android.content.AttributionSource;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.UserInfo;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Handler;
@@ -54,6 +57,7 @@ import android.os.Process;
 import android.os.RemoteException;
 import android.os.ResultReceiver;
 import android.os.UserHandle;
+import android.os.UserManager;
 import android.util.ArraySet;
 import android.util.Slog;
 
@@ -61,6 +65,7 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.LocalServices;
 import com.android.server.ServiceThread;
+import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
@@ -84,7 +89,10 @@ public final class ComputerControlSessionProcessor {
     private final KeyguardManager mKeyguardManager;
     private final AppOpsManager mAppOpsManager;
     private final PackageManager mPackageManager;
+    private final UserManager mUserManager;
+    private final DevicePolicyManager mDevicePolicyManager;
     private final DevicePolicyManagerInternal mDevicePolicyManagerInternal;
+    private final VirtualDeviceManagerInternal mVirtualDeviceManagerInternal;
     private final VirtualDeviceFactory mVirtualDeviceFactory;
     private final PendingIntentFactory mPendingIntentFactory;
     private final ComputerControlAllowlistController mAllowlistController;
@@ -100,22 +108,28 @@ public final class ComputerControlSessionProcessor {
     private Handler mHandler;
 
     public ComputerControlSessionProcessor(
-            Context context, VirtualDeviceFactory virtualDeviceFactory) {
-        this(context, virtualDeviceFactory, ComputerControlSessionProcessor::createPendingIntent,
+            Context context, VirtualDeviceManagerInternal virtualDeviceManagerInternal,
+            VirtualDeviceFactory virtualDeviceFactory) {
+        this(context, virtualDeviceManagerInternal, virtualDeviceFactory,
+                ComputerControlSessionProcessor::createPendingIntent,
                 new ComputerControlAllowlistController(context));
     }
 
     @VisibleForTesting
     ComputerControlSessionProcessor(
-            Context context, VirtualDeviceFactory virtualDeviceFactory,
+            Context context, VirtualDeviceManagerInternal virtualDeviceManagerInternal,
+            VirtualDeviceFactory virtualDeviceFactory,
             PendingIntentFactory pendingIntentFactory,
             ComputerControlAllowlistController allowlistController) {
         mContext = context;
+        mVirtualDeviceManagerInternal = virtualDeviceManagerInternal;
         mVirtualDeviceFactory = virtualDeviceFactory;
         mPendingIntentFactory = pendingIntentFactory;
         mKeyguardManager = context.getSystemService(KeyguardManager.class);
         mAppOpsManager = context.getSystemService(AppOpsManager.class);
         mPackageManager = context.getPackageManager();
+        mUserManager = context.getSystemService(UserManager.class);
+        mDevicePolicyManager = context.getSystemService(DevicePolicyManager.class);
         mDevicePolicyManagerInternal = LocalServices.getService(DevicePolicyManagerInternal.class);
         mAllowlistController = allowlistController;
     }
@@ -185,12 +199,12 @@ public final class ComputerControlSessionProcessor {
         final UserHandle ownerUser = UserHandle.getUserHandleForUid(attributionSource.getUid());
         // TODO: b/445856399 - Support managed profiles.
         Binder.withCleanCallingIdentity(() -> {
-            if (mDevicePolicyManagerInternal.isUserOrganizationManaged(ownerUser.getIdentifier())) {
+            if (!isComputerControlAvailableForUser(ownerUser.getIdentifier())) {
                 ComputerControlStatsController.writeFailedSessionWithStatsReason(
                         mPackageManager, attributionSource, params,
                         COMPUTER_CONTROL_FAILED_SESSION_REPORTED__REASON__MANAGED_POLICY_DISABLED);
                 throw new SecurityException(
-                    "Managed profiles are not allowed to use Computer Control.");
+                        "Managed profiles are not allowed to use Computer Control.");
             }
         });
 
@@ -243,8 +257,7 @@ public final class ComputerControlSessionProcessor {
         final Context ownerContext;
         final long token = Binder.clearCallingIdentity();
         try {
-            // TODO: b/445856399 - Support managed profiles.
-            if (mDevicePolicyManagerInternal.isUserOrganizationManaged(ownerUser.getIdentifier())) {
+            if (!isComputerControlAvailableForUser(ownerUser.getIdentifier())) {
                 return false;
             }
             ownerContext = mContext.createContextAsUser(ownerUser, /* flags = */ 0);
@@ -259,6 +272,33 @@ public final class ComputerControlSessionProcessor {
         } catch (SecurityException e) {
             return false;
         }
+    }
+
+    private boolean isComputerControlAvailableForUser(@UserIdInt int userId) {
+        if (!android.companion.virtualdevice.flags.Flags.computerControlManagedProfiles()) {
+            return !mDevicePolicyManagerInternal.isUserOrganizationManaged(userId);
+        }
+
+        // On fully managed devices, follow nearbyAppStreamingPolicy.
+        if (mDevicePolicyManagerInternal.getDeviceOwnerComponent(/* callingUser= */ false)
+                != null) {
+            return mDevicePolicyManager.getNearbyAppStreamingPolicy(userId)
+                    != DevicePolicyManager.NEARBY_STREAMING_DISABLED;
+        }
+
+        // TODO: b/445856399 - Support managed profiles. For now they are blocked.
+        if (mUserManager.isManagedProfile(userId)) {
+            return false;
+        }
+
+        // Organization-owned devices with managed profiles are allowed to use Computer Control
+        // if the parent profile allows it.
+        if (mDevicePolicyManager.isOrganizationOwnedDeviceWithManagedProfile()) {
+            UserInfo userInfo = mUserManager.getUserInfo(userId);
+            return mDevicePolicyManager.getParentProfileInstance(userInfo)
+                    .getNearbyAppStreamingPolicy() != DevicePolicyManager.NEARBY_STREAMING_DISABLED;
+        }
+        return true;
     }
 
     /**
@@ -348,10 +388,7 @@ public final class ComputerControlSessionProcessor {
             @NonNull AttributionSource attributionSource,
             @NonNull ComputerControlSessionParams params,
             @NonNull IComputerControlSessionCallback callback) {
-        boolean isDeviceLocked = Binder.withCleanCallingIdentity(
-                () -> mKeyguardManager.isDeviceLocked(
-                        UserHandle.getUserId(attributionSource.getUid())));
-        if (isDeviceLocked) {
+        if (isDeviceLocked(attributionSource)) {
             dispatchSessionCreationFailed(callback, attributionSource, params,
                     ComputerControlSession.ERROR_DEVICE_LOCKED);
             return false;
@@ -362,6 +399,28 @@ public final class ComputerControlSessionProcessor {
             return false;
         }
         return true;
+    }
+
+    private boolean isDeviceLocked(@NonNull AttributionSource attributionSource) {
+        // If the caller claims to be running on a virtual device, make sure that this is actually
+        // the case and this is not just an explicitly created device context. If the uid is not
+        // seen on the device they claim to be running on, fallback to default.
+        final int deviceId;
+        if (attributionSource.getDeviceId() != Context.DEVICE_ID_DEFAULT
+                && isDeviceIdAssociationValid(attributionSource)) {
+            deviceId = attributionSource.getDeviceId();
+        } else {
+            deviceId = Context.DEVICE_ID_DEFAULT;
+        }
+        final int userId = UserHandle.getUserId(attributionSource.getUid());
+        return Binder.withCleanCallingIdentity(
+                () -> mKeyguardManager.isDeviceLocked(userId, deviceId));
+    }
+
+    /** Returns true of the source's UID is seen on the device given by the source's deviceId. */
+    private boolean isDeviceIdAssociationValid(@NonNull AttributionSource attributionSource) {
+        return mVirtualDeviceManagerInternal.getDeviceIdsForUid(attributionSource.getUid())
+                .contains(attributionSource.getDeviceId());
     }
 
     /** Notifies the client that session creation failed. */
@@ -396,6 +455,8 @@ public final class ComputerControlSessionProcessor {
     public void dump(@NonNull FileDescriptor fd, @NonNull PrintWriter fout,
             @Nullable String[] args) {
         String indent = "    ";
+        fout.println(indent + "Computer Control Version: " +
+                VirtualDeviceManager.COMPUTER_CONTROL_VERSION);
         fout.println(indent + "Maximum Concurrent Sessions: " + MAXIMUM_CONCURRENT_SESSIONS);
         fout.println(indent + "Active computer control sessions: ");
         synchronized (mSessions) {
@@ -494,7 +555,7 @@ public final class ComputerControlSessionProcessor {
         /**
          * Creates a new virtual device.
          */
-        VirtualDevice createVirtualDevice(
+        VirtualDeviceManager.VirtualDevice createVirtualDevice(
                 IBinder token,
                 AttributionSource attributionSource,
                 VirtualDeviceParams params);

@@ -66,6 +66,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Supplier;
@@ -93,9 +94,11 @@ public class SerialManagerService extends ISerialManager.Stub implements
 
     private final Context mContext;
 
+    private final boolean mNativeServiceSupported;
+
     private final String[] mPortsInConfig;
 
-    private final String[] mBlockedPortsInConfig;
+    private final String[] mBlockedUsbIdsInConfig;
 
     private final String mDialogComponent;
 
@@ -127,27 +130,31 @@ public class SerialManagerService extends ISerialManager.Stub implements
 
     private SerialManagerService(Context context) {
         this(context, context.getResources().getStringArray(R.array.config_serialPorts),
-                context.getResources().getStringArray(R.array.config_blockedSerialPorts),
+                context.getResources().getStringArray(R.array.config_blockedUsbSerialIds),
                 context.getResources().getString(R.string.config_portAccessDialogComponent),
                 () -> android.hardware.serialservice.ISerialManager.Stub.asInterface(
-                        ServiceManager.getService(NATIVE_SERIAL_SERVICE_NAME)),
+                        ServiceManager.waitForService(NATIVE_SERIAL_SERVICE_NAME)),
                 SerialUserAccessManager::new,
-                new PortAccessSerializer(BackgroundThread.getExecutor()));
+                new PortAccessSerializer(BackgroundThread.getExecutor()),
+                context.getResources().getBoolean(
+                        com.android.internal.R.bool.config_supportNativeSerialService));
     }
 
     @VisibleForTesting
-    SerialManagerService(Context context, String[] portsInConfig, String[] blockedPortsInConfig,
+    SerialManagerService(Context context, String[] portsInConfig, String[] blockedUsbIdsInConfig,
             String dialogComponent,
             Supplier<android.hardware.serialservice.ISerialManager> nativeServiceSupplier,
             SerialUserAccessManagerFactory accessManagerFactory,
-            PortAccessSerializerInterface portAccessSerializer) {
+            PortAccessSerializerInterface portAccessSerializer,
+            boolean nativeServiceSupported) {
         mContext = context;
         mDialogComponent = dialogComponent;
         mPortsInConfig = stripDevPrefix(portsInConfig);
-        mBlockedPortsInConfig = stripDevPrefix(blockedPortsInConfig);
+        mBlockedUsbIdsInConfig = blockedUsbIdsInConfig;
         mNativeServiceSupplier = nativeServiceSupplier;
         mAccessManagerFactory = accessManagerFactory;
         mPortAccessSerializer = portAccessSerializer;
+        mNativeServiceSupported = nativeServiceSupported;
     }
 
     private static String[] stripDevPrefix(String[] portPaths) {
@@ -424,6 +431,9 @@ public class SerialManagerService extends ISerialManager.Stub implements
         if (mIsConnectedToNativeService) {
             return true;
         }
+        if (!mNativeServiceSupported) {
+            return false;
+        }
         traceBegin("obtainNativeService", 0);
         mNativeService = mNativeServiceSupplier.get();
         traceEnd(0);
@@ -433,7 +443,7 @@ public class SerialManagerService extends ISerialManager.Stub implements
         }
         traceBegin("createDeviceFilter", 0);
         try {
-            mSerialDeviceFilter = new SerialDeviceFilter(mContext, mBlockedPortsInConfig,
+            mSerialDeviceFilter = new SerialDeviceFilter(mContext, mBlockedUsbIdsInConfig,
                     mNativeService, mLock);
         } catch (RemoteException e) {
             Slog.e(TAG, "Error communicating with native service", e);
@@ -485,6 +495,13 @@ public class SerialManagerService extends ISerialManager.Stub implements
             return;
         }
         synchronized (mLock) {
+            if (mBlockedUsbIdsInConfig.length > 0) {
+                pw.println("Blocked USB IDs: " + Arrays.deepToString(mBlockedUsbIdsInConfig));
+            }
+            if (!mIsConnectedToNativeService) {
+                pw.println("Not connected to native service");
+                return;
+            }
             var ports = mSerialDeviceFilter.getAvailablePorts();
             pw.println("Available ports (" + ports.size() + "):");
             for (SerialPortInfo port : ports.values()) {

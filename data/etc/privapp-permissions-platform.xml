@@ -273,6 +273,15 @@ applications that come with the platform
         <permission name="android.permission.CHANGE_DEVICE_IDLE_TEMP_WHITELIST"/>
     </privapp-permissions>
 
+    <privapp-permissions package="com.android.server.telecomui">
+        <permission name="android.permission.CALL_PRIVILEGED"/>
+        <permission name="android.permission.INTERACT_ACROSS_USERS"/>
+        <permission name="android.permission.MODIFY_PHONE_STATE"/>
+        <permission name="android.permission.STOP_APP_SWITCHES"/>
+        <permission name="android.permission.SUBSTITUTE_NOTIFICATION_APP_NAME"/>
+        <permission name="android.permission.WAKE_LOCK"/>
+    </privapp-permissions>
+
     <privapp-permissions package="com.android.sharedstoragebackup">
         <permission name="android.permission.WRITE_MEDIA_STORAGE"/>
         <permission name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
@@ -706,6 +715,12 @@ applications that come with the platform
         <permission name="android.permission.BIND_ALTERNATIVE_MESSAGE_TRANSPORT_SERVICE"/>
         <!-- Permission required for creating contacts picker sessions -->
         <permission name="android.permission.MANAGE_CONTACTS_PICKER_SESSION" />
+        <!-- Permission required for App Lock CTS tests -->
+        <permission name="android.permission.TEST_LOCK_APPS"/>
+        <!-- Permission required for personal context settings testing  -->
+        <permission name="android.permission.CHANGE_PERSONAL_CONTEXT_MODE" />
+        <!-- Permission required for CTS test - CtsAttentionServiceDeviceTestCases -->
+        <permission name="android.permission.ACCESS_ATTENTION_LISTENER" />
     </privapp-permissions>
 
     <privapp-permissions package="com.android.soundpicker">

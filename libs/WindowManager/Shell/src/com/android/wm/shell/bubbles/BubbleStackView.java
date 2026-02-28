@@ -102,7 +102,7 @@ import com.android.wm.shell.shared.TypefaceUtils;
 import com.android.wm.shell.shared.TypefaceUtils.FontFamily;
 import com.android.wm.shell.shared.animation.Interpolators;
 import com.android.wm.shell.shared.animation.PhysicsAnimator;
-import com.android.wm.shell.shared.bubbles.BubbleAnythingFlagHelper;
+import com.android.wm.shell.shared.bubbles.BubbleFlagHelper;
 import com.android.wm.shell.shared.bubbles.DeviceConfig;
 import com.android.wm.shell.shared.bubbles.DismissView;
 import com.android.wm.shell.shared.bubbles.RelativeTouchListener;
@@ -1153,8 +1153,12 @@ public class BubbleStackView extends FrameLayout
 
         mOrientationChangedListener =
                 (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-                    mPositioner.update(DeviceConfig.create(mContext, mContext.getSystemService(
-                            WindowManager.class)));
+                    if (!Flags.updateBubbleBoundsDuringRotation()) {
+                        // no need to update the positioner if the flag is enabled because it should
+                        // get updated earlier when the display is changing
+                        mPositioner.update(DeviceConfig.create(mContext, mContext.getSystemService(
+                                WindowManager.class)));
+                    }
                     onDisplaySizeChanged();
                     mExpandedAnimationController.updateResources();
                     mExpandedAnimationController.onOrientationChanged();
@@ -1338,7 +1342,7 @@ public class BubbleStackView extends FrameLayout
         }
 
         mExpandedViewAnimationController.setExpandedView(bev);
-        updateExpandedBubble();
+        updateExpandedBubble(previouslyExpandedBubble);
         updateExpandedView();
         bev.setAnimating(true);
         bev.setContentVisibility(true);
@@ -1659,7 +1663,7 @@ public class BubbleStackView extends FrameLayout
 
         View fullscreenView = mManageMenu.findViewById(
                 R.id.bubble_manage_menu_fullscreen_container);
-        if (BubbleAnythingFlagHelper.enableBubbleToFullscreen()) {
+        if (BubbleFlagHelper.enableBubbleToFullscreen()) {
             fullscreenView.setVisibility(VISIBLE);
             fullscreenView.setOnClickListener(
                     view -> {
@@ -1983,7 +1987,7 @@ public class BubbleStackView extends FrameLayout
                 mPositioner.getTaskViewRestBounds(bounds);
                 b.getTaskView().onLocationChanged(bounds);
             }
-            updateExpandedView();
+            updateExpandedView(/* forceUpdateBounds= */ true);
         }
         setUpManageMenu();
         if (mShowingManage) {
@@ -2560,7 +2564,7 @@ public class BubbleStackView extends FrameLayout
     }
 
     private void showNewlySelectedBubble(BubbleViewProvider bubbleToSelect) {
-        if (BubbleAnythingFlagHelper.enableCreateAnyBubble()) {
+        if (BubbleFlagHelper.enableCreateAnyBubble()) {
             // if the bubble is already selected, then we're converting this bubble and we can
             // return, otherwise we'll be removing the bubble we're trying to convert from the view
             // hierarchy
@@ -2602,7 +2606,8 @@ public class BubbleStackView extends FrameLayout
                         previouslySelected.setTaskViewVisibility(false);
                     }
 
-                    updateExpandedBubble(getExpandedBubbleCleanupRunnable(previouslySelected));
+                    updateExpandedBubble(previouslySelected,
+                            getExpandedBubbleCleanupRunnable(previouslySelected));
                     requestUpdate();
 
                     logBubbleEvent(previouslySelected,
@@ -2826,7 +2831,7 @@ public class BubbleStackView extends FrameLayout
     private void beforeExpandedViewAnimation() {
         mIsExpansionAnimating = true;
         hideFlyoutImmediate();
-        updateExpandedBubble();
+        updateExpandedBubble(/* previouslySelected= */ null);
         updateExpandedView();
     }
 
@@ -3366,8 +3371,13 @@ public class BubbleStackView extends FrameLayout
      * if they might overlap with the IME (this only happens for large screens)
      * and clip the expanded view.
      */
-    public void setImeVisible(boolean visible) {
+    public void setImeVisible(boolean visible, boolean heightChanged) {
         if (mIsImeVisible == visible) {
+            // if visibility isn't changing but the height is changing, update the stack for the new
+            // height
+            if (mIsExpanded && heightChanged && Flags.updateBubbleBoundsDuringRotation()) {
+                updateExpandedStackForIme(visible);
+            }
             return;
         }
         mIsImeVisible = visible;
@@ -3402,31 +3412,34 @@ public class BubbleStackView extends FrameLayout
         }
 
         if (mIsExpanded) {
-            mExpandedViewAnimationController.animateForImeVisibilityChange(visible);
-            BubbleExpandedView expandedView = getExpandedView();
-            if (expandedView != null) {
-                expandedView.setImeVisible(visible);
+            updateExpandedStackForIme(visible);
+        }
+    }
+
+    private void updateExpandedStackForIme(boolean visible) {
+        mExpandedViewAnimationController.animateForImeVisibilityChange(visible);
+        BubbleExpandedView expandedView = getExpandedView();
+        if (expandedView != null) {
+            expandedView.setImeVisible(visible);
+        }
+        if (mPositioner.showBubblesVertically() && expandedView != null) {
+            float selectedY = mPositioner.getExpandedBubbleXY(getState().selectedIndex,
+                    getState()).y;
+            float newExpandedViewTop = mPositioner.getExpandedViewY(mExpandedBubble, selectedY);
+            if (!expandedView.isUsingMaxHeight()) {
+                mExpandedViewContainer.animate().translationY(newExpandedViewTop);
             }
-            if (mPositioner.showBubblesVertically() && expandedView != null) {
-                float selectedY = mPositioner.getExpandedBubbleXY(getState().selectedIndex,
-                        getState()).y;
-                float newExpandedViewTop = mPositioner.getExpandedViewY(mExpandedBubble, selectedY);
-                expandedView.setImeVisible(visible);
-                if (!expandedView.isUsingMaxHeight()) {
-                    mExpandedViewContainer.animate().translationY(newExpandedViewTop);
-                }
-                List<Animator> animList = new ArrayList<>();
-                for (int i = 0; i < mBubbleContainer.getChildCount(); i++) {
-                    View child = mBubbleContainer.getChildAt(i);
-                    float transY = mPositioner.getExpandedBubbleXY(i, getState()).y;
-                    ObjectAnimator anim = ObjectAnimator.ofFloat(child, TRANSLATION_Y, transY);
-                    animList.add(anim);
-                }
-                updatePointerPosition(true /* forIme */);
-                AnimatorSet set = new AnimatorSet();
-                set.playTogether(animList);
-                set.start();
+            List<Animator> animList = new ArrayList<>();
+            for (int i = 0; i < mBubbleContainer.getChildCount(); i++) {
+                View child = mBubbleContainer.getChildAt(i);
+                float transY = mPositioner.getExpandedBubbleXY(i, getState()).y;
+                ObjectAnimator anim = ObjectAnimator.ofFloat(child, TRANSLATION_Y, transY);
+                animList.add(anim);
             }
+            updatePointerPosition(true /* forIme */);
+            AnimatorSet set = new AnimatorSet();
+            set.playTogether(animList);
+            set.start();
         }
     }
 
@@ -3915,11 +3928,12 @@ public class BubbleStackView extends FrameLayout
         return null;
     }
 
-    private void updateExpandedBubble() {
-        updateExpandedBubble(/* onEnd= */ null);
+    private void updateExpandedBubble(@Nullable BubbleViewProvider previouslySelected) {
+        updateExpandedBubble(previouslySelected, /* onEnd= */ null);
     }
 
-    private void updateExpandedBubble(@Nullable Runnable onEnd) {
+    private void updateExpandedBubble(@Nullable BubbleViewProvider previouslySelected,
+            @Nullable Runnable onEnd) {
         BubbleExpandedView bev = getExpandedView();
         if (!mIsExpanded || bev == null) {
             mExpandedViewContainer.removeAllViews();
@@ -3943,8 +3957,15 @@ public class BubbleStackView extends FrameLayout
             // will fill parent's height until #animateSwitchBubbles.
             updateExpandedView();
         } else {
-            mExpandedViewContainer.setVisibility(View.INVISIBLE);
-            mExpandedViewContainer.setAlpha(0f);
+            boolean wasOverflowPreviouslySelected =
+                    previouslySelected != null
+                            && BubbleOverflow.KEY.equals(previouslySelected.getKey());
+            // if the overflow bubble was previously selected, keep the expanded view container
+            // visible to avoid flickers
+            if (!wasOverflowPreviouslySelected || !Flags.fixFlickerWhenAppBubbleFromOverflow()) {
+                mExpandedViewContainer.setVisibility(View.INVISIBLE);
+                mExpandedViewContainer.setAlpha(0f);
+            }
             mExpandedViewContainer.addView(bev);
         }
         if (mIsExpansionAnimating) {
@@ -4077,7 +4098,11 @@ public class BubbleStackView extends FrameLayout
         }
     }
 
-    void updateExpandedView() {
+    private void updateExpandedView() {
+        updateExpandedView(/* forceUpdateBounds= */ false);
+    }
+
+    void updateExpandedView(boolean forceUpdateBounds) {
         boolean isOverflowExpanded = mExpandedBubble != null
                 && BubbleOverflow.KEY.equals(mExpandedBubble.getKey());
         int[] paddings = mPositioner.getExpandedViewContainerPadding(
@@ -4093,7 +4118,7 @@ public class BubbleStackView extends FrameLayout
             mExpandedViewContainer.setTranslationX(0f);
             hasBoundsChanged |= expandedView.updateTaskViewContentWidth();
             hasBoundsChanged |= expandedView.updateView(
-                    mExpandedViewContainer.getLocationOnScreen());
+                    mExpandedViewContainer.getLocationOnScreen(), forceUpdateBounds);
             updatePointerPosition(false /* forIme */);
         }
 
