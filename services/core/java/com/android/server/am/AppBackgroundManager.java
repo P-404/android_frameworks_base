@@ -21,6 +21,7 @@ import android.os.Trace;
 import android.os.IBinder;
 import android.os.Process;
 import android.os.Handler;
+import android.os.UserHandle;
 import android.util.Slog;
 import android.util.ArrayMap;
 import android.util.SparseArray;
@@ -33,6 +34,8 @@ import android.content.pm.ApplicationInfo;
 import android.content.ContentResolver;
 // QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
 import android.content.pm.PackageManager;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
 // QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
 import android.provider.Settings;
 // QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
@@ -92,8 +95,9 @@ public class AppBackgroundManager {
     private static final int PID_NOT_FOUND = -1;
     private static final int BINDER_FREEZE_FAILED = -2;
     private static final int SKIP_FREEZE = -3;
-
 // QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+    private static final int FOREGROUND_SERVICE_ACTIVE = -4;
+
     private Object mPhenotypeFlagLock = new Object();
     private Object mFreezeFlagLock = new Object();
     private Object mCpuHighLoadLock = new Object();
@@ -144,6 +148,25 @@ public class AppBackgroundManager {
         }
     }
 
+    private void syncAppFreezerStateWithUiFluencyMode() {
+        final String targetState = mUseUiFluencyMode ? "disabled" : "enabled";
+        final String currentState = Settings.Global.getString(
+                mContentResolver, Settings.Global.CACHED_APPS_FREEZER_ENABLED);
+
+        if (!targetState.equals(currentState)) {
+            try {
+                Settings.Global.putString(mContentResolver,
+                        Settings.Global.CACHED_APPS_FREEZER_ENABLED, targetState);
+
+                Slog.i(TAG, "UI Fluency Mode " + (mUseUiFluencyMode ? "ENABLED" : "DISABLED") +
+                    " - Default app freezer transitioning from " +
+                    (currentState != null ? currentState : "null") + " to " + targetState);
+            } catch (Exception e) {
+                Slog.e(TAG, "Failed to update default app freezer setting", e);
+            }
+        }
+    }
+
     public class UiFluencyModeMonitor {
         public UiFluencyModeMonitor() {
             if (mContentResolver == null) {
@@ -172,6 +195,7 @@ public class AppBackgroundManager {
                     handleUIFluencyModeDisabled();
                 }
                 updateLmkLazyKillFLag(newValue);
+                syncAppFreezerStateWithUiFluencyMode();
             } catch (Exception e) {
                 // If setting doesn't exist, assume it's disabled for ui fluency mode
                 mUseUiFluencyMode = false;
@@ -193,11 +217,86 @@ public class AppBackgroundManager {
         }
     }
 
+    private final BroadcastReceiver mPackageRemovedReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_PACKAGE_REMOVED.equals(intent.getAction())) {
+                final String packageName = intent.getData() != null ?
+                        intent.getData().getSchemeSpecificPart() : null;
+                if (packageName == null) {
+                    Slog.w(TAG, "Received package removed intent with null package name");
+                    return;
+                }
+
+                final boolean isReplacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false);
+                if (isReplacing) {
+                    if (mUseDebug) {
+                        Slog.d(TAG,
+                            "Package " + packageName + " is being updated, not uninstalled");
+                    }
+                    return;
+                }
+
+                final int userId =
+                    intent.getIntExtra(Intent.EXTRA_USER_HANDLE, UserHandle.USER_NULL);
+
+                if (mUseDebug) {
+                    Slog.d(TAG, "Package uninstalled: " + packageName + ", user=" + userId);
+                }
+
+                handlePackageUninstalled(packageName, userId);
+            }
+        }
+    };
+
+    private void handlePackageUninstalled(String packageName, int userId) {
+        if (mUsePackageLevelFreezer) {
+            mPackageFreezerManager.removeAppPids(packageName);
+            mPackageFreezerManager.removePendingProcessesByPackage(packageName);
+        }
+
+        if (mUseRestrictBgAutoStart) {
+            mAutoStartManagement.removePackageAutoStartState(packageName);
+        }
+
+        cleanupUninstalledAppResources(packageName, userId);
+    }
+
+    private void cleanupUninstalledAppResources(String packageName, int userId) {
+        try {
+            String[] keys = {
+                SETTINGS_AUTO_START_PREFIX + packageName,
+                SETTINGS_FREEZE_PREFIX + packageName,
+                SETTINGS_KEEPALIVE_PREFIX + packageName
+            };
+
+            for (String key : keys) {
+                mContentResolver.delete(
+                    Settings.Global.CONTENT_URI,
+                    Settings.NameValueTable.NAME + " = ?",
+                    new String[]{key}
+                );
+            }
+
+            if (mUseDebug) {
+                Slog.d(TAG, "Cleared policy settings for uninstalled package: " + packageName);
+            }
+        } catch (Exception e) {
+            Slog.e(TAG, "Failed to clear policy settings for " + packageName, e);
+        }
+    }
+
     public void setAMS(ActivityManagerService am) {
         if (mAm == null) {
             mAm = am;
             mContentResolver = mAm.mContext.getContentResolver();
             mUiFluencyModeMonitor = new UiFluencyModeMonitor();
+
+            IntentFilter packageFilter = new IntentFilter();
+            packageFilter.addAction(Intent.ACTION_PACKAGE_REMOVED);
+            packageFilter.addDataScheme("package");
+            mAm.mContext.registerReceiverAsUser(mPackageRemovedReceiver,
+                    UserHandle.ALL, packageFilter, null, null);
         } else {
             Slog.e(TAG, "ActivityManagerService is already set");
         }
@@ -233,13 +332,13 @@ public class AppBackgroundManager {
         mUsePackageLevelFreezer = Boolean.valueOf(mPerf.perfGetProp(
                 "ro.vendor.perf.app_bg_manager.enable_package_level_freezer", "true"));
         mUseAppKeepaliveManager = Boolean.valueOf(mPerf.perfGetProp(
-                "ro.vendor.perf.app_bg_manager.enable_app_keepalive_manager", "false"));
+                "ro.vendor.perf.app_bg_manager.enable_app_keepalive_manager", "true"));
         mUseUIRTSettings = Boolean.valueOf(mPerf.perfGetProp(
                 "ro.vendor.perf.app_bg_manager.enable_ui_rt_settings", "true"));
         mUseUIAffinitySettings = Boolean.valueOf(mPerf.perfGetProp(
                 "ro.vendor.perf.app_bg_manager.enable_ui_affinity_settings", "true"));
         mUseAggressivePolicy = Boolean.valueOf(mPerf.perfGetProp(
-                "ro.vendor.perf.app_bg_manager.enable_aggressive_policy", "true"));
+                "ro.vendor.perf.app_bg_manager.enable_aggressive_policy", "false"));
         mUseCpuLoadMonitor = Boolean.valueOf(mPerf.perfGetProp(
                 "ro.vendor.perf.app_bg_manager.enable_cpu_load_monitor", "false"));
         mCpuUsageThreshold = Integer.valueOf(mPerf.perfGetProp(
@@ -534,7 +633,9 @@ public class AppBackgroundManager {
                     for (int i=0; i<pList.size(); i++) {
                         ProcessRecord pr = pList.get(i);
                         if (pr == null || pr.getPid() <= 0) {
-                            mPackageFreezerManager.removeProcessFromPendingList(pr);
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+                            mPackageFreezerManager.removePendingProcess(pr);
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
                             continue;
                         }
 
@@ -546,13 +647,27 @@ public class AppBackgroundManager {
                                             + pr.processName + " from pending list.");
                                 }
                                 pr.setDebugging(true);
-                                mPackageFreezerManager.removeProcessFromPendingList(pr);
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+                                mPackageFreezerManager.removePendingProcess(pr);
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
                                 mPackageFreezerManager.appendAppPids(pr.info.packageName, pr);
                                 break;
                             case BINDER_FREEZE_FAILED:
-                                if (mUseDebug) {
-                                    Slog.d(TAG, "Binder freeze failed for process: "
-                                            + pr.processName + ", will retry later");
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+                            case FOREGROUND_SERVICE_ACTIVE:
+                                if (mPackageFreezerManager.isFreezeRetryLimitReached(pr)) {
+                                    Slog.w(TAG, "Give up freezing " + pr.processName +
+                                            " after " + PackageLevelFreezer.MAX_FREEZE_RETRIES
+                                            + " retries.");
+                                    mPackageFreezerManager.removePendingProcess(pr);
+                                } else {
+                                    mPackageFreezerManager.incrementFreezeAttempt(pr);
+                                    if (mUseDebug) {
+                                        Slog.d(TAG, "Binder freeze failed for " + pr.processName +
+                                            ", retrying later (attempt " +
+                                            mPackageFreezerManager.getFreezeRetryCount(pr) + ")");
+                                    }
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
                                 }
                                 break;
                             default:
@@ -560,7 +675,9 @@ public class AppBackgroundManager {
                                     Slog.d(TAG, "Freeze failed for process: "
                                             + pr.processName + ", removing from pending list");
                                 }
-                                mPackageFreezerManager.removeProcessFromPendingList(pr);
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+                                mPackageFreezerManager.removePendingProcess(pr);
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
                                 break;
                         }
                     }
@@ -569,6 +686,11 @@ public class AppBackgroundManager {
                     final SparseArray<ProcessRecord> pids =
                             mPackageFreezerManager.findRelatedPids(packageName);
 
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+                    if (pids == null || pids.size() == 0) {
+                        break;
+                    }
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
                     if (mUseDebug) {
                         String trace = "Start freeze \"" + packageName + "\" application. ";
                         Trace.traceBegin(Trace.TRACE_TAG_ACTIVITY_MANAGER, trace);
@@ -591,13 +713,28 @@ public class AppBackgroundManager {
                                 pr.setDebugging(true);
                                 break;
                             case BINDER_FREEZE_FAILED:
-                                Slog.w(TAG, "Add to pending list for freezing again later: "
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+                                Slog.w(TAG, "Binder freeze failed, add to pending list: "
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
                                         + pr.processName);
-                                mPackageFreezerManager.appendPendingList(pr);
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+                                mPackageFreezerManager.appendPendingList(pr,
+                                            "Binder Transaction Pending");
+                                toRemove.add(pid);
+                                break;
+                            case FOREGROUND_SERVICE_ACTIVE:
+                                Slog.w(TAG, "Foregroung service active, add to pending list: "
+                                        + pr.processName);
+                                mPackageFreezerManager.appendPendingList(pr,
+                                            "Foreground Service Active");
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
                                 toRemove.add(pid);
                                 break;
                             default:
                                 Slog.e(TAG, "Freeze failed for process: " + pr.processName);
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+                                toRemove.add(pid);
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
                                 break;
                         }
                     }
@@ -606,7 +743,11 @@ public class AppBackgroundManager {
                         pids.remove(toRemove.get(i));
                     }
 
-                    mPackageFreezerManager.addAppPids(packageName, pids);
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+                    if (pids.size() > 0) {
+                        mPackageFreezerManager.addAppPids(packageName, pids);
+                    }
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
 
                     if (mUseDebug) {
                         Trace.traceEnd(Trace.TRACE_TAG_ACTIVITY_MANAGER);
@@ -1069,8 +1210,8 @@ public class AppBackgroundManager {
                                         processName, state.getCurAdj()));
                         Trace.traceEnd(Trace.TRACE_TAG_ACTIVITY_MANAGER);
                     }
-                    return SKIP_FREEZE;
 // QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+                    return FOREGROUND_SERVICE_ACTIVE;
                 }
             }
         }
@@ -1335,37 +1476,107 @@ public class AppBackgroundManager {
     }
 
     public class PackageLevelFreezer {
-        private final Map<String, SparseArray<ProcessRecord>> mAppPids = new HashMap<>();
-        public List<ProcessRecord> mPendingFreezeList = new ArrayList<>();
-        public final Object mPendingFreezeListLock = new Object();
-        private final Object mAppPidsLock = new Object();
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+        private class PendingInfo {
+            String mReason;
+            int mRetryCount;
 
-        public void appendPendingList(ProcessRecord app) {
+            PendingInfo(String reason) {
+                mReason = reason;
+                mRetryCount = 1;
+            }
+        }
+
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+        private final Map<String, SparseArray<ProcessRecord>> mAppPids = new HashMap<>();
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+        private final Map<ProcessRecord, PendingInfo> mPendingFreezeMap = new ArrayMap<>();
+        private final Object mPendingFreezeLock = new Object();
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+        private final Object mAppPidsLock = new Object();
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+        public static final int MAX_FREEZE_RETRIES = 2;
+
+        public void appendPendingList(ProcessRecord app, String reason) {
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
             if (app == null) {
                 return;
             }
-            synchronized (mPendingFreezeListLock) {
-                mPendingFreezeList.add(app);
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+
+            synchronized (mPendingFreezeLock) {
+                PendingInfo info = mPendingFreezeMap.get(app);
+                if (info == null) {
+                    mPendingFreezeMap.put(app, new PendingInfo(reason));
+                } else {
+                    if (mUseDebug) {
+                        Slog.d(TAG, "Process " + app.processName + " already pending. Old reason: "
+                                + info.mReason + ", New reason: " + reason);
+                    }
+                    info.mReason = reason;
+                }
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
             }
         }
 
         public List<ProcessRecord> getPendingList() {
-            synchronized (mPendingFreezeListLock) {
-                return new ArrayList<>(mPendingFreezeList);
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+            synchronized (mPendingFreezeLock) {
+                return new ArrayList<>(mPendingFreezeMap.keySet());
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
             }
         }
 
-        public void removePendingList(String packageName) {
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+        public String getPendingFreezeReason(ProcessRecord app) {
+            synchronized (mPendingFreezeLock) {
+                PendingInfo info = mPendingFreezeMap.get(app);
+                return (info != null) ? info.mReason : "unknown";
+            }
+        }
+
+        public void incrementFreezeAttempt(ProcessRecord app) {
+            synchronized (mPendingFreezeLock) {
+                PendingInfo info = mPendingFreezeMap.get(app);
+                if (info != null) {
+                    info.mRetryCount++;
+                }
+            }
+        }
+
+        public int getFreezeRetryCount(ProcessRecord app) {
+            synchronized (mPendingFreezeLock) {
+                PendingInfo info = mPendingFreezeMap.get(app);
+                return (info != null) ? info.mRetryCount : 0;
+            }
+        }
+
+        public void removePendingProcessesByPackage(String packageName) {
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
             if (packageName == null) {
                 return;
             }
-            synchronized (mPendingFreezeListLock) {
-                Iterator<ProcessRecord> iterator = mPendingFreezeList.iterator();
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+
+            synchronized (mPendingFreezeLock) {
+                Iterator<Map.Entry<ProcessRecord, PendingInfo>> iterator =
+                        mPendingFreezeMap.entrySet().iterator();
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
                 while (iterator.hasNext()) {
-                    ProcessRecord app = iterator.next();
-                    if (app != null && packageName.equals(app.info.packageName)) {
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+                    Map.Entry<ProcessRecord, PendingInfo> entry = iterator.next();
+                    ProcessRecord app = entry.getKey();
+
+                    if (app != null && app.info != null
+                            && packageName.equals(app.info.packageName)) {
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
                         if (mUseDebug) {
-                            Slog.d(TAG, "Removing process from pending list: " + app.processName);
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+                            PendingInfo info = entry.getValue();
+                            Slog.d(TAG, "Removing process " + app.processName
+                                    + " (reason: " + info.mReason
+                                    + ", retries: " + info.mRetryCount + ")");
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
                         }
                         iterator.remove();
                     }
@@ -1373,12 +1584,27 @@ public class AppBackgroundManager {
             }
         }
 
-        public boolean removeProcessFromPendingList(ProcessRecord app) {
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+        public boolean isFreezeRetryLimitReached(ProcessRecord app) {
+            synchronized (mPendingFreezeLock) {
+                PendingInfo info = mPendingFreezeMap.get(app);
+                if (info == null) {
+                    return false;
+                }
+                return info.mRetryCount > MAX_FREEZE_RETRIES;
+            }
+        }
+
+        public boolean removePendingProcess(ProcessRecord app) {
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
             if (app == null) {
                 return false;
             }
-            synchronized (mPendingFreezeListLock) {
-                return mPendingFreezeList.remove(app);
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+
+            synchronized (mPendingFreezeLock) {
+                return mPendingFreezeMap.remove(app) != null;
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
             }
         }
 
@@ -1459,7 +1685,9 @@ public class AppBackgroundManager {
                 return;
             }
 
-            removePendingList(packageName);
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+            removePendingProcessesByPackage(packageName);
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
             if (!containsApp(packageName)) {
                 if (mUseDebug) {
                     Slog.d(TAG, "Skipping unfreeze request for " + packageName
@@ -1478,12 +1706,74 @@ public class AppBackgroundManager {
         }
 // QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
 
-        public void unfreezeAllPackageLevel() {
+        public void unfreezeAllFrozenPackages() {
+            List<String> packagesToUnfreeze;
+
             synchronized (mAppPidsLock) {
-                for (String packageName: mAppPids.keySet()) {
-                    unfreezePackageLevel(packageName);
+                if (mAppPids.isEmpty()) {
+                    return;
+                }
+                packagesToUnfreeze = new ArrayList<>(mAppPids.keySet());
+            }
+
+            for (String packageName : packagesToUnfreeze) {
+                unfreezePackageLevel(packageName);
+            }
+        }
+        public void dump(PrintWriter pw, String prefix) {
+            pw.print(prefix);
+            pw.println("PACKAGE LEVEL FREEZER:");
+
+            String innerPrefix = prefix + "  ";
+            String doubleInnerPrefix = prefix + "    ";
+
+            synchronized (mAppPidsLock) {
+                if (mAppPids.isEmpty()) {
+                    pw.print(innerPrefix);
+                    pw.println("No packages currently frozen");
+                } else {
+                    pw.print(innerPrefix);
+                    pw.println(mAppPids.size() + " package(s) frozen:");
+
+                    for (Map.Entry<String, SparseArray<ProcessRecord>> entry: mAppPids.entrySet()){
+                        String packageName = entry.getKey();
+                        SparseArray<ProcessRecord> processes = entry.getValue();
+
+                        pw.print(innerPrefix);
+                        pw.println("Package: " + packageName
+                                + " (" + processes.size() + " processes)");
+
+                        for (int i = 0; i < processes.size(); i++) {
+                            ProcessRecord app = processes.valueAt(i);
+                            pw.print(doubleInnerPrefix);
+                            pw.println("- PID: " + app.getPid() + ", Process: " + app.processName);
+                        }
+                    }
                 }
             }
+
+            synchronized (mPendingFreezeLock) {
+                if (mPendingFreezeMap.isEmpty()) {
+                    pw.print(innerPrefix);
+                    pw.println("No pending processes");
+                } else {
+                    pw.print(innerPrefix);
+                    pw.println("Pending processes (" + mPendingFreezeMap.size() + "):");
+
+                    for (Map.Entry<ProcessRecord, PendingInfo> entry: mPendingFreezeMap.entrySet()){
+                        ProcessRecord app = entry.getKey();
+                        PendingInfo info = entry.getValue();
+
+                        pw.print(doubleInnerPrefix);
+                        pw.print("- PID: "); pw.print(app.getPid());
+                        pw.print(", Process: "); pw.print(app.processName);
+                        pw.print(", Pkg: "); pw.print(app.info.packageName);
+                        pw.print(", Reason: "); pw.print(info.mReason);
+                        pw.print(", Retries: "); pw.println(info.mRetryCount);
+                    }
+                }
+            }
+            pw.println();
         }
 // QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
     }
@@ -1497,8 +1787,8 @@ public class AppBackgroundManager {
     }
 
 // QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
-    private void unfreezeAllPackageLevel() {
-        mPackageFreezerManager.unfreezeAllPackageLevel();
+    private void unfreezeAllFrozenPackages() {
+        mPackageFreezerManager.unfreezeAllFrozenPackages();
     }
 
 // QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
@@ -1511,6 +1801,12 @@ public class AppBackgroundManager {
         public void clearAutoStartMap() {
             synchronized (mLock) {
                 mMainProcState.clear();
+            }
+        }
+
+        public void removePackageAutoStartState(String packageName) {
+            synchronized (mLock) {
+                mMainProcState.remove(packageName);
             }
         }
 
@@ -1551,6 +1847,37 @@ public class AppBackgroundManager {
                 }
             }
         }
+// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+
+        public void dump(PrintWriter pw, String prefix) {
+            pw.print(prefix);
+            pw.println("AUTO START MANAGEMENT:");
+
+            String innerPrefix = prefix + "  ";
+            String doubleInnerPrefix = prefix + "    ";
+
+            synchronized (mLock) {
+                if (mMainProcState.isEmpty()) {
+                    pw.print(innerPrefix);
+                    pw.println("No packages with auto-start restrictions");
+                } else {
+                    pw.print(innerPrefix);
+                    pw.println(mMainProcState.size()
+                            + " package(s) with auto-start restrictions:");
+
+                    for (Map.Entry<String, Boolean> entry : mMainProcState.entrySet()) {
+                        String packageName = entry.getKey();
+                        boolean allowed = entry.getValue();
+
+                        pw.print(doubleInnerPrefix);
+                        pw.println("Package: " + packageName +
+                                " (auto-start " + (allowed ? "allowed" : "blocked") + ")");
+                    }
+                }
+            }
+            pw.println();
+        }
+// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
     }
 
     public void setPackageAutoStartAllowed(String packageName) {
@@ -1591,7 +1918,7 @@ public class AppBackgroundManager {
         // unfreeze the frozen processes
         Slog.e(TAG, "--- Handle ui fluency mode disbaled ---");
         clearAutoStartMap();
-        unfreezeAllPackageLevel();
+        unfreezeAllFrozenPackages();
     }
 
     public ArrayList<Integer> getProcsKeepaliveWeight(ArrayList<ProcessRecord> Procs) {
@@ -1756,63 +2083,13 @@ public class AppBackgroundManager {
         pw.println();
 
         // Package level freezer status
-        if (usePackageLevelFreezer()) {
-            pw.println("PACKAGE LEVEL FREEZER:");
-            synchronized (mPackageFreezerManager.mAppPidsLock) {
-                if (mPackageFreezerManager.mAppPids.isEmpty()) {
-                    pw.println("  No packages currently frozen");
-                } else {
-                    pw.println("  " + mPackageFreezerManager.mAppPids.size()
-                            + " package(s) frozen:");
-                    for (Map.Entry<String, SparseArray<ProcessRecord>> entry :
-                            mPackageFreezerManager.mAppPids.entrySet()) {
-                        String packageName = entry.getKey();
-                        SparseArray<ProcessRecord> processes = entry.getValue();
-                        pw.println("    Package: " + packageName +
-                                " (processes: " + processes.size() + ")");
-                        for (int i = 0; i < processes.size(); i++) {
-                            ProcessRecord app = processes.valueAt(i);
-                            pw.println("      - PID: " + app.getPid() +
-                                    ", Process: " + app.processName);
-                        }
-                    }
-                }
-            }
-
-            // Pending list
-            synchronized (mPackageFreezerManager.mPendingFreezeListLock) {
-                if (!mPackageFreezerManager.mPendingFreezeList.isEmpty()) {
-                    pw.println("  Pending processes for freezing (" +
-                            mPackageFreezerManager.mPendingFreezeList.size() + "):");
-                    for (ProcessRecord app : mPackageFreezerManager.mPendingFreezeList) {
-                        pw.println("    - PID: " + app.getPid() +
-                                ", Process: " + app.processName +
-                                ", Package: " + app.info.packageName);
-                    }
-                }
-            }
-            pw.println();
+        if (mUsePackageLevelFreezer) {
+            mPackageFreezerManager.dump(pw, "");
         }
 
         // Auto start management status
         if (mUseRestrictBgAutoStart) {
-            pw.println("AUTO START MANAGEMENT:");
-            synchronized (mAutoStartManagement.mLock) {
-                if (mAutoStartManagement.mMainProcState.isEmpty()) {
-                    pw.println("  No packages with auto-start restrictions");
-                } else {
-                    pw.println("  " + mAutoStartManagement.mMainProcState.size() +
-                            " package(s) with auto-start restrictions:");
-                    for (Map.Entry<String, Boolean> entry :
-                            mAutoStartManagement.mMainProcState.entrySet()) {
-                        String packageName = entry.getKey();
-                        boolean allowed = entry.getValue();
-                        pw.println("    Package: " + packageName +
-                                " (auto-start " + (allowed ? "allowed" : "blocked") + ")");
-                    }
-                }
-            }
-            pw.println();
+            mAutoStartManagement.dump(pw, "");
         }
 
         // Keepalive management status
