@@ -247,6 +247,10 @@ public final class ShadeControllerImpl implements ShadeController {
 
     @Override
     public void instantCollapseShade() {
+        if (mNotificationPanelViewController == null) {
+            Log.w(TAG, "instantCollapseShade: panel not initialized yet");
+            return;
+        }
         mNotificationPanelViewController.instantCollapse();
         runPostCollapseRunnables();
     }
