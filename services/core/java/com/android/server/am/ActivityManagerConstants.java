@@ -198,7 +198,7 @@ final class ActivityManagerConstants extends ContentObserver {
      */
     static final String KEY_FREEZER_CUTOFF_ADJ = "freezer_cutoff_adj";
 
-    private static int DEFAULT_MAX_CACHED_PROCESSES;
+    private static final int DEFAULT_MAX_CACHED_PROCESSES;
 
     static {
         DEFAULT_MAX_CACHED_PROCESSES = QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM ? 10 : 1024;
