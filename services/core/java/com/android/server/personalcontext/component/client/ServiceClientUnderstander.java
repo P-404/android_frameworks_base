@@ -33,17 +33,21 @@ import java.util.UUID;
  * @hide
  */
 public class ServiceClientUnderstander extends ServiceClientRefiner {
+    private static final String TAG = "ServiceClientUnderstander";
+
     public ServiceClientUnderstander(Context context, UUID componentId, ServiceInfo serviceInfo,
             UserHandle userHandle) {
         super(context, componentId, serviceInfo, userHandle);
     }
 
-
     @Override
     public void handleFeedback(PublishedContextInsight insight, Bundle feedback) {
-        runWithBinder(binder -> {
+        runWithScopedBinder((binder, opCallback) -> {
             try {
-                binder.handleFeedback(new PublishedContextInsightWrapper(insight), feedback);
+                binder.handleFeedback(getParcelComponentId(),
+                        new PublishedContextInsightWrapper(insight),
+                        feedback,
+                        opCallback);
             } catch (RemoteException e) {
                 Slog.w(TAG, this + " handleFeedback() failed", e);
             }

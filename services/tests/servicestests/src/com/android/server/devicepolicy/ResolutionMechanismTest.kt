@@ -17,6 +17,7 @@
 package com.android.server.devicepolicy
 
 import android.app.admin.BooleanPolicyValue
+import android.app.admin.ListOfStringPolicyValue
 import android.app.admin.IntegerPolicyValue
 import android.app.admin.PackageSetPolicyValue
 import android.app.admin.PolicyValue
@@ -41,8 +42,8 @@ class ResolutionMechanismTest {
     @Test
     fun resolve_flagUnion() {
         val adminPolicies: LinkedHashMap<EnforcingAdmin, PolicyValue<Int>> = LinkedHashMap()
-        adminPolicies.put(SYSTEM_ADMIN, INT_POLICY_A as PolicyValue<Int>)
-        adminPolicies.put(DEVICE_OWNER_ADMIN, INT_POLICY_B as PolicyValue<Int>)
+        adminPolicies.put(SYSTEM_ADMIN, INT_POLICY_A)
+        adminPolicies.put(DEVICE_OWNER_ADMIN, INT_POLICY_B)
 
         val resolvedPolicy = FlagUnion().resolve(adminPolicies)
 
@@ -54,15 +55,28 @@ class ResolutionMechanismTest {
 
     @Test
     fun resolve_mostRecent() {
-        val adminPolicies: LinkedHashMap<EnforcingAdmin, PolicyValue<Integer>> = LinkedHashMap()
-        adminPolicies.put(SYSTEM_ADMIN, INT_POLICY_A as PolicyValue<Integer>)
-        adminPolicies.put(DEVICE_OWNER_ADMIN, INT_POLICY_B as PolicyValue<Integer>)
+        val adminPolicies: LinkedHashMap<EnforcingAdmin, PolicyValue<Int>> = LinkedHashMap()
+        adminPolicies.put(SYSTEM_ADMIN, INT_POLICY_A)
+        adminPolicies.put(DEVICE_OWNER_ADMIN, INT_POLICY_B)
 
-        val resolvedPolicy = MostRecent<Integer>().resolve(adminPolicies)
+        val resolvedPolicy = MostRecent<Int>().resolve(adminPolicies)
 
         assertThat(resolvedPolicy).isNotNull()
         assertThat(resolvedPolicy?.resolvedPolicyValue).isEqualTo(INT_POLICY_B)
         assertThat(resolvedPolicy?.contributingAdmins).containsExactly(DEVICE_OWNER_ADMIN)
+    }
+
+    @Test
+    fun resolve_leastRecent() {
+        val adminPolicies: LinkedHashMap<EnforcingAdmin, PolicyValue<Int>> = LinkedHashMap()
+        adminPolicies.put(SYSTEM_ADMIN, INT_POLICY_A)
+        adminPolicies.put(DEVICE_OWNER_ADMIN, INT_POLICY_B)
+
+        val resolvedPolicy = LeastRecent<Int>().resolve(adminPolicies)
+
+        assertThat(resolvedPolicy).isNotNull()
+        assertThat(resolvedPolicy?.resolvedPolicyValue).isEqualTo(INT_POLICY_A)
+        assertThat(resolvedPolicy?.contributingAdmins).containsExactly(SYSTEM_ADMIN)
     }
 
     @Test
@@ -139,13 +153,34 @@ class ResolutionMechanismTest {
     }
 
     @Test
+    fun resolve_packageListUnion() {
+        val adminPolicies: LinkedHashMap<EnforcingAdmin, PolicyValue<List<String>>> = LinkedHashMap()
+        adminPolicies.put(
+            SYSTEM_ADMIN,
+            ListOfStringPolicyValue(listOf("package1", "package2")) as PolicyValue<List<String>>,
+        )
+        adminPolicies.put(
+            DEVICE_OWNER_ADMIN,
+            ListOfStringPolicyValue(listOf("package1", "package3")) as PolicyValue<List<String>>,
+        )
+
+        val resolvedPolicy = PackageListUnion().resolve(adminPolicies)
+
+        assertThat(resolvedPolicy).isNotNull()
+        assertThat(resolvedPolicy?.resolvedPolicyValue?.value)
+            .containsExactly("package1", "package2", "package3")
+        assertThat(resolvedPolicy?.contributingAdmins)
+            .containsExactly(SYSTEM_ADMIN, DEVICE_OWNER_ADMIN)
+    }
+
+    @Test
     fun resolve_topPriority() {
-        val adminPolicies: LinkedHashMap<EnforcingAdmin, PolicyValue<Integer>> = LinkedHashMap()
-        adminPolicies.put(SYSTEM_ADMIN, INT_POLICY_A as PolicyValue<Integer>)
-        adminPolicies.put(DEVICE_OWNER_ADMIN, INT_POLICY_B as PolicyValue<Integer>)
+        val adminPolicies: LinkedHashMap<EnforcingAdmin, PolicyValue<Int>> = LinkedHashMap()
+        adminPolicies.put(SYSTEM_ADMIN, INT_POLICY_A)
+        adminPolicies.put(DEVICE_OWNER_ADMIN, INT_POLICY_B)
 
         val resolvedPolicy =
-            TopPriority<Integer>(listOf(EnforcingAdmin.DPC_AUTHORITY)).resolve(adminPolicies)
+            TopPriority<Int>(listOf(EnforcingAdmin.DPC_AUTHORITY)).resolve(adminPolicies)
 
         assertThat(resolvedPolicy).isNotNull()
         assertThat(resolvedPolicy?.resolvedPolicyValue).isEqualTo(INT_POLICY_B)
@@ -226,6 +261,37 @@ class ResolutionMechanismTest {
     }
 
     @Test
+    fun isPolicyApplied_packageListUnion_listIncluded_returnsTrue() {
+        val resolutionMechanism = PackageListUnion()
+
+        assertTrue {
+            resolutionMechanism.isPolicyApplied(ListOfStringPolicyValue(listOf("package1")),
+                ListOfStringPolicyValue(listOf("package1", "package2")))
+        }
+    }
+
+    @Test
+    fun isPolicyApplied_packageListUnion_listDoesNotIntersect_returnsFalse() {
+        val resolutionMechanism = PackageListUnion()
+
+        assertFalse {
+            resolutionMechanism.isPolicyApplied(ListOfStringPolicyValue(listOf("package3")),
+                ListOfStringPolicyValue(listOf("package1", "package2")))
+        }
+    }
+
+    @Test
+    fun isPolicyApplied_packageListUnion_listPartiallyIncluded_returnsFalse() {
+        val resolutionMechanism = PackageListUnion()
+
+        assertFalse {
+            resolutionMechanism.isPolicyApplied(
+                ListOfStringPolicyValue(listOf("package1", "package3")),
+                ListOfStringPolicyValue(listOf("package1", "package2")))
+        }
+    }
+
+    @Test
     fun isPolicyApplied_mostRecent_sameValues_returnsTrue() {
         val resolutionMechanism = MostRecent<Int>()
 
@@ -237,6 +303,24 @@ class ResolutionMechanismTest {
     @Test
     fun isPolicyApplied_mostRecent_differentValues_returnsFalse() {
         val resolutionMechanism = MostRecent<Int>()
+
+        assertFalse {
+            resolutionMechanism.isPolicyApplied(INT_POLICY_A, INT_POLICY_AB)
+        }
+    }
+
+    @Test
+    fun isPolicyApplied_leastRecent_sameValues_returnsTrue() {
+        val resolutionMechanism = LeastRecent<Int>()
+
+        assertTrue {
+            resolutionMechanism.isPolicyApplied(INT_POLICY_A, INT_POLICY_A)
+        }
+    }
+
+    @Test
+    fun isPolicyApplied_leastRecent_differentValues_returnsFalse() {
+        val resolutionMechanism = LeastRecent<Int>()
 
         assertFalse {
             resolutionMechanism.isPolicyApplied(INT_POLICY_A, INT_POLICY_AB)

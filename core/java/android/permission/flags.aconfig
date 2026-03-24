@@ -361,6 +361,13 @@ flag {
 }
 
 flag {
+    name: "system_selection_toolbar_session_enabled"
+    namespace: "permissions"
+    description: "Enables the session implementation of the selection toolbar."
+    bug: "462206038"
+}
+
+flag {
     name: "note_op_batching_enabled"
     is_fixed_read_only: true
     is_exported: true
@@ -720,4 +727,12 @@ flag {
     is_exported: true
     description: "Whether location button (rendered by a system process) APIs are enabled."
     bug: "413293601"
+}
+
+flag {
+    name: "device_controller_role_api_enabled"
+    is_exported: true
+    namespace: "device_controller_hsum"
+    description: "This flag enables the device controller role API"
+    bug: "483629130"
 }

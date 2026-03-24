@@ -22,29 +22,28 @@ import static android.app.job.JobParameters.OVERRIDE_HANDLE_ABANDONED_JOBS;
 import static android.app.privatecompute.flags.Flags.enablePccFrameworkSupport;
 import static android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
 import static android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.BACK_OFF_POLICY_TYPE;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.DEADLINE_MS;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.DELAY_MS;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.EFFECTIVE_PRIORITY;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.INTERNAL_STOP_REASON;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.JOB_ID;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.JOB_START_LATENCY_MS;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.JOB_STATE_FLAGS;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.NUM_PREVIOUS_ATTEMPTS;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.NUM_RESCHEDULES_DUE_TO_ABANDONMENT;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.NUM_UNCOMPLETED_WORK_ITEMS;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_FLEX_INTERVAL_MS;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_INTERVAL_MS;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PROC_STATE;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PROXY_UID;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PUBLIC_STOP_REASON;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.REQUESTED_PRIORITY;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.SOURCE_UID;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.STANDBY_BUCKET;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.STATE;
 import static android.text.format.DateUtils.HOUR_IN_MILLIS;
 import static android.text.format.DateUtils.MINUTE_IN_MILLIS;
-
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_BACK_OFF_POLICY_TYPE;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_DEADLINE_MS;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_DELAY_MS;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_EFFECTIVE_PRIORITY;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_INTERNAL_STOP_REASON;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_JOB_ID;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_JOB_START_LATENCY_MS;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_JOB_STATE_FLAGS;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_NUM_PREVIOUS_ATTEMPTS;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_NUM_RESCHEDULES_DUE_TO_ABANDONMENT;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_NUM_UNCOMPLETED_WORK_ITEMS;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_PERIODIC_JOB_FLEX_INTERVAL_MS;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_PERIODIC_JOB_INTERVAL_MS;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_PROC_STATE;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_PROXY_UID;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_PUBLIC_STOP_REASON;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_REQUESTED_PRIORITY;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_SOURCE_UID;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_STANDBY_BUCKET;
-import static com.android.server.job.controllers.JobStatus.PERFETTO_TRACE_FIELD_STATE;
 
 import android.Manifest;
 import android.annotation.EnforcePermission;
@@ -53,6 +52,8 @@ import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.ActivityManager.ProcessCapability;
+import android.app.ActivityManager.ProcessState;
 import android.app.ActivityManagerInternal;
 import android.app.AppGlobals;
 import android.app.IUidObserver;
@@ -213,6 +214,10 @@ public class JobSchedulerService extends com.android.server.SystemService
     private final int mMaxJobsPerApp;
     /** The number of the most recently completed jobs to keep track of for debugging purposes. */
     private static final int NUM_COMPLETED_JOB_HISTORY = 20;
+
+    @GuardedBy("mLock")
+    private final ArrayMap<String, SparseIntArray> mProxiedJobsCounts =
+            new ArrayMap<>();
 
     /**
      * Require the hosting job to specify a network constraint if the included
@@ -636,6 +641,9 @@ public class JobSchedulerService extends com.android.server.SystemService
                                 persistenceUpdated = true;
                             }
                             break;
+                        case Constants.KEY_MAX_NUM_PROXIED_JOBS_PER_APP:
+                            mConstants.updateProxiedJobsConstantsLocked();
+                            break;
                         default:
                             if (name.startsWith(JobConcurrencyManager.CONFIG_KEY_PREFIX_CONCURRENCY)
                                     && !concurrencyUpdated) {
@@ -768,6 +776,9 @@ public class JobSchedulerService extends com.android.server.SystemService
         private static final String KEY_MAX_NUM_PERSISTED_JOB_WORK_ITEMS =
                 "max_num_persisted_job_work_items";
 
+        private static final String KEY_MAX_NUM_PROXIED_JOBS_PER_APP =
+                "max_num_proxied_jobs_per_app";
+
         private static final int DEFAULT_MIN_READY_CPU_ONLY_JOBS_COUNT =
                 Math.min(3, JobConcurrencyManager.DEFAULT_CONCURRENCY_LIMIT / 3);
         private static final int DEFAULT_MIN_READY_NON_ACTIVE_JOBS_COUNT =
@@ -829,6 +840,7 @@ public class JobSchedulerService extends com.android.server.SystemService
         public static final boolean DEFAULT_RUNTIME_USE_DATA_ESTIMATES_FOR_LIMITS = false;
         static final boolean DEFAULT_PERSIST_IN_SPLIT_FILES = true;
         static final int DEFAULT_MAX_NUM_PERSISTED_JOB_WORK_ITEMS = 100_000;
+        static final int DEFAULT_MAX_NUM_PROXIED_JOBS_PER_APP = 150;
 
         /**
          * Minimum # of jobs that have to be ready for JS to be happy running work.
@@ -1062,6 +1074,12 @@ public class JobSchedulerService extends com.android.server.SystemService
          * The maximum number of {@link JobWorkItem JobWorkItems} that can be persisted per job.
          */
         public int MAX_NUM_PERSISTED_JOB_WORK_ITEMS = DEFAULT_MAX_NUM_PERSISTED_JOB_WORK_ITEMS;
+
+        /**
+        * The maximum number of jobs allowed to be scheduled indirectly (e.g. using SyncManager)
+        * by an app.
+        */
+        public int MAX_NUM_PROXIED_JOBS_PER_APP = DEFAULT_MAX_NUM_PROXIED_JOBS_PER_APP;
 
         public Constants() {
             copyTransportBatchThresholdDefaults();
@@ -1310,6 +1328,13 @@ public class JobSchedulerService extends com.android.server.SystemService
                     DEFAULT_RUNTIME_USE_DATA_ESTIMATES_FOR_LIMITS);
         }
 
+        private void updateProxiedJobsConstantsLocked() {
+            MAX_NUM_PROXIED_JOBS_PER_APP = DeviceConfig.getInt(
+                    DeviceConfig.NAMESPACE_JOB_SCHEDULER,
+                    KEY_MAX_NUM_PROXIED_JOBS_PER_APP,
+                    DEFAULT_MAX_NUM_PROXIED_JOBS_PER_APP);
+        }
+
         void dump(IndentingPrintWriter pw) {
             pw.println("Settings:");
             pw.increaseIndent();
@@ -1384,6 +1409,8 @@ public class JobSchedulerService extends com.android.server.SystemService
             pw.print(KEY_PERSIST_IN_SPLIT_FILES, PERSIST_IN_SPLIT_FILES).println();
             pw.print(KEY_MAX_NUM_PERSISTED_JOB_WORK_ITEMS, MAX_NUM_PERSISTED_JOB_WORK_ITEMS)
                     .println();
+
+            pw.print(KEY_MAX_NUM_PROXIED_JOBS_PER_APP, MAX_NUM_PROXIED_JOBS_PER_APP).println();
 
             pw.decreaseIndent();
         }
@@ -1826,6 +1853,7 @@ public class JobSchedulerService extends com.android.server.SystemService
         synchronized (mLock) {
             final JobStatus toCancel =
                     mJobs.getJobByUidAndJobId(callingUid, namespace, job.getId());
+            final boolean isNewJob = toCancel == null;
 
             if (work != null && toCancel != null) {
                 // Fast path: we are adding work to an existing job, and the JobInfo is not
@@ -1911,6 +1939,10 @@ public class JobSchedulerService extends com.android.server.SystemService
 
             // This may throw a SecurityException.
             jobStatus.prepareLocked();
+
+            if (!isWithinProxiedJobLimitLocked(jobStatus, toCancel, isNewJob)) {
+                return JobScheduler.RESULT_FAILURE;
+            }
 
             if (toCancel != null) {
                 // On T and below, JobWorkItem count was unlimited but they could not be
@@ -2503,7 +2535,8 @@ public class JobSchedulerService extends com.android.server.SystemService
         }
     }
 
-    void updateUidState(int uid, int procState, int capabilities) {
+    void updateUidState(int uid, @ProcessState int procState,
+            @ProcessCapability int capabilities) {
         if (DEBUG) {
             Slog.d(TAG, "UID " + uid + " proc state changed to "
                     + ActivityManager.procStateToString(procState)
@@ -2554,14 +2587,14 @@ public class JobSchedulerService extends com.android.server.SystemService
      * Return the current {@link ActivityManager#PROCESS_CAPABILITY_ALL capabilities}
      * of the given UID.
      */
-    public int getUidCapabilities(int uid) {
+    public @ProcessCapability int getUidCapabilities(int uid) {
         synchronized (mLock) {
             return mUidCapabilities.get(uid, ActivityManager.PROCESS_CAPABILITY_NONE);
         }
     }
 
     /** Return the current proc state of the given UID. */
-    public int getUidProcState(int uid) {
+    public @ProcessState int getUidProcState(int uid) {
         synchronized (mLock) {
             return mUidProcStates.get(uid, ActivityManager.PROCESS_STATE_UNKNOWN);
         }
@@ -2600,11 +2633,11 @@ public class JobSchedulerService extends com.android.server.SystemService
     }
 
     private JobPerfettoTracer addCommonTraceFieldsLocked(JobPerfettoTracer tracer, JobStatus job) {
-        return tracer.addField(PERFETTO_TRACE_FIELD_JOB_ID, job.getLoggingJobId())
-                .addField(PERFETTO_TRACE_FIELD_SOURCE_UID, job.getSourceUid())
-                .addField(PERFETTO_TRACE_FIELD_PROXY_UID, job.isProxyJob() ? job.getUid() : -1)
-                .addField(PERFETTO_TRACE_FIELD_STANDBY_BUCKET, job.getStandbyBucket())
-                .addField(PERFETTO_TRACE_FIELD_PROC_STATE,
+        return tracer.addField(JOB_ID, job.getLoggingJobId())
+                .addField(SOURCE_UID, job.getSourceUid())
+                .addField(PROXY_UID, job.isProxyJob() ? job.getUid() : -1)
+                .addField(STANDBY_BUCKET, job.getStandbyBucket())
+                .addField(PROC_STATE,
                         ActivityManager.processStateAmToProto(mUidProcStates.get(job.getUid())));
     }
 
@@ -2620,48 +2653,22 @@ public class JobSchedulerService extends com.android.server.SystemService
 
         JobPerfettoTracer tracer = mPerfettoTracer.startEvent(jobStatus.getBatteryName());
         addCommonTraceFieldsLocked(tracer, jobStatus)
-                .addField(PERFETTO_TRACE_FIELD_STATE, scheduledState)
-                .addField(
-                        PERFETTO_TRACE_FIELD_REQUESTED_PRIORITY,
-                        jobStatus.getJob().getPriority())
-                .addField(
-                        PERFETTO_TRACE_FIELD_EFFECTIVE_PRIORITY,
-                        jobStatus.getEffectivePriority())
-                .addField(
-                        PERFETTO_TRACE_FIELD_NUM_PREVIOUS_ATTEMPTS,
-                        jobStatus.getNumPreviousAttempts())
-                .addField(
-                        PERFETTO_TRACE_FIELD_DEADLINE_MS,
-                        jobStatus.getJob().getMaxExecutionDelayMillis())
-                .addField(
-                        PERFETTO_TRACE_FIELD_DELAY_MS,
-                        jobStatus.getJob().getMinLatencyMillis())
-                .addField(PERFETTO_TRACE_FIELD_JOB_START_LATENCY_MS, 0L)
-                .addField(
-                        PERFETTO_TRACE_FIELD_NUM_UNCOMPLETED_WORK_ITEMS,
-                        jobStatus.getWorkCount())
-                .addField(
-                        PERFETTO_TRACE_FIELD_PERIODIC_JOB_INTERVAL_MS,
-                        jobStatus.getJob().getIntervalMillis())
-                .addField(
-                        PERFETTO_TRACE_FIELD_PERIODIC_JOB_FLEX_INTERVAL_MS,
-                        jobStatus.getJob().getFlexMillis())
-                .addField(
-                        PERFETTO_TRACE_FIELD_NUM_RESCHEDULES_DUE_TO_ABANDONMENT,
-                        jobStatus.getNumAbandonedFailures())
-                .addField(
-                        PERFETTO_TRACE_FIELD_BACK_OFF_POLICY_TYPE,
-                        jobStatus.getJob().getBackoffPolicy() + 1)
-                .addField(
-                        PERFETTO_TRACE_FIELD_INTERNAL_STOP_REASON,
-                        JobProtoEnums.INTERNAL_STOP_REASON_UNKNOWN)
-                .addField(
-                        PERFETTO_TRACE_FIELD_PUBLIC_STOP_REASON,
-                        JobProtoEnums.STOP_REASON_UNDEFINED)
-                .addField(
-                        PERFETTO_TRACE_FIELD_JOB_STATE_FLAGS,
-                        jobStateFlags)
-                .emit();
+            .addField(STATE, scheduledState)
+            .addField(REQUESTED_PRIORITY, jobStatus.getJob().getPriority())
+            .addField(EFFECTIVE_PRIORITY, jobStatus.getEffectivePriority())
+            .addField(NUM_PREVIOUS_ATTEMPTS, jobStatus.getNumPreviousAttempts())
+            .addField(DEADLINE_MS, jobStatus.getJob().getMaxExecutionDelayMillis())
+            .addField(DELAY_MS, jobStatus.getJob().getMinLatencyMillis())
+            .addField(JOB_START_LATENCY_MS, 0L)
+            .addField(NUM_UNCOMPLETED_WORK_ITEMS, jobStatus.getWorkCount())
+            .addField(PERIODIC_JOB_INTERVAL_MS, jobStatus.getJob().getIntervalMillis())
+            .addField(PERIODIC_JOB_FLEX_INTERVAL_MS, jobStatus.getJob().getFlexMillis())
+            .addField(NUM_RESCHEDULES_DUE_TO_ABANDONMENT, jobStatus.getNumAbandonedFailures())
+            .addField(BACK_OFF_POLICY_TYPE, jobStatus.getJob().getBackoffPolicy() + 1)
+            .addField(INTERNAL_STOP_REASON, JobProtoEnums.INTERNAL_STOP_REASON_UNKNOWN)
+            .addField(PUBLIC_STOP_REASON, JobProtoEnums.STOP_REASON_UNDEFINED)
+            .addField(JOB_STATE_FLAGS, jobStateFlags)
+            .emit();
     }
 
     @Override
@@ -2731,13 +2738,11 @@ public class JobSchedulerService extends com.android.server.SystemService
         JobPerfettoTracer tracer = mPerfettoTracer.startEvent(cancelled.getBatteryName());
 
         addCommonTraceFieldsLocked(tracer, cancelled)
-                .addField(PERFETTO_TRACE_FIELD_STATE, cancelledState)
-                .addField(PERFETTO_TRACE_FIELD_INTERNAL_STOP_REASON,
-                        internalReasonCode)
-                .addField(PERFETTO_TRACE_FIELD_PUBLIC_STOP_REASON, reason)
-                .addField(PERFETTO_TRACE_FIELD_JOB_STATE_FLAGS,
-                        jobStateFlags)
-                .emit();
+            .addField(STATE, cancelledState)
+            .addField(INTERNAL_STOP_REASON, internalReasonCode)
+            .addField(PUBLIC_STOP_REASON, reason)
+            .addField(JOB_STATE_FLAGS, jobStateFlags)
+            .emit();
     }
 
     /**
@@ -3013,6 +3018,10 @@ public class JobSchedulerService extends com.android.server.SystemService
             for (int i = mJobRestrictions.size() - 1; i >= 0; i--) {
                 mJobRestrictions.get(i).onSystemServicesReady();
             }
+
+            if (Flags.enforceProxiedJobsLimit()) {
+                initializeProxiedJobCountsAtBoot();
+            }
         } else if (phase == PHASE_THIRD_PARTY_APPS_CAN_START) {
             synchronized (mLock) {
                 // Let's go!
@@ -3058,6 +3067,10 @@ public class JobSchedulerService extends com.android.server.SystemService
         jobStatus.enqueueTime = sElapsedRealtimeClock.millis();
         final boolean update = lastJob != null;
         mJobs.add(jobStatus);
+        if (isSystemProxiedJob(jobStatus)) {
+            incrementProxiedJobCountLocked(
+                jobStatus.getSourceUid(), jobStatus.getSourcePackageName());
+        }
         // Clear potentially cached INVALID_JOB_ID reason.
         resetPendingJobReasonsCache(jobStatus);
         if (mReadyToRock) {
@@ -3091,6 +3104,10 @@ public class JobSchedulerService extends com.android.server.SystemService
 
         // Remove from store as well as controllers.
         final boolean removed = mJobs.remove(jobStatus, removeFromPersisted);
+        if (isSystemProxiedJob(jobStatus)) {
+            decrementProxiedJobCountLocked(
+                jobStatus.getSourceUid(), jobStatus.getSourcePackageName());
+        }
         if (!removed) {
             // We never create JobStatus objects for the express purpose of removing them, and this
             // method is only ever called for jobs that were saved in the JobStore at some point,
@@ -6138,6 +6155,85 @@ public class JobSchedulerService extends com.android.server.SystemService
         });
     }
 
+    @GuardedBy("mLock")
+    private boolean isWithinProxiedJobLimitLocked(JobStatus jobStatus, JobStatus toCancel,
+            boolean isNewJob) {
+        if (!Flags.enforceProxiedJobsLimit()) {
+            return true;
+        }
+        final boolean systemProxiedNewJob = isSystemProxiedJob(jobStatus);
+        final boolean systemProxiedToCancelJob = !isNewJob && isSystemProxiedJob(toCancel);
+        if (systemProxiedNewJob && !systemProxiedToCancelJob) {
+            if (isOverProxiedJobCountLimitLocked(jobStatus.getSourceUid(),
+                    jobStatus.getSourcePackageName())) {
+                Slog.wtf(TAG, "Too many proxied sync jobs for " + jobStatus.getSourcePackageName()
+                        + " (uid " + jobStatus.getSourceUid() + ")");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @GuardedBy("mLock")
+    private boolean isOverProxiedJobCountLimitLocked(int sourceUid, String sourcePackageName) {
+        final SparseIntArray uidCounts = mProxiedJobsCounts.get(sourcePackageName);
+        if (uidCounts == null) {
+            // No count for this package yet.
+            return false;
+        }
+        return uidCounts.get(sourceUid, 0) >= mConstants.MAX_NUM_PROXIED_JOBS_PER_APP;
+    }
+
+    @GuardedBy("mLock")
+    private void incrementProxiedJobCountLocked(int sourceUid, String sourcePackageName) {
+        if (!Flags.enforceProxiedJobsLimit()) {
+            return;
+        }
+        SparseIntArray uidCounts = mProxiedJobsCounts.get(sourcePackageName);
+        if (uidCounts == null) {
+            uidCounts = new SparseIntArray();
+            mProxiedJobsCounts.put(sourcePackageName, uidCounts);
+        }
+        uidCounts.put(sourceUid, uidCounts.get(sourceUid, 0) + 1);
+    }
+
+    @GuardedBy("mLock")
+    private void decrementProxiedJobCountLocked(int sourceUid, String sourcePackageName) {
+        if (!Flags.enforceProxiedJobsLimit()) {
+            return;
+        }
+        final SparseIntArray uidCounts = mProxiedJobsCounts.get(sourcePackageName);
+        if (uidCounts != null) {
+            final int uidIndex = uidCounts.indexOfKey(sourceUid);
+            if (uidIndex >= 0) {
+                uidCounts.setValueAt(uidIndex, Math.max(uidCounts.valueAt(uidIndex) - 1, 0));
+            } else {
+                Slog.w(TAG, "Decrementing count for non-tracked UID: " + sourceUid + " in package: "
+                        + sourcePackageName);
+            }
+        } else {
+            Slog.wtf(TAG, "Decrementing count for non-tracked package: " + sourcePackageName);
+        }
+    }
+
+    private static boolean isSystemProxiedJob(JobStatus job) {
+        return job.getUid() == Process.SYSTEM_UID && job.getUid() != job.getSourceUid();
+    }
+
+    private void initializeProxiedJobCountsAtBoot() {
+        // Initialize the proxied job counts with the jobs loaded from disk.
+        // We don't need to persist mProxiedJobsCounts to disk, because we can
+        // rebuild it on boot from the persisted jobs.
+        synchronized (mLock) {
+            mJobs.forEachJob((job) -> {
+                if (isSystemProxiedJob(job)) {
+                    incrementProxiedJobCountLocked(
+                            job.getSourceUid(), job.getSourcePackageName());
+                }
+            });
+        }
+    }
+
     @NeverCompile // Avoid size overhead of debugging code.
     void dumpInternal(final IndentingPrintWriter pw, int filterUid) {
         final int filterAppId = UserHandle.getAppId(filterUid);
@@ -6269,6 +6365,8 @@ public class JobSchedulerService extends com.android.server.SystemService
                 pw.println("None.");
             }
             pw.decreaseIndent();
+
+            mJobs.mJobSet.dumpCumulativeJobWorkItemSizes(pw);
 
             for (int i = 0; i < mControllers.size(); i++) {
                 pw.println();

@@ -31,13 +31,13 @@ import android.annotation.UserHandleAware;
 import android.content.Context;
 import android.os.ParcelUuid;
 import android.os.RemoteException;
-import android.provider.Settings;
 import android.service.personalcontext.embedded.InsightSurfaceClientInfo;
 import android.service.personalcontext.hint.ContextHint;
-import android.service.personalcontext.hint.ContextHintWithSignature;
 import android.service.personalcontext.hint.ContextHintWrapper;
+import android.service.personalcontext.hint.PublishedContextHint;
 import android.service.personalcontext.insight.ContextInsight;
 import android.service.personalcontext.insight.ContextInsightWrapper;
+import android.service.personalcontext.insight.PublishedContextInsight;
 import android.service.personalcontext.insight.interaction.InsightEvent;
 import android.service.personalcontext.insight.interaction.ReturnHintReport;
 import android.util.Log;
@@ -99,9 +99,11 @@ import java.util.UUID;
  *     should any {@link ContextInsight} generated from the hint.</li>
  *  </ul>
  *
+ * @hide
  */
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
 @SystemService(Context.PERSONAL_CONTEXT_SERVICE)
+@SystemApi
 public final class PersonalContextManager {
     /** The name of the Personal Context service. */
     public static final String PERSONAL_CONTEXT_SERVICE = "personal_context";
@@ -131,33 +133,31 @@ public final class PersonalContextManager {
 
     /**
      * Returns whether the Personal Context service is enabled.
-     * @hide
      */
-    @SystemApi
     @UserHandleAware(
             requiresPermissionIfNotCaller = android.Manifest.permission.INTERACT_ACROSS_USERS)
+    @RequiresPermission(Manifest.permission.PERSONAL_CONTEXT_READ_SETTINGS)
     public boolean isEnabled() {
-        // TODO(b/477958468): Correctly handle enabling/disabling the service and then make the
-        // default "disabled".
-        return Settings.Secure.getIntForUser(
-                mContext.getContentResolver(),
-                Settings.Secure.PERSONAL_CONTEXT_ENABLED,
-                1, mContext.getUserId()) == 1;
+        try {
+            return mService.isEnabled(mContext.getUserId());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
     }
 
     /**
      * Set whether the Personal Context service is enabled.
-     * @param enable whether to enable or disable the service
-     * @hide
+     * @param enabled whether to enable or disable the service
      */
-    @SystemApi
     @UserHandleAware(
             requiresPermissionIfNotCaller = android.Manifest.permission.INTERACT_ACROSS_USERS)
-    public void setEnabled(boolean enable) {
-        Settings.Secure.putIntForUser(
-                mContext.getContentResolver(),
-                Settings.Secure.PERSONAL_CONTEXT_ENABLED,
-                enable ? 1 : 0, mContext.getUserId());
+    @RequiresPermission(Manifest.permission.PERSONAL_CONTEXT_WRITE_SETTINGS)
+    public void setEnabled(boolean enabled) {
+        try {
+            mService.setEnabled(mContext.getUserId(), enabled);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
     }
 
     /**
@@ -188,9 +188,7 @@ public final class PersonalContextManager {
      * @param enabled value for whether data collection is enabled
      * @see #isPersonalContextModeEnabled(String)
      *
-     * @hide
      */
-    @SystemApi
     @RequiresPermission(Manifest.permission.CHANGE_PERSONAL_CONTEXT_MODE)
     public void setPersonalContextModeEnabled(@NonNull String packageName, boolean enabled) {
         try {
@@ -207,9 +205,7 @@ public final class PersonalContextManager {
      * @param renderTokens optional tokens indicating which renderers should be used to render
      *                     results of this flow to the user; if empty, then this flow can be
      *                     rendered by any Personal Context renderer
-     * @hide
      */
-    @SystemApi
     @UserHandleAware(
             requiresPermissionIfNotCaller = android.Manifest.permission.INTERACT_ACROSS_USERS)
     public void publishTriggeringHint(
@@ -231,9 +227,7 @@ public final class PersonalContextManager {
      *     results of this flow to the user; if {@code null} or empty, then this flow can be
      *     rendered by any Personal Context renderer
      * @param attributionHints optional hints to use as attribution for {@code hints}
-     * @hide
      */
-    @SystemApi
     @UserHandleAware(
             requiresPermissionIfNotCaller = android.Manifest.permission.INTERACT_ACROSS_USERS)
     public void publishTriggeringHint(
@@ -259,6 +253,7 @@ public final class PersonalContextManager {
      * @param returnHintReport Routing information from an insight that these hints are related to
      * @param hints raw data to be injected into the context flow
      */
+    @RequiresPermission(Manifest.permission.PERSONAL_CONTEXT_PUBLISH_HINTS)
     @UserHandleAware(
             requiresPermissionIfNotCaller = android.Manifest.permission.INTERACT_ACROSS_USERS)
     public void publishTriggeringHint(
@@ -295,6 +290,7 @@ public final class PersonalContextManager {
      *                    {@link ContextInsight} back to the publisher.
      * @hide
      */
+    @RequiresPermission(Manifest.permission.PERSONAL_CONTEXT_PUBLISH_INSIGHTS)
     @UserHandleAware(
             requiresPermissionIfNotCaller = android.Manifest.permission.INTERACT_ACROSS_USERS)
     public void publishInsight(@NonNull List<ContextInsight> insights, @NonNull UUID componentId) {
@@ -308,26 +304,23 @@ public final class PersonalContextManager {
     }
 
     /**
-     * Takes a {@link ContextHint}, attaches this application's package name, and signs it.
+     * Takes a {@link ContextHint} and converts it to a {@link PublishedContextHint} without
+     * actually publishing it.
      *
-     * <p>This can be used to sign a hint that your application has created, in order to attach it
-     * to a new {@link ContextInsight}. Each hint in {@code hints} will be attributed to each
-     * hint in {@code attributionHints}.
+     * <p>This can be used to attach a new hint to a {@link ContextInsight} without having to
+     * trigger a workflow.
      *
      * @param hint raw data to be signed
      * @param attributionHints optional hints to use as attribution for {@code hint}
-     * @return signed version of hint annotated with caller's package
-     *
-     * @hide
+     * @return prepared version of hint annotated with caller's package
      */
-    @SystemApi
     @NonNull
-    public ContextHintWithSignature signHint(
+    public PublishedContextHint preparePublishedHint(
             @NonNull ContextHint hint, @Nullable List<ContextHint> attributionHints) {
         try {
             return mService.signHint(
                     new ContextHintWrapper(hint), ContextHintWrapper.wrapList(attributionHints))
-                    .getContextHintWithSignature();
+                    .getPublishedContextHint();
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -344,6 +337,7 @@ public final class PersonalContextManager {
      */
     @UserHandleAware(
             requiresPermissionIfNotCaller = android.Manifest.permission.INTERACT_ACROSS_USERS)
+    @RequiresPermission(Manifest.permission.PERSONAL_CONTEXT_HOST_INSIGHT_SURFACE)
     @Nullable
     public void registerInsightSurfaceClient(@NonNull InsightSurfaceClientInfo clientInfo) {
         try {
@@ -374,10 +368,7 @@ public final class PersonalContextManager {
     /**
      * Mints a {@link Token} that can be attached to {@link ContextHint}, {@link ContextInsight}, or
      * used in filters to filter for hints and insights.
-     *
-     * @hide
      */
-    @SystemApi
     @NonNull
     public Token mintToken() {
         try {
@@ -443,13 +434,27 @@ public final class PersonalContextManager {
     }
 
     /**
-     * Reports an InsightEvent back to the Understander that generated the Insight.
+     * Reports an event that occurred on this insight from a Renderer back to the Understander that
+     * published it.
+     *
+     * @param insight Insight the event occurred on
+     * @param eventType Type of event that occurred (see {@code InsightEvent.EVENT_*})
+     * @param renderToken RenderToken supplied to the Renderer
      *
      * @hide
      */
-    public void reportEvent(@NonNull InsightEvent event) {
+    @SystemApi
+    public void reportInsightEvent(
+            @NonNull PublishedContextInsight insight,
+            @InsightEvent.EventType int eventType,
+            @NonNull RenderToken renderToken) {
         try {
-            mService.reportEvent(event, mContext.getUserId());
+            mService.reportEvent(new InsightEvent(
+                            eventType,
+                            insight,
+                            System.currentTimeMillis(),
+                            renderToken),
+                    mContext.getUserId());
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }

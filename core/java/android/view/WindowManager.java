@@ -58,6 +58,7 @@ import static android.internal.perfetto.protos.Windowlayoutparams.WindowLayoutPa
 import static android.internal.perfetto.protos.Windowlayoutparams.WindowLayoutParamsProto.PREFERRED_REFRESH_RATE;
 import static android.internal.perfetto.protos.Windowlayoutparams.WindowLayoutParamsProto.PRIVATE_FLAGS;
 import static android.internal.perfetto.protos.Windowlayoutparams.WindowLayoutParamsProto.PROVIDED_INSETS;
+import static android.internal.perfetto.protos.Windowlayoutparams.WindowLayoutParamsProto.RENDERING_HINTS;
 import static android.internal.perfetto.protos.Windowlayoutparams.WindowLayoutParamsProto.ROTATION_ANIMATION;
 import static android.internal.perfetto.protos.Windowlayoutparams.WindowLayoutParamsProto.SCREEN_BRIGHTNESS;
 import static android.internal.perfetto.protos.Windowlayoutparams.WindowLayoutParamsProto.SOFT_INPUT_MODE;
@@ -1340,6 +1341,29 @@ public interface WindowManager extends ViewManager {
             "android.window.PROPERTY_COMPAT_ALLOW_RESIZEABLE_ACTIVITY_OVERRIDES";
 
     /**
+     * Application level {@link android.content.pm.PackageManager.Property PackageManager.Property}
+     * for an app to inform the system that the app should be opted-out from the compatibility
+     * override that enables virtual gamepad support.
+     *
+     * <p>With this property set to {@code false}, the system will not enable the virtual gamepad
+     * support for the app even if the device manufacturer has opted the app into the treatment.
+     *
+     * <p>Not setting this property at all, or setting this property to {@code true} has no effect.
+     *
+     * <p><b>Syntax:</b>
+     * <pre>
+     * &lt;application&gt;
+     *   &lt;property
+     *     android:name="android.window.PROPERTY_COMPAT_ALLOW_VIRTUAL_GAMEPAD_OVERRIDE"
+     *     android:value="true|false"/&gt;
+     * &lt;/application&gt;
+     * </pre>
+     */
+    @FlaggedApi(Flags.FLAG_VIRTUAL_GAMEPAD_DEVELOPER_OPT_OUT)
+    String PROPERTY_COMPAT_ALLOW_VIRTUAL_GAMEPAD_OVERRIDE =
+            "android.window.PROPERTY_COMPAT_ALLOW_VIRTUAL_GAMEPAD_OVERRIDE";
+
+    /**
      * Application level
      * {@link android.content.pm.PackageManager.Property PackageManager.Property}
      * tag that (when set to false) informs the system the app has opted out of the
@@ -1461,6 +1485,41 @@ public interface WindowManager extends ViewManager {
      */
     String PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY =
             "android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY";
+
+    /**
+     * Application or Activity level
+     * {@link android.content.pm.PackageManager.Property PackageManager.Property} that specifies
+     * whether this package or activity wants to allow synchronized insets animation.
+     *
+     * <p>When the synchronized insets animation is enabled, the insets will be dispatched to the
+     * view hierarchy for each frame of the animation, ensuring that the views are laid out in sync
+     * with the animation progress.
+     *
+     * <p>Setting this property to {@code false} informs the system that the activity must be
+     * opted-out from the synchronized insets animation even if the device manufacturer has opted
+     * the app into the treatment.
+     *
+     * <p>Not setting this property at all, or setting this property to {@code true} has no effect.
+     *
+     * <p><b>Syntax:</b>
+     * <pre>
+     * &lt;application&gt;
+     *   &lt;property
+     *     android:name="android.window.PROPERTY_COMPAT_ALLOW_SYNCHRONIZED_INSETS_ANIMATION"
+     *     android:value="false"/&gt;
+     * &lt;/application&gt;
+     * </pre>or
+     * <pre>
+     * &lt;activity&gt;
+     *   &lt;property
+     *     android:name="android.window.PROPERTY_COMPAT_ALLOW_SYNCHRONIZED_INSETS_ANIMATION"
+     *     android:value="false"/&gt;
+     * &lt;/activity&gt;
+     * </pre>
+     * @hide
+     */
+    String PROPERTY_COMPAT_ALLOW_SYNCHRONIZED_INSETS_ANIMATION =
+            "android.window.PROPERTY_COMPAT_ALLOW_SYNCHRONIZED_INSETS_ANIMATION";
 
     /**
      * Application or Activity level
@@ -2111,6 +2170,7 @@ public interface WindowManager extends ViewManager {
          * @see #TYPE_APPLICATION_MEDIA
          * @see #TYPE_APPLICATION_SUB_PANEL
          * @see #TYPE_APPLICATION_ATTACHED_DIALOG
+         * @see #TYPE_APPLICATION_CAPTION_BAR
          * @see #TYPE_STATUS_BAR
          * @see #TYPE_SEARCH_BAR
          * @see #TYPE_PHONE
@@ -2143,6 +2203,8 @@ public interface WindowManager extends ViewManager {
                         to = "APPLICATION_ABOVE_SUB_PANEL"),
                 @ViewDebug.IntToString(from = TYPE_APPLICATION_ATTACHED_DIALOG,
                         to = "APPLICATION_ATTACHED_DIALOG"),
+                @ViewDebug.IntToString(from = TYPE_APPLICATION_CAPTION_BAR,
+                        to = "APPLICATION_CAPTION_BAR"),
                 @ViewDebug.IntToString(from = TYPE_APPLICATION_MEDIA_OVERLAY,
                         to = "APPLICATION_MEDIA_OVERLAY"),
                 @ViewDebug.IntToString(from = TYPE_STATUS_BAR,
@@ -2671,6 +2733,7 @@ public interface WindowManager extends ViewManager {
                 TYPE_APPLICATION_MEDIA,
                 TYPE_APPLICATION_SUB_PANEL,
                 TYPE_APPLICATION_ATTACHED_DIALOG,
+                TYPE_APPLICATION_CAPTION_BAR,
                 TYPE_APPLICATION_MEDIA_OVERLAY,
                 TYPE_APPLICATION_ABOVE_SUB_PANEL,
                 TYPE_STATUS_BAR,
@@ -3386,23 +3449,6 @@ public interface WindowManager extends ViewManager {
         public int flags;
 
         /**
-         * Flag to indicate that this window disables the performance hint session.
-         * @hide
-         */
-        public static final int PRIVATE_FLAG_DISABLE_PERFORMANCE_HINT = 1 << 0;
-
-        /**
-         * In the system process, we globally do not use hardware acceleration
-         * because there are many threads doing UI there and they conflict.
-         * If certain parts of the UI that really do want to use hardware
-         * acceleration, this flag can be set to force it.  This is basically
-         * for the lock screen.  Anyone else using it, you are probably wrong.
-         *
-         * @hide
-         */
-        public static final int PRIVATE_FLAG_FORCE_HARDWARE_ACCELERATED = 1 << 1;
-
-        /**
          * By default, wallpapers are sent new offsets when the wallpaper is scrolled. Wallpapers
          * may elect to skip these notifications if they are not doing anything productive with
          * them (they do not affect the wallpaper scrolling operation) by calling
@@ -3506,20 +3552,6 @@ public interface WindowManager extends ViewManager {
          * @hide
          */
         public static final int PRIVATE_FLAG_LAYOUT_CHILD_WINDOW_IN_PARENT_FRAME = 1 << 14;
-
-        /**
-         * Flag to indicate that this window is always drawing the status bar background, no matter
-         * what the other flags are.
-         * @hide
-         */
-        public static final int PRIVATE_FLAG_FORCE_DRAW_BAR_BACKGROUNDS = 1 << 15;
-
-        /**
-         * Flag to indicate that this window needs Sustained Performance Mode if
-         * the device supports it.
-         * @hide
-         */
-        public static final int PRIVATE_FLAG_SUSTAINED_PERFORMANCE_MODE = 1 << 16;
 
         /**
          * Flag to indicate that this window is a immersive mode confirmation window. The window
@@ -3666,8 +3698,6 @@ public interface WindowManager extends ViewManager {
          * @hide
          */
         @IntDef(flag = true, prefix="PRIVATE_FLAG_", value = {
-                PRIVATE_FLAG_DISABLE_PERFORMANCE_HINT,
-                PRIVATE_FLAG_FORCE_HARDWARE_ACCELERATED,
                 PRIVATE_FLAG_WANTS_OFFSET_NOTIFICATIONS,
                 SYSTEM_FLAG_SHOW_FOR_ALL_USERS,
                 PRIVATE_FLAG_UNRESTRICTED_GESTURE_EXCLUSION,
@@ -3680,8 +3710,6 @@ public interface WindowManager extends ViewManager {
                 PRIVATE_FLAG_LAYOUT_SIZE_EXTENDED_BY_CUTOUT,
                 PRIVATE_FLAG_FORCE_DECOR_VIEW_VISIBILITY,
                 PRIVATE_FLAG_LAYOUT_CHILD_WINDOW_IN_PARENT_FRAME,
-                PRIVATE_FLAG_FORCE_DRAW_BAR_BACKGROUNDS,
-                PRIVATE_FLAG_SUSTAINED_PERFORMANCE_MODE,
                 PRIVATE_FLAG_IMMERSIVE_CONFIRMATION_WINDOW,
                 PRIVATE_FLAG_OVERRIDE_LAYOUT_IN_DISPLAY_CUTOUT_MODE,
                 SYSTEM_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS,
@@ -3707,14 +3735,6 @@ public interface WindowManager extends ViewManager {
          */
         @UnsupportedAppUsage
         @ViewDebug.ExportedProperty(flagMapping = {
-                @ViewDebug.FlagToString(
-                        mask = PRIVATE_FLAG_DISABLE_PERFORMANCE_HINT,
-                        equals = PRIVATE_FLAG_DISABLE_PERFORMANCE_HINT,
-                        name = "DISABLE_PERFORMANCE_HINT"),
-                @ViewDebug.FlagToString(
-                        mask = PRIVATE_FLAG_FORCE_HARDWARE_ACCELERATED,
-                        equals = PRIVATE_FLAG_FORCE_HARDWARE_ACCELERATED,
-                        name = "FORCE_HARDWARE_ACCELERATED"),
                 @ViewDebug.FlagToString(
                         mask = PRIVATE_FLAG_WANTS_OFFSET_NOTIFICATIONS,
                         equals = PRIVATE_FLAG_WANTS_OFFSET_NOTIFICATIONS,
@@ -3759,14 +3779,6 @@ public interface WindowManager extends ViewManager {
                         mask = PRIVATE_FLAG_LAYOUT_CHILD_WINDOW_IN_PARENT_FRAME,
                         equals = PRIVATE_FLAG_LAYOUT_CHILD_WINDOW_IN_PARENT_FRAME,
                         name = "LAYOUT_CHILD_WINDOW_IN_PARENT_FRAME"),
-                @ViewDebug.FlagToString(
-                        mask = PRIVATE_FLAG_FORCE_DRAW_BAR_BACKGROUNDS,
-                        equals = PRIVATE_FLAG_FORCE_DRAW_BAR_BACKGROUNDS,
-                        name = "FORCE_DRAW_STATUS_BAR_BACKGROUND"),
-                @ViewDebug.FlagToString(
-                        mask = PRIVATE_FLAG_SUSTAINED_PERFORMANCE_MODE,
-                        equals = PRIVATE_FLAG_SUSTAINED_PERFORMANCE_MODE,
-                        name = "SUSTAINED_PERFORMANCE_MODE"),
                 @ViewDebug.FlagToString(
                         mask = PRIVATE_FLAG_IMMERSIVE_CONFIRMATION_WINDOW,
                         equals = PRIVATE_FLAG_IMMERSIVE_CONFIRMATION_WINDOW,
@@ -3831,6 +3843,84 @@ public interface WindowManager extends ViewManager {
         @PrivateFlags
         @TestApi
         public int privateFlags;
+
+        /**
+         * Flag to indicate that this window disables the performance hint session.
+         *
+         * @hide
+         */
+        public static final int RENDERING_HINT_DISABLE_PERFORMANCE_HINT = 1;
+
+        /**
+         * Forces the window to be hardware accelerated.
+         *
+         * <p>In the system process, hardware acceleration is globally disabled by default because
+         * multiple threads performing UI operations can conflict. This flag allows specific windows
+         * created by the system process to override this global default and enable hardware
+         * acceleration.
+         *
+         * <p>Standard applications should use {@link #FLAG_HARDWARE_ACCELERATED} instead.
+         *
+         * @hide
+         */
+        public static final int RENDERING_HINT_FORCE_HARDWARE_ACCELERATED = 1 << 1;
+
+        /**
+         * Flag to indicate that this window is always drawing the status bar background, no matter
+         * what the other flags are.
+         *
+         * @hide
+         */
+        public static final int RENDERING_HINT_FORCE_DRAW_BAR_BACKGROUNDS = 1 << 2;
+
+        /**
+         * Flag to indicate that this window needs Sustained Performance Mode if the device supports
+         * it.
+         *
+         * @hide
+         */
+        public static final int RENDERING_HINT_SUSTAINED_PERFORMANCE_MODE = 1 << 3;
+
+        /** @hide */
+        @IntDef(
+                flag = true,
+                prefix = {"RENDERING_HINT_"},
+                value = {
+                    RENDERING_HINT_DISABLE_PERFORMANCE_HINT,
+                    RENDERING_HINT_FORCE_HARDWARE_ACCELERATED,
+                    RENDERING_HINT_FORCE_DRAW_BAR_BACKGROUNDS,
+                    RENDERING_HINT_SUSTAINED_PERFORMANCE_MODE,
+                })
+        @Retention(RetentionPolicy.SOURCE)
+        public @interface RenderingHints {}
+
+        /**
+         * Hints for rendering/performance optimizations for the window.
+         *
+         * @hide
+         */
+        @UnsupportedAppUsage
+        @ViewDebug.ExportedProperty(
+                flagMapping = {
+                    @ViewDebug.FlagToString(
+                            mask = RENDERING_HINT_DISABLE_PERFORMANCE_HINT,
+                            equals = RENDERING_HINT_DISABLE_PERFORMANCE_HINT,
+                            name = "DISABLE_PERFORMANCE_HINT"),
+                    @ViewDebug.FlagToString(
+                            mask = RENDERING_HINT_FORCE_HARDWARE_ACCELERATED,
+                            equals = RENDERING_HINT_FORCE_HARDWARE_ACCELERATED,
+                            name = "FORCE_HARDWARE_ACCELERATED"),
+                    @ViewDebug.FlagToString(
+                            mask = RENDERING_HINT_FORCE_DRAW_BAR_BACKGROUNDS,
+                            equals = RENDERING_HINT_FORCE_DRAW_BAR_BACKGROUNDS,
+                            name = "FORCE_DRAW_BAR_BACKGROUNDS"),
+                    @ViewDebug.FlagToString(
+                            mask = RENDERING_HINT_SUSTAINED_PERFORMANCE_MODE,
+                            equals = RENDERING_HINT_SUSTAINED_PERFORMANCE_MODE,
+                            name = "SUSTAINED_PERFORMANCE_MODE")
+                })
+        @RenderingHints
+        public int renderingHints;
 
         /**
          * Given a particular set of window manager flags, determine whether
@@ -4814,7 +4904,6 @@ public interface WindowManager extends ViewManager {
          *
          * @hide
          */
-        @FlaggedApi(android.companion.virtualdevice.flags.Flags.FLAG_STATUS_BAR_AND_INSETS)
         @SystemApi
         public void setInsetsParams(@NonNull List<InsetsParams> insetsParams) {
             if (insetsParams.isEmpty()) {
@@ -4940,7 +5029,7 @@ public interface WindowManager extends ViewManager {
          * @hide
          */
         public boolean isPerfHintSessionDisabled() {
-            return (privateFlags & PRIVATE_FLAG_DISABLE_PERFORMANCE_HINT) != 0;
+            return (renderingHints & RENDERING_HINT_DISABLE_PERFORMANCE_HINT) != 0;
         }
 
         /**
@@ -5413,6 +5502,7 @@ public interface WindowManager extends ViewManager {
                 out.writeBoolean(mFrameRateBoostOnTouch);
                 out.writeBoolean(mIsFrameRatePowerSavingsBalanced);
             }
+            out.writeInt(renderingHints);
         }
 
         public static final @android.annotation.NonNull Parcelable.Creator<LayoutParams> CREATOR
@@ -5490,6 +5580,7 @@ public interface WindowManager extends ViewManager {
                 mFrameRateBoostOnTouch = in.readBoolean();
                 mIsFrameRatePowerSavingsBalanced = in.readBoolean();
             }
+            renderingHints = in.readInt();
         }
 
         @SuppressWarnings({"PointlessBitwiseExpression"})
@@ -5605,6 +5696,12 @@ public interface WindowManager extends ViewManager {
                 privateFlags = o.privateFlags;
                 changes |= PRIVATE_FLAGS_CHANGED;
             }
+
+            if (renderingHints != o.renderingHints) {
+                renderingHints = o.renderingHints;
+                changes |= PRIVATE_FLAGS_CHANGED;
+            }
+
             if (softInputMode != o.softInputMode) {
                 softInputMode = o.softInputMode;
                 changes |= SOFT_INPUT_MODE_CHANGED;
@@ -6019,6 +6116,13 @@ public interface WindowManager extends ViewManager {
                 sb.append(prefix).append("  pfl=").append(ViewDebug.flagsToString(
                         LayoutParams.class, "privateFlags", privateFlags));
             }
+
+            if (renderingHints != 0) {
+                sb.append(System.lineSeparator());
+                sb.append(prefix).append("  rh=").append(ViewDebug.flagsToString(
+                        LayoutParams.class, "renderingHint", renderingHints));
+            }
+
             if (systemUiVisibility != 0) {
                 sb.append(System.lineSeparator());
                 sb.append(prefix).append("  sysui=").append(ViewDebug.flagsToString(
@@ -6139,6 +6243,7 @@ public interface WindowManager extends ViewManager {
                     }
                 }
             }
+            proto.write(RENDERING_HINTS, renderingHints);
             proto.end(token);
         }
 
@@ -6351,7 +6456,6 @@ public interface WindowManager extends ViewManager {
      *
      * @hide
      */
-    @FlaggedApi(android.companion.virtualdevice.flags.Flags.FLAG_STATUS_BAR_AND_INSETS)
     @SystemApi
     public static class InsetsParams {
 

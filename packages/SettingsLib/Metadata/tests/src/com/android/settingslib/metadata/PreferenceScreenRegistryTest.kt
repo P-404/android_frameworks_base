@@ -24,6 +24,7 @@ import android.platform.test.flag.junit.SetFlagsRule
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.settingslib.catalyst.flags.Flags
+import com.android.settingslib.metadata.preferencesapi.types.AnyString
 import com.android.settingslib.metadata.test.R
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.Flow
@@ -143,7 +144,7 @@ class PreferenceScreenRegistryTest {
     @Test
     fun create_withKeyParameters_flagEnabled() {
         setCatalystUseKeyParameters(true)
-        val schema = KeyParametersSchema { parameter("id", R.string.required_param_purpose) }
+        val schema = KeyParametersSchema { parameter("id", R.string.required_param_purpose, type = AnyString) }
         val keyParams = schema.prepare("id" to "123")
         setMetadataFactory(screenKey, object : TestParameterizedFactory {
             override fun createWithKeyParameters(context: Context, keyParameters: ValidatedKeyParameters): PreferenceScreenMetadata {
@@ -175,7 +176,7 @@ class PreferenceScreenRegistryTest {
     @Test
     fun create_fromCoordinate_flagEnabled() {
         setCatalystUseKeyParameters(true)
-        val schema = KeyParametersSchema { parameter("id", R.string.required_param_purpose) }
+        val schema = KeyParametersSchema { parameter("id", R.string.required_param_purpose, type = AnyString) }
         val keyParams = schema.prepare("id" to "123")
         val coordinate = PreferenceScreenCoordinate(screenKey, keyParams)
         setMetadataFactory(screenKey, object : TestParameterizedFactory {
@@ -209,7 +210,7 @@ class PreferenceScreenRegistryTest {
     @Test
     fun getKeyParameters_returnsFlow() {
         runBlocking {
-            val schema = KeyParametersSchema { parameter("id", R.string.required_param_purpose) }
+            val schema = KeyParametersSchema { parameter("id", R.string.required_param_purpose, type = AnyString) }
             val keyParams = schema.prepare("id" to "123")
             val flow = flowOf(keyParams)
             setMetadataFactory(screenKey, object : TestParameterizedFactory {
@@ -224,13 +225,104 @@ class PreferenceScreenRegistryTest {
 
     @Test
     fun getScreenParametersSchema_returnsSchema() {
-        val schema = KeyParametersSchema { parameter("id", R.string.required_param_purpose) }
+        val schema = KeyParametersSchema { parameter("id", R.string.required_param_purpose, type = AnyString) }
         setMetadataFactory(screenKey, object : TestParameterizedFactory {
             override val parametersSchema = schema
         })
 
         val resultSchema = PreferenceScreenRegistry.getScreenParametersSchema(screenKey)
         assertThat(resultSchema).isSameInstanceAs(schema)
+    }
+
+    @Test
+    fun createScreenInstanceForMetadata_onKeyAndInexistentFactory_returnsNull() {
+        val result = PreferenceScreenRegistry.createScreenInstanceForMetadata(context, notAScreenKey)
+
+        assertThat(result).isNull()
+    }
+
+    @Test
+    fun createScreenInstanceForMetadata_onNullKey_returnsNull() {
+        val result = PreferenceScreenRegistry.createScreenInstanceForMetadata(context, null)
+
+        assertThat(result).isNull()
+    }
+
+    @Test
+    fun createScreenInstanceForMetadata_onValidKey_returnsMetadata() {
+        setMetadataFactory(screenKey) { mockScreen }
+
+        val result = PreferenceScreenRegistry.createScreenInstanceForMetadata(context, screenKey)
+
+        assertThat(result).isSameInstanceAs(mockScreen)
+    }
+
+    @Test
+    fun createScreenInstanceForMetadata_onNotParameterizedFactory_returnsMetadata() {
+        val factory = PreferenceScreenMetadataFactory { mockScreen }
+
+        val result = PreferenceScreenRegistry.createScreenInstanceForMetadata(context, factory)
+
+        assertThat(result).isSameInstanceAs(mockScreen)
+    }
+
+    @Test
+    fun createScreenInstanceForMetadata_onParameterizedFactory_flagEnabled_returnsMetadata() {
+        setCatalystUseKeyParameters(true)
+        val schema = KeyParametersSchema { parameter("id", R.string.required_param_purpose, type = AnyString) }
+        val keyParams = schema.prepare("id" to "123")
+        val factory = object : TestParameterizedFactory {
+            override fun keyParameters(context: Context) = flowOf(keyParams)
+            override fun createWithKeyParameters(context: Context, keyParameters: ValidatedKeyParameters): PreferenceScreenMetadata {
+                assertThat(keyParameters).isEqualTo(keyParams)
+                return mockScreen
+            }
+        }
+
+        val result = PreferenceScreenRegistry.createScreenInstanceForMetadata(context, factory)
+
+        assertThat(result).isSameInstanceAs(mockScreen)
+    }
+
+    @Test
+    fun createScreenInstanceForMetadata_onParameterizedFactory_flagEnabled_noParameters_returnsNull() {
+        setCatalystUseKeyParameters(true)
+        val factory = object : TestParameterizedFactory {
+            override fun keyParameters(context: Context): Flow<ValidatedKeyParameters> = flowOf()
+        }
+
+        val result = PreferenceScreenRegistry.createScreenInstanceForMetadata(context, factory)
+
+        assertThat(result).isNull()
+    }
+
+    @Test
+    fun createScreenInstanceForMetadata_onParameterizedFactory_flagDisabled_returnsMetadata() {
+        setCatalystUseKeyParameters(false)
+        val args = Bundle().apply { putString("id", "123") }
+        val factory = object : TestParameterizedFactory {
+            override fun parameters(context: Context) = flowOf(args)
+            override fun create(context: Context, args: Bundle): PreferenceScreenMetadata {
+                assertThat(args.getString("id")).isEqualTo("123")
+                return mockScreen
+            }
+        }
+
+        val result = PreferenceScreenRegistry.createScreenInstanceForMetadata(context, factory)
+
+        assertThat(result).isSameInstanceAs(mockScreen)
+    }
+
+    @Test
+    fun createScreenInstanceForMetadata_onParameterizedFactory_flagDisabled_noParameters_returnsNull() {
+        setCatalystUseKeyParameters(false)
+        val factory = object : TestParameterizedFactory {
+            override fun parameters(context: Context): Flow<Bundle> = flowOf()
+        }
+
+        val result = PreferenceScreenRegistry.createScreenInstanceForMetadata(context, factory)
+
+        assertThat(result).isNull()
     }
 
     interface TestParameterizedFactory : PreferenceScreenMetadataParameterizedFactory {

@@ -62,6 +62,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
@@ -115,7 +116,9 @@ public final class ComputerControlSession implements AutoCloseable {
     public static final int ERROR_DEVICE_LOCKED = 2;
 
     /**
-     * Error code indicating that the user did not approve the creation of a new session.
+     * Error code indicating that the caller does not have permission to create a session, which is
+     * possible if the user did not approve the creation of a new session, or if the caller does not
+     * have a visible non-toast window on any display.
      */
     public static final int ERROR_PERMISSION_DENIED = 3;
 
@@ -195,6 +198,12 @@ public final class ComputerControlSession implements AutoCloseable {
      */
     public static final int BLOCK_REASON_CALLER_INITIATED = 3;
 
+    /**
+     * Reason indicating that the session was blocked due to the automation requiring biometric
+     * authentication.
+     */
+    public static final int BLOCK_REASON_AUTHENTICATION_PROMPT_REQUESTED = 4;
+
     /** @hide */
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "BLOCK_REASON_", value = {
@@ -203,6 +212,7 @@ public final class ComputerControlSession implements AutoCloseable {
             BLOCK_REASON_SECURE_CONTENT,
             BLOCK_REASON_DISALLOWED_ACTIVITY_LAUNCH,
             BLOCK_REASON_CALLER_INITIATED,
+            BLOCK_REASON_AUTHENTICATION_PROMPT_REQUESTED,
     })
     @Target({ElementType.TYPE_PARAMETER, ElementType.TYPE_USE})
     public @interface SessionBlockReason {
@@ -535,6 +545,19 @@ public final class ComputerControlSession implements AutoCloseable {
             onScreenshotError(callback, ScreenshotException.ERROR_REMOTE, "Remote exception");
             return;
         }
+
+        synchronized (mImageReaderLock) {
+            callback.isRequestSuccess.set(true);
+            // If the callback has already been fired, ensure we notify the server that the request
+            // is complete.
+            if (mOneShotPendingScreenshotCallback != callback) {
+                try {
+                    mSession.notifyScreenshotResult();
+                } catch (RemoteException e) {
+                    e.rethrowFromSystemServer();
+                }
+            }
+        }
     }
 
     /** Local adapter for making screenshot requests synchronous. */
@@ -714,27 +737,10 @@ public final class ComputerControlSession implements AutoCloseable {
             if (mRegisteredLifecycleCallback != null) {
                 throw new IllegalStateException("Lifecycle callback was already registered!");
             }
-            mRegisteredLifecycleCallback = new LifecycleCallback() {
-                @Override
-                public void onActive() {
-                    Binder.withCleanCallingIdentity(() -> executor.execute(callback::onActive));
-                }
-
-                @Override
-                public void onBlocked(@SessionBlockReason int reason,
-                        @Nullable String blockingPackage) {
-                    Binder.withCleanCallingIdentity(
-                            () -> executor.execute(
-                                    () -> callback.onBlocked(reason, blockingPackage)));
-                }
-
-                @Override
-                public void onClosed(@SessionCloseReason int reason) {
-                    Binder.withCleanCallingIdentity(
-                            () -> executor.execute(() -> callback.onClosed(reason)));
-                }
-            };
-            mLifecycle.addCallback(mRegisteredLifecycleCallback);
+            mRegisteredLifecycleCallback = callback;
+            mLifecycle.addCallback(
+                    (cmd) -> Binder.withCleanCallingIdentity(() -> executor.execute(cmd)),
+                    mRegisteredLifecycleCallback);
         }
     }
 
@@ -857,7 +863,17 @@ public final class ComputerControlSession implements AutoCloseable {
             String traceTrack,
             @CallbackExecutor Executor executor,
             OutcomeReceiver<Image, ScreenshotException> receiver,
-            @Nullable CancellationSignal cancellationSignal) {
+            @Nullable CancellationSignal cancellationSignal,
+            AtomicBoolean isRequestSuccess) {
+
+        ScreenshotCallbackRecord(
+                String traceTrack,
+                @CallbackExecutor Executor executor,
+                OutcomeReceiver<Image, ScreenshotException> receiver,
+                @Nullable CancellationSignal cancellationSignal) {
+            this(traceTrack, executor, receiver, cancellationSignal, new AtomicBoolean());
+        }
+
         ScreenshotCallbackRecord {
             Trace.asyncTraceForTrackBegin(traceTrack, "ScreenshotCallbackRecord",
                     TRACE_COOKIE_REQUEST_SCREENSHOT);
@@ -918,6 +934,13 @@ public final class ComputerControlSession implements AutoCloseable {
             mHandler.removeCallbacks(Objects.requireNonNull(mScreenshotTimeoutRunnable));
             if (mOneShotPendingScreenshotCallback.cancellationSignal != null) {
                 mOneShotPendingScreenshotCallback.cancellationSignal.setOnCancelListener(null);
+            }
+            if (mOneShotPendingScreenshotCallback.isRequestSuccess.get()) {
+                try {
+                    mSession.notifyScreenshotResult();
+                } catch (RemoteException e) {
+                    e.rethrowFromSystemServer();
+                }
             }
         }
         mOneShotPendingScreenshotCallback = null;

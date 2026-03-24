@@ -109,10 +109,16 @@ public class BrightnessDialog extends ComponentActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
         if (brightnessDialogOnSystemUser() && getUserId() != UserHandle.USER_SYSTEM) {
             requestFinish();
-        } else if (mShadeInteractorLazy.get().isQsExpanded().getValue()) {
+            return;
+        }
+
+        boolean isShadeExpanded = mIsExpandedAudioTileDetailsEnabled
+                ? mShadeInteractorLazy.get().isAnyExpanded().getValue()
+                : mShadeInteractorLazy.get().isQsExpanded().getValue();
+
+        if (isShadeExpanded) {
             requestFinish();
         } else {
             initializeDialog();
@@ -124,7 +130,10 @@ public class BrightnessDialog extends ComponentActivity {
         ComposeView composeView = new ComposeView(this);
         ComposeDialogComposableProvider.INSTANCE.setComposableBrightness(
                 composeView,
-                new ComposableProvider(mBrightnessSliderViewModelFactory)
+                new ComposableProvider(
+                        mBrightnessSliderViewModelFactory,
+                        mIsExpandedAudioTileDetailsEnabled)
+
         );
         composeView.setId(R.id.brightness_dialog_slider);
         setContentView(composeView);
@@ -133,13 +142,14 @@ public class BrightnessDialog extends ComponentActivity {
 
         collectFlow(
                 composeView,
-                mShadeInteractorLazy.get().isQsExpanded(),
+                mIsExpandedAudioTileDetailsEnabled ? mShadeInteractorLazy.get().isAnyExpanded()
+                        : mShadeInteractorLazy.get().isQsExpanded(),
                 this::onShadeStateChange
         );
     }
 
-    private void onShadeStateChange(boolean isQsExpanded) {
-        if (isQsExpanded) {
+    private void onShadeStateChange(boolean isExpanded) {
+        if (isExpanded) {
             requestFinish();
         }
     }
@@ -150,7 +160,11 @@ public class BrightnessDialog extends ComponentActivity {
             window.addPrivateFlags(WindowManager.LayoutParams.SYSTEM_FLAG_SHOW_FOR_ALL_USERS);
         }
 
-        window.setGravity(Gravity.TOP | Gravity.START);
+        if (mIsExpandedAudioTileDetailsEnabled) {
+            window.setGravity(Gravity.TOP | Gravity.END);
+        } else {
+            window.setGravity(Gravity.TOP | Gravity.START);
+        }
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         window.requestFeature(Window.FEATURE_NO_TITLE);
 
@@ -174,10 +188,17 @@ public class BrightnessDialog extends ComponentActivity {
         lp.bottomMargin = margin;
         lp.leftMargin = margin;
         lp.rightMargin = margin;
-        int padding = getResources().getDimensionPixelSize(
-                R.dimen.rounded_slider_background_padding
-        );
-        container.setPadding(padding, padding, padding, padding);
+        if (mIsExpandedAudioTileDetailsEnabled) {
+            int padding = getResources().getDimensionPixelSize(
+                    R.dimen.rounded_slider_horizontal_padding
+            );
+            container.setPadding(padding, 0, padding, 0);
+        } else {
+            int padding = getResources().getDimensionPixelSize(
+                    R.dimen.rounded_slider_background_padding
+            );
+            container.setPadding(padding, padding, padding, padding);
+        }
         // If in multi-window or freeform, increase the top margin so the brightness dialog
         // doesn't get cut off.
         final int windowingMode = configuration.windowConfiguration.getWindowingMode();
@@ -186,15 +207,34 @@ public class BrightnessDialog extends ComponentActivity {
             lp.topMargin += 50;
         }
 
-        int orientation = configuration.orientation;
-        int windowWidth = getWindowAvailableWidth();
+        /*
+          If ExpandedAudioDetailedView is enabled, then we need to set some dimensions manually.
+          This aligns the slider size and positioning with the volume dialog
+          1. Dialog width at 364dpn
+          2. End margin at 24dp
+          3. Top margin at 0dp
+         */
+        if (mIsExpandedAudioTileDetailsEnabled) {
+            lp.width = getResources().getDimensionPixelSize(
+                    R.dimen.brightness_dialog_expanded_width
+            );
 
-        if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            boolean shouldBeFullWidth = getIntent()
-                    .getBooleanExtra(EXTRA_BRIGHTNESS_DIALOG_IS_FULL_WIDTH, false);
-            lp.width = shouldBeFullWidth ? windowWidth : windowWidth / 2;
-        } else if (orientation == Configuration.ORIENTATION_PORTRAIT) {
-            lp.width = windowWidth;
+            lp.setMarginEnd(getResources().getDimensionPixelSize(
+                    R.dimen.brightness_dialog_margin_end));
+
+            lp.topMargin = getResources().getDimensionPixelSize(
+                    R.dimen.brightness_dialog_margin_top);
+        } else {
+            int orientation = configuration.orientation;
+            int windowWidth = getWindowAvailableWidth();
+
+            if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                boolean shouldBeFullWidth = getIntent()
+                        .getBooleanExtra(EXTRA_BRIGHTNESS_DIALOG_IS_FULL_WIDTH, false);
+                lp.width = shouldBeFullWidth ? windowWidth : windowWidth / 2;
+            } else if (orientation == Configuration.ORIENTATION_PORTRAIT) {
+                lp.width = windowWidth;
+            }
         }
 
         container.setLayoutParams(lp);

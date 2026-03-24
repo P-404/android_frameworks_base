@@ -47,6 +47,7 @@ import com.android.wm.shell.desktopmode.DesktopUserRepositories
 import com.android.wm.shell.desktopmode.FakeShellDesktopState
 import com.android.wm.shell.desktopmode.ShellDesktopState
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController
+import com.android.wm.shell.recents.PerDisplayRecentsTransitionStateListener
 import com.android.wm.shell.shared.desktopmode.DesktopConfig
 import com.android.wm.shell.shared.desktopmode.DesktopState
 import com.android.wm.shell.shared.desktopmode.FakeDesktopState
@@ -55,6 +56,7 @@ import com.android.wm.shell.transition.FocusTransitionObserver
 import com.android.wm.shell.transition.Transitions
 import com.android.wm.shell.windowdecor.WindowDecorationTestHelper.TestHeaderDimensions.Companion.CUSTOMIZABLE_REGION_MARGIN_START
 import com.android.wm.shell.windowdecor.common.CaptionVisibilityHelper
+import com.android.wm.shell.windowdecor.common.DecorThemeUtil
 import com.android.wm.shell.windowdecor.common.DrawableInsets
 import com.android.wm.shell.windowdecor.common.InputPilferer
 import com.android.wm.shell.windowdecor.common.WindowDecorTaskResourceLoader
@@ -135,6 +137,7 @@ object WindowDecorationTestHelper {
             AppHeaderViewHolder.DefaultFactory(),
         windowDecorationExclusionTracker: WindowDecorationGestureExclusionTracker = mock(),
         pinnedLayerController: PinnedLayerController = mock(),
+        recentsTransitionStateListener: PerDisplayRecentsTransitionStateListener = mock(),
     ): TestWindowDecoration {
         val viewHostSupplier = TestWindowDecorViewHostSupplier(scope)
         val decoration =
@@ -175,6 +178,9 @@ object WindowDecorationTestHelper {
                 appHeaderViewHolderFactory = appHeaderViewHolderFactory,
                 pinnedLayerController = pinnedLayerController,
                 focusTransitionObserver = mock<FocusTransitionObserver>(),
+                recentsTransitionStateListener = recentsTransitionStateListener,
+                desktopTasksController = mock(),
+                decorThemeUtilFactory = DecorThemeUtil.Factory(),
             )
         val wrapped = decoration.wrapped()
         val positioner =
@@ -216,7 +222,7 @@ object WindowDecorationTestHelper {
             )
         wrapped.setCaptionListeners(
             onClickListener = touchEventListener,
-            onTouchListener = touchEventListener,
+            gestureInterceptor = touchEventListener,
             onLongClickListener = touchEventListener,
             onGenericMotionListener = touchEventListener,
         )
@@ -358,25 +364,27 @@ object WindowDecorationTestHelper {
             rootView: View?,
             context: Context,
             windowDecorationActions: WindowDecorationActions,
-            onCaptionTouchListener: View.OnTouchListener,
+            gestureInterceptor: WindowDecorLinearLayout.GestureInterceptor,
             onLongClickListener: View.OnLongClickListener,
             onCaptionGenericMotionListener: View.OnGenericMotionListener,
             onMaximizeHoverAnimationFinishedListener: () -> Unit,
             desktopModeUiEventLogger: DesktopModeUiEventLogger,
             dimensions: HeaderDimensions,
             focusTransitionObserver: FocusTransitionObserver,
+            decorThemeUtilFactory: DecorThemeUtil.Factory,
         ): AppHeaderViewHolder {
             return AppHeaderViewHolder(
                 rootView,
                 context,
                 windowDecorationActions,
-                onCaptionTouchListener,
+                gestureInterceptor,
                 onLongClickListener,
                 onCaptionGenericMotionListener,
                 onMaximizeHoverAnimationFinishedListener,
                 desktopModeUiEventLogger,
                 overrideDimensions,
                 focusTransitionObserver,
+                decorThemeUtilFactory,
             )
         }
     }

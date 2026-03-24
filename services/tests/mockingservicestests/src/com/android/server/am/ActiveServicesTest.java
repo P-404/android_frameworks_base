@@ -622,6 +622,104 @@ public final class ActiveServicesTest {
     }
 
     @Test
+    public void testBringUpServiceLocked_startedService() throws Exception {
+        prepareTestRescheduleServiceRestarts();
+        setupBringUpServiceLocked();
+
+        final ServiceRecord r = createServiceRecord();
+        when(r.isStartRequested()).thenReturn(true);
+
+        mActiveServices.bringUpServiceLocked(
+                r, r.serviceInfo.flags, false, false, false, false, false, 0);
+
+        final ArgumentCaptor<HostingRecord> hostingRecord =
+                ArgumentCaptor.forClass(HostingRecord.class);
+        verify(mService)
+                .startProcessLocked(
+                        anyString(),
+                        any(),
+                        anyBoolean(),
+                        anyInt(),
+                        hostingRecord.capture(),
+                        anyInt(),
+                        anyBoolean(),
+                        anyBoolean());
+        assertThat(hostingRecord.getValue().getType())
+                .isEqualTo(HostingRecord.HOSTING_TYPE_STARTED_SERVICE);
+    }
+
+    @Test
+    public void testBringUpServiceLocked_boundService() throws Exception {
+        prepareTestRescheduleServiceRestarts();
+        setupBringUpServiceLocked();
+
+        final ServiceRecord r = createServiceRecord();
+        when(r.isStartRequested()).thenReturn(false);
+
+        mActiveServices.bringUpServiceLocked(
+                r, r.serviceInfo.flags, false, false, false, false, false, 0);
+
+        final ArgumentCaptor<HostingRecord> hostingRecord =
+                ArgumentCaptor.forClass(HostingRecord.class);
+        verify(mService)
+                .startProcessLocked(
+                        anyString(),
+                        any(),
+                        anyBoolean(),
+                        anyInt(),
+                        hostingRecord.capture(),
+                        anyInt(),
+                        anyBoolean(),
+                        anyBoolean());
+        assertThat(hostingRecord.getValue().getType())
+                .isEqualTo(HostingRecord.HOSTING_TYPE_BOUND_SERVICE);
+    }
+
+    private void setupBringUpServiceLocked() {
+        mService.mPackageManagerInt = mock(PackageManagerInternal.class);
+        mService.mUsageStatsService = mock(UsageStatsManagerInternal.class);
+        setFieldValue(
+                ActivityManagerService.class,
+                mService,
+                "mUserController",
+                mock(UserController.class));
+        setFieldValue(
+                ActivityManagerService.class, mService, "mProcessList", mock(ProcessList.class));
+        setFieldValue(ActiveServices.class, mActiveServices, "mPendingServices", new ArrayList<>());
+
+        when(mService.mUserController.hasStartedUserState(anyInt())).thenReturn(true);
+        when(mService.mProcessList.getAppStartInfoTracker())
+                .thenReturn(mock(AppStartInfoTracker.class));
+        when(mService.startProcessLocked(
+                        anyString(),
+                        any(),
+                        anyBoolean(),
+                        anyInt(),
+                        any(),
+                        anyInt(),
+                        anyBoolean(),
+                        anyBoolean()))
+                .thenReturn(mock(ProcessRecord.class));
+        when(mService.getProcessRecordLocked(anyString(), anyInt())).thenReturn(null);
+
+        try {
+            doCallRealMethod()
+                    .when(mActiveServices)
+                    .bringUpServiceLocked(
+                            any(),
+                            anyInt(),
+                            anyBoolean(),
+                            anyBoolean(),
+                            anyBoolean(),
+                            anyBoolean(),
+                            anyBoolean(),
+                            anyInt());
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    @Test
     @RequiresFlagsEnabled(Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void attachApplicationLocked_pcc() throws Exception {
         prepareTestRescheduleServiceRestarts();
@@ -1071,12 +1169,24 @@ public final class ActiveServicesTest {
         setFieldValue(ServiceRecord.class, r, "packageName", PACKAGE_NAME_1);
         r.appInfo = new ApplicationInfo();
         r.appInfo.uid = TEST_UID;
+        r.appInfo.packageName = PACKAGE_NAME_1;
+        r.appInfo.seInfo = "";
         setFieldValue(ServiceRecord.class, r, "userId", TEST_USERID);
         ProcessRecord processRecord = mock(ProcessRecord.class);
         when(processRecord.getPid()).thenReturn(TEST_PID);
         when(r.getHostProcess()).thenReturn(processRecord);
         ComponentName componentName = new ComponentName(PACKAGE_NAME_1, SERVICE_NAME);
         when(r.getComponentName()).thenReturn(componentName);
+        setFieldValue(ServiceRecordInternal.class, r, "instanceName", componentName);
+        setFieldValue(ServiceRecord.class, r, "processName", PROCESS_NAME_1);
+        setFieldValue(ServiceRecord.class, r, "intent", new Intent.FilterComparison(new Intent()));
+        setFieldValue(ServiceRecord.class, r, "mRecentCallingPackage", PACKAGE_NAME_1);
+
+        ServiceInfo si = new ServiceInfo();
+        si.applicationInfo = r.appInfo;
+        si.processName = PROCESS_NAME_1;
+        setFieldValue(ServiceRecord.class, r, "serviceInfo", si);
+
         return r;
     }
 
@@ -1221,12 +1331,6 @@ public final class ActiveServicesTest {
 
         // Create a normal ServiceRecord
         ServiceRecord r = createServiceRecord();
-        // createServiceRecord() creates a mock ServiceRecord but doesn't set serviceInfo.
-        // We need to set it up properly for getUid() to work.
-        ServiceInfo si = new ServiceInfo();
-        si.applicationInfo = new ApplicationInfo();
-        si.applicationInfo.uid = TEST_UID;
-        setFieldValue(ServiceRecord.class, r, "serviceInfo", si);
 
         // Verify that getUid() returns the App UID (TEST_UID = 10123)
         assertThat(r.serviceInfo.getUid()).isEqualTo(TEST_UID);
@@ -1331,6 +1435,84 @@ public final class ActiveServicesTest {
         verify(mService).enqueueOomAdjTargetLocked(eq(host1));
         verify(mService, never()).updateLruProcessLocked(eq(host2), anyBoolean(), any());
         verify(mService, never()).enqueueOomAdjTargetLocked(eq(host2));
+    }
+
+    /**
+     * Verify that {@link ActiveServices#rebindServiceConnectionsLocked} correctly handles
+     * normalization of BIND_EXTERNAL_SERVICE flags, treating BIND_EXTERNAL_SERVICE and
+     * BIND_EXTERNAL_SERVICE_LONG as equivalent.
+     */
+    @Test
+    public void testRebindServiceConnectionsLocked_normalizeExternalServiceFlags() {
+        prepareTestRebindServiceConnections();
+        final IBinder binder = mock(IBinder.class);
+        final ProcessRecord host = mock(ProcessRecord.class);
+
+        // Case 1: Existing has BIND_EXTERNAL_SERVICE
+        final long legacyFlags =
+                Context.BIND_IMPORTANT | Integer.toUnsignedLong(Context.BIND_EXTERNAL_SERVICE);
+        final ConnectionRecord r1 = createConnectionRecord(host, legacyFlags);
+        final ArrayList<ConnectionRecord> clist1 = new ArrayList<>();
+        clist1.add(r1);
+
+        when(mService.mProcessStateController.updateConnectionFlags(eq(r1), anyLong()))
+                .thenReturn(false);
+
+        // rebind with BIND_EXTERNAL_SERVICE_LONG is normalized to BIND_EXTERNAL_SERVICE.
+        final long flags1 = Context.BIND_IMPORTANT | Context.BIND_EXTERNAL_SERVICE_LONG;
+        mActiveServices.rebindServiceConnectionsLocked(binder, clist1, flags1);
+
+        verify(mService.mProcessStateController)
+                .updateConnectionFlags(r1, legacyFlags);
+
+        final long flags2 = Context.BIND_WAIVE_PRIORITY | Context.BIND_EXTERNAL_SERVICE_LONG;
+        mActiveServices.rebindServiceConnectionsLocked(binder, clist1, flags2);
+
+        verify(mService.mProcessStateController)
+                .updateConnectionFlags(
+                        r1,
+                        Context.BIND_WAIVE_PRIORITY
+                                | Integer.toUnsignedLong(Context.BIND_EXTERNAL_SERVICE));
+
+        // Case 2: Existing has BIND_EXTERNAL_SERVICE_LONG
+        final long newFlags = Context.BIND_IMPORTANT | Context.BIND_EXTERNAL_SERVICE_LONG;
+        final ConnectionRecord r2 = createConnectionRecord(host, newFlags);
+        final ArrayList<ConnectionRecord> clist2 = new ArrayList<>();
+        clist2.add(r2);
+
+        when(mService.mProcessStateController.updateConnectionFlags(eq(r2), anyLong()))
+                .thenReturn(false);
+
+        // rebind with the same flag should not trigger update.
+        mActiveServices.rebindServiceConnectionsLocked(binder, clist2, newFlags);
+
+        verify(mService.mProcessStateController)
+                .updateConnectionFlags(r2, newFlags);
+
+        // Existing has BIND_EXTERNAL_SERVICE_LONG, rebind with BIND_EXTERNAL_SERVICE
+        final long flags3 = Context.BIND_IMPORTANT
+                | Integer.toUnsignedLong(Context.BIND_EXTERNAL_SERVICE);
+        mActiveServices.rebindServiceConnectionsLocked(binder, clist2, flags3);
+
+        verify(mService.mProcessStateController, times(2))
+                .updateConnectionFlags(r2, newFlags);
+
+        // Case 3: Existing has both, rebind with BIND_EXTERNAL_SERVICE_LONG
+        final long bothFlags = Context.BIND_IMPORTANT
+                | Context.BIND_EXTERNAL_SERVICE_LONG
+                | Integer.toUnsignedLong(Context.BIND_EXTERNAL_SERVICE);
+        final ConnectionRecord r3 = createConnectionRecord(host, bothFlags);
+        final ArrayList<ConnectionRecord> clist3 = new ArrayList<>();
+        clist3.add(r3);
+
+        when(mService.mProcessStateController.updateConnectionFlags(eq(r3), anyLong()))
+                .thenReturn(false);
+
+        final long flags4 = Context.BIND_IMPORTANT | Context.BIND_EXTERNAL_SERVICE_LONG;
+        mActiveServices.rebindServiceConnectionsLocked(binder, clist3, flags4);
+
+        verify(mService.mProcessStateController)
+                .updateConnectionFlags(r3, bothFlags);
     }
 
     /**

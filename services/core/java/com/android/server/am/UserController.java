@@ -1214,24 +1214,9 @@ class UserController implements Handler.Callback {
                 .logUserLifecycleEvent(userId, USER_JOURNEY_USER_LOGOUT, EVENT_STATE_NONE);
 
         if (shouldSwitchUser) {
-            boolean signoutMessageSet = false;
-            if (android.multiuser.Flags.userSwitchingDialogSignoutMessage()
-                    && getSwitchingFromUserMessageUnchecked(userId) == null
-                    && getSwitchingToUserMessageUnchecked(UserHandle.USER_SYSTEM) == null) {
-                signoutMessageSet = true;
-                setSwitchingToUserMessage(UserHandle.USER_SYSTEM, mInjector.getContext()
-                        .getResources().getString(R.string.user_logging_out_message));
-            }
-            try {
-                if (!switchUser(UserHandle.USER_SYSTEM)) {
-                    Slogf.e(TAG, "Cannot logout user %d; switch to system user failed", userId);
-                    return false;
-                }
-            } finally {
-                if (android.multiuser.Flags.userSwitchingDialogSignoutMessage()
-                        && signoutMessageSet) {
-                    mUiHandler.post(() -> setSwitchingToUserMessage(UserHandle.USER_SYSTEM, null));
-                }
+            if (!switchUser(UserHandle.USER_SYSTEM)) {
+                Slogf.e(TAG, "Cannot logout user %d; switch to system user failed", userId);
+                return false;
             }
         }
         // Now, userId is not current, so we can simply stop it.
@@ -2428,9 +2413,7 @@ class UserController implements Handler.Callback {
      * Start user, if it's not already running, and bring it to foreground.
      */
     void startUserInForeground(@UserIdInt int targetUserId) {
-        if (android.multiuser.Flags.setPowerModeDuringUserSwitch()) {
-            mInjector.setPerformancePowerMode(true);
-        }
+        mInjector.setPerformancePowerMode(true);
         boolean success = startUser(targetUserId, USER_START_MODE_FOREGROUND);
         if (!success) {
             mInjector.getWindowManager().setSwitchingUser(false);
@@ -2679,9 +2662,7 @@ class UserController implements Handler.Callback {
     }
 
     private void endUserSwitch() {
-        if (android.multiuser.Flags.setPowerModeDuringUserSwitch()) {
-            mInjector.setPerformancePowerMode(false);
-        }
+        mInjector.setPerformancePowerMode(false);
         final int nextUserId;
         final int stopUserId;
         synchronized (mLock) {

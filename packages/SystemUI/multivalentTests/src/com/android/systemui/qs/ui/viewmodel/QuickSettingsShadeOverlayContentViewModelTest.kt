@@ -25,6 +25,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.systemui.Flags.FLAG_DUAL_SHADE
+import com.android.systemui.Flags.FLAG_NOTIFICATION_SHADE_BLUR
 import com.android.systemui.Flags.FLAG_SCENE_CONTAINER
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.authentication.data.repository.FakeAuthenticationRepository
@@ -214,7 +215,17 @@ class QuickSettingsShadeOverlayContentViewModelTest : SysuiTestCase() {
     }
 
     @Test
-    fun transparencyEnabled_blurSupported_isEnabled() =
+    @DisableFlags(FLAG_NOTIFICATION_SHADE_BLUR)
+    fun transparencyEnabled_shadeBlurFlagOff_isDisabled() =
+        kosmos.runTest {
+            fakeWindowRootViewBlurRepository.isBlurSupported.value = true
+
+            assertThat(underTest.isTransparencyEnabled).isFalse()
+        }
+
+    @Test
+    @EnableFlags(FLAG_NOTIFICATION_SHADE_BLUR)
+    fun transparencyEnabled_shadeBlurFlagOn_blurSupported_isEnabled() =
         kosmos.runTest {
             fakeWindowRootViewBlurRepository.isBlurSupported.value = true
 
@@ -222,7 +233,8 @@ class QuickSettingsShadeOverlayContentViewModelTest : SysuiTestCase() {
         }
 
     @Test
-    fun transparencyEnabled_blurUnsupported_isDisabled() =
+    @EnableFlags(FLAG_NOTIFICATION_SHADE_BLUR)
+    fun transparencyEnabled_shadeBlurFlagOn_blurUnsupported_isDisabled() =
         kosmos.runTest {
             fakeWindowRootViewBlurRepository.isBlurSupported.value = false
 
@@ -230,6 +242,7 @@ class QuickSettingsShadeOverlayContentViewModelTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(FLAG_NOTIFICATION_SHADE_BLUR)
     fun calculateTargetBlurRadius() =
         kosmos.runTest {
             // Only bouncer shown: no blur.
@@ -283,6 +296,25 @@ class QuickSettingsShadeOverlayContentViewModelTest : SysuiTestCase() {
                     )
                 )
                 .isEqualTo(0f)
+        }
+
+    @Test
+    @DisableFlags(FLAG_NOTIFICATION_SHADE_BLUR)
+    fun calculateTargetBlurRadius_shadeBlurFlagOff_stillBlurOnBouncer() =
+        // Quick Settings shade and bouncer shown: apply blur.
+        kosmos.runTest {
+            fakeWindowRootViewBlurRepository.isBlurSupported.value = true
+            assertThat(
+                    underTest.calculateTargetBlurRadius(
+                        transitionState =
+                            TransitionState.Idle(
+                                currentScene = Scenes.Lockscreen,
+                                currentOverlays =
+                                    setOf(Overlays.Bouncer, Overlays.QuickSettingsShade),
+                            )
+                    )
+                )
+                .isEqualTo(blurConfig.maxBlurRadiusPx)
         }
 
     private fun Kosmos.lockDevice() {

@@ -48,6 +48,8 @@ public class AppServiceConnection extends PersistentConnection<IInterface> {
     private final ConditionVariable mConditionVariable = new ConditionVariable();
     private final Handler mHandler;
     @GuardedBy("mLock")
+    private final Queue<AppServiceCallback> mAppServiceCallbacks = new ArrayDeque<>();
+    @GuardedBy("mLock")
     private final Queue<Consumer<AppServiceConnection>> mCallbacks = new ArrayDeque<>();
     private final Object mLock = new Object();
 
@@ -86,18 +88,7 @@ public class AppServiceConnection extends PersistentConnection<IInterface> {
 
     @Override
     protected void onConnected(@NonNull IInterface service) {
-        if (Flags.enableAppServiceConnectionCallbacks()) {
-            scheduleCallbacks();
-        } else {
-            mConditionVariable.open();
-        }
-    }
-
-    @Override
-    protected void onDisconnected() {
-        if (!Flags.enableAppServiceConnectionCallbacks()) {
-            mConditionVariable.close();
-        }
+        scheduleCallbacks();
     }
 
     public AppServiceFinder getFinder() {
@@ -114,9 +105,25 @@ public class AppServiceConnection extends PersistentConnection<IInterface> {
      * @param callback The action to be executed
      */
     public void addCallback(Consumer<AppServiceConnection> callback) {
-        if (Flags.enableAppServiceConnectionCallbacks()) {
+        if (Flags.enableTimeoutInDispatchAppServiceEvent()) {
+            addCallback(callback, 0);
+            return;
+        }
+        synchronized (mLock) {
+            mCallbacks.add(callback);
+        }
+        scheduleCallbacks();
+    }
+    /**
+     * Adds a callback to the queue and tries to schedule it immediately
+     *
+     * @param action The action to be executed
+     * @param timeoutMillis Time to wait for the connection to be established
+     */
+    public void addCallback(Consumer<AppServiceConnection> action, long timeoutMillis) {
+        if (Flags.enableTimeoutInDispatchAppServiceEvent()) {
             synchronized (mLock) {
-                mCallbacks.add(callback);
+                mAppServiceCallbacks.add(new AppServiceCallback(action, timeoutMillis));
             }
             scheduleCallbacks();
         }
@@ -127,32 +134,57 @@ public class AppServiceConnection extends PersistentConnection<IInterface> {
      * already established
      */
     private void scheduleCallbacks() {
+        if (!Flags.enableTimeoutInDispatchAppServiceEvent()) {
+            if (isConnected()) {
+                ArrayList<Consumer<AppServiceConnection>> callbacks;
+                synchronized (mLock) {
+                    callbacks = new ArrayList<>(mCallbacks);
+                    mCallbacks.clear();
+                }
+
+                for (Consumer<AppServiceConnection> action : callbacks) {
+                    mHandler.post(() -> {
+                        action.accept(this);
+                    });
+                }
+            }
+            return;
+        }
         if (isConnected()) {
-            ArrayList<Consumer<AppServiceConnection>> callbacks;
+            ArrayList<AppServiceCallback> callbacks;
             synchronized (mLock) {
-                callbacks = new ArrayList<>(mCallbacks);
-                mCallbacks.clear();
+                callbacks = new ArrayList<>(mAppServiceCallbacks);
+                mAppServiceCallbacks.clear();
             }
 
-            for (Consumer<AppServiceConnection> action : callbacks) {
-                mHandler.post(() -> {
-                    action.accept(this);
-                });
+            for (AppServiceCallback callback : callbacks) {
+                callback.postAction();
             }
         }
     }
 
     /**
-     * Establishes the service connection and blocks until the service is connected
-     * or a timeout occurs.
-     *
-     * @return true if the service connected successfully within the timeout, false otherwise.
+     * Internal class to track the lifecycle of a single dispatch request.
      */
-    public boolean awaitConnection() {
-        if (!Flags.enableAppServiceConnectionCallbacks()) {
-            long timeoutMs = mConstants.SERVICE_RECONNECT_MAX_BACKOFF_SEC * 10 * 1000L;
-            return mConditionVariable.block(timeoutMs) && isConnected();
+    private class AppServiceCallback {
+        final Consumer<AppServiceConnection> mAction;
+
+        AppServiceCallback(Consumer<AppServiceConnection> action,
+                long timeoutMillis) {
+            this.mAction = action;
+            if (timeoutMillis > 0) {
+                mHandler.postDelayed(this::run, timeoutMillis);
+            }
         }
-        return isConnected();
+
+        void postAction() {
+            mHandler.post(this::run);
+        }
+
+        void run() {
+            mHandler.removeCallbacks(this::run);
+            mAction.accept(AppServiceConnection.this);
+        }
     }
+
 }

@@ -16,33 +16,28 @@
 
 package com.android.server.wm;
 
-import static android.Manifest.permission.REPOSITION_SELF_WINDOWS;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
 import static android.content.pm.ActivityInfo.PERSIST_ACROSS_REBOOTS;
 import static android.content.pm.ActivityInfo.RESIZE_MODE_RESIZEABLE;
 import static android.content.pm.ActivityInfo.RESIZE_MODE_UNRESIZEABLE;
-import static android.content.pm.PackageManager.PERMISSION_DENIED;
-import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
 import static android.content.res.Configuration.ORIENTATION_PORTRAIT;
+import static android.service.dreams.Flags.FLAG_DREAMS_QUERY_APPLICATION_INFO;
 
+import static com.android.dx.mockito.inline.extended.ExtendedMockito.doAnswer;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.mock;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.mockitoSession;
-import static com.android.dx.mockito.inline.extended.ExtendedMockito.doAnswer;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
 import static com.android.server.display.feature.flags.Flags.FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT;
 import static com.android.server.wm.ActivityInterceptorCallback.MAINLINE_FIRST_ORDERED_ID;
 import static com.android.server.wm.ActivityInterceptorCallback.SYSTEM_FIRST_ORDERED_ID;
-import static android.service.dreams.Flags.FLAG_DREAMS_QUERY_APPLICATION_INFO;
-
 import static com.android.server.wm.ActivityInterceptorCallback.SYSTEM_LAST_ORDERED_ID;
 import static com.android.server.wm.ActivityRecord.State.PAUSED;
 import static com.android.server.wm.ActivityRecord.State.PAUSING;
 import static com.android.server.wm.ActivityRecord.State.RESUMED;
 import static com.android.server.wm.ActivityRecord.State.STOPPING;
-import static com.android.window.flags.Flags.FLAG_ENABLE_IS_TASK_MOVE_ALLOWED_ON_DISPLAY_API;
 import static com.android.window.flags.Flags.FLAG_ENABLE_SYS_DECORS_CALLBACKS_VIA_WM;
 
 import static org.junit.Assert.assertEquals;
@@ -63,6 +58,8 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -70,12 +67,13 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.ActivityManager.TaskDescription;
 import android.app.ActivityManagerInternal;
+import android.app.AppGlobals;
 import android.app.ApplicationExitInfo;
 import android.app.HandoffActivityData;
 import android.app.HandoffActivityParams;
 import android.app.HandoffFailureCode;
-import android.app.IApplicationThread;
 import android.app.IAppTask;
+import android.app.IApplicationThread;
 import android.app.IHandoffTaskDataReceiver;
 import android.app.PictureInPictureParams;
 import android.app.PictureInPictureUiState;
@@ -85,7 +83,10 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.IPackageManager;
 import android.content.pm.PackageManagerInternal;
+import android.content.pm.ParceledListSlice;
+import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.net.Uri;
@@ -107,6 +108,7 @@ import android.view.WindowManager;
 import androidx.test.filters.MediumTest;
 
 import com.android.server.LocalServices;
+import com.android.server.am.psc.ProcessRecordInternal;
 import com.android.server.wm.utils.StubOrganizer;
 
 import org.junit.Before;
@@ -115,6 +117,7 @@ import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.mockito.MockitoSession;
+import org.mockito.quality.Strictness;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -1750,10 +1753,11 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
     private WindowProcessController createWindowProcessController(String packageName,
             int userId) {
         WindowProcessListener mMockListener = Mockito.mock(WindowProcessListener.class);
+        ProcessRecordInternal owner = mock(ProcessRecordInternal.class);
         ApplicationInfo info = mock(ApplicationInfo.class);
         info.packageName = packageName;
         WindowProcessController wpc = new WindowProcessController(
-                mAtm, info, packageName, 0, userId, null, mMockListener);
+                mAtm, info, packageName, 0, userId, owner, mMockListener);
         mAtm.mInternal.preBindApplication(wpc, info);
         mAtm.mInternal.onProcessAdded(wpc);
         wpc.setThread(mock(IApplicationThread.class));
@@ -1949,54 +1953,6 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
 
         assertFalse(mAtm.mActivityClientController.enterPictureInPictureMode(record.token, params));
         assertFalse(record.inPinnedWindowingMode());
-    }
-
-    @EnableFlags(FLAG_ENABLE_IS_TASK_MOVE_ALLOWED_ON_DISPLAY_API)
-    @Test
-    public void testIsTaskMoveAllowedOnDisplay_permissionGranted() {
-        final int displayId = Display.DEFAULT_DISPLAY;
-        final DisplayContent dc = mRootWindowContainer.getDisplayContent(displayId);
-
-        MockitoSession session =
-                mockitoSession().spyStatic(ActivityTaskManagerService.class).startMocking();
-        try {
-            doReturn(PERMISSION_GRANTED).when(() -> {
-                return ActivityTaskManagerService.checkPermission(
-                        eq(REPOSITION_SELF_WINDOWS), anyInt(), anyInt());
-            });
-
-            doReturn(true).when(dc).isTaskMoveAllowedOnDisplay();
-            assertTrue(mAtm.isTaskMoveAllowedOnDisplay(displayId));
-
-            doReturn(false).when(dc).isTaskMoveAllowedOnDisplay();
-            assertFalse(mAtm.isTaskMoveAllowedOnDisplay(displayId));
-        } finally {
-            session.finishMocking();
-        }
-    }
-
-    @EnableFlags(FLAG_ENABLE_IS_TASK_MOVE_ALLOWED_ON_DISPLAY_API)
-    @Test
-    public void testIsTaskMoveAllowedOnDisplay_permissionDenied() {
-        final int displayId = Display.DEFAULT_DISPLAY;
-        final DisplayContent dc = mRootWindowContainer.getDisplayContent(displayId);
-
-        MockitoSession session =
-                mockitoSession().spyStatic(ActivityTaskManagerService.class).startMocking();
-        try {
-            doReturn(PERMISSION_DENIED).when(() -> {
-                return ActivityTaskManagerService.checkPermission(
-                        eq(REPOSITION_SELF_WINDOWS), anyInt(), anyInt());
-            });
-
-            doReturn(true).when(dc).isTaskMoveAllowedOnDisplay();
-            assertFalse(mAtm.isTaskMoveAllowedOnDisplay(displayId));
-
-            doReturn(false).when(dc).isTaskMoveAllowedOnDisplay();
-            assertFalse(mAtm.isTaskMoveAllowedOnDisplay(displayId));
-        } finally {
-            session.finishMocking();
-        }
     }
 
     @Test
@@ -2231,12 +2187,142 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
         assertNull(mAtm.mInternal.startDreamActivity(intent, DREAM_UID, DREAM_PID));
     }
 
+    @Test
+    public void testStartNextMatchingActivity_differentAppId_propagatesIntermediary()
+            throws RemoteException {
+        // App A (Original Caller)
+        final int appAUid = 10001;
+        final String appAPackage = "com.app.a";
+
+        // App B (Intermediary - untrusted different UID)
+        final int appBUid = 10002;
+        final String appBPackage = "com.app.b";
+
+        ActivityStarter starter =
+                setupStartNextMatchingActivityMock(appAUid, appAPackage, appBUid, appBPackage);
+
+        // Intermediary is untrusted, so identity is squashed to App B
+        verify(starter).setCallingUid(eq(appBUid));
+        verify(starter).setCallingPackage(eq(appBPackage));
+        verify(starter, never()).setCallingUid(eq(appAUid));
+    }
+
+    @Test
+    public void testStartNextMatchingActivity_sameAppId_propagatesOriginalCaller()
+            throws RemoteException {
+        // App A (Original Caller)
+        final int appAUid = 10001;
+        final String appAPackage = "com.app.a";
+
+        // App B (Intermediary - shares same App ID)
+        final int appBUid = 10001; // Same UID
+        final String appBPackage = "com.app.b";
+
+        ActivityStarter starter =
+                setupStartNextMatchingActivityMock(appAUid, appAPackage, appBUid, appBPackage);
+
+        // Intermediary is trusted (same app), so propagate App A
+        verify(starter).setCallingUid(eq(appAUid));
+        verify(starter).setCallingPackage(eq(appAPackage));
+    }
+
+    @Test
+    public void testStartNextMatchingActivity_systemUid_propagatesOriginalCaller()
+            throws RemoteException {
+        // App A (Original Caller)
+        final int appAUid = 10001;
+        final String appAPackage = "com.app.a";
+
+        // App B (Intermediary - SYSTEM UID like ChooserActivity)
+        final int appBUid = android.os.Process.SYSTEM_UID;
+        final String appBPackage = "android";
+
+        ActivityStarter starter =
+                setupStartNextMatchingActivityMock(appAUid, appAPackage, appBUid, appBPackage);
+
+        // Intermediary is trusted (System), so propagate App A
+        verify(starter).setCallingUid(eq(appAUid));
+        verify(starter).setCallingPackage(eq(appAPackage));
+    }
+
+    private ActivityStarter setupStartNextMatchingActivityMock(
+            int origUid, String origPackage, int intermediaryUid, String intermediaryPackage)
+            throws RemoteException {
+        final ComponentName intermediaryComponent =
+                new ComponentName(intermediaryPackage, "IntermediaryActivity");
+        final Intent intent = new Intent("TEST_ACTION")
+                .setPackage(intermediaryPackage)
+                .setComponent(intermediaryComponent);
+
+        ActivityRecord intermediaryApp = new ActivityBuilder(mAtm)
+                .setComponent(intermediaryComponent)
+                .setUid(intermediaryUid)
+                .setCreateTask(true)
+                .setLaunchedFromPackage(origPackage)
+                .setLaunchedFromUid(origUid)
+                .setIntent(intent)
+                .build();
+
+        intermediaryApp.app = mock(WindowProcessController.class);
+        when(intermediaryApp.app.getThread()).thenReturn(mock(IApplicationThread.class));
+        when(intermediaryApp.app.hasThread()).thenReturn(true);
+
+        List<ResolveInfo> resolves = new ArrayList<>();
+
+        // Intermediary ResolveInfo (the current activity)
+        ResolveInfo res = new ResolveInfo();
+        res.activityInfo = new ActivityInfo();
+        res.activityInfo.packageName = intermediaryPackage;
+        res.activityInfo.name = intermediaryComponent.getClassName();
+        res.activityInfo.applicationInfo = new ApplicationInfo();
+        res.activityInfo.applicationInfo.packageName = intermediaryPackage;
+        res.activityInfo.applicationInfo.uid = intermediaryUid;
+        resolves.add(res);
+
+        // Target ResolveInfo (the victim/next activity)
+        ResolveInfo nextRes = new ResolveInfo();
+        nextRes.activityInfo = new ActivityInfo();
+        nextRes.activityInfo.packageName = "com.app.target";
+        nextRes.activityInfo.name = "TargetActivity";
+        nextRes.activityInfo.applicationInfo = new ApplicationInfo();
+        nextRes.activityInfo.applicationInfo.packageName = "com.app.target";
+        nextRes.activityInfo.applicationInfo.uid = 10003;
+        resolves.add(nextRes);
+
+        final IPackageManager mockIPackageManager = mock(IPackageManager.class);
+
+        final MockitoSession session = mockitoSession()
+                .spyStatic(AppGlobals.class)
+                .strictness(Strictness.LENIENT)
+                .startMocking();
+        try {
+            doReturn(mockIPackageManager).when(AppGlobals::getPackageManager);
+            doReturn(new ParceledListSlice<>(resolves)).when(mockIPackageManager)
+                    .queryIntentActivities(any(Intent.class), any(), anyLong(), anyInt());
+
+            ActivityStartController startController = spy(mAtm.getActivityStartController());
+            doReturn(startController).when(mAtm).getActivityStartController();
+
+            ActivityStarter starter = spy(new ActivityStarter(startController, mAtm,
+                    mSupervisor, mock(ActivityStartInterceptor.class), mock(UserHelper.class)));
+            doReturn(starter).when(startController).obtainStarter(any(Intent.class), anyString());
+            doReturn(ActivityManager.START_SUCCESS).when(starter).execute();
+
+            mAtm.startNextMatchingActivity(intermediaryApp.token, intent, null);
+
+            return starter;
+        } finally {
+            session.finishMocking();
+        }
+    }
+
     private WindowProcessController setupDreamProcess(String packageName, int uid, int pid,
             ApplicationInfo appInfo) {
         final int userId = UserHandle.getUserId(uid);
 
         final WindowProcessController wpc = new WindowProcessController(mAtm, appInfo,
-                packageName, uid, userId, null /* owner */, mock(WindowProcessListener.class));
+                packageName, uid, userId, mock(ProcessRecordInternal.class) /* owner */,
+                mock(WindowProcessListener.class));
         wpc.setPid(pid);
         wpc.setThread(mock(IApplicationThread.class));
 

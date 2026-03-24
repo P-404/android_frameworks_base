@@ -25,18 +25,19 @@ import android.view.Window
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,11 +81,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -109,7 +111,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private val scaleTransformOrigin = TransformOrigin(pivotFractionX = 0.5f, pivotFractionY = 0f)
+private val toolbarHeight = 64.dp
 
 @ScreenCaptureUiScope
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -117,6 +119,7 @@ class SmallScreenCaptureRecordContent
 @Inject
 constructor(
     @ScreenCaptureUi private val window: Window?,
+    @ScreenCaptureUi private val visibilityTransition: Transition<Boolean>,
     private val viewModelFactory: SmallScreenCaptureRecordViewModel.Factory,
 ) : ScreenCaptureContent {
 
@@ -131,67 +134,88 @@ constructor(
         val viewTreeObserver = window?.decorView?.viewTreeObserver
         val toolbarBounds = remember { Region.obtain() }
         val settingsBounds = remember { Region.obtain() }
+        val dimBounds = remember { Region.obtain() }
         LaunchedEffect(viewTreeObserver) {
             viewTreeObserver?.listenToComputeInternalInsets {
-                setTouchableInsets(InternalInsetsInfo.TOUCHABLE_INSETS_REGION)
-                touchableRegion.op(toolbarBounds, Region.Op.UNION)
-                touchableRegion.op(settingsBounds, Region.Op.UNION)
+                if (viewModel.shouldShowDim) {
+                    touchableRegion.op(dimBounds, Region.Op.UNION)
+                } else {
+                    setTouchableInsets(InternalInsetsInfo.TOUCHABLE_INSETS_REGION)
+                    touchableRegion.op(toolbarBounds, Region.Op.UNION)
+                    touchableRegion.op(settingsBounds, Region.Op.UNION)
+                }
             }
         }
 
-        val uiVisibilityState = remember { MutableTransitionState(false) }
-
-        // When the component loads, animate in.
-        LaunchedEffect(Unit) { uiVisibilityState.targetState = true }
-
-        AnimatedVisibility(
-            visibleState = uiVisibilityState,
-            enter = scaleIn(transformOrigin = scaleTransformOrigin) + slideInVertically(),
-            exit = scaleOut(transformOrigin = scaleTransformOrigin) + slideOutVertically(),
+        Box(
+            contentAlignment = Alignment.TopCenter,
+            modifier =
+                Modifier.dim(
+                    isVisible = visibilityTransition.targetState && viewModel.shouldShowDim,
+                    region = dimBounds,
+                    onClick = { viewModel.dismiss() },
+                ),
         ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier =
-                    Modifier.fillMaxSize()
-                        .windowInsetsPadding(
-                            WindowInsets.safeContent.only(
-                                WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-                            )
-                        )
-                        .padding(horizontal = 30.dp),
+            val toolbarYAnimationOffset =
+                with(LocalDensity.current) {
+                    toolbarHeight.roundToPx() + WindowInsets.safeContent.getTop(this)
+                }
+            visibilityTransition.AnimatedVisibility(
+                visible = { it },
+                enter =
+                    slideInVertically(
+                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                        initialOffsetY = { -toolbarYAnimationOffset },
+                    ),
+                exit =
+                    slideOutVertically(
+                        targetOffsetY = { -toolbarYAnimationOffset },
+                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    ),
             ) {
-                TransientSurface(
-                    transient = viewModel.isTransient,
-                    shape = FloatingToolbarDefaults.ContainerShape,
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier =
-                        Modifier.fillBoundsInWindowIf(
-                            region = toolbarBounds,
-                            condition = viewTreeObserver != null,
-                        ),
+                        Modifier.fillMaxSize()
+                            .windowInsetsPadding(
+                                WindowInsets.safeContent.only(
+                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                                )
+                            )
+                            .padding(horizontal = 16.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    TransientSurface(
+                        transient = viewModel.isTransient,
+                        shape = FloatingToolbarDefaults.ContainerShape,
                         modifier =
-                            Modifier.height(64.dp)
-                                .padding(horizontal = 12.dp)
-                                .horizontalScroll(state = rememberScrollState()),
+                            Modifier.fillBoundsInWindowIf(
+                                region = toolbarBounds,
+                                condition = viewTreeObserver != null,
+                            ),
                     ) {
-                        PlatformIconButton(
-                            onClick = { viewModel.dismiss() },
-                            contentDescription =
-                                stringResource(
-                                    id = R.string.underlay_close_button_content_description
-                                ),
-                            colors =
-                                IconButtonDefaults.iconButtonColors(
-                                    containerColor =
-                                        MaterialTheme.colorScheme.surfaceContainerHighest
-                                ),
-                            iconResource = R.drawable.ic_close,
-                        )
-                        AnimatedVisibility(visible = viewModel.shouldShowSettingsButton) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier =
+                                Modifier.height(toolbarHeight)
+                                    .padding(horizontal = 12.dp)
+                                    .horizontalScroll(state = rememberScrollState()),
+                        ) {
+                            PlatformIconButton(
+                                onClick = { viewModel.dismiss() },
+                                contentDescription =
+                                    stringResource(
+                                        id = R.string.underlay_close_button_content_description
+                                    ),
+                                colors =
+                                    IconButtonDefaults.iconButtonColors(
+                                        containerColor =
+                                            MaterialTheme.colorScheme.surfaceContainerHighest
+                                    ),
+                                iconResource = R.drawable.ic_close,
+                            )
                             ToggleToolbarButton(
+                                visible = viewModel.shouldShowSettingsButton,
                                 checked = viewModel.detailsPopup == RecordDetailsPopupType.Settings,
                                 onCheckedChange = {
                                     if (it) {
@@ -216,9 +240,8 @@ constructor(
                                     )
                                 },
                             )
-                        }
-                        AnimatedVisibility(visible = viewModel.shouldShowMarkupButton) {
                             ToggleToolbarButton(
+                                visible = viewModel.shouldShowMarkupButton,
                                 checked = viewModel.markupEnabled == true,
                                 onCheckedChange = { viewModel.setMarkupEnabled(it) },
                                 icon = {
@@ -237,9 +260,8 @@ constructor(
                                     )
                                 },
                             )
-                        }
-                        AnimatedVisibility(visible = viewModel.shouldShowColorPickerButton) {
                             ToggleToolbarButton(
+                                visible = viewModel.shouldShowColorPickerButton,
                                 checked =
                                     viewModel.detailsPopup == RecordDetailsPopupType.ColorSelector,
                                 onCheckedChange = {
@@ -252,41 +274,59 @@ constructor(
                                 icon = {
                                     val colorInt =
                                         viewModel.recordDetailsColorPickerViewModel.cameraColor
-                                    RecordDetailsColorItem(
-                                        color = Color(colorInt),
-                                        selected = false,
-                                        modifier = Modifier.size(20.dp),
-                                    )
+                                    if (colorInt == android.graphics.Color.TRANSPARENT) {
+                                        LoadingIcon(
+                                            icon =
+                                                loadIcon(
+                                                        viewModel = viewModel,
+                                                        resId = R.drawable.ic_palette,
+                                                        contentDescription =
+                                                            ContentDescription.Resource(
+                                                                R.string.screen_record_color_picker
+                                                            ),
+                                                    )
+                                                    .value,
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    } else {
+                                        RecordDetailsColorItem(
+                                            color = Color(colorInt),
+                                            selected = false,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
                                 },
                             )
+
+                            Spacer(Modifier.width(12.dp))
+
+                            val coroutineScope = rememberCoroutineScope()
+                            var buttonJob: Job? by remember { mutableStateOf(null) }
+                            ToolbarPrimaryButton(
+                                recording = viewModel.isRecording,
+                                onClick = {
+                                    if (buttonJob == null) {
+                                        buttonJob =
+                                            coroutineScope.launch {
+                                                viewModel.onPrimaryButtonTapped()
+                                                buttonJob = null
+                                            }
+                                    }
+                                },
+                                viewModel = viewModel,
+                                modifier = Modifier.height(40.dp),
+                            )
                         }
-
-                        Spacer(Modifier.width(12.dp))
-
-                        val coroutineScope = rememberCoroutineScope()
-                        var buttonJob: Job? by remember { mutableStateOf(null) }
-                        ToolbarPrimaryButton(
-                            recording = viewModel.isRecording,
-                            onClick = {
-                                if (buttonJob == null) {
-                                    buttonJob =
-                                        coroutineScope.launch {
-                                            viewModel.onPrimaryButtonTapped()
-                                            buttonJob = null
-                                        }
-                                }
-                            },
-                            viewModel = viewModel,
-                            modifier = Modifier.height(40.dp),
-                        )
                     }
-                }
 
-                AnimatedVisibility(
-                    visible = viewModel.detailsPopup != RecordDetailsPopupType.Invisible,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                ) {
+                    val detailsSurfaceVisible =
+                        visibilityTransition.targetState &&
+                            viewModel.detailsPopup != RecordDetailsPopupType.Invisible
+                    val detailsSurfaceAlpha by
+                        animateFloatAsState(
+                            targetValue = if (detailsSurfaceVisible) 1f else 0f,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        )
                     TransientSurface(
                         transient = viewModel.isTransient,
                         shape = RoundedCornerShape(28.dp),
@@ -295,16 +335,25 @@ constructor(
                                     region = settingsBounds,
                                     condition = viewTreeObserver != null,
                                 )
-                                .animateContentSize(),
+                                .graphicsLayer { alpha = detailsSurfaceAlpha },
                     ) {
+                        val motionScheme = MaterialTheme.motionScheme
                         AnimatedContent(
                             targetState = viewModel.detailsPopup,
                             contentAlignment = Alignment.Center,
-                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            transitionSpec = {
+                                fadeIn(motionScheme.defaultEffectsSpec()) togetherWith
+                                    fadeOut(motionScheme.defaultEffectsSpec()) using
+                                    SizeTransform(
+                                        sizeAnimationSpec = { _, _ ->
+                                            motionScheme.defaultSpatialSpec()
+                                        }
+                                    )
+                            },
                             modifier = Modifier.widthIn(max = 352.dp),
-                        ) { currentPopup ->
+                        ) { detailsPopup ->
                             val contentModifier = Modifier.fillMaxWidth()
-                            when (currentPopup) {
+                            when (detailsPopup) {
                                 RecordDetailsPopupType.Settings -> {
                                     RecordDetailsSettings(
                                         parametersViewModel =
@@ -346,21 +395,6 @@ constructor(
     }
 
     @Composable
-    private fun Modifier.fillBoundsInWindowIf(region: Region, condition: Boolean): Modifier =
-        thenIf(condition) {
-            Modifier.onGloballyPositioned { layoutCoordinates ->
-                with(layoutCoordinates.boundsInWindow()) {
-                    region.set(
-                        left.roundToInt(),
-                        top.roundToInt(),
-                        right.roundToInt(),
-                        bottom.roundToInt(),
-                    )
-                }
-            }
-        }
-
-    @Composable
     private fun SetupWindow(@StringRes contentDescriptionRes: Int?) {
         val title = stringResource(R.string.screenrecord_title)
         val windowTitle =
@@ -371,11 +405,7 @@ constructor(
             }
         DisposableEffect(window, windowTitle) {
             if (window != null) {
-                window.addFlags(
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                        WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-                )
+                window.addFlags(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
                 window.setTitle(windowTitle)
             }
             onDispose { /* do nothing */ }
@@ -385,27 +415,42 @@ constructor(
 
 @Composable
 private fun ToggleToolbarButton(
+    visible: Boolean,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     icon: @Composable RowScope.() -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(12.dp)
-    ToggleButton(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        content = icon,
-        shapes = ToggleButtonShapes(shape = shape, pressedShape = shape, checkedShape = shape),
-        colors =
-            ToggleButtonDefaults.tonalToggleButtonColors(
-                containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                checkedContainerColor = MaterialTheme.colorScheme.secondary,
-                checkedContentColor = MaterialTheme.colorScheme.onSecondary,
-            ),
-        contentPadding = PaddingValues(6.dp),
-        modifier = modifier.size(48.dp).padding(6.dp),
-    )
+    AnimatedVisibility(
+        visible = visible,
+        enter =
+            expandHorizontally(
+                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                expandFrom = Alignment.Start,
+            ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+        exit =
+            shrinkHorizontally(
+                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                shrinkTowards = Alignment.Start,
+            ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+    ) {
+        ToggleButton(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            content = icon,
+            shapes = ToggleButtonShapes(shape = shape, pressedShape = shape, checkedShape = shape),
+            colors =
+                ToggleButtonDefaults.tonalToggleButtonColors(
+                    containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    checkedContainerColor = MaterialTheme.colorScheme.secondary,
+                    checkedContentColor = MaterialTheme.colorScheme.onSecondary,
+                ),
+            contentPadding = PaddingValues(6.dp),
+            modifier = modifier.size(48.dp).padding(6.dp),
+        )
+    }
 }
 
 @Composable
@@ -488,3 +533,33 @@ private fun TransientSurface(
         Box(content = content, modifier = Modifier.graphicsLayer { alpha = contentAlpha })
     }
 }
+
+@Composable
+private fun Modifier.dim(isVisible: Boolean, onClick: () -> Unit, region: Region): Modifier {
+    val backgroundScrim = MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)
+    val backgroundOpacity by animateFloatAsState(if (isVisible) 1f else 0f)
+    return animatedBackground(color = { backgroundScrim }, alpha = { backgroundOpacity })
+        .clearAndSetSemantics {}
+        .clickable(
+            enabled = isVisible,
+            interactionSource = null,
+            indication = null,
+            onClick = onClick,
+        )
+        .fillBoundsInWindowIf(region = region, condition = isVisible)
+}
+
+@Composable
+private fun Modifier.fillBoundsInWindowIf(region: Region, condition: Boolean): Modifier =
+    thenIf(condition) {
+        Modifier.onGloballyPositioned { layoutCoordinates ->
+            with(layoutCoordinates.boundsInWindow()) {
+                region.set(
+                    left.roundToInt(),
+                    top.roundToInt(),
+                    right.roundToInt(),
+                    bottom.roundToInt(),
+                )
+            }
+        }
+    }

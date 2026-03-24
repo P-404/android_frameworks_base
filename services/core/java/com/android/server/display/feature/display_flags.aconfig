@@ -85,14 +85,6 @@ flag {
 }
 
 flag {
-    name: "enable_battery_stats_for_all_displays"
-    namespace: "display_manager"
-    description: "Flag to enable battery stats for all displays."
-    bug: "366112793"
-    is_fixed_read_only: true
-}
-
-flag {
     name: "block_autobrightness_changes_on_stylus_usage"
     namespace: "display_manager"
     description: "Block the usage of ALS to control the display brightness when stylus is being used"
@@ -107,14 +99,6 @@ flag {
     bug: "361433651"
     is_fixed_read_only: true
     is_exported: true
-}
-
-flag {
-    name: "auto_brightness_mode_bedtime_wear"
-    namespace: "wear_frameworks"
-    description: "Feature flag for loading and applying auto-brightness curve while wear bedtime mode enabled."
-    bug: "350617205"
-    is_fixed_read_only: true
 }
 
 flag {
@@ -157,6 +141,16 @@ flag {
     namespace: "display_manager"
     description: "Enable max brightness cap override plugin type"
     bug: "441368631"
+}
+
+flag {
+    name: "refactor_normal_brightness_mode_controller"
+    namespace: "display_manager"
+    description: "Integrate NormalBrightnessModeController into the brightness clamper framework."
+    bug: "431176838"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -238,16 +232,6 @@ flag {
 }
 
 flag {
-    name: "enable_default_display_in_topology_switch"
-    namespace: "lse_desktop_experience"
-    description: "Add a switch that allows the user to include the default display in display topology. This is only used for projected mode."
-    bug: "407512389"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "ensure_color_fade_when_turning_on"
     namespace: "biometrics_integration"
     description: "Ensure color fade when turing on screen"
@@ -282,16 +266,6 @@ flag {
     bug: "433557124"
     metadata {
       purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "enable_display_mirror_in_lock_task_mode"
-    namespace: "lse_desktop_experience"
-    description: "Starts mirroring on the connected display if the device is in lock task mode."
-    bug: "408988940"
-    metadata {
-        purpose: PURPOSE_BUGFIX
     }
 }
 
@@ -356,13 +330,10 @@ flag {
 }
 
 flag {
-    name: "anisotropic_mode_exclude_similar_size"
+    name: "smart_adaptive_brightness"
     namespace: "display_manager"
-    description: "Feature flag for filtering anisotropic modes, if similar size isotropic mode exists. "
-    bug: "443033926"
-    metadata {
-         purpose: PURPOSE_BUGFIX
-    }
+    description: "Improve the brightness transition tuning capability, making the brightness transition model smarter."
+    bug: "463249331"
 }
 
 flag {
@@ -373,10 +344,38 @@ flag {
 }
 
 flag {
+    name: "virtual_displays_support_desktop_mode"
+    namespace: "lse_desktop_experience"
+    description: "Enable virtual displays to show desktop mode, allowing content mode switch between mirroring and desktop"
+    bug: "477860918"
+    is_exported: true
+}
+
+flag {
     name: "enable_null_display_info_cache"
     namespace: "display_manager"
     description: "Enable null DisplayInfo caching in DisplayManagerGlobal so subsequent calls with null avoid a binder call."
     bug: "475776125"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "white_balance_controller_ddc_config"
+    namespace: "display_manager"
+    description: "Enable white balance controller per display configuration if corresponding configuration is present"
+    bug: "479641696"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "display_settings_api_screen_support"
+    namespace: "display_manager"
+    description: "Flag for API screen support in display settings"
+    bug: "464987761"
     metadata {
         purpose: PURPOSE_BUGFIX
     }

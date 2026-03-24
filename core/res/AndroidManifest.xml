@@ -316,6 +316,7 @@
     <protected-broadcast android:name="android.hardware.usb.action.USB_ACCESSORY_HANDSHAKE" />
     <protected-broadcast android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
     <protected-broadcast android:name="android.hardware.usb.action.USB_DEVICE_DETACHED" />
+    <protected-broadcast android:name="android.hardware.usb.action.USB_PERMISSION_CHANGED" />
 
     <protected-broadcast android:name="android.intent.action.HEADSET_PLUG" />
     <protected-broadcast android:name="android.media.action.HDMI_AUDIO_PLUG" />
@@ -864,7 +865,10 @@
     <protected-broadcast android:name="android.app.action.ALLOWED_NAS_ADJUSTMENT_KEYS_CHANGED" />
     <protected-broadcast android:name="android.app.action.SUPPORTED_NAS_ADJUSTMENT_KEYS_CHANGED" />
     <protected-broadcast android:name="android.telephony.action.STK_SETUP_EVENT_LIST" />
+    <protected-broadcast android:name="android.intent.action.UPDATE_CT_LOGS" />
+    <protected-broadcast android:name="android.intent.action.INSTALL_COMPLETE" />
     <protected-broadcast android:name="android.intent.action.PERSONAL_CONTEXT_MODE_CHANGED" />
+    <protected-broadcast android:name="android.os.storage.action.FILE_OPERATION_COMPLETED" />
 
     <!-- Added in 26Q4 -->
     <protected-broadcast android:name="android.app.action.DYNAMIC_BUNDLE_MODIFIED" />
@@ -1879,6 +1883,16 @@
         android:description="@string/permdesc_systemCamera"
         android:protectionLevel="system|signature|role"
         android:permissionFlags="allowedInPrivateComputeCore" />
+
+    <!-- Required to be able to call
+         {@link android.hardware.camera2.CameraManager#warmUp} on a camera device
+           <p>Protection level: signature
+           @hide -->
+    <permission android:name="android.permission.WARM_UP_CAMERA"
+        android:label="@string/permlab_warmUpCamera"
+        android:description="@string/permdesc_warmUpCamera"
+        android:protectionLevel="signature"
+        android:featureFlag="com.android.internal.camera.flags.camera_warm_up" />
 
     <!-- @SystemApi Allows receiving the camera service notifications when a camera is opened
             (by a certain application package) or closed.
@@ -3095,7 +3109,7 @@
         android:protectionLevel="signature|installer"
         android:featureFlag="android.permission.flags.assist_settings_privacy_improvements_enabled" />
 
-    <!-- Allows an application to change an application's personal context mode setting.
+    <!-- @SystemApi Allows an application to change an application's personal context mode setting.
 
         <p>This permission is needed to enable or disable personal context data for an application
         through the {@link android.service.personalcontext.PersonalContextManager
@@ -3103,10 +3117,71 @@
 
          <p>Protection level: signature
          @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+         @hide
      -->
     <permission
         android:name="android.permission.CHANGE_PERSONAL_CONTEXT_MODE"
         android:protectionLevel="signature"
+        android:featureFlag="android.service.personalcontext.enable_personal_context_service" />
+
+    <!--@SystemApi Allows privileged applications to publish hints to personal context manager.
+        <p>This permission is only granted to system apps.
+        <p>Protection level: signature|privileged
+
+        @hide
+        @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+     -->
+    <permission
+        android:name="android.permission.PERSONAL_CONTEXT_PUBLISH_HINTS"
+        android:protectionLevel="signature|privileged"
+        android:featureFlag="android.service.personalcontext.enable_personal_context_service" />
+
+    <!--@SystemApi Allows privileged applications to publish insights to personal context manager.
+        <p>This permission is needed for {@link
+        android.service.personalcontext.understander.ContextUnderstanderService} instances to
+        publish insights.
+        <p>This permission is only granted to system apps.
+        <p>Protection level: signature|privileged
+
+        @hide
+        @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+     -->
+    <permission
+        android:name="android.permission.PERSONAL_CONTEXT_PUBLISH_INSIGHTS"
+        android:protectionLevel="signature|privileged"
+        android:featureFlag="android.service.personalcontext.enable_personal_context_service" />
+
+    <!--@SystemApi Allows privileged applications to receive hints published to personal context
+        manager.
+        <p>This permission is needed for {@link
+        android.service.personalcontext.understander.ContextUnderstanderService} and {@link
+        android.service.personalcontext.refiner.HintRefinerService} instances to
+        receive hints.
+        <p>This permission is only granted to system apps.
+        <p>Protection level: signature|privileged
+
+        @hide
+        @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+     -->
+    <permission
+        android:name="android.permission.PERSONAL_CONTEXT_RECEIVE_HINTS"
+        android:protectionLevel="signature|privileged"
+        android:featureFlag="android.service.personalcontext.enable_personal_context_service" />
+
+    <!--@SystemApi Allows privileged applications to receive insights generated by the personal
+        context understander.
+        <p>This permission is needed for {@link
+        android.service.personalcontext.renderer.InsightRendererService} instances to receive
+        insights generated by the understander.
+        <p>This permission is only granted to system apps.
+        <p>Protection level: signature|privileged
+
+        @hide
+        @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+     -->
+    <permission
+        android:name="android.permission.PERSONAL_CONTEXT_RECEIVE_INSIGHTS"
+        android:protectionLevel="signature|privileged"
         android:featureFlag="android.service.personalcontext.enable_personal_context_service" />
 
     <!-- ======================================== -->
@@ -3266,6 +3341,15 @@
     <permission android:name="android.permission.NOTIFY_PENDING_SYSTEM_UPDATE"
         android:protectionLevel="signature|privileged"
         android:permissionFlags="allowedInPrivateComputeCore" />
+
+    <!-- Required by apps wanting to query for and/or access Human Interface Device (HID)
+        nodes using {@link android.hardware.input.HidManager}.
+        <p>Protection level: internal|appop
+        @FlaggedApi(com.android.hardware.input.Flags.FLAG_HID_API) -->
+    <permission
+        android:name="android.permission.ACCESS_HID"
+        android:protectionLevel="internal|appop"
+        android:featureFlag="com.android.hardware.input.hid_api" />
 
     <!-- =========================================== -->
     <!-- Permissions associated with camera and image capture -->
@@ -3769,6 +3853,14 @@
         android:featureFlag="android.permission.flags.use_loopback_interface_permission_enabled" />
 
     <!-- @SystemApi @hide Allows an application to call APIs that allow it to query and manage
+         device provisioning state. This permission is not available to third party applications.
+         @FlaggedApi(android.app.admin.flags.Flags.FLAG_MULTI_USER_MANAGEMENT_DEVICE_PROVISIONING)
+         -->
+    <permission android:name="android.permission.MANAGE_MULTIUSER_DEVICE_PROVISIONING_STATE"
+        android:protectionLevel="signature|privileged"
+        android:featureFlag="android.app.admin.flags.multi_user_management_device_provisioning" />
+
+    <!-- @SystemApi @hide Allows an application to call APIs that allow it to query and manage
          users on the device. This permission is not available to
          third party applications. -->
     <permission android:name="android.permission.MANAGE_USERS"
@@ -3974,7 +4066,8 @@
     <permission android:name="android.permission.MANAGE_DEVICE_POLICY_CAMERA"
                 android:protectionLevel="internal|role" />
 
-    <!-- Allows an application to manage policy related to keyguard.
+    <!-- Allows an application to manage policy related to keyguard features. Like whether the
+        camera, notifications are allowed on the secure keyguard screens.
         <p>{@link Manifest.permission#MANAGE_DEVICE_POLICY_ACROSS_USERS_SECURITY_CRITICAL} is
         required to call APIs protected by this permission on users different to the calling user.
         <p>Protection level: internal|role
@@ -3982,6 +4075,16 @@
     -->
     <permission android:name="android.permission.MANAGE_DEVICE_POLICY_KEYGUARD"
                 android:protectionLevel="internal|role" />
+
+    <!-- Allows an application to manage policy related to keyguard status (enabled/disabled).
+        <p>{@link Manifest.permission#MANAGE_DEVICE_POLICY_ACROSS_USERS_SECURITY_CRITICAL} is
+        required to call APIs protected by this permission on users different to the calling user.
+        <p>Protection level: internal|role
+        @FlaggedApi(android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING_KEYGUARD_STATUS)
+    -->
+    <permission android:name="android.permission.MANAGE_DEVICE_POLICY_KEYGUARD_STATUS"
+                android:protectionLevel="internal|role"
+                android:featureFlag="android.app.admin.flags.policy_streamlining_keyguard_status" />
 
     <!-- Allows an application to set policy related to account management.
         <p>{@link Manifest.permission#MANAGE_DEVICE_POLICY_ACROSS_USERS} is required to call
@@ -4813,12 +4916,21 @@
         android:protectionLevel="signature|privileged|development"
         android:permissionFlags="allowedInPrivateComputeCore" />
 
-    <!-- Allows use of PendingIntent.getIntent(), .
+    <!-- Allows use of PendingIntent.getIntent().
          @hide @SystemApi(client=android.annotation.SystemApi.Client.MODULE_LIBRARIES)
          -->
     <permission android:name="android.permission.GET_INTENT_SENDER_INTENT"
         android:protectionLevel="signature"
-        android:permissionFlags="allowedInPrivateComputeCore" />
+        android:permissionFlags="allowedInPrivateComputeCore"
+        android:featureFlag="!android.companion.virtualdevice.flags.remove_start_mode_from_blocked_intents" />
+
+    <!-- Allows use of PendingIntent.getIntent().
+         @hide @SystemApi(client=android.annotation.SystemApi.Client.MODULE_LIBRARIES)
+         -->
+    <permission android:name="android.permission.GET_INTENT_SENDER_INTENT"
+        android:protectionLevel="signature|role"
+        android:permissionFlags="allowedInPrivateComputeCore"
+        android:featureFlag="android.companion.virtualdevice.flags.remove_start_mode_from_blocked_intents" />
 
     <!-- ================================== -->
     <!-- Permissions affecting the display of other applications  -->
@@ -5599,6 +5711,15 @@
     <permission android:name="android.permission.WRITE_SYSTEM_PREFERENCES"
         android:protectionLevel="signature|privileged|appop"
         android:featureFlag="com.android.settingslib.flags.write_system_preference_permission_enabled" />
+
+    <!-- @FlaggedApi(com.android.server.ui_latency_stats.Flags.FLAG_UI_LATENCY_STATS_SERVICE)
+         Allows privileged applications to report UI latency related
+         performance statistics to the UiLatencyStatsService.
+         <p>Not for use by third-party applications.
+         @hide -->
+    <permission android:name="android.permission.REPORT_UI_LATENCY_STATS"
+        android:protectionLevel="signature|privileged"
+        android:featureFlag="com.android.server.ui_latency_stats.ui_latency_stats_service" />
 
     <!-- ========================================= -->
     <!-- Permissions for special development tools -->
@@ -7758,7 +7879,7 @@
          @FlaggedApi(com.android.server.backup.Flags.FLAG_ENABLE_DELAYED_RESTORE_API)
          @hide -->
     <permission android:name="android.permission.SCHEDULE_DELAYED_RESTORE"
-        android:protectionLevel="signature|privileged"
+        android:protectionLevel="signature|privileged|development"
         android:featureFlag="com.android.server.backup.enable_delayed_restore_api" />
 
     <!-- Must be required by a {@link android.widget.RemoteViewsService},
@@ -9375,6 +9496,12 @@
         android:protectionLevel="internal|privileged"
         android:featureFlag="android.companion.virtualdevice.flags.computer_control_access"/>
 
+    <!-- Allows an application to manage computer control consent.
+     @hide -->
+    <permission android:name="android.permission.MANAGE_COMPUTER_CONTROL_CONSENT"
+        android:protectionLevel="signature"
+        android:featureFlag="android.companion.virtualdevice.flags.computer_control_per_app_consent"/>
+
     <!-- @SystemApi Must be required by a safety source to send an update using the
              {@link android.safetycenter.SafetyCenterManager}.
              <p>Protection level: internal|privileged
@@ -10244,23 +10371,25 @@
         android:protectionLevel="signature"
         android:featureFlag="android.permission.flags.content_restriction_role_enabled" />
 
-    <!-- Must be required by any
+    <!-- @SystemApi Must be required by any
          {@link android.service.personalcontext.refiner.HintRefinerService},
          {@link android.service.personalcontext.undedrstander.ContextUnderstanderService}, or
          {@link android.service.personalcontext.renderer.InsightRendererService} to ensure that
          only the system can bind to it.
          <p>Protection level: signature
          @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+         @hide
     -->
     <permission android:name="android.permission.BIND_CONTEXT_COMPONENT_SERVICE"
         android:protectionLevel="signature"
         android:featureFlag="android.service.personalcontext.enable_personal_context_service" />
 
-    <!-- Must be required by a
+    <!-- @SystemApi Must be required by a
          {@link android.service.personalcontext.renderer.InsightRendererService}, to ensure that
          only the system can bind to it.
          <p>Protection level: signature
          @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+         @hide
     -->
     <permission android:name="android.permission.BIND_INSIGHT_RENDERER_SERVICE"
         android:protectionLevel="signature"
@@ -10276,6 +10405,46 @@
     -->
     <permission android:name="android.permission.BIND_INSIGHT_SURFACE_VISUALIZER_SERVICE"
         android:protectionLevel="signature"
+        android:featureFlag="android.service.personalcontext.enable_personal_context_service" />
+
+    <!-- @SystemApi Allows privileged applications to determine if the personal context service is
+         enabled through the
+         {@link android.service.personalcontext.PersonalContextManager#isEnabled()} API.
+         <p>This permission is only granted to system apps.
+         <p>Protection level: signature|privileged
+
+         @hide
+         @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+     -->
+    <permission
+        android:name="android.permission.PERSONAL_CONTEXT_READ_SETTINGS"
+        android:protectionLevel="signature|privileged"
+        android:featureFlag="android.service.personalcontext.enable_personal_context_service" />
+
+    <!-- @SystemApi Allows privileged applications to enable or disable the personal context
+         service through the
+         {@link android.service.personalcontext.PersonalContextManager#setEnabled(boolean)} API.
+         <p>This permission is only granted to system apps.
+         <p>Protection level: signature|privileged
+
+         @hide
+         @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+     -->
+    <permission
+        android:name="android.permission.PERSONAL_CONTEXT_WRITE_SETTINGS"
+        android:protectionLevel="signature|privileged"
+        android:featureFlag="android.service.personalcontext.enable_personal_context_service" />
+
+    <!-- @SystemApi Allows privileged applications to register an {@link InsightSurfaceClient} to
+         personal context manager
+         <p>This permission is only granted to system apps.
+         <p>Protection level: signature|privileged
+
+         @hide
+         @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+    -->
+    <permission android:name="android.permission.PERSONAL_CONTEXT_HOST_INSIGHT_SURFACE"
+        android:protectionLevel="signature|privileged"
         android:featureFlag="android.service.personalcontext.enable_personal_context_service" />
 
     <!-- Sets the allowlist for content protection.
@@ -11033,6 +11202,14 @@
         </service>
 
         <service android:name="com.android.server.art.BackgroundDexoptJobService"
+                 android:permission="android.permission.BIND_JOB_SERVICE" >
+        </service>
+
+        <service android:name="com.android.server.security.trusttoken.TrustTokenRefreshService"
+                 android:permission="android.permission.BIND_JOB_SERVICE" >
+        </service>
+
+        <service android:name="com.android.server.security.trusttoken.TrustTokenCleanUpService"
                  android:permission="android.permission.BIND_JOB_SERVICE" >
         </service>
 

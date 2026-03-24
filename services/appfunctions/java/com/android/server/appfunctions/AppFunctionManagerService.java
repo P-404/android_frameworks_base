@@ -27,7 +27,9 @@ import android.content.pm.PackageManagerInternal;
 
 import com.android.server.LocalServices;
 import com.android.server.SystemService;
+import com.android.server.appfunctions.allowlist.AppFunctionAllowlistReader;
 import com.android.server.appfunctions.allowlist.SystemAppFunctionAllowlistReader;
+import com.android.server.appfunctions.dynamic.MultiUserDynamicAppFunctionRegistry;
 import com.android.server.appinteraction.AppInteractionService;
 import com.android.server.appinteraction.AppInteractionServiceImpl;
 import com.android.server.uri.UriGrantsManagerInternal;
@@ -43,14 +45,23 @@ public class AppFunctionManagerService extends SystemService {
 
     public AppFunctionManagerService(Context context) {
         super(context);
+        AppFunctionAccessServiceInterface appFunctionAccessService = null;
+        if (accessCheckFlagsEnabled()) {
+            appFunctionAccessService =
+                    LocalServices.getService(AppFunctionAccessServiceInterface.class);
+        }
         if (Flags.enableAppInteractionApi()) {
             mAppInteractionService = new AppInteractionServiceImpl(context);
+        }
+        AppFunctionAllowlistReader allowlistReader = null;
+        if (Flags.enableAppFunctionPermissionV2()) {
+            allowlistReader = SystemAppFunctionAllowlistReader.getInstance(context);
         }
         mServiceImpl =
                 new AppFunctionManagerServiceImpl(
                         context,
                         LocalServices.getService(PackageManagerInternal.class),
-                        LocalServices.getService(AppFunctionAccessServiceInterface.class),
+                        appFunctionAccessService,
                         UriGrantsManager.getService(),
                         LocalServices.getService(UriGrantsManagerInternal.class),
                         new AppFunctionsLoggerWrapper(context),
@@ -61,7 +72,7 @@ public class AppFunctionManagerService extends SystemService {
                                 new AppFunctionsMetadataCache(context),
                                 new ServiceConfigImpl()),
                         LocalServices.getService(ActivityTaskManagerInternal.class),
-                        SystemAppFunctionAllowlistReader.getInstance());
+                        allowlistReader);
     }
 
     @Override
@@ -93,5 +104,10 @@ public class AppFunctionManagerService extends SystemService {
     @Override
     public void onUserStarting(@NonNull TargetUser user) {
         mServiceImpl.onUserStarting(user);
+    }
+
+    private boolean accessCheckFlagsEnabled() {
+        return android.permission.flags.Flags.appFunctionAccessApiEnabled()
+                && android.permission.flags.Flags.appFunctionAccessServiceEnabled();
     }
 }

@@ -22,11 +22,10 @@ import com.android.systemui.scene.shared.model.TransitionKeys.ToSplitShade
 import com.android.systemui.scene.ui.composable.transitions.aodToGoneTransition
 import com.android.systemui.scene.ui.composable.transitions.bouncerToGoneTransition
 import com.android.systemui.scene.ui.composable.transitions.bouncerToLockscreenTransition
-import com.android.systemui.scene.ui.composable.transitions.communalToBouncerTransition
 import com.android.systemui.scene.ui.composable.transitions.communalToGoneTransition
+import com.android.systemui.scene.ui.composable.transitions.communalToQuickSettingsTransition
 import com.android.systemui.scene.ui.composable.transitions.communalToSingleShadeTransition
 import com.android.systemui.scene.ui.composable.transitions.communalToSplitShadeTransition
-import com.android.systemui.scene.ui.composable.transitions.dreamToBouncerTransition
 import com.android.systemui.scene.ui.composable.transitions.dreamToCommunalTransition
 import com.android.systemui.scene.ui.composable.transitions.dreamToGoneTransition
 import com.android.systemui.scene.ui.composable.transitions.dreamToNotificationsShadeTransition
@@ -57,8 +56,11 @@ import com.android.systemui.scene.ui.composable.transitions.quickSettingsToShade
 import com.android.systemui.scene.ui.composable.transitions.shadeToAlwaysOnDisplayTransition
 import com.android.systemui.scene.ui.composable.transitions.shadeToQuickSettingsTransition
 import com.android.systemui.scene.ui.composable.transitions.sharedBouncerTransitions
+import com.android.systemui.scene.ui.composable.transitions.toBouncerTransition
 import com.android.systemui.scene.ui.composable.transitions.toNotificationsShadeTransition
+import com.android.systemui.scene.ui.composable.transitions.toQuickActionsTransition
 import com.android.systemui.scene.ui.composable.transitions.toQuickSettingsShadeTransition
+import com.android.systemui.scene.ui.viewmodel.ToBouncerTransitionViewModel
 import com.android.systemui.shade.ui.composable.Shade
 
 /**
@@ -78,6 +80,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
         shadeExpansionMotion: VerticalExpandContainerSpec,
         revealHaptics: ContainerRevealHaptics,
         animateQsTilesViewModel: AnimateQsTilesViewModel,
+        toBouncerTransitionViewModel: ToBouncerTransitionViewModel,
         resources: Resources,
     ): SceneTransitions {
         return transitions {
@@ -340,6 +343,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                         transitionDistancePx = lockscreenToShadeTransitionDistancePx
                     )
                 }
+                sharedElement(Notifications.Elements.StackPlaceholder, enabled = false)
             }
             from(
                 Scenes.Shade,
@@ -385,12 +389,32 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 communalToSplitShadeTransition()
             }
+            from(
+                Scenes.Communal,
+                to = Scenes.QuickSettings,
+                cuj = Cuj.CUJ_NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE,
+                cujTag = TAG_EXPAND,
+            ) {
+                communalToQuickSettingsTransition()
+            }
+            from(
+                Scenes.QuickSettings,
+                to = Scenes.Communal,
+                cuj = Cuj.CUJ_NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE,
+                cujTag = TAG_COLLAPSE,
+            ) {
+                reversed { communalToQuickSettingsTransition() }
+            }
 
             // Overlay transitions
 
-            sharedBouncerTransitions()
+            to(Overlays.QuickActions) { toQuickActionsTransition() }
+
+            sharedBouncerTransitions(toBouncerTransitionViewModel = toBouncerTransitionViewModel)
             from(Overlays.Bouncer, to = Scenes.Gone) { bouncerToGoneTransition() }
-            from(Scenes.Dream, to = Overlays.Bouncer) { dreamToBouncerTransition() }
+            from(Scenes.Dream, to = Overlays.Bouncer) {
+                toBouncerTransition(viewModel = toBouncerTransitionViewModel)
+            }
             from(
                 Scenes.Dream,
                 to = Overlays.NotificationsShade,
@@ -448,7 +472,11 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 fromBouncerTransition()
             }
-            from(Scenes.Lockscreen, to = Overlays.Bouncer) { lockscreenToBouncerTransition() }
+            from(Scenes.Lockscreen, to = Overlays.Bouncer) {
+                lockscreenToBouncerTransition(
+                    toBouncerTransitionViewModel = toBouncerTransitionViewModel
+                )
+            }
             from(Overlays.Bouncer, to = Scenes.Lockscreen) { bouncerToLockscreenTransition() }
             from(
                 Overlays.Bouncer,
@@ -458,7 +486,9 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 bouncerToLockscreenTransition()
             }
-            from(Scenes.Communal, to = Overlays.Bouncer) { communalToBouncerTransition() }
+            from(Scenes.Communal, to = Overlays.Bouncer) {
+                toBouncerTransition(viewModel = toBouncerTransitionViewModel)
+            }
             from(Scenes.Communal, to = Scenes.Gone, key = TransitionKeys.SwipeUpToGone) {
                 communalToGoneTransition()
             }
@@ -476,6 +506,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                 cujTag = TAG_EXPAND,
             ) {
                 toNotificationsShadeTransition(
+                    enableSharedElements = true,
                     shadeExpansionMotion = shadeExpansionMotion,
                     revealHaptics = revealHaptics,
                 )
@@ -489,6 +520,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                 reversed {
                     toNotificationsShadeTransition(
                         shadeExpansionMotion = shadeExpansionMotion,
+                        enableSharedElements = false,
                         revealHaptics = revealHaptics,
                     )
                 }
@@ -501,6 +533,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 toNotificationsShadeTransition(
                     shadeExpansionMotion = shadeExpansionMotion,
+                    enableSharedElements = false,
                     revealHaptics = revealHaptics,
                 )
             }
@@ -538,6 +571,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 toNotificationsShadeTransition(
                     durationScale = 0.9,
+                    enableSharedElements = false,
                     shadeExpansionMotion = shadeExpansionMotion,
                     revealHaptics = revealHaptics,
                 )
@@ -562,6 +596,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                 cujTag = TAG_EXPAND,
             ) {
                 lockscreenToNotificationsShadeTransition(
+                    useSharedElementTransitions = true,
                     shadeExpansionMotion = shadeExpansionMotion,
                     revealHaptics = revealHaptics,
                 )
@@ -575,6 +610,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 lockscreenToNotificationsShadeTransition(
                     durationScale = 0.9,
+                    useSharedElementTransitions = true,
                     shadeExpansionMotion = shadeExpansionMotion,
                     revealHaptics = revealHaptics,
                 )
@@ -611,6 +647,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
             ) {
                 reversed {
                     lockscreenToNotificationsShadeTransition(
+                        useSharedElementTransitions = false,
                         shadeExpansionMotion = shadeExpansionMotion,
                         revealHaptics = revealHaptics,
                     )
@@ -626,6 +663,7 @@ class SceneContainerTransitions : SceneContainerTransitionsBuilder {
                 reversed {
                     lockscreenToNotificationsShadeTransition(
                         durationScale = 0.9,
+                        useSharedElementTransitions = false,
                         shadeExpansionMotion = shadeExpansionMotion,
                         revealHaptics = revealHaptics,
                     )

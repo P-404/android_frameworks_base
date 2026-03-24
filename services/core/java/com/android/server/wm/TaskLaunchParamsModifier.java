@@ -98,6 +98,9 @@ class TaskLaunchParamsModifier extends DefaultLaunchParamsModifier {
         initLogBuilder("TaskLaunchParamsModifier", phase, task, activity);
         final int result = calculate(task, layout, activity, source, options, request, phase,
                 currentParams, outParams);
+        if (outParams.mWindowingMode == WINDOWING_MODE_FULLSCREEN) {
+            outParams.mIsTaskMoveDisallowed = true;
+        }
         mResult = result;
         outputLog();
         return result;
@@ -158,8 +161,9 @@ class TaskLaunchParamsModifier extends DefaultLaunchParamsModifier {
             appendLog("inherit-from-source="
                     + WindowConfiguration.windowingModeToString(launchMode));
         }
-        final boolean isRelaunchOriginatedFromHome =
-                request != null && request.mLaunchOriginatedFromHome;
+        final boolean isRelaunchOriginatedFromHome = request != null
+                && mSupervisor.mService.mHomeProcess != null
+                && mSupervisor.mService.mHomeProcess.mUid == request.mOriginalCallerUid;
         final boolean isRelaunchFromHomeToReparent = isRelaunchOriginatedFromHome
                 && task != null && task.getRootTask() != null
                 && task.getRootTask().mReparentLeafTaskIfRelaunchFromHome;

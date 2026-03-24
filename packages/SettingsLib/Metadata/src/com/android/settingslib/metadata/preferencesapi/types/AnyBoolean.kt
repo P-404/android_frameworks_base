@@ -19,10 +19,14 @@ package com.android.settingslib.metadata.preferencesapi.types
 import android.content.Context
 import com.android.settingslib.metadata.R
 
+import com.android.settingslib.metadata.preferencesapi.safe
+
 /** A boolean value. */
-object AnyBoolean : FiniteOptionsType<Boolean>
+object AnyBoolean : DirectFiniteOptionsType<Boolean>
 {
+    override fun getType(): Class<Boolean> = Boolean::class.java
     override fun getDescription(context: Context): String =
         context.getString(R.string.any_boolean_type_description)
-    override fun getOptions(context: Context) = listOf(false to "False", true to "True")
+    override suspend fun getOptions(context: Context) = listOf(false.safe() to "False".safe(), true.safe() to "True".safe())
+    override fun getKey(): String = "AnyBoolean"
 }

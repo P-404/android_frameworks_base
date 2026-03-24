@@ -16,6 +16,7 @@
 
 package com.android.wm.shell.packageupdate
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -38,8 +39,7 @@ class PackageUpdateActivity : FragmentActivity() {
         setContentView(R.layout.package_update_activity)
         setupStaticProgressIndicator()
         createIcon(intent)
-        // Set title to none so that talkback doesn't announce it.
-        title = " "
+        setWindowTitle(intent)
     }
 
     private fun setupStaticProgressIndicator() {
@@ -56,17 +56,22 @@ class PackageUpdateActivity : FragmentActivity() {
 
     private fun createIcon(intent: Intent) {
         val bitmap = intent.getParcelableExtra(ICON, Bitmap::class.java)
-        val updatingAppName = intent.getParcelableExtra(UPDATING_APP, CharSequence::class.java)
         if (bitmap != null) {
             val iconView = requireViewById<ImageView>(R.id.veil_application_icon)
             iconView.setImageBitmap(bitmap)
-            iconView.contentDescription = updatingAppName?.toString() ?: "SystemUI"
+            iconView.contentDescription = null
         }
+    }
+
+    private fun setWindowTitle(intent: Intent) {
+        val updatingAppName = intent.getParcelableExtra(UPDATING_APP, CharSequence::class.java)
+        title = "${updatingAppName ?: "SystemUI"}${getString(R.string.package_update_text)}"
     }
 
     companion object {
         private const val ICON = "icon"
         private const val UPDATING_APP = "updating app"
+        private const val SYSTEM_UI_PACKAGE_NAME = "com.android.systemui"
 
         /** Creates an intent to launch [PackageUpdateActivity]. */
         fun createIntent(
@@ -86,5 +91,13 @@ class PackageUpdateActivity : FragmentActivity() {
 
             return intent
         }
+
+        @JvmStatic
+        val activityComponent =
+            ComponentName(SYSTEM_UI_PACKAGE_NAME, PackageUpdateActivity::class.java.name)
+
+        @JvmStatic
+        fun isPackageUpdateActivityComponent(component: ComponentName?) =
+            component == activityComponent
     }
 }

@@ -76,8 +76,6 @@ public final class RavenwoodEnvironment {
     public static final String MAIN_THREAD_NAME = "Ravenwood:Main";
     private static final String TEST_THREAD_NAME = "Ravenwood:Test";
 
-    private static final String RESOURCE_APK_DIR = "ravenwood-res-apks";
-
     private static final int DEFAULT_TARGET_SDK_LEVEL = Build.VERSION_CODES.CUR_DEVELOPMENT;
     private static final String DEFAULT_PACKAGE_NAME = "com.android.ravenwoodtests.defaultname";
     private static final String DEFAULT_INSTRUMENTATION_CLASS =
@@ -166,7 +164,10 @@ public final class RavenwoodEnvironment {
      * Create and initialize the singleton instance. Also initializes {@link RavenwoodVmState}.
      */
     public static void init() throws IOException {
-        final var props = RavenwoodSystemProperties.readProperties("ravenwood.properties");
+        final var propFile = System.getProperty(
+                "android.ravenwood.prop_file", "ravenwood.properties");
+
+        final var props = RavenwoodSystemProperties.readProperties(propFile);
 
         // TODO: Why do we use a random PID? We can get the real PID via JNI. Why not use that?
         final int pid = new Random().nextInt(100, 32768);
@@ -304,12 +305,12 @@ public final class RavenwoodEnvironment {
     public File getResourcesApkFile(@NonNull String packageName) {
         if (packageName.equals(getInstPackageName())) {
             if (mResourceApk != null) {
-                return new File(RESOURCE_APK_DIR, mResourceApk);
+                return new File(mResourceApk);
             }
             // fall-through and use the default resources.
         } else if (packageName.equals(getTargetPackageName())) {
             if (mTargetResourceApk != null) {
-                return new File(RESOURCE_APK_DIR, mTargetResourceApk);
+                return new File(mTargetResourceApk);
             }
             // fall-through and use the default resources.
         } else if (packageName.equals(RavenwoodInternalUtils.ANDROID_PACKAGE_NAME)) {
@@ -439,5 +440,15 @@ public final class RavenwoodEnvironment {
             return new String[0];
         }
         return val.split("\\s+");
+    }
+
+    /** Property files from each test. Optional. This is relative to the current directory. */
+    private static final String PER_TEST_PROP = "ravenwood.prop";
+
+    /**
+     * @return per-test property file. Default is {@link #PER_TEST_PROP}.
+     */
+    public String perTestPropFile() {
+        return System.getProperty("android.ravenwood.per_test_prop_file", PER_TEST_PROP);
     }
 }

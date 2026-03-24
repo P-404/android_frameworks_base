@@ -37,7 +37,7 @@ import android.app.admin.ManagedProfileProvisioningParams;
 import android.app.admin.FullyManagedDeviceProvisioningParams;
 import android.app.admin.ManagedSubscriptionsPolicy;
 import android.app.admin.MultiuserManagedDeviceProvisioningParamsTransport;
-import android.app.admin.MultiUserManagedUserProvisioningParamsTransport;
+import android.app.admin.MultiuserManagedUserProvisioningParamsTransport;
 import android.app.admin.WifiSsidPolicy;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -193,6 +193,10 @@ interface IDevicePolicyManager {
     void clearDeviceOwner(String packageName);
     int getDeviceOwnerUserId();
     boolean isDeviceManaged(String packageName);
+    @JavaPassthrough(annotation="@android.annotation.RequiresPermission(android.Manifest.permission.MANAGE_MULTIUSER_DEVICE_PROVISIONING_STATE)")
+    int getMultiuserManagedDeviceProvisioningState();
+    @JavaPassthrough(annotation="@android.annotation.RequiresPermission(android.Manifest.permission.MANAGE_MULTIUSER_DEVICE_PROVISIONING_STATE)")
+    void startMultiuserManagedDeviceProvisioning();
 
     boolean setProfileOwner(in ComponentName who, int userHandle);
     ComponentName getProfileOwnerAsUser(int userHandle);
@@ -586,7 +590,7 @@ interface IDevicePolicyManager {
     void finalizeCreateManagedProfile(in ManagedProfileProvisioningParams provisioningParams, in UserHandle managedProfileUser);
     void provisionFullyManagedDevice(in FullyManagedDeviceProvisioningParams provisioningParams, in String callerPackage);
     void provisionMultiuserManagedDevice(in MultiuserManagedDeviceProvisioningParamsTransport provisioningParamsTransport, in String callerPackage);
-    void provisionMultiUserManagedUser(in MultiUserManagedUserProvisioningParamsTransport provisioningParamsTransport, in String callerPackage);
+    void provisionMultiuserManagedUser(in MultiuserManagedUserProvisioningParamsTransport provisioningParamsTransport, in String callerPackage);
 
     void finalizeWorkProfileProvisioning(in UserHandle managedProfileUser, in Account migratedAccount);
 
@@ -624,6 +628,8 @@ interface IDevicePolicyManager {
 
     void resetShouldAllowBypassingDevicePolicyManagementRoleQualificationState();
     boolean shouldAllowBypassingDevicePolicyManagementRoleQualification();
+    @JavaPassthrough(annotation="@android.annotation.RequiresPermission(android.Manifest.permission.MANAGE_ROLE_HOLDERS)")
+    boolean isPackageQualifiedForDevicePolicyManagementRole(String packageName, int user);
 
     List<UserHandle> getPolicyManagedProfiles(in UserHandle userHandle);
 
@@ -659,6 +665,7 @@ interface IDevicePolicyManager {
     int getPolicySizeForAdmin(String callerPackageName, in EnforcingAdmin admin);
 
     int getHeadlessDeviceOwnerMode(String callerPackageName);
+    boolean isOutgoingTransferAllowedForSubscription(String callerPackageName, int subscriptionId);
 
     void setAppFunctionsPolicy(String callerPackageName, int policy);
     int getAppFunctionsPolicy(String callerPackageName, int userId);

@@ -16,6 +16,8 @@
 
 package com.android.server.security.authenticationpolicy.agent;
 
+import android.annotation.Nullable;
+import android.annotation.UserIdInt;
 import android.content.Context;
 import android.provider.Settings;
 import android.util.Slog;
@@ -38,14 +40,14 @@ import java.util.stream.Collectors;
  *
  * @hide
  */
-public class AgentSessionMap<K> {
+public class AgentSessionMap {
 
     private static final String TAG = "AgentSessionMap";
     public static final String SETTINGS_KEY = "xdev-ai-agent-missing-session";
 
     private final Context mContext;
     private final int mUserId;
-    private final Map<K, AgentSession> mAgentSessionList = new ConcurrentHashMap<>();
+    private final Map<Key, AgentSession> mAgentSessionList = new ConcurrentHashMap<>();
 
     /**
      * Create a new session map.
@@ -53,18 +55,20 @@ public class AgentSessionMap<K> {
      * @param context system_server context
      * @param userId user id
      */
-    AgentSessionMap(Context context, int userId) {
+    AgentSessionMap(Context context, @UserIdInt int userId) {
         mContext = context;
         mUserId = userId;
         updateSetting("" /* value */);
     }
 
-    public AgentSession get(K key) {
+    /** Lookup a session with the given key. */
+    @Nullable
+    public AgentSession get(Key key) {
         return mAgentSessionList.get(key);
     }
 
     /** Add a new session to the map. */
-    public void put(K key, AgentSession value) {
+    public void put(Key key, AgentSession value) {
         try {
             if (value.getUserId() == mUserId) {
                 mAgentSessionList.put(key, value);
@@ -77,7 +81,8 @@ public class AgentSessionMap<K> {
     }
 
     /** Remove an existing session from the map. */
-    public AgentSession remove(K key) {
+    @Nullable
+    public AgentSession remove(Key key) {
         try {
             return mAgentSessionList.remove(key);
         } finally {
@@ -85,7 +90,7 @@ public class AgentSessionMap<K> {
         }
     }
 
-    /** Clear the map so it is empty.. */
+    /** Clear the map so it is empty. */
     public void clear() {
         try {
             mAgentSessionList.clear();
@@ -95,20 +100,40 @@ public class AgentSessionMap<K> {
     }
 
     /** Authorize all sessions in this map. */
-    public void authorizeAll() {
+    public void authorizeAll(@UserIdInt int userId) {
         try {
-            mAgentSessionList.replaceAll((key, session) -> AgentSession.authorized(session));
+            mAgentSessionList.replaceAll((key, session) ->
+                    session.getUserId() == userId
+                            ? AgentSession.authorized(session)
+                            : AgentSession.notAuthorized(session));
         } finally {
             updateSetting();
         }
     }
 
     /** Authorize a session only if it exists in the map already. */
-    public void authorizeIfPresent(K key) {
+    @Nullable
+    public AgentSession authorizeIfPresent(@UserIdInt int userId, Key key) {
         try {
-            mAgentSessionList.computeIfPresent(key, (k, session) -> {
-                if (!session.isAllowed()) {
+            return mAgentSessionList.computeIfPresent(key, (k, session) -> {
+                if (userId == mUserId && !session.isAllowed()) {
                     return AgentSession.authorized(session);
+                } else {
+                    return session;
+                }
+            });
+        } finally {
+            updateSetting();
+        }
+    }
+
+    /** Revoke authorization for a session only if it exists in the map already. */
+    @Nullable
+    public AgentSession revokeIfPresent(@UserIdInt int userId, Key key) {
+        try {
+            return mAgentSessionList.computeIfPresent(key, (k, session) -> {
+                if (userId == mUserId && session.isAllowed()) {
+                    return AgentSession.notAuthorized(session);
                 } else {
                     return session;
                 }
@@ -123,15 +148,84 @@ public class AgentSessionMap<K> {
     }
 
     private void updateSetting(String overrideValue) {
-        final String value = overrideValue != null ? overrideValue : mAgentSessionList.values()
+        if (mUserId < 0) {
+            return;
+        }
+
+        final String value = overrideValue != null ? overrideValue : mAgentSessionList.entrySet()
                 .stream()
-                .filter(s -> (s.getUserId() == mUserId) && !s.isAllowed())
-                .map(s -> String.valueOf(s.getId()))
+                .filter(e -> {
+                    final var session = e.getValue();
+                    return (session.getUserId() == mUserId) && !session.isAllowed();
+                })
+                .map(e -> String.valueOf(e.getKey()))
                 .collect(Collectors.joining(","));
         final boolean ok = Settings.Secure.putStringForUser(mContext.getContentResolver(),
                 SETTINGS_KEY, value, mUserId);
         if (!ok) {
             Slog.w(TAG, "Unable to shadow invalid connections");
+        }
+    }
+
+    /** Key for an AgentSessionMap entry. */
+    public static final class Key {
+        private final int mId;
+        private final int mSourceType;
+
+        private static final int SOURCE_TYPE_CDM_ASSOCIATION_ID = 1;
+        private static final int SOURCE_TYPE_VDM_DISPLAY_ID = 2;
+
+        public Key(int id, int sourceType) {
+            this.mId = id;
+            this.mSourceType = sourceType;
+        }
+
+        public int id() {
+            return mId;
+        }
+
+        public int sourceType() {
+            return mSourceType;
+        }
+
+        /**
+         * Creates a key for a local agent associated with a
+         * {@link android.companion.virtual.VirtualDeviceManager} virtual device.
+         *
+         * @param id device id
+         */
+        public static Key ofLocal(int id) {
+            return new Key(id, SOURCE_TYPE_VDM_DISPLAY_ID);
+        }
+
+        /**
+         * Creates a key for remote agent associated with an
+         * {@link android.companion.CompanionDeviceManager} association to a remote device.
+         *
+         * @param id association id
+         */
+        public static Key ofRemote(int id) {
+            return new Key(id, SOURCE_TYPE_CDM_ASSOCIATION_ID);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof Key)) return false;
+            Key key = (Key) o;
+            return mId == key.mId && mSourceType == key.mSourceType;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * mId + mSourceType;
+        }
+
+        @Override
+        public String toString() {
+            if (mSourceType == SOURCE_TYPE_CDM_ASSOCIATION_ID) return "remote_" + mId;
+            if (mSourceType == SOURCE_TYPE_VDM_DISPLAY_ID) return "local_" + mId;
+            return Integer.toString(mId);
         }
     }
 }

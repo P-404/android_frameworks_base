@@ -523,16 +523,6 @@ flag {
 }
 
 flag {
-  name: "fix_usb_data_signaling_restriction_after_reboot"
-  namespace: "enterprise"
-  bug: "451575023"
-  description: "'DevicePolicyManager.setUsbDataSignalingEnabled(false)' is not working after device reboot."
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
-
-flag {
   name: "secure_adb_role_bypassing"
   namespace: "enterprise"
   description: "Making sure that the existing `adb shell cmd role set-bypassing-role-qualification` command is protected against abuse on MUM devices."
@@ -594,6 +584,14 @@ flag {
 }
 
 flag {
+  name: "managed_esim_outgoing_transfer_policy"
+  namespace: "enterprise"
+  description: "Adds a new API for setting the outgoing transfer policy of managed eSIMs"
+  bug: "461421887"
+  is_exported: true
+}
+
+flag {
   name: "increase_watch_strong_auth_timeout"
   namespace: "cross_device_access_service"
   description: "Increase the watch strong auth timeout to 14 days."
@@ -628,8 +626,102 @@ flag {
 }
 
 flag {
+  name: "use_hardened_frp_active_check"
+  namespace: "enterprise"
+  description: "Use hardened FRP active check during ChooseLockGeneric creation"
+  bug: "481171742"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
   name: "policy_streamlining_maximum_time_to_lock"
   namespace: "enterprise"
   description: "Redirect set/getMaximumTimeToLock to the generic set/getPolicy APIs."
   bug: "444381053"
 }
+
+flag {
+  name: "check_personal_suspension_for_all_profiles"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+  namespace: "enterprise"
+  description: "When ACTION_DATE_CHANGED or ACTION_TIME_CHANGED is received, iterates through all managed profiles on the device to determine if personal apps should be suspended, instead of relying on the main user setting."
+  bug: "470176722"
+}
+
+flag {
+  name: "add_user_info_in_profile_off_deadline_alarm"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+  namespace: "enterprise"
+  description: "Attach user info to the profile off deadline alarm, to avoid relying on the main user setting."
+  bug: "470176722"
+}
+
+flag {
+  name: "policy_streamlining_auto_time_zone"
+  namespace: "enterprise"
+  description: "Redirect set/getAutoTimeZoneEnabled to the generic set/getPolicy APIs."
+  bug: "434919316"
+  is_exported: true
+}
+
+flag {
+  name: "push_dpc_packages_to_system_services"
+  namespace: "enterprise"
+  description: "Update the methods that push the device/profile owner packages to system services to use more generic names."
+  bug: "481619042"
+}
+
+flag {
+  name: "policy_streamlining_app_install"
+  namespace: "enterprise"
+  description: "Redirect app install policy to the generic set/getPolicy APIs"
+  bug: "444381314"
+  is_exported: true
+}
+
+flag {
+  name: "policy_streamlining_app_uninstall"
+  namespace: "enterprise"
+  description: "Redirect app uninstall policy to the generic set/getPolicy APIs"
+  bug: "444381314"
+  is_exported: true
+}
+
+flag {
+  name: "policy_streamlining_easter_eggs"
+  namespace: "enterprise"
+  description: "Redirect addUserRestriction/getUserRestriction for DISALLOW_FUN to the generic set/getPolicy APIs."
+  bug: "444381084"
+  is_exported: true
+}
+
+flag {
+  name: "policy_streamlining_lockscreen_message"
+  namespace: "enterprise"
+  description: "Implement setDeviceOwnerLockScreenInfo as a generic setPolicy API"
+  bug: "491048428"
+  is_exported: true
+}
+
+flag {
+  name: "policy_streamlining_keyguard_status"
+  namespace: "enterprise"
+  description: "Redirect setKeyguardDisabled to the generic setPolicy APIs"
+  bug: "434919316"
+  is_exported: true
+}
+
+flag {
+  name: "policy_streamlining_disallow_factory_reset"
+  is_exported: true
+  namespace: "enterprise"
+  description: "Policy streamlining for the DISALLOW_FACTORY_RESET API."
+  bug: "444380537"
+}
+

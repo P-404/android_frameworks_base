@@ -40,6 +40,7 @@ import android.annotation.SystemService;
 import android.annotation.TestApi;
 import android.annotation.UserHandleAware;
 import android.app.Activity;
+import android.app.Service;
 import android.app.appfunctions.AppFunctionManagerHelper.AppFunctionNotFoundException;
 import android.app.appsearch.AppSearchManager;
 import android.content.Context;
@@ -57,7 +58,7 @@ import android.permission.flags.Flags;
 import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.Log;
-import java.util.Set;
+import android.util.Slog;
 
 import com.android.internal.annotations.GuardedBy;
 
@@ -322,7 +323,11 @@ public final class AppFunctionManager {
     @Retention(RetentionPolicy.SOURCE)
     public @interface EnabledState {}
 
-    private final AppFunctionRegistry mRegistry;
+    private final Object mRegistryLock = new Object();
+
+    @GuardedBy("mRegistryLock")
+    @Nullable
+    private AppFunctionRegistry mRegistry;
 
     /**
      * Creates an instance.
@@ -334,7 +339,16 @@ public final class AppFunctionManager {
     public AppFunctionManager(IAppFunctionManager service, Context context) {
         mService = service;
         mContext = context;
-        mRegistry = new AppFunctionRegistry(mContext);
+    }
+
+    @NonNull
+    private AppFunctionRegistry ensureRegistry() {
+        synchronized (mRegistryLock) {
+            if (mRegistry == null) {
+                mRegistry = new AppFunctionRegistry(mContext);
+            }
+            return mRegistry;
+        }
     }
 
     /**
@@ -674,10 +688,6 @@ public final class AppFunctionManager {
      *       AppFunctionObserver#onAppFunctionMetadataChanged}.
      * </ol>
      *
-     * <strong>Note:</strong> If app functions or packages are reported to have changed but are not
-     * returned from {@link #searchAppFunctions} or {@link #getAppFunctionStates}, it means that
-     * they have been removed.
-     *
      * @param executor the executor to run the {@link AppFunctionObserver} callbacks.
      * @param appFunctionObserver the observer to receive updates to registered app functions.
      * @return An {@link AppFunctionObservation} used to cancel this observation.
@@ -743,7 +753,7 @@ public final class AppFunctionManager {
     }
 
     /**
-     * Retrieves whether an app function is enabled.
+     * Retrieves whether an app function is enabled (allows execution).
      *
      * <p>This is equivalent to calling {@link #getAppFunctionStates} and checking the {@link
      * AppFunctionState#isEnabled} property of the result. Consider using {@link
@@ -780,7 +790,6 @@ public final class AppFunctionManager {
         isAppFunctionEnabledInternal(functionIdentifier, targetPackage, executor, callback);
     }
 
-    // TODO: b/483628788 - Explain XSD.
     /**
      * Registers a runtime implementation for an app function, that can be executed using {@link
      * #executeAppFunction}.
@@ -800,7 +809,7 @@ public final class AppFunctionManager {
      * <pre>{@code
      * <application ...>
      *   <property
-     *       android:name="android.app.appfunctions.v2"
+     *       android:name="android.app.appfunctions"
      *       android:value="your_app_functions.xml" />
      *   ...
      * </application>
@@ -843,7 +852,7 @@ public final class AppFunctionManager {
             @NonNull String functionIdentifier,
             @NonNull Executor executor,
             @NonNull AppFunction appFunction) {
-        return mRegistry.register(
+        return ensureRegistry().register(
                 List.of(new RegisterAppFunctionRequest(functionIdentifier, executor, appFunction)));
     }
 
@@ -886,11 +895,11 @@ public final class AppFunctionManager {
         if (requests.isEmpty()) {
             throw new IllegalArgumentException("No functions provided.");
         }
-        return mRegistry.register(requests);
+        return ensureRegistry().register(requests);
     }
 
     /**
-     * Retrieves whether an app function owned by the calling package is enabled.
+     * Retrieves whether an app function owned by the calling package is enabled (allows execution).
      *
      * <p>Same as {@link #isAppFunctionEnabled(String, String, Executor, OutcomeReceiver)} but only
      * for checking functions owned by the calling package.
@@ -915,6 +924,11 @@ public final class AppFunctionManager {
     /**
      * Sets the enabled state of the app function owned by the calling package.
      *
+     * <p><b>Important:</b> This method only applies to functions backed by an {@link
+     * AppFunctionService}. It cannot be used to modify the state of functions registered at
+     * runtime. For runtime-registered app functions, use {@link #registerAppFunction} to register
+     * them and {@link AppFunctionRegistration#unregister} to unregister them instead.
+     *
      * @param functionIdentifier the identifier of the app function to enable (unique within the
      *     calling package).
      * @param newEnabledState the new state of the app function
@@ -922,6 +936,7 @@ public final class AppFunctionManager {
      * @param callback the callback to receive the result of the function enablement. Can return
      *     {@link IllegalArgumentException} if the function is not found or the caller does not have
      *     access to it.
+     * @throws IllegalArgumentException if the function is runtime-registered.
      */
     @UserHandleAware
     public void setAppFunctionEnabled(
@@ -1283,6 +1298,28 @@ public final class AppFunctionManager {
     }
 
     /**
+     * Unregisters all app functions that were registered through this {@code AppFunctionManager}
+     * instance.
+     *
+     * <p>This method should be called to clean up all registrations when the associated {@link
+     * Context} is destroyed.
+     *
+     * @param callerDescription A description of the caller, used for logging.
+     * @hide
+     */
+    @FlaggedApi(FLAG_ENABLE_DYNAMIC_APP_FUNCTIONS)
+    public void unregisterAllAppFunctions(@NonNull String callerDescription) {
+        Objects.requireNonNull(callerDescription);
+        AppFunctionRegistry registry;
+        synchronized (mRegistryLock) {
+            registry = mRegistry;
+        }
+        if (registry != null) {
+            registry.unregisterAllAppFunctions(callerDescription);
+        }
+    }
+
+    /**
      * Listener for changes to app function access for an agent.
      *
      * @hide
@@ -1298,7 +1335,7 @@ public final class AppFunctionManager {
         void onAppFunctionAccessChanged(int agentUid);
     }
 
-    private final class OnAppFunctionAccessChangeListenerDelegate
+    private static final class OnAppFunctionAccessChangeListenerDelegate
             extends IOnAppFunctionAccessChangeListener.Stub {
 
         private final OnAppFunctionAccessChangedListener mListener;
@@ -1327,6 +1364,8 @@ public final class AppFunctionManager {
         private final Object mLock = new Object();
 
         private final IBinder mActivityToken;
+
+        private final boolean mIsAllowedContext;
 
         @GuardedBy("mLock")
         private final ArrayMap<String, RegistrationRecord> mRegistrations = new ArrayMap<>();
@@ -1361,13 +1400,21 @@ public final class AppFunctionManager {
 
         AppFunctionRegistry(Context context) {
             if (context instanceof Activity) {
+                mIsAllowedContext = true;
                 mActivityToken = context.getActivityToken();
             } else {
+                mIsAllowedContext = (context instanceof Service);
                 mActivityToken = null;
             }
         }
 
         AppFunctionRegistration register(List<RegisterAppFunctionRequest> requests) {
+            if (!mIsAllowedContext) {
+                throw new IllegalStateException(
+                        "AppFunction registration is restricted to AppFunctionManager instances "
+                                + "obtained from either an Activity or a Service context.");
+            }
+
             // This lock is held during the IPC call to the system server. This is a deliberate
             // choice to synchronize registration requests from multiple threads within this
             // process. The server-side implementation is also synchronized, preventing deadlocks
@@ -1415,14 +1462,36 @@ public final class AppFunctionManager {
                 }
                 try {
                     mService.unregisterAppFunctions(
-                            mContext.getPackageName(),
-                            functionIdsToUnregister,
-                            mExecutor,
-                            mActivityToken);
+                            mContext.getPackageName(), functionIdsToUnregister, mExecutor);
                 } catch (RemoteException e) {
                     throw e.rethrowFromSystemServer();
                 }
                 mRegistrations.removeAll(functionIdsToUnregister);
+            }
+        }
+
+        void unregisterAllAppFunctions(@NonNull String callerDescription) {
+            synchronized (mLock) {
+                if (mRegistrations.isEmpty()) {
+                    return;
+                }
+                Slog.e(
+                        TAG,
+                        "Leaked AppFunction registrations detected from "
+                                + callerDescription
+                                + ". Functions: ["
+                                + String.join(", ", mRegistrations.keySet())
+                                + "]. Ensure AppFunctionRegistration.unregister() is called to"
+                                + " prevent memory leaks.");
+                try {
+                    mService.unregisterAppFunctions(
+                            mContext.getPackageName(),
+                            new ArrayList<>(mRegistrations.keySet()),
+                            mExecutor);
+                } catch (RemoteException e) {
+                    throw e.rethrowFromSystemServer();
+                }
+                mRegistrations.clear();
             }
         }
 

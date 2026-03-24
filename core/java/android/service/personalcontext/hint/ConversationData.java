@@ -42,7 +42,9 @@ import java.util.Objects;
  * such as the app's {@link ComponentName}, the conversation title, the text in the input box, and
  * whether the keyboard is visible. This comprehensive snapshot provides the necessary context for
  * on-device models.
+ * @hide
  */
+@SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
 public final class ConversationData implements Parcelable {
 
@@ -130,7 +132,12 @@ public final class ConversationData implements Parcelable {
         return mComponentName;
     }
 
-    /** Returns the autofill id of the input box in the conversation. */
+    /**
+     * Returns the autofill id of the input box in the conversation.
+     *
+     * <p>This may be null if Content Capture failed to find the input box or if autofill is
+     * disabled.
+     */
     @Nullable
     public AutofillId getInputBoxAutofillId() {
         return mInputBoxAutofillId;

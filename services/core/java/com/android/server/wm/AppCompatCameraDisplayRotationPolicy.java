@@ -50,6 +50,8 @@ import com.android.internal.protolog.ProtoLog;
 import com.android.server.UiThread;
 import com.android.window.flags.Flags;
 
+import java.io.PrintWriter;
+
 /**
  * Controls camera compatibility treatment that handles orientation mismatch between camera
  * buffers and an app window for a particular display that can lead to camera issues like sideways
@@ -206,6 +208,18 @@ final class AppCompatCameraDisplayRotationPolicy implements AppCompatCameraState
         showToast(R.string.display_rotation_camera_compat_toast_after_rotation);
     }
 
+    void dump(@NonNull ActivityRecord activity, @NonNull PrintWriter pw, @NonNull String prefix) {
+        pw.println(prefix + "AppCompatCameraDisplayRotationPolicy:");
+        final boolean isTreatmentEnabledForDisplay = isTreatmentEnabledForDisplay();
+        pw.println(prefix + "  isTreatmentEnabledForDisplay=" + isTreatmentEnabledForDisplay);
+        if (isTreatmentEnabledForDisplay) {
+            pw.println(prefix + "  mLastReportedOrientation="
+                    + screenOrientationToString(mLastReportedOrientation));
+            pw.println(prefix + " isTreatmentEnabledForActivity="
+                    + isTreatmentEnabledForActivity(activity));
+        }
+    }
+
     String getSummaryForDisplayRotationHistoryRecord() {
         String summaryIfEnabled = "";
         if (isTreatmentEnabledForDisplay()) {
@@ -295,6 +309,10 @@ final class AppCompatCameraDisplayRotationPolicy implements AppCompatCameraState
                 .shouldForceRotateForCameraCompat();
     }
 
+    boolean shouldIgnoreReqOrientationForCameraCompat(@NonNull ActivityRecord activity) {
+        return isTreatmentEnabledForActivity(activity);
+    }
+
     /**
      * Whether camera compat treatment is applicable for the given activity.
      *
@@ -336,7 +354,8 @@ final class AppCompatCameraDisplayRotationPolicy implements AppCompatCameraState
     }
 
     @Override
-    public void onCameraOpened(@NonNull WindowProcessController appProcess,
+    public void onCameraOpened(@NonNull CameraAppInfo cameraAppInfo,
+            @NonNull WindowProcessController appProcess,
             @NonNull Task cameraTask) {
         final ActivityRecord cameraActivity = getTopActivity(cameraTask);
         if (cameraActivity == null) {
@@ -388,7 +407,7 @@ final class AppCompatCameraDisplayRotationPolicy implements AppCompatCameraState
     }
 
     @Override
-    public boolean canCameraBeClosed(@NonNull String cameraId, @NonNull Task task) {
+    public boolean canCameraBeClosed(@NonNull CameraAppInfo cameraAppInfo, @NonNull Task task) {
         final ActivityRecord topActivity = getTopActivity(task);
 
         if (topActivity == null) {
@@ -396,7 +415,7 @@ final class AppCompatCameraDisplayRotationPolicy implements AppCompatCameraState
         }
 
         synchronized (this) {
-            if (isActivityForCameraIdRefreshing(topActivity, cameraId)) {
+            if (isActivityForCameraIdRefreshing(topActivity, cameraAppInfo.mCameraId)) {
                 ProtoLog.v(WM_DEBUG_CAMERA_COMPAT,
                         "%s: Display id=%d is notified that camera is closed but activity is"
                                 + " still refreshing. Rescheduling an update.",
@@ -408,7 +427,8 @@ final class AppCompatCameraDisplayRotationPolicy implements AppCompatCameraState
     }
 
     @Override
-    public void onCameraClosed(@Nullable WindowProcessController appProcess, @Nullable Task task) {
+    public void onCameraClosed(@NonNull CameraAppInfo cameraAppInfo,
+            @Nullable WindowProcessController appProcess, @Nullable Task task) {
         final ActivityRecord topActivity = getTopActivity(task);
         if (topActivity == null) {
             return;

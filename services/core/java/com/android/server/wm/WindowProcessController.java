@@ -59,6 +59,7 @@ import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityManager;
+import android.app.ActivityManager.ProcessState;
 import android.app.ActivityThread;
 import android.app.ApplicationExitInfo;
 import android.app.BackgroundStartPrivileges;
@@ -162,7 +163,8 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
     final int mUserId;
     // The owner of this window process controller object. Mainly for identification when we
     // communicate back to the activity manager side.
-    public final Object mOwner;
+    @NonNull
+    public final ProcessRecordInternal mOwner;
     // List of packages running in the process
     @GuardedBy("itself")
     private final ArrayList<String> mPkgList = new ArrayList<>(1);
@@ -174,10 +176,14 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
     private IApplicationThread mThread;
     // Currently desired scheduling class
     private volatile @SchedGroup int mCurSchedGroup;
-    // Currently computed process state
-    private volatile int mCurProcState = PROCESS_STATE_NONEXISTENT;
+    /**
+     * Currently computed process state.
+     * When {@link com.android.server.am.Flags#encapsulateCurProcState()} is enabled, the value is
+     * updated after the computation is done.
+     */
+    private volatile @ProcessState int mCurProcState = PROCESS_STATE_NONEXISTENT;
     // Last reported process state;
-    private volatile int mRepProcState = PROCESS_STATE_NONEXISTENT;
+    private volatile @ProcessState int mRepProcState = PROCESS_STATE_NONEXISTENT;
     // Currently computed oom adj score
     private volatile @OomAdjust int mCurAdj = INVALID_ADJ;
     // are we in the process of crashing?
@@ -388,8 +394,8 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
     private boolean mAppRestartLogged;
 
     public WindowProcessController(@NonNull ActivityTaskManagerService atm,
-            @NonNull ApplicationInfo info, String name, int uid, int userId, Object owner,
-            @NonNull WindowProcessListener listener) {
+            @NonNull ApplicationInfo info, String name, int uid, int userId,
+            @NonNull ProcessRecordInternal owner, @NonNull WindowProcessListener listener) {
         mInfo = info;
         mName = name;
         mUid = uid;
@@ -433,6 +439,7 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
             } else {
                 // The process is inactive.
                 mAtm.mVisibleActivityProcessTracker.removeProcess(this);
+                mAtm.removeProcessFromStoppingMap(getPackageList(), mPid);
             }
         }
     }
@@ -449,10 +456,16 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
         return mCurSchedGroup;
     }
 
-    void setCurrentProcState(int curProcState) {
-        mCurProcState = curProcState;
+    /**
+     * Sets the current process state.
+     *
+     * @param procState The new process state.
+     */
+    public void setCurrentProcState(@ProcessState int procState) {
+        mCurProcState = procState;
     }
 
+    @ProcessState
     int getCurrentProcState() {
         return mCurProcState;
     }
@@ -467,8 +480,8 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
      * called in activity manager's lock, so don't use window manager lock here.
      */
     @HotPath(caller = HotPath.OOM_ADJUSTMENT)
-    public void setReportedProcState(int repProcState) {
-        final int prevProcState = mRepProcState;
+    public void setReportedProcState(@ProcessState int repProcState) {
+        final @ProcessState int prevProcState = mRepProcState;
         mRepProcState = repProcState;
 
         // Deliver the cached config if the app changes from cached state to non-cached state.
@@ -488,7 +501,7 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
         }
     }
 
-    int getReportedProcState() {
+    @ProcessState int getReportedProcState() {
         return mRepProcState;
     }
 
@@ -838,7 +851,7 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
         }
         mActivities.add(r);
         if (!mHasActivities) {
-            mAtm.mActivityStateUpdater.setHasActivityAsync(this, true);
+            mAtm.mActivityStateUpdater.setHasActivityAsync(mOwner, true);
         }
         mHasActivities = true;
         if (mInactiveActivities != null) {
@@ -871,7 +884,7 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
         mActivities.remove(r);
         mHasActivities = !mActivities.isEmpty();
         if (!mHasActivities) {
-            mAtm.mActivityStateUpdater.setHasActivityAsync(this, false);
+            mAtm.mActivityStateUpdater.setHasActivityAsync(mOwner, false);
         }
         updateActivityConfigurationListener();
     }
@@ -880,7 +893,7 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
         mInactiveActivities = null;
         mActivities.clear();
         mHasActivities = false;
-        mAtm.mActivityStateUpdater.setHasActivityAsync(this, false);
+        mAtm.mActivityStateUpdater.setHasActivityAsync(mOwner, false);
         updateActivityConfigurationListener();
     }
 
@@ -1385,7 +1398,7 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
         }
         mActivityStateFlags = stateFlags;
         mPerceptibleTaskStoppedTimeMillis = perceptibleTaskStoppedTimeMillis;
-        mAtm.mActivityStateUpdater.setActivityStateAsync(this, stateFlags,
+        mAtm.mActivityStateUpdater.setActivityStateAsync(mOwner, stateFlags,
                 perceptibleTaskStoppedTimeMillis);
 
         final boolean anyVisible = (stateFlags & ACTIVITY_STATE_FLAG_IS_VISIBLE) != 0;
@@ -1568,6 +1581,13 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
             packageName = info.packageName;
         } else {
             packageName = null;
+        }
+        if (mAtm.getActivityStartController().isInExecution()) {
+            // This is primarily for scenarios like freeform or translucent activities, where the
+            // launch request is executed directly without a prior pause of the previous activity,
+            // causing an immediate and asynchronous process state change before logging.
+            mAtm.mTaskSupervisor.getActivityMetricsLogger().setLastLaunchingProcessState(mPid,
+                    mCurProcState, mCurAdj);
         }
         // update ActivityManagerService.PendingStartActivityUids list.
         if (topProcessState == ActivityManager.PROCESS_STATE_TOP) {
@@ -2063,7 +2083,7 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
     void addRecentTask(Task task) {
         mRecentTasks.add(task);
         mHasRecentTasks = true;
-        mAtm.mActivityStateUpdater.setHasRecentTasksAsync(this, true);
+        mAtm.mActivityStateUpdater.setHasRecentTasksAsync(mOwner, true);
     }
 
     void removeRecentTask(Task task) {
@@ -2071,7 +2091,7 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
         final boolean hasRecentTask = !mRecentTasks.isEmpty();
         mHasRecentTasks = hasRecentTask;
         if (!hasRecentTask) {
-            mAtm.mActivityStateUpdater.setHasRecentTasksAsync(this, false);
+            mAtm.mActivityStateUpdater.setHasRecentTasksAsync(mOwner, false);
         }
     }
 
@@ -2086,7 +2106,7 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
         }
         mRecentTasks.clear();
         mHasRecentTasks = false;
-        mAtm.mActivityStateUpdater.setHasRecentTasksAsync(this, false);
+        mAtm.mActivityStateUpdater.setHasRecentTasksAsync(mOwner, false);
     }
 
     public void appEarlyNotResponding(String annotation, Runnable killAppCallback) {
@@ -2196,12 +2216,12 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
     }
 
     @Override
-    public void onCurProcStateChanged(int curProcState) {
+    public void onCurProcStateChanged(@ProcessState int curProcState) {
         mCurProcState = curProcState;
     }
 
     @Override
-    public void onReportedProcStateChanged(int repProcState) {
+    public void onReportedProcStateChanged(@ProcessState int repProcState) {
         setReportedProcState(repProcState);
     }
 
@@ -2366,7 +2386,7 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
 
     @Override
     public String toString() {
-        return mOwner != null ? mOwner.toString() : null;
+        return mOwner.toString();
     }
 
     public void dump(PrintWriter pw, String prefix) {

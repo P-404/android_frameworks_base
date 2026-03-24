@@ -114,6 +114,7 @@ import static android.view.WindowManager.LayoutParams.TYPE_SYSTEM_ALERT;
 import static android.view.WindowManager.LayoutParams.TYPE_TOAST;
 import static android.view.WindowManager.LayoutParams.TYPE_VOLUME_OVERLAY;
 import static android.view.WindowManager.PROPERTY_COMPAT_ALLOW_SANDBOXING_VIEW_BOUNDS_APIS;
+import static android.view.WindowManager.PROPERTY_COMPAT_ALLOW_SYNCHRONIZED_INSETS_ANIMATION;
 import static android.view.WindowManagerGlobal.RELAYOUT_RES_BUFFER_SYNC;
 import static android.view.WindowManagerGlobal.RELAYOUT_RES_CANCEL_AND_REDRAW;
 import static android.view.WindowManagerGlobal.RELAYOUT_RES_FIRST_TIME;
@@ -153,6 +154,7 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.Size;
 import android.annotation.UiContext;
+import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.ActivityThread;
 import android.app.AppOpsManager;
@@ -398,13 +400,6 @@ public final class ViewRootImpl implements ViewParent,
      */
     private static final boolean MT_RENDERER_AVAILABLE = true;
 
-
-    /**
-     * Allow enabling IPC rendering on a per-package basis for debugging.
-     * Use a comma-separated list of packages.
-     */
-    private static final String IPC_RENDERING_PACKAGES =
-            SystemProperties.get("viewroot.ipc_rendering_packages", "");
     private boolean mIpcRenderingEnabled = false;
     private boolean mPerfHintSessionDisabled = false;
 
@@ -568,7 +563,7 @@ public final class ViewRootImpl implements ViewParent,
      * target SDK versions.
      */
     private static boolean sCompatibilityDone = false;
-    private static int sCalledFromWrongThreadCount = 0;
+    private static boolean sCalledFromWrongThreadLogged = false;
 
     /**
      * Always assign focus if a focusable View is available.
@@ -601,6 +596,13 @@ public final class ViewRootImpl implements ViewParent,
     final TypedValue mTmpValue = new TypedValue();
 
     final Thread mThread;
+
+    /**
+     * The exception with the stack trace filled when this ViewRootImpl was initialized, only if
+     * {@link #sDebugWrongThreadInit} is enabled.
+     */
+    @Nullable
+    private final CalledFromWrongThreadException mInitStack;
 
     final WindowLeaked mLocation;
 
@@ -956,6 +958,16 @@ public final class ViewRootImpl implements ViewParent,
 
     private WindowInsets mLastWindowInsets;
 
+    /**
+     * Used to store the last calculated synchronized insets in
+     * {@link InsetsController#mAnimCallback}
+     */
+    WindowInsets mLastInsetsDuringAnimationProgress;
+
+    boolean mHandlesWindowInsetsAnimation = false;
+    private int mWindowInsetsAnimationCount = 0;
+    private boolean mUsesSyncedInsetsAnimationByDefault = false;
+
     // Insets types hidden by legacy window flags or system UI flags.
     private @InsetsType int mTypesHiddenByFlags = 0;
 
@@ -981,6 +993,8 @@ public final class ViewRootImpl implements ViewParent,
      * This is set when a layout is requested (e.g. via {@link #requestLayout()}).
      */
     boolean mScrollMayChange;
+
+    boolean mImmediateScrolling = false;
 
     /**
      * The soft input mode for this window, as specified by
@@ -1318,8 +1332,8 @@ public final class ViewRootImpl implements ViewParent,
             }
         };
 
-    private BLASTBufferQueue.CornerRadiiCallback mCornerRadiiCallback =
-            new BLASTBufferQueue.CornerRadiiCallback() {
+    private HardwareRenderer.CornerRadiiCallback mHardwareRendererCornerRadiiCallback =
+            new HardwareRenderer.CornerRadiiCallback() {
                 @Override
                 public void onCornerRadiiChanged(float[] cornerRadii) {
                     if (!setClientDrawnCornerRadii()) {
@@ -1371,6 +1385,12 @@ public final class ViewRootImpl implements ViewParent,
         sToolkitMetricsForFrameRateDecisionFlagValue = toolkitMetricsForFrameRateDecision();
     }
 
+    /**
+     * Per-process flag to allow recording the stack trace when this ViewRootImpl is initialized,
+     * which can be dumped as additional context to {@link CalledFromWrongThreadException}.
+     */
+    private static boolean sDebugWrongThreadInit = false;
+
     // The latest input event from the gesture that was used to resolve the pointer icon.
     private MotionEvent mPointerIconEvent = null;
     private @ActivityInfo.ColorMode int mCurrentColorMode = ActivityInfo.COLOR_MODE_DEFAULT;
@@ -1396,6 +1416,7 @@ public final class ViewRootImpl implements ViewParent,
         final String name = DisplayProperties.debug_vri_package().orElse(null);
         mExtraDisplayListenerLogging = !TextUtils.isEmpty(name) && name.equals(mBasePackageName);
         mThread = Thread.currentThread();
+        mInitStack = sDebugWrongThreadInit ? new CalledFromWrongThreadException("Created") : null;
         mLocation = new WindowLeaked(null);
         mWidth = -1;
         mHeight = -1;
@@ -1654,8 +1675,17 @@ public final class ViewRootImpl implements ViewParent,
                 // Keep track of the actual window flags supplied by the client.
                 mClientWindowLayoutFlags = attrs.flags;
 
+                if ((attrs.privateFlags
+                        & WindowManager.LayoutParams.PRIVATE_FLAG_IS_ROUNDED_CORNERS_OVERLAY) != 0) {
+                    // Disable IPC Rendering
+                    mIpcRenderingEnabled = false;
+                }
+
                 adjustLayoutInDisplayCutoutMode(attrs);
                 setAccessibilityFocus(null, null);
+
+                mUsesSyncedInsetsAnimationByDefault = isSyncedInsetsAnimationEnabledByDefault(
+                        attrs.token);
 
                 if (view instanceof RootViewSurfaceTaker) {
                     mSurfaceHolderCallback =
@@ -2131,6 +2161,14 @@ public final class ViewRootImpl implements ViewParent,
         }
     }
 
+  private void updateRendererSurfaceControlAndBbq(SurfaceControl sc, BLASTBufferQueue bq) {
+      if (mAttachInfo.mThreadedRenderer == null) { return; }
+      mAttachInfo.mThreadedRenderer.setSurfaceControl(sc, bq);
+      mAttachInfo.mThreadedRenderer.setCornerRadiiCallback(mHardwareRendererCornerRadiiCallback);
+      mAttachInfo.mThreadedRenderer.setWaitForBufferReleaseCallback(
+              mChoreographer::onWaitForBufferRelease);
+  }
+
     @UnsupportedAppUsage
     private void enableHardwareAcceleration(WindowManager.LayoutParams attrs) {
         mAttachInfo.mHardwareAccelerated = false;
@@ -2149,12 +2187,15 @@ public final class ViewRootImpl implements ViewParent,
             // sRendererDisabled will be set.  In addition, the system process
             // itself should never do accelerated rendering.  In that case, both
             // sRendererDisabled and sSystemRendererDisabled are set.  When
-            // sSystemRendererDisabled is set, PRIVATE_FLAG_FORCE_HARDWARE_ACCELERATED
+            // sSystemRendererDisabled is set, RENDERING_HINT_FORCE_HARDWARE_ACCELERATED
             // can be used by code on the system process to escape that and enable
             // HW accelerated drawing.  (This is basically for the lock screen.)
 
-            final boolean forceHwAccelerated = (attrs.privateFlags &
-                    WindowManager.LayoutParams.PRIVATE_FLAG_FORCE_HARDWARE_ACCELERATED) != 0;
+            final boolean forceHwAccelerated =
+                    (attrs.renderingHints
+                                    & WindowManager.LayoutParams
+                                            .RENDERING_HINT_FORCE_HARDWARE_ACCELERATED)
+                            != 0;
 
             if (ThreadedRenderer.sRendererEnabled || forceHwAccelerated) {
                 if (mAttachInfo.mThreadedRenderer != null) {
@@ -2176,7 +2217,7 @@ public final class ViewRootImpl implements ViewParent,
                 if (mPerfHintSessionDisabled) {
                     renderer.setHintSessionEnabled(false);
                 }
-                renderer.setSurfaceControl(mSurfaceControl, mBlastBufferQueue);
+                updateRendererSurfaceControlAndBbq(mSurfaceControl, mBlastBufferQueue);
                 updateColorModeIfNeeded(attrs.getColorMode(), attrs.getDesiredHdrHeadroom());
                 mHdrRenderState.forceUpdateHdrSdrRatio();
                 updateForceDarkMode();
@@ -2238,9 +2279,7 @@ public final class ViewRootImpl implements ViewParent,
 
     /** Set whether this ViewRootImpl is allowed to enable force invert (expanded dark theme). */
     public void setForceInvertAllowed(boolean allowed) {
-        if (android.view.accessibility.Flags.disableEdtForAutofillInlineView()) {
-            mForceInvertAllowed = allowed;
-        }
+        mForceInvertAllowed = allowed;
     }
 
     private @ForceDarkType.ForceDarkTypeDef int determineForceInvertDarkOverride(
@@ -2284,11 +2323,11 @@ public final class ViewRootImpl implements ViewParent,
         final boolean shouldDisablePerfHint = mIsDisablingViewAnimationsRequested;
 
         if (shouldDisablePerfHint) {
-            mWindowAttributes.privateFlags |=
-                    WindowManager.LayoutParams.PRIVATE_FLAG_DISABLE_PERFORMANCE_HINT;
+            mWindowAttributes.renderingHints |=
+                    WindowManager.LayoutParams.RENDERING_HINT_DISABLE_PERFORMANCE_HINT;
         } else {
-            mWindowAttributes.privateFlags &=
-                    ~WindowManager.LayoutParams.PRIVATE_FLAG_DISABLE_PERFORMANCE_HINT;
+            mWindowAttributes.renderingHints &=
+                    ~WindowManager.LayoutParams.RENDERING_HINT_DISABLE_PERFORMANCE_HINT;
         }
         updatePerformanceHintSession();
     }
@@ -3019,8 +3058,10 @@ public final class ViewRootImpl implements ViewParent,
         if (mAttachInfo.mThreadedRenderer != null) {
             mAttachInfo.mThreadedRenderer.updateRenderTargetSize(mSurfaceSize.x, mSurfaceSize.y);
         }
-        // TODO(b/483110996): Avoid calling this when using IPC rendering.
-        updateBlastSurfaceIfNeeded();
+
+        if (!mIpcRenderingEnabled) {
+            updateBlastSurfaceIfNeeded();
+        }
 
         mRenderTargetIsValid = true;
     }
@@ -3043,12 +3084,12 @@ public final class ViewRootImpl implements ViewParent,
         // queuing buffers on multiple apply tokens causing out of order buffer submissions. We
         // fix this by setting the same apply token on all BBQs created by this VRI.
         mBlastBufferQueue.setApplyToken(mBbqApplyToken);
-        mBlastBufferQueue.update(mSurfaceControl,  mSurfaceSize.x, mSurfaceSize.y,
+        mBlastBufferQueue.update(mSurfaceControl, mSurfaceSize.x, mSurfaceSize.y,
                 mWindowAttributes.format);
         mBlastBufferQueue.setTransactionHangCallback(sTransactionHangCallback);
-        mBlastBufferQueue.setWaitForBufferReleaseCallback(mChoreographer::onWaitForBufferRelease);
-        mBlastBufferQueue.setCornerRadiiCallback(mCornerRadiiCallback);
+
         Surface blastSurface;
+
         blastSurface = mBlastBufferQueue.createSurfaceWithHandle();
         // Only call transferFrom if the surface has changed to prevent inc the generation ID and
         // causing EGL resources to be recreated.
@@ -3121,9 +3162,7 @@ public final class ViewRootImpl implements ViewParent,
             mBlastBufferQueue = null;
         }
 
-        if (mAttachInfo.mThreadedRenderer != null) {
-            mAttachInfo.mThreadedRenderer.setSurfaceControl(null, null);
-        }
+        updateRendererSurfaceControlAndBbq(null, null);
 
         // Also reset the VRR relevant values.
         mPreferredFrameRateCategory = FRAME_RATE_CATEGORY_DEFAULT;
@@ -3707,9 +3746,13 @@ public final class ViewRootImpl implements ViewParent,
     }
 
     /* package */ WindowInsets getWindowInsets(boolean forceConstruct) {
-        if (mLastWindowInsets == null || forceConstruct) {
-            final Configuration config = getConfiguration();
-            final WindowInsets insets = mInsetsController.calculateInsets(
+        if (mLastWindowInsets != null && !forceConstruct) {
+            return mLastWindowInsets;
+        }
+        final Configuration config = getConfiguration();
+        WindowInsets insets = mLastInsetsDuringAnimationProgress;
+        if (insets == null) {
+            insets = mInsetsController.calculateInsets(
                     config.isScreenRound(), mWindowAttributes.type,
                     config.windowConfiguration.getActivityType(), mWindowAttributes.softInputMode,
                     mWindowAttributes.flags, (mWindowAttributes.systemUiVisibility
@@ -3721,15 +3764,112 @@ public final class ViewRootImpl implements ViewParent,
                     Log.d(mTag, "WindowInsets changed: " + diffString);
                 }
             }
-            mLastWindowInsets = insets;
-
-            mAttachInfo.mContentInsets.set(mLastWindowInsets.getSystemWindowInsets().toRect());
-            mAttachInfo.mStableInsets.set(mLastWindowInsets.getStableInsets().toRect());
+            mAttachInfo.mContentInsets.set(insets.getSystemWindowInsets().toRect());
+            mAttachInfo.mStableInsets.set(insets.getStableInsets().toRect());
             mAttachInfo.mVisibleInsets.set(mInsetsController.calculateVisibleInsets(
-                    mWindowAttributes.type, config.windowConfiguration.getActivityType(),
-                    mWindowAttributes.softInputMode, mWindowAttributes.flags).toRect());
+                    mInsetsController.getState(), mWindowAttributes.type,
+                    config.windowConfiguration.getActivityType(), mWindowAttributes.softInputMode,
+                    mWindowAttributes.flags, 0 /* ignoringTypes */).toRect());
         }
+        mLastWindowInsets = insets;
         return mLastWindowInsets;
+    }
+
+    @Nullable
+    public WindowInsetsAnimation.Bounds dispatchWindowInsetsAnimationStart(
+            @NonNull WindowInsetsAnimation animation,
+            @NonNull WindowInsetsAnimation.Bounds bounds, boolean isUserAnimation,
+            boolean isResizeAnimation, boolean hasAnimationCallback) {
+        if (mView == null) {
+            return null;
+        }
+        if (InsetsController.DEBUG) Log.d(mTag, "windowInsetsAnimation started");
+        mWindowInsetsAnimationCount++;
+        if (com.android.window.flags.Flags.syncedInsetsAnimation()
+                && !isUserAnimation && !isResizeAnimation && !hasAnimationCallback) {
+            return null;
+        }
+        return mView.dispatchWindowInsetsAnimationStart(animation, bounds);
+    }
+
+    @Nullable
+    public WindowInsets dispatchWindowInsetsAnimationProgress(@NonNull WindowInsets insets,
+            @NonNull InsetsState state, @NonNull List<WindowInsetsAnimation> runningAnimations,
+            boolean hasUserAnimation, boolean hasResizeAnimation, boolean hasAnimationCallback,
+            @InsetsType int hidingTypes) {
+        if (mView == null) {
+            // The view has already detached from window.
+            return null;
+        }
+        if (InsetsController.DEBUG) {
+            for (WindowInsetsAnimation anim : runningAnimations) {
+                Log.d(mTag, "windowInsetsAnimation progress: " + anim.getInterpolatedFraction());
+            }
+        }
+        // This acts as a latch to avoid jumping between the synced animation and dispatching the
+        // final insets state (e.g. if a system and user animation were ongoing, but the latter
+        // finishes). It's reset when all animations are finished.
+        mHandlesWindowInsetsAnimation |=
+                hasUserAnimation || hasResizeAnimation || hasAnimationCallback;
+        if (com.android.window.flags.Flags.syncedInsetsAnimation()
+                && !mHandlesWindowInsetsAnimation) {
+            // will not include IME insets, if softInputMode is different from adjustResize
+            mAttachInfo.mContentInsets.set(insets.getSystemWindowInsets().toRect());
+            mAttachInfo.mStableInsets.set(insets.getStableInsets().toRect());
+
+            // Don't let the hiding types change mScrollY if it is already 0.
+            // This is to prevent the redundant scrolling animation.
+            @InsetsType final int ignoringTypes = mScrollY == 0 ? hidingTypes : 0;
+            mAttachInfo.mVisibleInsets.set(
+                    mInsetsController.calculateVisibleInsets(state, mWindowAttributes.type,
+                            getConfiguration().windowConfiguration.getActivityType(),
+                            mWindowAttributes.softInputMode, mWindowAttributes.flags,
+                            ignoringTypes).toRect());
+            mScrollMayChange = true;
+            mImmediateScrolling = true;
+            if (dispatchesApplyInsetsDuringAnimationProgress()) {
+                mLastInsetsDuringAnimationProgress = insets;
+                notifyInsetsChanged();
+            }
+            return null;
+        } else if (mHandlesWindowInsetsAnimation) {
+            mLastInsetsDuringAnimationProgress = null;
+        }
+        return mWindowInsetsAnimationCount > 0
+                ? mView.dispatchWindowInsetsAnimationProgress(insets, runningAnimations)
+                : null;
+    }
+
+    public void dispatchWindowInsetsAnimationEnd(@NonNull WindowInsetsAnimation animation,
+            boolean isUserAnimation, boolean isResizeAnimation, boolean hasAnimationCallback) {
+        if (InsetsController.DEBUG) Log.d(mTag, "windowInsetsAnimation ended");
+        if (mView == null) {
+            // The view has already detached from window.
+            return;
+        }
+        mWindowInsetsAnimationCount--;
+        if (mWindowInsetsAnimationCount == 0) {
+            mHandlesWindowInsetsAnimation = false;
+        }
+        if (com.android.window.flags.Flags.syncedInsetsAnimation()
+                && !isUserAnimation && !isResizeAnimation && !hasAnimationCallback) {
+            return;
+        }
+        mView.dispatchWindowInsetsAnimationEnd(animation);
+    }
+
+    /**
+     * @return {@code true} if the system insets animation might be in sync with the animation
+     * progress, {@code false} otherwise.
+     */
+    @VisibleForTesting
+    public boolean dispatchesApplyInsetsDuringAnimationProgress() {
+        // TODOb(b/463899193): introduce device config to disable synchronized insets animation.
+        return com.android.window.flags.Flags.syncedInsetsAnimation()
+                // The synced animation might take more resources, thus disabling on low-end devices
+                && !ActivityManager.isLowRamDeviceStatic()
+                && !mHandlesWindowInsetsAnimation
+                && usesSyncedInsetsAnimationByDefault();
     }
 
     public void dispatchApplyInsets(View host) {
@@ -4779,6 +4919,8 @@ public final class ViewRootImpl implements ViewParent,
 
         mIsInTraversal = false;
         mRelayoutRequested = false;
+        mImmediateScrolling = false;
+        mLastInsetsDuringAnimationProgress = null;
 
         if (!cancelAndRedraw) {
             mReportNextDraw = false;
@@ -6023,7 +6165,7 @@ public final class ViewRootImpl implements ViewParent,
     private boolean draw(boolean fullRedrawNeeded, @Nullable SurfaceSyncGroup activeSyncGroup,
             boolean syncBuffer) {
         Surface surface = mSurface;
-        if (!surface.isValid()) {
+        if (!mRenderTargetIsValid) {
             return false;
         }
 
@@ -6597,7 +6739,7 @@ public final class ViewRootImpl implements ViewParent,
         mInvalidateRootRequested = true;
     }
 
-    boolean scrollToRectOrFocus(Rect rectangle, boolean immediate) {
+    boolean scrollToRectOrFocus(Rect rectangle, boolean forceImmediate) {
         if (mImeBackAnimationController.isAnimationInProgress()) {
             // IME predictive back animation is currently in progress which means that scrollY is
             // currently controlled by ImeBackAnimationController.
@@ -6710,6 +6852,7 @@ public final class ViewRootImpl implements ViewParent,
         if (scrollY != mScrollY) {
             if (DEBUG_INPUT_RESIZE) Log.v(mTag, "Pan scroll changed: old="
                     + mScrollY + " , new=" + scrollY);
+            final boolean immediate = forceImmediate || mImmediateScrolling;
             if (!immediate) {
                 if (mScroller == null) {
                     mScroller = new Scroller(mView.getContext());
@@ -7161,7 +7304,6 @@ public final class ViewRootImpl implements ViewParent,
     private static final int MSG_INVALIDATE_WORLD = 22;
     private static final int MSG_WINDOW_MOVED = 23;
     private static final int MSG_SYNTHESIZE_INPUT_EVENT = 24;
-    private static final int MSG_DISPATCH_WINDOW_SHOWN = 25;
     private static final int MSG_REQUEST_KEYBOARD_SHORTCUTS = 26;
     private static final int MSG_POINTER_CAPTURE_CHANGED = 28;
     private static final int MSG_INSETS_CONTROL_CHANGED = 29;
@@ -7229,8 +7371,6 @@ public final class ViewRootImpl implements ViewParent,
                     return "MSG_WINDOW_MOVED";
                 case MSG_SYNTHESIZE_INPUT_EVENT:
                     return "MSG_SYNTHESIZE_INPUT_EVENT";
-                case MSG_DISPATCH_WINDOW_SHOWN:
-                    return "MSG_DISPATCH_WINDOW_SHOWN";
                 case MSG_POINTER_CAPTURE_CHANGED:
                     return "MSG_POINTER_CAPTURE_CHANGED";
                 case MSG_INSETS_CONTROL_CHANGED:
@@ -7477,9 +7617,6 @@ public final class ViewRootImpl implements ViewParent,
                         invalidateWorld(mView);
                     }
                 } break;
-                case MSG_DISPATCH_WINDOW_SHOWN: {
-                    handleDispatchWindowShown();
-                } break;
                 case MSG_REQUEST_KEYBOARD_SHORTCUTS: {
                     final IResultReceiver receiver = (IResultReceiver) msg.obj;
                     final int deviceId = msg.arg1;
@@ -7536,7 +7673,7 @@ public final class ViewRootImpl implements ViewParent,
                     break;
                 }
                 case MSG_TOUCH_BOOST_TIMEOUT:
-                    /**
+                    /*
                      * Lower the frame rate after the boosting period (FRAME_RATE_TOUCH_BOOST_TIME).
                      */
                     mIsFrameRateBoosting = false;
@@ -8673,7 +8810,7 @@ public final class ViewRootImpl implements ViewParent,
                 }
                 setPreferredFrameRateCategory(mLastPreferredFrameRateCategory);
             }
-            /**
+            /*
              * We want to lower the refresh rate when MotionEvent.ACTION_UP,
              * MotionEvent.ACTION_CANCEL is detected.
              * Not using ACTION_MOVE to avoid checking and sending messages too frequently.
@@ -9769,10 +9906,6 @@ public final class ViewRootImpl implements ViewParent,
         mAttachInfo.mForceReportNewAttributes = true;
     }
 
-    public void handleDispatchWindowShown() {
-        mAttachInfo.mTreeObserver.dispatchOnWindowShown();
-    }
-
     public void handleRequestKeyboardShortcuts(IResultReceiver receiver, int deviceId) {
         Bundle data = new Bundle();
         ArrayList<KeyboardShortcutGroup> list = new ArrayList<>();
@@ -10233,10 +10366,18 @@ public final class ViewRootImpl implements ViewParent,
                 // resizing to a larger size).
                 mTransaction.setWindowCrop(mSurfaceControl,
                         mWinFrameInScreen.width(), mWinFrameInScreen.height());
-            } else if (!HardwareRenderer.isDrawingEnabled()) {
-                // When drawing is disabled the window layer won't have a valid buffer.
-                // Set a window crop so input can get delivered to the window.
-                mTransaction.setWindowCrop(mSurfaceControl, mSurfaceSize.x, mSurfaceSize.y).apply();
+            } else {
+                if (!HardwareRenderer.isDrawingEnabled()) {
+                    // When drawing is disabled the window layer won't have a valid buffer.
+                    // Set a window crop so input can get delivered to the window.
+                    mTransaction.setWindowCrop(mSurfaceControl, mSurfaceSize.x, mSurfaceSize.y)
+                            .apply();
+                } else if (!mPendingDragResizing) {
+                    // During the fluid resizing, the temporary crop bounds set on VRI.
+                    // The clean up is necessary here since the crop would break window content
+                    // if windowing mode change.
+                    mTransaction.setWindowCrop(mSurfaceControl, null);
+                }
             }
         }
 
@@ -10250,7 +10391,7 @@ public final class ViewRootImpl implements ViewParent,
         if (mSurfaceControl.isValid()) {
             updateRenderTargetIfNeeded();
             if (mAttachInfo.mThreadedRenderer != null) {
-                mAttachInfo.mThreadedRenderer.setSurfaceControl(mSurfaceControl, mBlastBufferQueue);
+                updateRendererSurfaceControlAndBbq(mSurfaceControl, mBlastBufferQueue);
             }
             mHdrRenderState.forceUpdateHdrSdrRatio();
             if (transformHintChanged) {
@@ -10390,6 +10531,48 @@ public final class ViewRootImpl implements ViewParent,
             outLocation[0] -= bounds.left;
             outLocation[1] -= bounds.top;
         }
+    }
+
+    private boolean isSyncedInsetsAnimationEnabledByDefault(IBinder token) {
+        if (ActivityThread.isSystem()) {
+            return true;
+        }
+
+        final PackageManager pm = mContext.getPackageManager();
+
+        final Activity activity = token != null
+                ? ActivityThread.currentActivityThread().getActivity(token)
+                : null;
+
+        if (activity != null) {
+            try {
+                return pm.getProperty(PROPERTY_COMPAT_ALLOW_SYNCHRONIZED_INSETS_ANIMATION,
+                        activity.getComponentName()).getBoolean();
+            } catch (PackageManager.NameNotFoundException e) {
+                // Not found for activity, fallback to application
+            }
+        }
+        try {
+            return pm.getProperty(PROPERTY_COMPAT_ALLOW_SYNCHRONIZED_INSETS_ANIMATION,
+                    mContext.getPackageName()).getBoolean();
+        } catch (PackageManager.NameNotFoundException e) {
+            // Not found for application either
+        }
+
+        return CompatChanges.isChangeEnabled(ActivityInfo.ENABLE_SYNCHRONIZED_INSETS_ANIMATION);
+    }
+
+    /**
+     * @return whether the synchronized insets animation is allowed for this window.
+     */
+    public boolean usesSyncedInsetsAnimationByDefault() {
+        return mUsesSyncedInsetsAnimationByDefault;
+    }
+
+    /** @hide */
+    @VisibleForTesting
+    public void setUsesSyncedInsetsAnimationByDefault(boolean allowed) {
+        mUsesSyncedInsetsAnimationByDefault = allowed;
     }
 
     private boolean getViewBoundsSandboxingEnabled() {
@@ -11640,10 +11823,6 @@ public final class ViewRootImpl implements ViewParent,
         mHandler.sendMessage(msg);
     }
 
-    public void dispatchWindowShown() {
-        mHandler.sendEmptyMessage(MSG_DISPATCH_WINDOW_SHOWN);
-    }
-
     public void dispatchCloseSystemDialogs(String reason) {
         Message msg = Message.obtain();
         msg.what = MSG_CLOSE_SYSTEM_DIALOGS;
@@ -11986,14 +12165,18 @@ public final class ViewRootImpl implements ViewParent,
     }
 
     private void throwCalledFromWrongThreadException() {
-        throw newCalledFromWrongThreadException();
+        throw newCalledFromWrongThreadException(/*withInitStack=*/true);
     }
 
-    private CalledFromWrongThreadException newCalledFromWrongThreadException() {
+    private CalledFromWrongThreadException newCalledFromWrongThreadException(
+            boolean withInitStack) {
         return new CalledFromWrongThreadException(
                 "Only the original thread that created a view hierarchy can touch its views."
-                        + " Expected: " + mThread.getName()
-                        + " Calling: " + Thread.currentThread().getName());
+                        + " Expected: "
+                        + mThread.getName()
+                        + " Calling: "
+                        + Thread.currentThread().getName(),
+                withInitStack ? mInitStack : null);
     }
 
     /**
@@ -12022,12 +12205,18 @@ public final class ViewRootImpl implements ViewParent,
         if (mEnforceThreadChecksCompat) {
             throwCalledFromWrongThreadException();
         } else {
-            // Log the issue, but not too many times per process.
-            // Note that this counter is not atomic, so it's possible we log more than the requisite
-            // times per process lifetime. That's fine because the precise number of logs isn't
-            // important so long as we eventually stop logging.
-            if (++sCalledFromWrongThreadCount <= 10) {
-                final CalledFromWrongThreadException e = newCalledFromWrongThreadException();
+            // Log the issue, but at most once per process, since WTF logs are expensive.
+            // Note that this is potentially racy, but considered benign.
+            // If two or more threads race to log, it's not much of a concern.
+            if (!sCalledFromWrongThreadLogged) {
+                sCalledFromWrongThreadLogged = true;
+                // We don't want the wtf to treat the proxied `mInitStack` origin Throwable as the
+                // root cause, as that shadows the CalledFromWrongThreadException type when
+                // propagating through the ApplicationErrorReport.
+                final CalledFromWrongThreadException e =
+                        newCalledFromWrongThreadException(/* withInitStack= */ false);
+                // TODO(b/485532725): Consider augmenting the exception message with the mInitStack
+                // Throwable rather than discarding it entirely.
                 Log.wtf(
                         TAG,
                         "Attempt to call method from wrong thread. "
@@ -12711,14 +12900,6 @@ public final class ViewRootImpl implements ViewParent,
         }
 
         @Override
-        public void dispatchWindowShown() {
-            final ViewRootImpl viewAncestor = mViewAncestor.get();
-            if (viewAncestor != null) {
-                viewAncestor.dispatchWindowShown();
-            }
-        }
-
-        @Override
         public void requestAppKeyboardShortcuts(IResultReceiver receiver, int deviceId) {
             ViewRootImpl viewAncestor = mViewAncestor.get();
             if (viewAncestor != null) {
@@ -12800,6 +12981,11 @@ public final class ViewRootImpl implements ViewParent,
         @UnsupportedAppUsage
         public CalledFromWrongThreadException(String msg) {
             super(msg);
+        }
+
+        @UnsupportedAppUsage
+        public CalledFromWrongThreadException(String msg, @Nullable Throwable cause) {
+            super(msg, cause);
         }
     }
 
@@ -13295,7 +13481,8 @@ public final class ViewRootImpl implements ViewParent,
         public void runOrPost(View source, int changeType) {
             if (mLooper != Looper.myLooper()) {
                 CalledFromWrongThreadException e = new CalledFromWrongThreadException("Only the "
-                        + "original thread that created a view hierarchy can touch its views.");
+                        + "original thread that created a view hierarchy can touch its views.",
+                        mInitStack);
                 // TODO: Throw the exception
                 Log.e(TAG, "Accessibility content change on non-UI thread. Future Android "
                         + "versions will throw an exception.", e);
@@ -14566,7 +14753,8 @@ public final class ViewRootImpl implements ViewParent,
     }
 
     private boolean useIpcRendering() {
-        if (IPC_RENDERING_PACKAGES.contains(mBasePackageName)) {
+        if (SystemProperties.get("viewroot.ipc_rendering_packages", "")
+                        .contains(mBasePackageName)) {
             return true;
         }
         return false;
@@ -14574,5 +14762,21 @@ public final class ViewRootImpl implements ViewParent,
 
     public boolean isDisablingViewAnimationsRequested() {
         return mIsDisablingViewAnimationsRequested;
+    }
+
+    /**
+     * Enables additional debugging logs to track the initialization stack trace when calling a
+     * method from the wrong thread for all ViewRootImpls in this process.
+     *
+     * @param enabled the value to set.
+     *
+     * @return {@code true} if it was successfully set, {@code false} otherwise.
+     */
+    public static boolean setDebugWrongThreadInit(boolean enabled) {
+        if (!Build.isDebuggable()) {
+            return false;
+        }
+        sDebugWrongThreadInit = enabled;
+        return true;
     }
 }

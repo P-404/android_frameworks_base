@@ -18,8 +18,6 @@ package com.android.wm.shell.bubbles.bar;
 
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 
-import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_BUBBLES_NOISY;
-
 import static java.lang.Math.max;
 
 import android.annotation.CallbackExecutor;
@@ -45,7 +43,6 @@ import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
 import androidx.annotation.VisibleForTesting;
 
-import com.android.internal.protolog.ProtoLog;
 import com.android.wm.shell.R;
 import com.android.wm.shell.bubbles.Bubble;
 import com.android.wm.shell.bubbles.BubbleExpandedViewManager;
@@ -60,9 +57,11 @@ import com.android.wm.shell.bubbles.util.DefaultBubblePolicyHelper;
 import com.android.wm.shell.dagger.HasWMComponent;
 import com.android.wm.shell.shared.bubbles.BubbleBarLocation;
 import com.android.wm.shell.shared.bubbles.ContextUtils;
+import com.android.wm.shell.shared.bubbles.logging.BubbleLog;
 import com.android.wm.shell.taskview.TaskView;
 
 import java.io.PrintWriter;
+import java.util.EnumSet;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
 
@@ -81,6 +80,8 @@ public class BubbleBarExpandedView extends FrameLayout implements BubbleTaskView
         void onUnBubbleConversation(String bubbleKey);
         /** Called when expanded view task view back button pressed */
         void onBackPressed();
+        /** Called when the handle menu is opened */
+        void onHandleMenuOpened();
     }
 
     /**
@@ -118,6 +119,14 @@ public class BubbleBarExpandedView extends FrameLayout implements BubbleTaskView
 
     private static final String TAG = BubbleBarExpandedView.class.getSimpleName();
     private static final int INVALID_TASK_ID = -1;
+
+    enum ObscuredFlag {
+        // Obscured due to user education showing
+        USER_EDUCATION_VISIBLE,
+        // Obscured due to handle menu showing
+        HANDLE_MENU_VISIBLE,
+    }
+    private final EnumSet<ObscuredFlag> mObscuredFlags = EnumSet.noneOf(ObscuredFlag.class);
 
     private Bubble mBubble;
     private BubbleExpandedViewManager mManager;
@@ -263,8 +272,11 @@ public class BubbleBarExpandedView extends FrameLayout implements BubbleTaskView
         mMenuViewController.setListener(new BubbleBarMenuViewController.Listener() {
             @Override
             public void onMenuVisibilityChanged(boolean visible) {
-                setObscured(visible);
+                setObscured(visible, ObscuredFlag.HANDLE_MENU_VISIBLE);
                 if (visible) {
+                    if (mListener != null) {
+                        mListener.onHandleMenuOpened();
+                    }
                     getHandleView().setFocusable(false);
                     getHandleView().setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
                 } else {
@@ -316,6 +328,7 @@ public class BubbleBarExpandedView extends FrameLayout implements BubbleTaskView
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT);
         addView(mTaskView, lp);
         mTaskView.setEnableSurfaceClipping(true);
+        mTaskView.setClipBounds(null);
         mTaskView.setCornerRadius(mCurrentCornerRadius);
         mTaskView.setVisibility(VISIBLE);
         mTaskView.setCaptionInsets(Insets.of(0, mCaptionHeight, 0, 0));
@@ -438,9 +451,14 @@ public class BubbleBarExpandedView extends FrameLayout implements BubbleTaskView
     boolean animateExpansionWhenTaskViewVisible(
             @NonNull Runnable animateExpansion, @Nullable Runnable endRunnable) {
         if ((mBubbleTaskView != null && mBubbleTaskView.isVisible()) || mIsOverflow) {
+            BubbleLog.d(
+                    "BubbleBarExpandedView.animateExpansionWhenTaskViewVisible() key=%s animate",
+                    getBubbleKey());
             animateExpansion.run();
             return false;
         } else {
+            BubbleLog.d("BubbleBarExpandedView.animateExpansionWhenTaskViewVisible() key=%s wait",
+                    getBubbleKey());
             mAnimateExpansion = animateExpansion;
             mAnimateExpansionEndRunnable = endRunnable;
             return true;
@@ -453,6 +471,7 @@ public class BubbleBarExpandedView extends FrameLayout implements BubbleTaskView
      */
     void cancelPendingAnimation() {
         if (mAnimateExpansion != null) {
+            BubbleLog.d("BubbleBarExpandedView.cancelPendingAnimation() key=%s", getBubbleKey());
             mAnimateExpansion = null;
             // The end runnable must be executed here, because it is not invoked for non-running
             // animators.
@@ -463,8 +482,9 @@ public class BubbleBarExpandedView extends FrameLayout implements BubbleTaskView
     }
 
     private void onTaskViewVisible() {
-        ProtoLog.d(WM_SHELL_BUBBLES_NOISY, "BBEV.onTaskViewVisible()");
         if (mAnimateExpansion != null) {
+            BubbleLog.d("BubbleBarExpandedView.onTaskViewVisible() key=%s animate expansion",
+                    getBubbleKey());
             mAnimateExpansion.run();
             mAnimateExpansion = null;
             // No need to execute the end runnable if the animation is played. It will be run in the
@@ -556,16 +576,23 @@ public class BubbleBarExpandedView extends FrameLayout implements BubbleTaskView
         mLayerBoundsSupplier = supplier;
     }
 
-    /** Sets expanded view listener */
+    /** Sets listener used to notify {@link BubbleBarLayerView} of events  */
     void setListener(@Nullable Listener listener) {
         mListener = listener;
     }
 
-    /** Sets whether the view is obscured by some modal view */
-    void setObscured(boolean obscured) {
+    /** Sets whether the view is obscured by a modal view, and what that view is. */
+    void setObscured(boolean obscured, ObscuredFlag flag) {
         if (mTaskView == null || mLayerBoundsSupplier == null) return;
-        // Updates the obscured touchable region for the task surface.
-        mTaskView.setObscuredTouchRect(obscured ? mLayerBoundsSupplier.get() : null);
+        if (obscured && mObscuredFlags.add(flag)) {
+            // Updates the obscured touchable region for the task surface.
+            mTaskView.setObscuredTouchRect(mLayerBoundsSupplier.get());
+        } else if (!obscured) {
+            mObscuredFlags.remove(flag);
+            if (mObscuredFlags.isEmpty()) {
+                mTaskView.setObscuredTouchRect(null);
+            }
+        }
     }
 
     /** Shows the expanded view for the overflow if it exists. */
@@ -619,6 +646,10 @@ public class BubbleBarExpandedView extends FrameLayout implements BubbleTaskView
     @Nullable
     BubbleTaskView getBubbleTaskView() {
         return mBubbleTaskView;
+    }
+
+    private String getBubbleKey() {
+        return mBubble != null ? mBubble.getKey() : "null";
     }
 
     /**

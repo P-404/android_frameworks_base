@@ -22,8 +22,11 @@ import android.annotation.SystemApi;
 import android.companion.virtualdevice.flags.Flags;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.view.InputDevice;
 import android.view.MotionEvent;
+
+import java.util.Objects;
 
 /**
  * Configurations to specify the {@link InputDevice.ViewBehavior} for a virtual input device.
@@ -32,6 +35,7 @@ import android.view.MotionEvent;
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_VIRTUAL_INPUT_VIEW_BEHAVIOR)
+@RavenwoodKeepWholeClass
 public final class ViewBehaviorConfig implements Parcelable {
 
     private final int mPrimaryDirectionalMotionAxis;
@@ -90,6 +94,20 @@ public final class ViewBehaviorConfig implements Parcelable {
                 + "mPrimaryDirectionalMotionAxis=" + mPrimaryDirectionalMotionAxis
                 + ", mShouldSmoothScroll=" + mShouldSmoothScroll
                 + '}';
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (!(o instanceof ViewBehaviorConfig that)) {
+            return false;
+        }
+        return mPrimaryDirectionalMotionAxis == that.mPrimaryDirectionalMotionAxis
+                && mShouldSmoothScroll == that.mShouldSmoothScroll;
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(mPrimaryDirectionalMotionAxis, mShouldSmoothScroll);
     }
 
     @NonNull

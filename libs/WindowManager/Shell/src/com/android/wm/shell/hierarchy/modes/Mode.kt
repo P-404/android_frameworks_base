@@ -20,6 +20,7 @@ import android.window.WindowContainerTransaction
 import com.android.wm.shell.hierarchy.containers.Container
 import com.android.wm.shell.hierarchy.properties.DisplayContainerProperties
 import com.android.wm.shell.hierarchy.updates.HierarchySnapshot
+import com.android.wm.shell.transition.AnimationPlan
 import com.android.wm.shell.transition.DetachResult
 import com.android.wm.shell.transition.ITransitionAnimation
 import java.io.PrintWriter
@@ -30,103 +31,105 @@ import java.io.PrintWriter
 interface Mode {
 
     //
-    // Updates (ie. for a mode to respond to changes in the hierarchy)
+    // Hierarchy Updates (to handle changes to the hierarchy that have already occurred)
     //
 
     /**
-     * Hook to create any static containers for the given display (if necessary).
+     * A hook into new displays being added, to create any static containers for this mode (if
+     * necessary).
      *
-     * This is always called globally for all modes before a mode is associated with any descendant
-     * of this new display in the hierarchy.
+     * This is always called globally for all modes BEFORE modes are notified of any containers
+     * entering the mode.
      *
      * FUTURE: This would be a good place to hook into to save/restore per-display & mode state
      */
     fun prepareForDisplay(updateContext: UpdateContext, display: Container) {}
 
     /**
-     * Cleans up any static containers added in {#prepareForDisplay()}.
+     * A hook into displays being removed, to clean up any static containers previously added in
+     * `prepareForDisplay()`.
      *
-     * This is always called after all descendants of this display in the hierarchy have been
-     * disassociated from any given mode.
+     * This is always called for all modes AFTER modes are notified that containers on this display
+     * are leaving the mode.
      */
     fun cleanupForDisplay(updateContext: UpdateContext, display: Container) {}
 
     /**
-     * Associates this mode with the given container.
+     * A hook into new containers entering this mode, existing containers changing, or a global
+     * state changing.
      *
-     * If {@param isDirectlyAssigned} is 'true', then all of the container's descendants also be
-     * associated with this mode (unless it has its own mode), and will be called with
-     * isDirectlyAssigned=false.
+     * The mode's responsibility is to:
+     * - Perform any local setup for all `enteringContainers`
+     * - Handle updates to the mode's state (or root tasks)
+     * - Handle updates to the dependent "global" containers (ie. root or display containers)
+     * - Create animations for added or changed containers if desired by calling
+     *   `AnimationPlan.setAnimation()`.
      *
-     * Modes should ONLY manipulate the descendants of the provided container, not siblings or
-     * ancestors, or their lifecycles may not be correctly reported when updating.
+     * A mode can use the snapshot to query for which global states have changed, ie:
+     * ```kotlin
+     * if (snapshot.getChanges(hierarchy.root)[CHANGED_FOCUS]) {
+     *     val focusedTask = hierarchy.root.rootProps().focusState.globallyFocusedTaskId
+     *     ...
+     * }
+     * ```
      *
-     * The container which has a directly assigned mode will receive 'attachToContainer()' before
-     * any of its descendants.
+     * This is always called AFTER `containersRemoved()` for the containers passed into this method.
+     *
+     * @param updateContext Additional information related to the change.
+     * @param enteringContainers The set of containers that are newly added to this mode. These
+     *                           containers may belong to disjoint parts of the hierarchy.
+     * @param changedContainers The set of containers that were pre-existing in this mode that have
+     *                          changes. These containers may belong to disjoint parts of the
+     *                          hierarchy.
+     * @param globalStateChanged Whether the global state outside the mode has changed (ie. changes
+     *                           in the root or display container properties)
+     * @param snapshot The snapshot of containers in the hierarchy prior to this update
+     * @param animationPlan The animation plan for an ongoing Mixpatcher transition, if this update
+     *                      is the result of a transition.
      */
-    fun attachToContainer(
+    fun containersChanged(
         updateContext: UpdateContext,
-        container: Container,
-        isDirectlyAssigned: Boolean
-    ) {}
-
-    /**
-     * This method is called in the following scenarios:
-     *  - if a container that is directly assigned to this mode has changed
-     *  - if an ancestor of a container that is directly assigned to this mode has changed
-     *  - if a descendant of a container that is directly assigned to this mode has changed
-     *
-     * This ensures that the mode is notified of the changes in the ancestor chain, as well as the
-     * subtree, so it can coordinate updates for global changes (ie. display) as well as
-     * per-attached-container behavior (ie. per-attached-container overlays).
-     *
-     * This will only be called AFTER attachToContainer() and BEFORE detachFromContainer().
-     */
-    fun containerChanged(
-        updateContext: UpdateContext,
-        container: Container,
+        enteringContainers: List<Container>,
+        changedContainers: List<Container>,
+        globalStateChanged: Boolean,
         snapshot: HierarchySnapshot,
+        animationPlan: AnimationPlan?,
     ) {}
 
     /**
-     * Disassociates this mode from the given container.
+     * A hook into containers leaving this mode.
      *
-     * Modes should ONLY manipulate the descendants of the provided container, not siblings or
-     * ancestors, or their lifecycles may not be correctly reported when updating.
+     * The mode's responsibility is to:
+     * - Perform any local cleanup for all `leavingContainers`
+     * - Prepare leaving containers for animation (if there are any surface overrides that are
+     *   important wrt. preparing a container for an animation) by calling `AnimationPlan.detach()`
+     *   on those containers to hand-off animation state to the next animator
+     * - Create animations for `removedContainers` if desired (otherwise it is animated by the
+     *   new mode for leaving containers) by calling `AnimationPlan.setAnimation()`.
      *
-     * Descendants of the directly assigned container will receive 'detachFromContainer()' before
-     * the directly assigned container.
+     * This is always called BEFORE `containersChanged()` to ensure an ordering of calls between
+     * the last & current mode managing a container.
+     *
+     * @param updateContext Additional information related to the change.
+     * @param leavingContainers The set of containers that are leaving this mode (either to move
+     *                          to a different mode, or removed from the hierarchy entirely. These
+     *                          containers may belong to disjoint parts of the hierarchy.
+     * @param removedContainers The subset of `leavingContainers` containers that were removed from
+     *                          the hierarchy entirely.
+     * @param snapshot The snapshot of containers in the hierarchy prior to this update.
+     * @param animationPlan The animation plan for an ongoing Mixpatcher transition, if this update
+     *                      is the result of a transition.
      */
-    fun detachFromContainer(
+    fun containersRemoved(
         updateContext: UpdateContext,
-        container: Container
-    ) {}
-
-    /**
-     * Notification that the display is changing and allows this mode to update the given
-     * {@param wct} to ensure that its associated containers are updated before the display change
-     * completes (ie. sets up tasks in new bounds post-rotation, etc).
-     *
-     * This is called with the directly assigned container for this given mode for containers that
-     * are direct ancestors or descendants of the display, and the change tracker provides
-     * change information.
-     *
-     * The caller is expected to apply the transaction.
-     *
-     * FUTURE: Revisit to see if we need intermediate containers to be updated as well (ie. if there
-     *         are roots who are built within parent containers, updating the display may require
-     *         the parents to be updated before the roots themselves can be properly/easily updated.
-     */
-    fun displayChanging(
-        directlyAssignedContainer: Container,
-        curDisplayProps: DisplayContainerProperties,
-        newDisplayProps: DisplayContainerProperties,
-        wct: WindowContainerTransaction
+        leavingContainers: List<Container>,
+        removedContainers: List<Container>,
+        snapshot: HierarchySnapshot,
+        animationPlan: AnimationPlan?,
     ) {}
 
     //
-    // Requests (ie. when someone needs to manipulate containers in the hierarchy and needs to know
-    // how to move something into/out of a mode.
+    // Requests (to compose changes that will manipulate containers in the hierarchy)
     //
 
     /**
@@ -151,51 +154,23 @@ interface Mode {
         throw IllegalStateException("Not supported")
     }
 
-    //
-    // Transitions (ie. post-update transition resolution for containers associated with this mode)
-    //
-
     /**
-     * Called for the set of descendant containers (of the "source" mode) that are participating in
-     * the current transition, allowing the mode to "detach" the container and report the current
-     * state of the container/surface to whatever animates the container next (ie. the target mode).
+     * Requests this mode to update the given {@param wct} to layout the containers under this mode
+     * in the new display configuration. This happens prior to the display change being applied
+     * to the hierarchy.
      *
-     * If a mode is handling the "detaching" of the containers from the mode, then it must return
-     * a list of DetachResults with one `WindowAnimationState` for each of the provided containers.
-     * Doing so will also prevent these containers from being notified to other modes for detaching.
+     * The mode is NOT expected to apply the transaction.
      *
-     * TODO: Clarify about coordinate space for the handoff state
+     * FUTURE: Revisit to see if we need intermediate containers to be updated as well (ie. if there
+     *         are roots who are built within parent containers, updating the display may require
+     *         the parents to be updated before the roots themselves can be properly/easily updated.
      */
-    fun prepareForAnimation(
-        containers: List<Container>,
-    ): List<DetachResult>? {
-        return null
-    }
-
-    /**
-     * Called for the set of descendant containers (of the "target" mode) that are participating in
-     * the current transition, allowing this mode to create an animation to be played for the given
-     * containers to their final target state in this mode.
-     *
-     * If the container was previously in the hierarchy, then `prepareForAnimation` will have been
-     * called first prior to this call.
-     *
-     * Returning a non-null animation indicates that this mode will animate ALL provided descendant
-     * containers, and the animation assumes the responsibility for calling the provided finish
-     * callback.
-     *
-     * NOTE: The container provided may not currently exist in the hierarchy (ie. it was removed in
-     * this update).
-     *
-     * FUTURE: Make this work with Shell-only containers as well.
-     */
-    fun createAnimation(
-        animContext: AnimationContext,
-        containers: List<Container>,
-        snapshot: HierarchySnapshot,
-    ): ITransitionAnimation? {
-        return null
-    }
+    fun requestUpdateForDisplayChange(
+        directlyAssignedContainer: Container,
+        curDisplayProps: DisplayContainerProperties,
+        newDisplayProps: DisplayContainerProperties,
+        wct: WindowContainerTransaction
+    ) {}
 
     //
     // Misc
@@ -222,12 +197,20 @@ interface Mode {
     /**
      * Additional context for updates, including specific transition information that isn't
      * persisted in the updated hierarchy.
+     *
+     * @see prepareForDisplay
+     * @see cleanupForDisplay
+     * @see containersChanged
+     * @see containersRemoved
      */
     class UpdateContext(
+        var reason: String = "No reason given",
         // The surface transactions that are to be applied if there is an associated transition
         // with the update, if there isn't then these will be null, and the logic doing the update
         // must apply and surface updates itself.
-        val preTransitionTx: SurfaceControl.Transaction? = null,
+        var preTransitionTx: SurfaceControl.Transaction? = null,
+        // The specific container to dump (otherwise the full hierarchy will be dumped)
+        var dumpOnlyContainer: Container? = null,
     )
 
     /**
@@ -239,13 +222,5 @@ interface Mode {
      */
     class EnterRequestContext(
         val displayId: Int
-    )
-
-    /**
-     * Additional context for resolving transitions.
-     */
-    class AnimationContext(
-        // The surface transactions applied before the transition starts playing.
-        val preTransitionTx: SurfaceControl.Transaction,
     )
 }

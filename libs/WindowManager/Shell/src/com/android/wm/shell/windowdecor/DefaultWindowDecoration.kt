@@ -17,6 +17,7 @@
 package com.android.wm.shell.windowdecor
 
 import android.app.ActivityManager.RunningTaskInfo
+import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
 import android.app.compat.CompatChanges
 import android.content.Context
 import android.content.pm.ActivityInfo
@@ -39,7 +40,6 @@ import android.view.MotionEvent
 import android.view.SurfaceControl
 import android.view.View.OnGenericMotionListener
 import android.view.View.OnLongClickListener
-import android.view.View.OnTouchListener
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams.INPUT_FEATURE_SPY
@@ -64,9 +64,12 @@ import com.android.wm.shell.common.MultiInstanceHelper
 import com.android.wm.shell.common.ShellExecutor
 import com.android.wm.shell.common.SyncTransactionQueue
 import com.android.wm.shell.desktopmode.DesktopModeUiEventLogger
+import com.android.wm.shell.desktopmode.DesktopTasksController
 import com.android.wm.shell.desktopmode.DesktopUserRepositories
 import com.android.wm.shell.desktopmode.WindowDecorCaptionRepository
+import com.android.wm.shell.desktopmode.desktopfirst.isDisplayDesktopFirst
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController
+import com.android.wm.shell.recents.PerDisplayRecentsTransitionStateListener
 import com.android.wm.shell.shared.annotations.ShellBackgroundThread
 import com.android.wm.shell.shared.annotations.ShellMainThread
 import com.android.wm.shell.shared.annotations.ShellMainThreadImmediate
@@ -86,6 +89,7 @@ import com.android.wm.shell.windowdecor.caption.AppHandleController
 import com.android.wm.shell.windowdecor.caption.AppHeaderController
 import com.android.wm.shell.windowdecor.caption.AppPinnedController
 import com.android.wm.shell.windowdecor.caption.CaptionController
+import com.android.wm.shell.windowdecor.caption.FullscreenHeaderController
 import com.android.wm.shell.windowdecor.common.CaptionVisibilityHelper
 import com.android.wm.shell.windowdecor.common.DecorThemeUtil
 import com.android.wm.shell.windowdecor.common.ExclusionRegionListener
@@ -98,6 +102,7 @@ import com.android.wm.shell.windowdecor.extension.isDragResizable
 import com.android.wm.shell.windowdecor.extension.isFullscreen
 import com.android.wm.shell.windowdecor.extension.isTransparentCaptionBarAppearance
 import com.android.wm.shell.windowdecor.viewholder.AppHeaderViewHolder
+import com.android.wm.shell.windowdecor.viewholder.FullscreenHeaderViewHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainCoroutineDispatcher
 import kotlinx.coroutines.launch
@@ -140,6 +145,7 @@ constructor(
     private val appToWebRepository: AppToWebRepository,
     private val captionVisibilityHelper: CaptionVisibilityHelper,
     private val focusTransitionObserver: FocusTransitionObserver,
+    private val recentsTransitionStateListener: PerDisplayRecentsTransitionStateListener,
     private val windowManagerWrapper: WindowManagerWrapper =
         WindowManagerWrapper(context.getSystemService(WindowManager::class.java)),
     private val surfaceControlBuilderSupplier: () -> SurfaceControl.Builder = {
@@ -155,7 +161,11 @@ constructor(
     private val lockTaskChangeListener: LockTaskChangeListener,
     private val appHeaderViewHolderFactory: AppHeaderViewHolder.Factory =
         AppHeaderViewHolder.DefaultFactory(),
+    private val fullscreenHeaderViewHolderFactory: FullscreenHeaderViewHolder.Factory =
+        FullscreenHeaderViewHolder.DefaultFactory(),
     val pinnedLayerController: PinnedLayerController?,
+    private val desktopTasksController: DesktopTasksController,
+    private val decorThemeUtilFactory: DecorThemeUtil.Factory,
 ) :
     WindowDecoration2<WindowDecorLinearLayout>(
         taskInfo,
@@ -168,7 +178,7 @@ constructor(
         mainScope,
         transitions,
     ) {
-    private lateinit var onTouchListener: OnTouchListener
+    private lateinit var gestureInterceptor: WindowDecorLinearLayout.GestureInterceptor
     private lateinit var onLongClickListener: OnLongClickListener
     private lateinit var onGenericMotionListener: OnGenericMotionListener
     private lateinit var exclusionRegionListener: ExclusionRegionListener
@@ -216,7 +226,7 @@ constructor(
         get() = captionController?.manageWindowsMenuController
 
     private val appTheme = { taskInfo: RunningTaskInfo ->
-        DecorThemeUtil(context).getAppTheme(taskInfo)
+        decorThemeUtilFactory.create(context).getAppTheme(taskInfo)
     }
 
     init {
@@ -240,11 +250,10 @@ constructor(
      * corner radius of its task surfaces, so each window decoration should stop updating the corner
      * radius of its task surface during that time.
      */
-    var isRecentsTransitionRunning = false
-        set(running) {
-            field = running
-            captionController?.isRecentsTransitionRunning = running
-        }
+    private val isRecentsTransitionRunning
+        get() =
+            display?.let { recentsTransitionStateListener.isRecentsAnimationActive(it.displayId) }
+                ?: false
 
     /** Adds the [dragResizeListener] which gets notified on the task being drag resized. */
     fun addDragResizeListener(dragResizeListener: DragEventListener?) {
@@ -258,11 +267,11 @@ constructor(
 
     /** Set the listeners for the decorations. */
     fun setListeners(
-        onTouchListener: OnTouchListener,
+        gestureInterceptor: WindowDecorLinearLayout.GestureInterceptor,
         onLongClickListener: OnLongClickListener,
         onGenericMotionListener: OnGenericMotionListener,
     ) {
-        this.onTouchListener = onTouchListener
+        this.gestureInterceptor = gestureInterceptor
         this.onLongClickListener = onLongClickListener
         this.onGenericMotionListener = onGenericMotionListener
     }
@@ -435,11 +444,28 @@ constructor(
                 Trace.endSection()
             }
 
-            decorationContainerSurface?.let {
+            if (DesktopExperienceFlags.ENABLE_ADD_WINDOW_DECORATION_TO_ALL_TASKS.isTrue) {
                 updateDragResizeListenerIfNeeded(oldDecorationSurface)
+            } else {
+                decorationContainerSurface?.let {
+                    updateDragResizeListenerIfNeeded(oldDecorationSurface)
+                }
             }
-
             updateOpenByDefaultFirstRunPromptIfNeeded(configChanged, taskInfo)
+        }
+
+    /**
+     * Returns `true` if the task is in desktop windowing mode and is currently in fullscreen.
+     *
+     * This is distinct from an app requesting immersive mode while in freeform.
+     */
+    private fun isFullscreenDesktop(taskInfo: RunningTaskInfo): Boolean =
+        if (DesktopExperienceFlags.ENABLE_FULLSCREEN_WINDOW_CONTROLS.isTrue()) {
+            taskInfo.configuration.windowConfiguration.getWindowingMode() ==
+                WINDOWING_MODE_FULLSCREEN &&
+                rootTaskDisplayAreaOrganizer.isDisplayDesktopFirst(taskInfo.displayId)
+        } else {
+            false
         }
 
     @VisibleForTesting
@@ -464,6 +490,7 @@ constructor(
                 !shouldCreateCaption -> CaptionController.CaptionType.NO_CAPTION
                 isPinnedLayer -> CaptionController.CaptionType.APP_PINNED
                 taskInfo.isFreeform -> CaptionController.CaptionType.APP_HEADER
+                isFullscreenDesktop(taskInfo) -> CaptionController.CaptionType.FULLSCREEN_HEADER
                 else -> CaptionController.CaptionType.APP_HANDLE
             }
         val isAppHeader = captionType == CaptionController.CaptionType.APP_HEADER
@@ -570,6 +597,16 @@ constructor(
         // windowing with non-fullscreen bounds
         val shouldUpdateTaskSurfaceOutline = taskInfo.isFreeform && !inFullImmersive
 
+        // Decoration container surface is needed if (1) caption should be attached to task or
+        // (2) task is drag resizable, requiring a DragResizeInputListener
+        val isDecorationSurfaceNeeded =
+            if (DesktopExperienceFlags.ENABLE_ADD_WINDOW_DECORATION_TO_ALL_TASKS.isTrue) {
+                captionType != CaptionController.CaptionType.NO_CAPTION ||
+                    taskInfo.isDragResizable(inFullImmersive)
+            } else {
+                true
+            }
+
         return RelayoutParams(
             runningTaskInfo = taskInfo,
             captionType = captionType,
@@ -591,6 +628,7 @@ constructor(
             shouldSetBackground = shouldSetBackground,
             shouldUpdateTaskSurfaceOutline = shouldUpdateTaskSurfaceOutline,
             inSyncWithTransition = inSyncWithTransition,
+            isDecorationSurfaceNeeded = isDecorationSurfaceNeeded,
         )
     }
 
@@ -716,7 +754,7 @@ constructor(
     @Deprecated("Use shouldShowCaption(taskInfo)")
     private fun shouldShowCaption(taskInfo: RunningTaskInfo, isTaskLocked: Boolean): Boolean {
         var showCaption: Boolean
-        if (DesktopModeFlags.ENABLE_DESKTOP_IMMERSIVE_DRAG_BUGFIX.isTrue && isDragging) {
+        if (isDragging) {
             // If the task is being dragged, the caption should not be hidden so that it continues
             // receiving input
             showCaption = true
@@ -746,13 +784,9 @@ constructor(
         return showCaption
     }
 
-    private fun updateDragResizeListenerIfNeeded(containerSurface: SurfaceControl?) {
+    private fun updateDragResizeListenerIfNeeded(prevContainerSurface: SurfaceControl?) {
         val taskPositionChanged = !taskInfo.positionInParent.equals(taskPositionInParent)
-        if (
-            !taskInfo.isDragResizable(inFullImmersive) ||
-                !taskInfo.isVisibleRequested ||
-                !taskInfo.isFreeform
-        ) {
+        if (!taskInfo.isDragResizable(inFullImmersive)) {
             closeDragResizeListener()
             if (taskPositionChanged) {
                 // We still want to track caption bar's exclusion region on a non-resizeable task.
@@ -760,7 +794,7 @@ constructor(
             }
             return
         }
-        updateDragResizeListener(containerSurface) { geometryChanged ->
+        updateDragResizeListener(prevContainerSurface) { geometryChanged ->
             if (geometryChanged || taskPositionChanged) {
                 updateExclusionRegion()
             }
@@ -768,10 +802,10 @@ constructor(
     }
 
     private fun updateDragResizeListener(
-        containerSurface: SurfaceControl?,
+        prevContainerSurface: SurfaceControl?,
         onUpdateFinished: (Boolean) -> Unit,
     ) {
-        val containerSurfaceChanged = containerSurface != decorationContainerSurface
+        val containerSurfaceChanged = prevContainerSurface != decorationContainerSurface
         if (containerSurfaceChanged) {
             closeDragResizeListener()
         }
@@ -786,12 +820,16 @@ constructor(
                     handler,
                     choreographer,
                     checkNotNull(display?.displayId) { "expected non-null display" },
-                    checkNotNull(decorationContainerSurface),
+                    checkNotNull(decorationContainerSurface) {
+                        "Expected non-null decoration container surface"
+                    },
                     dragPositioningCallback,
                     surfaceControlBuilderSupplier,
                     surfaceControlTransactionSupplier,
                     displayController,
-                )
+                ) {
+                    captionController?.injectMotionEvent(it)
+                }
         val touchSlop = ViewConfiguration.get(decorWindowContext).scaledTouchSlop
         val res = decorWindowContext.resources
         val newGeometry =
@@ -946,19 +984,16 @@ constructor(
     }
 
     /**
-     * Announces that the app window is now being focused for accessibility. This is used after a
-     * window is minimized/closed, and a new app window gains focus.
-     */
-    fun a11yAnnounceNewFocusedWindow() {
-        (captionController as? AppHeaderController)?.a11yAnnounceFocused()
-    }
-
-    /**
      * Request direct a11y focus on the maximize button. This is used after a maximize/restore to
      * ensure that focus always goes back to the button.
      */
     fun a11yFocusMaximizeButton() {
-        (captionController as? AppHeaderController)?.a11yFocusMaximizeButton()
+        when (captionController) {
+            is AppHeaderController ->
+                (captionController as AppHeaderController).a11yFocusMaximizeButton()
+            is FullscreenHeaderController ->
+                (captionController as FullscreenHeaderController).a11yFocusExitFullscreenButton()
+        }
     }
 
     private fun createOpenByDefaultFirstRunPrompt() {
@@ -1057,12 +1092,13 @@ constructor(
                     desktopState = desktopState,
                     windowDecorationActions = windowDecorationActions,
                     decorWindowContext = decorWindowContext,
-                    onCaptionTouchListener = onTouchListener,
+                    gestureInterceptor = gestureInterceptor,
                     onLongClickListener = onLongClickListener,
                     onCaptionGenericMotionListener = onGenericMotionListener,
                     appToWebRepository = appToWebRepository,
                     focusTransitionObserver = focusTransitionObserver,
                     appHeaderViewHolderFactory = appHeaderViewHolderFactory,
+                    decorThemeUtilFactory = decorThemeUtilFactory,
                 )
             }
 
@@ -1092,8 +1128,12 @@ constructor(
                     desktopState,
                     windowDecorationActions,
                     decorWindowContext,
-                    onTouchListener,
+                    gestureInterceptor,
                     appToWebRepository,
+                    recentsTransitionStateListener,
+                    focusTransitionObserver,
+                    pinnedLayerController,
+                    desktopTasksController,
                 )
             }
 
@@ -1103,12 +1143,50 @@ constructor(
                     windowDecorViewHostSupplier,
                     decorWindowContext,
                     displayController,
-                    onTouchListener = onTouchListener,
+                    onTouchListener = gestureInterceptor,
                     onGenericMotionEventListener = onGenericMotionListener,
                     windowDecorationActions,
                     taskResourceLoader,
                     taskOrganizer,
                     bgScope,
+                )
+            }
+
+            CaptionController.CaptionType.FULLSCREEN_HEADER -> {
+                FullscreenHeaderController(
+                    taskInfo = taskInfo,
+                    windowDecorViewHostSupplier = windowDecorViewHostSupplier,
+                    userContext = userContext,
+                    displayController = displayController,
+                    taskResourceLoader = taskResourceLoader,
+                    splitScreenController = splitScreenController,
+                    desktopUserRepositories = desktopUserRepositories,
+                    transitions = transitions,
+                    taskSurface = taskSurface,
+                    decorationSurface =
+                        checkNotNull(decorationContainerSurface) {
+                            "Expected non-null decoration container surface"
+                        },
+                    taskOrganizer = taskOrganizer,
+                    mainHandler = handler,
+                    mainDispatcher = mainDispatcher,
+                    mainScope = mainScope,
+                    bgScope = bgScope,
+                    syncQueue = syncQueue,
+                    rootTaskDisplayAreaOrganizer = rootTaskDisplayAreaOrganizer,
+                    windowManagerWrapper = windowManagerWrapper,
+                    multiInstanceHelper = multiInstanceHelper,
+                    windowDecorCaptionRepository = windowDecorCaptionRepository,
+                    desktopModeUiEventLogger = desktopModeUiEventLogger,
+                    desktopState = desktopState,
+                    windowDecorationActions = windowDecorationActions,
+                    decorWindowContext = decorWindowContext,
+                    gestureInterceptor = gestureInterceptor,
+                    onLongClickListener = onLongClickListener,
+                    onCaptionGenericMotionListener = onGenericMotionListener,
+                    appToWebRepository = appToWebRepository,
+                    focusTransitionObserver = focusTransitionObserver,
+                    fullscreenHeaderViewHolderFactory = fullscreenHeaderViewHolderFactory,
                 )
             }
 

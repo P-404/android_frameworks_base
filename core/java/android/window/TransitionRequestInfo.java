@@ -27,9 +27,12 @@ import android.app.WindowConfiguration;
 import android.graphics.Rect;
 import android.os.IRemoteCallback;
 import android.os.Parcelable;
+import android.view.InsetsState;
 import android.view.WindowManager;
 
 import com.android.internal.util.DataClass;
+
+import java.util.List;
 
 /**
  * Used to communicate information about what is changing during a transition to a TransitionPlayer.
@@ -57,11 +60,11 @@ public final class TransitionRequestInfo implements Parcelable {
     private @Nullable TransitionRequestInfo.RemoteTransitionInfo mRemoteTransitionInfo;
 
     /**
-     * If non-null, this request was triggered by this display change. This will not be complete:
+     * If non-null, this request was triggered by these display changes. This will not be complete:
      * The reliable parts should be flags, rotation start/end (if rotating), and start/end bounds
      * (if size is changing).
      */
-    private @Nullable TransitionRequestInfo.DisplayChange mDisplayChange;
+    private @Nullable List<TransitionRequestInfo.DisplayChange> mDisplayChanges;
 
     /**
      * If non-null, this request was triggered by an app's request to move the trigger task.
@@ -118,9 +121,9 @@ public final class TransitionRequestInfo implements Parcelable {
             @WindowManager.TransitionType int type,
             @Nullable ActivityManager.RunningTaskInfo triggerTask,
             @Nullable RemoteTransitionInfo remoteTransition,
-            @Nullable TransitionRequestInfo.DisplayChange displayChange,
+            @Nullable List<TransitionRequestInfo.DisplayChange> displayChanges,
             int flags) {
-        this(type, triggerTask, null /* pipChange */, remoteTransition, displayChange,
+        this(type, triggerTask, null /* pipChange */, remoteTransition, displayChanges,
                 null /* requestedLocation */, null /* userChange */,
                 null /* windowingLayerChange */, null /* fullscreenRequestChange */,
                 flags, -1 /* debugId */);
@@ -132,11 +135,11 @@ public final class TransitionRequestInfo implements Parcelable {
             @Nullable ActivityManager.RunningTaskInfo triggerTask,
             @Nullable ActivityManager.RunningTaskInfo pipTask,
             @Nullable RemoteTransitionInfo remoteTransition,
-            @Nullable TransitionRequestInfo.DisplayChange displayChange,
+            @Nullable List<TransitionRequestInfo.DisplayChange> displayChanges,
             int flags) {
         this(type, triggerTask,
                 pipTask != null ? new TransitionRequestInfo.PipChange(pipTask) : null,
-                remoteTransition, displayChange, null /* requestedLocation */,
+                remoteTransition, displayChanges, null /* requestedLocation */,
                 null /* userChange */, null /* windowingLayerChange */,
                 null /* fullscreenRequestChange */, flags, -1 /* debugId */);
     }
@@ -178,16 +181,20 @@ public final class TransitionRequestInfo implements Parcelable {
         /** The display to reparent to on disconnect; if invalid, this isn't a disconnect change. */
         private int mDisconnectReparentDisplay = INVALID_DISPLAY;
 
+        @Nullable private InsetsState mEndInsetsState = null;
+
         /** Create empty display-change. */
         public DisplayChange(int displayId) {
             mDisplayId = displayId;
         }
 
         /** Create a display-change representing a rotation. */
-        public DisplayChange(int displayId, int startRotation, int endRotation) {
+        public DisplayChange(int displayId, int startRotation, int endRotation,
+                @Nullable InsetsState endInsetsState) {
             mDisplayId = displayId;
             mStartRotation = startRotation;
             mEndRotation = endRotation;
+            mEndInsetsState = endInsetsState;
         }
 
 
@@ -246,6 +253,11 @@ public final class TransitionRequestInfo implements Parcelable {
             return mDisconnectReparentDisplay;
         }
 
+        @DataClass.Generated.Member
+        public @Nullable InsetsState getEndInsetsState() {
+            return mEndInsetsState;
+        }
+
         /**
          * If non-null, these bounds changes should ignore any potential rotation changes.
          */
@@ -288,6 +300,12 @@ public final class TransitionRequestInfo implements Parcelable {
             return this;
         }
 
+        @DataClass.Generated.Member
+        public @android.annotation.NonNull DisplayChange setEndInsetsState(@android.annotation.NonNull InsetsState value) {
+            mEndInsetsState = value;
+            return this;
+        }
+
         @Override
         @DataClass.Generated.Member
         public String toString() {
@@ -301,7 +319,8 @@ public final class TransitionRequestInfo implements Parcelable {
                     "startRotation = " + mStartRotation + ", " +
                     "endRotation = " + mEndRotation + ", " +
                     "physicalDisplayChanged = " + mPhysicalDisplayChanged + ", " +
-                    "disconnectReparentDisplay = " + mDisconnectReparentDisplay +
+                    "disconnectReparentDisplay = " + mDisconnectReparentDisplay + ", " +
+                    "endInsetsState = " + mEndInsetsState +
             " }";
         }
 
@@ -311,17 +330,19 @@ public final class TransitionRequestInfo implements Parcelable {
             // You can override field parcelling by defining methods like:
             // void parcelFieldName(Parcel dest, int flags) { ... }
 
-            byte flg = 0;
+            int flg = 0;
             if (mPhysicalDisplayChanged) flg |= 0x20;
             if (mStartAbsBounds != null) flg |= 0x2;
             if (mEndAbsBounds != null) flg |= 0x4;
-            dest.writeByte(flg);
+            if (mEndInsetsState != null) flg |= 0x80;
+            dest.writeInt(flg);
             dest.writeInt(mDisplayId);
             if (mStartAbsBounds != null) dest.writeTypedObject(mStartAbsBounds, flags);
             if (mEndAbsBounds != null) dest.writeTypedObject(mEndAbsBounds, flags);
             dest.writeInt(mStartRotation);
             dest.writeInt(mEndRotation);
             dest.writeInt(mDisconnectReparentDisplay);
+            if (mEndInsetsState != null) dest.writeTypedObject(mEndInsetsState, flags);
         }
 
         @Override
@@ -335,7 +356,7 @@ public final class TransitionRequestInfo implements Parcelable {
             // You can override field unparcelling by defining methods like:
             // static FieldType unparcelFieldName(Parcel in) { ... }
 
-            byte flg = in.readByte();
+            int flg = in.readInt();
             boolean physicalDisplayChanged = (flg & 0x20) != 0;
             int displayId = in.readInt();
             Rect startAbsBounds = (flg & 0x2) == 0 ? null : (Rect) in.readTypedObject(Rect.CREATOR);
@@ -343,6 +364,7 @@ public final class TransitionRequestInfo implements Parcelable {
             int startRotation = in.readInt();
             int endRotation = in.readInt();
             int disconnectReparentDisplay = in.readInt();
+            InsetsState endInsetsState = (flg & 0x80) == 0 ? null : (InsetsState) in.readTypedObject(InsetsState.CREATOR);
 
             this.mDisplayId = displayId;
             this.mStartAbsBounds = startAbsBounds;
@@ -351,6 +373,7 @@ public final class TransitionRequestInfo implements Parcelable {
             this.mEndRotation = endRotation;
             this.mPhysicalDisplayChanged = physicalDisplayChanged;
             this.mDisconnectReparentDisplay = disconnectReparentDisplay;
+            this.mEndInsetsState = endInsetsState;
 
             // onConstructed(); // You can define this method to get a callback
         }
@@ -370,10 +393,10 @@ public final class TransitionRequestInfo implements Parcelable {
         };
 
         @DataClass.Generated(
-                time = 1769081030214L,
+                time = 1771864087679L,
                 codegenVersion = "1.0.23",
                 sourceFile = "frameworks/base/core/java/android/window/TransitionRequestInfo.java",
-                inputSignatures = "private final  int mDisplayId\nprivate @android.annotation.Nullable android.graphics.Rect mStartAbsBounds\nprivate @android.annotation.Nullable android.graphics.Rect mEndAbsBounds\nprivate  int mStartRotation\nprivate  int mEndRotation\nprivate  boolean mPhysicalDisplayChanged\nprivate  int mDisconnectReparentDisplay\nclass DisplayChange extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genToString=true, genSetters=true, genBuilder=false, genConstructor=false)")
+                inputSignatures = "private final  int mDisplayId\nprivate @android.annotation.Nullable android.graphics.Rect mStartAbsBounds\nprivate @android.annotation.Nullable android.graphics.Rect mEndAbsBounds\nprivate  int mStartRotation\nprivate  int mEndRotation\nprivate  boolean mPhysicalDisplayChanged\nprivate  int mDisconnectReparentDisplay\nprivate @android.annotation.Nullable android.view.InsetsState mEndInsetsState\nclass DisplayChange extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genToString=true, genSetters=true, genBuilder=false, genConstructor=false)")
         @Deprecated
         private void __metadata() {}
 
@@ -507,7 +530,7 @@ public final class TransitionRequestInfo implements Parcelable {
         };
 
         @DataClass.Generated(
-                time = 1769081030234L,
+                time = 1771864087691L,
                 codegenVersion = "1.0.23",
                 sourceFile = "frameworks/base/core/java/android/window/TransitionRequestInfo.java",
                 inputSignatures = "private @android.annotation.NonNull android.window.WindowContainerToken mTaskFragmentToken\nprivate @android.annotation.NonNull android.app.ActivityManager.RunningTaskInfo mTaskInfo\nclass PipChange extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genToString=true, genSetters=true, genBuilder=false, genConstructor=false)")
@@ -628,7 +651,7 @@ public final class TransitionRequestInfo implements Parcelable {
         };
 
         @DataClass.Generated(
-                time = 1769081030241L,
+                time = 1771864087695L,
                 codegenVersion = "1.0.23",
                 sourceFile = "frameworks/base/core/java/android/window/TransitionRequestInfo.java",
                 inputSignatures = "private  int mDisplayId\nprivate @android.annotation.NonNull android.graphics.Rect mBounds\nclass RequestedLocation extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genToString=true, genSetters=true, genBuilder=false, genConstructor=false)")
@@ -733,7 +756,7 @@ public final class TransitionRequestInfo implements Parcelable {
         };
 
         @DataClass.Generated(
-                time = 1769081030246L,
+                time = 1771864087698L,
                 codegenVersion = "1.0.23",
                 sourceFile = "frameworks/base/core/java/android/window/TransitionRequestInfo.java",
                 inputSignatures = "private final  int mPreviousUserId\nprivate final  int mNewUserId\nclass UserChange extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genToString=true, genSetters=true, genBuilder=false, genConstructor=false)")
@@ -844,7 +867,7 @@ public final class TransitionRequestInfo implements Parcelable {
         };
 
         @DataClass.Generated(
-                time = 1769081030251L,
+                time = 1771864087701L,
                 codegenVersion = "1.0.23",
                 sourceFile = "frameworks/base/core/java/android/window/TransitionRequestInfo.java",
                 inputSignatures = "private final @android.app.ActivityManager.AppTask.WindowingLayer int mWindowingLayer\nprivate final @android.annotation.Nullable android.os.IRemoteCallback mRemoteCallback\nclass WindowingLayerChange extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genToString=true, genSetters=true, genBuilder=false, genConstructor=false)")
@@ -976,7 +999,7 @@ public final class TransitionRequestInfo implements Parcelable {
         };
 
         @DataClass.Generated(
-                time = 1770633455533L,
+                time = 1771864087704L,
                 codegenVersion = "1.0.23",
                 sourceFile = "frameworks/base/core/java/android/window/TransitionRequestInfo.java",
                 inputSignatures = "private final @android.annotation.NonNull android.window.IRemoteTransition mRemoteTransition\nprivate final @android.annotation.Nullable java.lang.String mDebugName\nprivate final @android.annotation.Nullable android.window.TransitionFilter mFilter\nclass RemoteTransitionInfo extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genToString=true, genConstructor=false)")
@@ -1088,7 +1111,7 @@ public final class TransitionRequestInfo implements Parcelable {
         };
 
         @DataClass.Generated(
-                time = 1769081030260L,
+                time = 1771864087708L,
                 codegenVersion = "1.0.23",
                 sourceFile = "frameworks/base/core/java/android/window/TransitionRequestInfo.java",
                 inputSignatures = "private final @android.app.Activity.FullscreenModeRequest int mModeRequest\nprivate final @android.annotation.Nullable android.os.IRemoteCallback mRemoteCallback\nclass FullscreenRequestChange extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genToString=true, genSetters=true, genBuilder=false, genConstructor=false)")
@@ -1129,8 +1152,8 @@ public final class TransitionRequestInfo implements Parcelable {
      *   {@code TaskFragment} token and the {@code TaskInfo} of the task with PiP candidate activity.
      * @param remoteTransitionInfo
      *   If non-null, a remote-transition associated with the source of this transition.
-     * @param displayChange
-     *   If non-null, this request was triggered by this display change. This will not be complete:
+     * @param displayChanges
+     *   If non-null, this request was triggered by these display changes. This will not be complete:
      *   The reliable parts should be flags, rotation start/end (if rotating), and start/end bounds
      *   (if size is changing).
      * @param requestedLocation
@@ -1153,7 +1176,7 @@ public final class TransitionRequestInfo implements Parcelable {
             @Nullable ActivityManager.RunningTaskInfo triggerTask,
             @Nullable TransitionRequestInfo.PipChange pipChange,
             @Nullable TransitionRequestInfo.RemoteTransitionInfo remoteTransitionInfo,
-            @Nullable TransitionRequestInfo.DisplayChange displayChange,
+            @Nullable List<TransitionRequestInfo.DisplayChange> displayChanges,
             @Nullable TransitionRequestInfo.RequestedLocation requestedLocation,
             @Nullable TransitionRequestInfo.UserChange userChange,
             @Nullable TransitionRequestInfo.WindowingLayerChange windowingLayerChange,
@@ -1166,7 +1189,7 @@ public final class TransitionRequestInfo implements Parcelable {
         this.mTriggerTask = triggerTask;
         this.mPipChange = pipChange;
         this.mRemoteTransitionInfo = remoteTransitionInfo;
-        this.mDisplayChange = displayChange;
+        this.mDisplayChanges = displayChanges;
         this.mRequestedLocation = requestedLocation;
         this.mUserChange = userChange;
         this.mWindowingLayerChange = windowingLayerChange;
@@ -1212,13 +1235,13 @@ public final class TransitionRequestInfo implements Parcelable {
     }
 
     /**
-     * If non-null, this request was triggered by this display change. This will not be complete:
+     * If non-null, this request was triggered by these display changes. This will not be complete:
      * The reliable parts should be flags, rotation start/end (if rotating), and start/end bounds
      * (if size is changing).
      */
     @DataClass.Generated.Member
-    public @Nullable TransitionRequestInfo.DisplayChange getDisplayChange() {
-        return mDisplayChange;
+    public @Nullable List<TransitionRequestInfo.DisplayChange> getDisplayChanges() {
+        return mDisplayChanges;
     }
 
     /**
@@ -1300,13 +1323,13 @@ public final class TransitionRequestInfo implements Parcelable {
     }
 
     /**
-     * If non-null, this request was triggered by this display change. This will not be complete:
+     * If non-null, this request was triggered by these display changes. This will not be complete:
      * The reliable parts should be flags, rotation start/end (if rotating), and start/end bounds
      * (if size is changing).
      */
     @DataClass.Generated.Member
-    public @android.annotation.NonNull TransitionRequestInfo setDisplayChange(@android.annotation.NonNull TransitionRequestInfo.DisplayChange value) {
-        mDisplayChange = value;
+    public @android.annotation.NonNull TransitionRequestInfo setDisplayChanges(@android.annotation.NonNull List<TransitionRequestInfo.DisplayChange> value) {
+        mDisplayChanges = value;
         return this;
     }
 
@@ -1358,7 +1381,7 @@ public final class TransitionRequestInfo implements Parcelable {
                 "triggerTask = " + mTriggerTask + ", " +
                 "pipChange = " + mPipChange + ", " +
                 "remoteTransitionInfo = " + mRemoteTransitionInfo + ", " +
-                "displayChange = " + mDisplayChange + ", " +
+                "displayChanges = " + mDisplayChanges + ", " +
                 "requestedLocation = " + mRequestedLocation + ", " +
                 "userChange = " + mUserChange + ", " +
                 "windowingLayerChange = " + mWindowingLayerChange + ", " +
@@ -1378,7 +1401,7 @@ public final class TransitionRequestInfo implements Parcelable {
         if (mTriggerTask != null) flg |= 0x2;
         if (mPipChange != null) flg |= 0x4;
         if (mRemoteTransitionInfo != null) flg |= 0x8;
-        if (mDisplayChange != null) flg |= 0x10;
+        if (mDisplayChanges != null) flg |= 0x10;
         if (mRequestedLocation != null) flg |= 0x20;
         if (mUserChange != null) flg |= 0x40;
         if (mWindowingLayerChange != null) flg |= 0x80;
@@ -1388,7 +1411,7 @@ public final class TransitionRequestInfo implements Parcelable {
         if (mTriggerTask != null) dest.writeTypedObject(mTriggerTask, flags);
         if (mPipChange != null) dest.writeTypedObject(mPipChange, flags);
         if (mRemoteTransitionInfo != null) dest.writeTypedObject(mRemoteTransitionInfo, flags);
-        if (mDisplayChange != null) dest.writeTypedObject(mDisplayChange, flags);
+        if (mDisplayChanges != null) dest.writeParcelableList(mDisplayChanges, flags);
         if (mRequestedLocation != null) dest.writeTypedObject(mRequestedLocation, flags);
         if (mUserChange != null) dest.writeTypedObject(mUserChange, flags);
         if (mWindowingLayerChange != null) dest.writeTypedObject(mWindowingLayerChange, flags);
@@ -1413,7 +1436,11 @@ public final class TransitionRequestInfo implements Parcelable {
         ActivityManager.RunningTaskInfo triggerTask = (flg & 0x2) == 0 ? null : (ActivityManager.RunningTaskInfo) in.readTypedObject(ActivityManager.RunningTaskInfo.CREATOR);
         TransitionRequestInfo.PipChange pipChange = (flg & 0x4) == 0 ? null : (TransitionRequestInfo.PipChange) in.readTypedObject(TransitionRequestInfo.PipChange.CREATOR);
         TransitionRequestInfo.RemoteTransitionInfo remoteTransitionInfo = (flg & 0x8) == 0 ? null : (TransitionRequestInfo.RemoteTransitionInfo) in.readTypedObject(TransitionRequestInfo.RemoteTransitionInfo.CREATOR);
-        TransitionRequestInfo.DisplayChange displayChange = (flg & 0x10) == 0 ? null : (TransitionRequestInfo.DisplayChange) in.readTypedObject(TransitionRequestInfo.DisplayChange.CREATOR);
+        List<TransitionRequestInfo.DisplayChange> displayChanges = null;
+        if ((flg & 0x10) != 0) {
+            displayChanges = new java.util.ArrayList<>();
+            in.readParcelableList(displayChanges, TransitionRequestInfo.DisplayChange.class.getClassLoader(), TransitionRequestInfo.DisplayChange.class);
+        }
         TransitionRequestInfo.RequestedLocation requestedLocation = (flg & 0x20) == 0 ? null : (TransitionRequestInfo.RequestedLocation) in.readTypedObject(TransitionRequestInfo.RequestedLocation.CREATOR);
         TransitionRequestInfo.UserChange userChange = (flg & 0x40) == 0 ? null : (TransitionRequestInfo.UserChange) in.readTypedObject(TransitionRequestInfo.UserChange.CREATOR);
         TransitionRequestInfo.WindowingLayerChange windowingLayerChange = (flg & 0x80) == 0 ? null : (TransitionRequestInfo.WindowingLayerChange) in.readTypedObject(TransitionRequestInfo.WindowingLayerChange.CREATOR);
@@ -1427,7 +1454,7 @@ public final class TransitionRequestInfo implements Parcelable {
         this.mTriggerTask = triggerTask;
         this.mPipChange = pipChange;
         this.mRemoteTransitionInfo = remoteTransitionInfo;
-        this.mDisplayChange = displayChange;
+        this.mDisplayChanges = displayChanges;
         this.mRequestedLocation = requestedLocation;
         this.mUserChange = userChange;
         this.mWindowingLayerChange = windowingLayerChange;
@@ -1453,10 +1480,10 @@ public final class TransitionRequestInfo implements Parcelable {
     };
 
     @DataClass.Generated(
-            time = 1769081030285L,
+            time = 1771864087724L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/window/TransitionRequestInfo.java",
-            inputSignatures = "private final @android.view.WindowManager.TransitionType int mType\nprivate @android.annotation.Nullable android.app.ActivityManager.RunningTaskInfo mTriggerTask\nprivate @android.annotation.Nullable android.window.TransitionRequestInfo.PipChange mPipChange\nprivate @android.annotation.Nullable android.window.TransitionRequestInfo.RemoteTransitionInfo mRemoteTransitionInfo\nprivate @android.annotation.Nullable android.window.TransitionRequestInfo.DisplayChange mDisplayChange\nprivate @android.annotation.Nullable android.window.TransitionRequestInfo.RequestedLocation mRequestedLocation\nprivate @android.annotation.Nullable android.window.TransitionRequestInfo.UserChange mUserChange\nprivate @android.annotation.Nullable android.window.TransitionRequestInfo.WindowingLayerChange mWindowingLayerChange\nprivate @android.annotation.Nullable android.window.TransitionRequestInfo.FullscreenRequestChange mFullscreenRequestChange\nprivate final  int mFlags\nprivate final  int mDebugId\n  java.lang.String typeToString()\npublic  android.window.RemoteTransition getRemoteTransition()\npublic  void setRemoteTransition(android.window.RemoteTransition)\nclass TransitionRequestInfo extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genToString=true, genSetters=true, genAidl=true)")
+            inputSignatures = "private final @android.view.WindowManager.TransitionType int mType\nprivate @android.annotation.Nullable android.app.ActivityManager.RunningTaskInfo mTriggerTask\nprivate @android.annotation.Nullable android.window.TransitionRequestInfo.PipChange mPipChange\nprivate @android.annotation.Nullable android.window.TransitionRequestInfo.RemoteTransitionInfo mRemoteTransitionInfo\nprivate @android.annotation.Nullable java.util.List<android.window.TransitionRequestInfo.DisplayChange> mDisplayChanges\nprivate @android.annotation.Nullable android.window.TransitionRequestInfo.RequestedLocation mRequestedLocation\nprivate @android.annotation.Nullable android.window.TransitionRequestInfo.UserChange mUserChange\nprivate @android.annotation.Nullable android.window.TransitionRequestInfo.WindowingLayerChange mWindowingLayerChange\nprivate @android.annotation.Nullable android.window.TransitionRequestInfo.FullscreenRequestChange mFullscreenRequestChange\nprivate final  int mFlags\nprivate final  int mDebugId\n  java.lang.String typeToString()\npublic  android.window.RemoteTransition getRemoteTransition()\npublic  void setRemoteTransition(android.window.RemoteTransition)\nclass TransitionRequestInfo extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genToString=true, genSetters=true, genAidl=true)")
     @Deprecated
     private void __metadata() {}
 

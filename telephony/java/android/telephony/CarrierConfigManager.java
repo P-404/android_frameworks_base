@@ -6304,12 +6304,12 @@ public class CarrierConfigManager {
                     "+g.gsma.rcs.botversion=\"#=1,#=2\"",
                     "+g.gsma.rcs.cpimext"});
 
-            /**
+            /*
              * @see #KEY_MMTEL_REQUIRES_PROVISIONING_BUNDLE
              */
             defaults.putPersistableBundle(
                     KEY_MMTEL_REQUIRES_PROVISIONING_BUNDLE, new PersistableBundle());
-            /**
+            /*
              * @see #KEY_RCS_REQUIRES_PROVISIONING_BUNDLE
              */
             defaults.putPersistableBundle(
@@ -10093,6 +10093,27 @@ public class CarrierConfigManager {
             "satellite_technology_type_int_array";
 
     /**
+     * An integer array containing the supported satellite frequencies, represented as EARFCN
+     * <p>
+     * EARFCN (E-UTRA Absolute Radio Frequency Channel Number) is a number that identifies a
+     * specific frequency channel in LTE/5G NR, used to define the carrier frequency.
+     * The range can be [0 ~ 65535] according to the 3GPP TS 36.101, or higher for 5G NR
+     * (NR-ARFCN) according to 3GPP TS 38.101-1. Each value in the array represents a
+     * channel number (unit: channel number), which maps to a specific carrier frequency.
+     * <p>
+     * <b>Note:</b> This key should never be used as a standalone carrier config.
+     * It is exclusively intended to be used as a key within the
+     * {@link #KEY_SATELLITE_CONFIGS_PER_PLMN_BUNDLE} PersistableBundle to configure
+     * supported frequencies per satellite provider.
+     * <p>
+     * This config is empty by default.
+     *
+     * @hide
+     */
+    public static final String KEY_SATELLITE_SUPPORTED_FREQUENCIES_INT_ARRAY =
+            "satellite_supported_frequencies_type_int_array";
+
+    /**
      * A PersistableBundle that contains a list of key-value pairs, where keys are satellite
      * provider PLMNs and values are bundles containing satellite configurations for that PLMN.
      * This allows for per-provider settings within a single carrier, which is necessary for
@@ -10109,6 +10130,7 @@ public class CarrierConfigManager {
      * <li>{@link #KEY_CARRIER_ROAMING_NTN_EMERGENCY_CALL_TO_SATELLITE_HANDOVER_TYPE_INT}</li>
      * <li>{@link #KEY_CARRIER_ROAMING_NTN_CONNECT_TYPE_INT}</li>
      * <li>{@link #KEY_SATELLITE_TECHNOLOGY_INT_ARRAY}</li>
+     * <li>{@link #KEY_SATELLITE_SUPPORTED_FREQUENCIES_INT_ARRAY}</li>
      * </ul>
      * <p>
      * An example config for a hybrid carrier supporting two PLMNs (lets say "XXXXXX" is the PLMN of
@@ -10125,6 +10147,11 @@ public class CarrierConfigManager {
      *         <!-- SatelliteManager#NT_RADIO_TECHNOLOGY_NR_NTN -->
      *         <int-array name="satellite_technology_type_int_array" num="1">
      *             <item value="2" />
+     *         </int-array>
+     *         <!-- CarrierConfigManager#KEY_SATELLITE_SUPPORTED_FREQUENCIES_INT_ARRAY -->
+     *         <int-array name="satellite_supported_frequencies_int_array" num="2">
+     *             <item value="229015" />
+     *             <item value="229016" />
      *         </int-array>
      *     </pbundle_as_map>
      *     <!-- Skylo PLMN's satellite configurations -->
@@ -10652,7 +10679,7 @@ public class CarrierConfigManager {
      * The carrier roaming satellite upsell notification hysteresis time in seconds.
      *
      * <p>If the carrier supports purchasing satellite plan which is defined by {@link
-     * CarrierConfigManager#KEY_CARRIER_ROAMING_SATELLITE_UPSELL_MODE_SUPPORTED_BOOL} and the device
+     * CarrierConfigManager#KEY_CARRIER_ROAMING_SATELLITE_UPSELL_SUPPORTED_BOOL} and the device
      * is in {@link ServiceState#STATE_OUT_OF_SERVICE}, not connected to Wi-Fi, then hysteresis
      * timer defined by this key will start.
      *
@@ -11508,6 +11535,14 @@ public class CarrierConfigManager {
             "opp_auto_data_switch_policy_int";
 
     /**
+     * Flag indicating whether or not an incoming video call will be auto rejected and logged
+     * since device is in low battery.
+     */
+    @FlaggedApi(Flags.FLAG_ENABLE_VT_CALL_LOW_BATTERY_CONFIG)
+    public static final String KEY_ALLOW_VIDEO_CALL_IN_LOW_BATTERY_BOOL =
+            "allow_video_call_in_low_battery_bool";
+
+    /**
      * In the context of auto data switch between primary and opportunistic networks, defines the
      * duration for which a subscription's availability must be stable before switching, in
      * milliseconds. A value of 0 means the switch should occur immediately. A negative value
@@ -11664,6 +11699,20 @@ public class CarrierConfigManager {
      */
     @FlaggedApi(Flags.FLAG_ENABLE_IS_PRIVATE_NETWORK_API)
     public static final String KEY_IS_PRIVATE_NETWORK_BOOL = "is_private_network_bool";
+
+    /**
+     * Specifies whether the "Radio Info" (and related) activities should be hidden on user builds.
+     *
+     * <p>If {@code true}, the activities will be hidden on user builds.
+     * If {@code false}, the activities will be visible (default behavior).
+     *
+     * <p>Note: The hidden menu will always be displayed in non-user builds, regardless of this
+     * configuration.
+     *
+     * @hide
+     */
+    public static final String KEY_HIDE_RADIO_INFO_ON_USER_BUILD_BOOL =
+            "hide_radio_info_on_user_build_bool";
 
     /** The default value for every variable. */
     private static final PersistableBundle sDefaults;
@@ -12457,6 +12506,7 @@ public class CarrierConfigManager {
         sDefaults.putString(KEY_SATELLITE_NIDD_APN_NAME_STRING, "");
         sDefaults.putBoolean(KEY_SATELLITE_ROAMING_TURN_OFF_SESSION_FOR_EMERGENCY_CALL_BOOL, true);
         sDefaults.putInt(KEY_CARRIER_ROAMING_NTN_CONNECT_TYPE_INT, 0);
+        sDefaults.putIntArray(KEY_SATELLITE_TECHNOLOGY_INT_ARRAY, new int[0]);
         sDefaults.putInt(KEY_CARRIER_ROAMING_NTN_EMERGENCY_CALL_TO_SATELLITE_HANDOVER_TYPE_INT,
                 SatelliteManager.EMERGENCY_CALL_TO_SATELLITE_HANDOVER_TYPE_T911);
         sDefaults.putInt(KEY_CARRIER_SUPPORTED_SATELLITE_NOTIFICATION_HYSTERESIS_SEC_INT, 180);
@@ -12574,6 +12624,7 @@ public class CarrierConfigManager {
             sDefaults.putBoolean(KEY_SHOW_AVOID_BAD_WIFI_TOGGLE_BOOL, false);
         }
         sDefaults.putInt(KEY_OPP_AUTO_DATA_SWITCH_POLICY_INT, 0);
+        sDefaults.putBoolean(KEY_ALLOW_VIDEO_CALL_IN_LOW_BATTERY_BOOL, true);
         sDefaults.putLong(
                 KEY_OPP_AUTO_DATA_SWITCH_AVAILABILITY_STABILITY_MILLIS_LONG, 10000);
         sDefaults.putLong(
@@ -12592,6 +12643,7 @@ public class CarrierConfigManager {
         sDefaults.putBoolean(KEY_SUPPORT_PHONE_NUMBER_SOURCE_TS43_BOOL, false);
         sDefaults.putBoolean(KEY_APN_MATCHED_REQUIRED, true);
         sDefaults.putBoolean(KEY_IS_PRIVATE_NETWORK_BOOL, false);
+        sDefaults.putBoolean(KEY_HIDE_RADIO_INFO_ON_USER_BUILD_BOOL, false);
     }
 
     /**

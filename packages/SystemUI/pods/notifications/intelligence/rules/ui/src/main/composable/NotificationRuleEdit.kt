@@ -16,9 +16,9 @@
 
 package com.android.systemui.notifications.intelligence.rules.ui.composable
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,339 +28,168 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
-import com.android.systemui.lifecycle.rememberViewModel
-import com.android.systemui.notifications.intelligence.rules.shared.model.ActionModel
-import com.android.systemui.notifications.intelligence.rules.shared.model.ContactModel
-import com.android.systemui.notifications.intelligence.rules.shared.model.ContactsModel
-import com.android.systemui.notifications.intelligence.rules.shared.model.DraftRuleModel
-import com.android.systemui.notifications.intelligence.rules.shared.model.IncludedAppsModel
-import com.android.systemui.notifications.intelligence.rules.shared.model.RuleValue
 import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.NotificationRuleEditViewModel
+import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.RuleDisplayModel
+import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.RulesScreenViewState
+import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.TextStyles
+import com.android.systemui.res.R
 
 /**
  * A composable rendering a page to edit a specific notification rule.
  *
  * This is still a work-in-progress.
+ *
+ * @param onDismissRuleEditScreen invoked when the user dismisses this current screen.
+ * @param onEnterEditField invoked when the user starts editing a particular field of the rule.
+ * @param onExitEditField invoked when the user finishes editing a particular field of the rule.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NotificationRuleEdit(
-    viewModelFactory: NotificationRuleEditViewModel.Factory,
-    rule: DraftRuleModel,
+    viewModel: NotificationRuleEditViewModel,
+    onDismissRuleEditScreen: () -> Unit,
+    onEnterEditField: (RulesScreenViewState.EditField) -> Unit,
+    onExitEditField: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val viewModel = rememberViewModel("NotificationRuleEditViewModel") { viewModelFactory.create() }
+    val resources = LocalResources.current
 
-    var shownDialogType: EditDialogType by remember(rule) { mutableStateOf(EditDialogType.None) }
-    var selectedAction by remember(rule) { mutableStateOf(rule.action) }
-    var selectedContacts by remember(rule) { mutableStateOf(rule.contacts) }
-    val selectedIncludedApps = remember(rule) { rule.includedApps }
+    val addFieldOptions: List<RulesScreenViewState.EditField> =
+        buildAddFieldOptions(viewModel, onExitEditField = onExitEditField)
+    var isAddFieldDialogShowing by remember { mutableStateOf(false) }
 
     val textStyles = rememberTextStyles()
+    val textSize = textStyles.defaultStyle.fontSize
+    val ruleDisplay: RuleDisplayModel =
+        remember(
+            viewModel,
+            viewModel.rule,
+            onEnterEditField,
+            onExitEditField,
+            textStyles,
+            resources,
+        ) {
+            viewModel.buildRuleText(
+                onEnterEditField = onEnterEditField,
+                onExitEditField = onExitEditField,
+                resources = resources,
+            )
+        }
     val text =
-        remember(selectedAction, selectedContacts, selectedIncludedApps, shownDialogType) {
-            buildAnnotatedText(
-                selectedAction = selectedAction,
-                selectedContacts = selectedContacts,
-                selectedIncludedApps = selectedIncludedApps,
-                shownDialogType = shownDialogType,
-                changeEditDialog = { shownDialogType = it },
-                textStyles = textStyles,
+        remember(ruleDisplay.textChunks, textStyles) {
+            buildAnnotatedString(ruleDisplay.textChunks, textStyles)
+        }
+    val inlineTextContent =
+        remember(ruleDisplay.textChunks, textStyles) {
+            buildInlineContentMap(
+                ruleDisplay.textChunks,
+                appIcon = { AppIcon(it) },
+                contactIcon = {
+                    val iconSizeDp = with(LocalDensity.current) { textSize.toDp() }
+                    ContactIcon(it, iconSizeDp, viewModel::loadContactBitmapFromUri)
+                },
+                textSize = textSize,
             )
         }
 
+    BackHandler(enabled = true, onBack = onDismissRuleEditScreen)
     Column(modifier = modifier) {
-        Text(text = text, style = MaterialTheme.typography.titleLargeEmphasized)
+        Header(
+            title =
+                if (viewModel.rule.isNew) {
+                    stringResource(R.string.notification_rules_create_new_title)
+                } else {
+                    stringResource(R.string.notification_rules_edit)
+                },
+            onDismissRequest = onDismissRuleEditScreen,
+        )
+        EditableAction(
+            action = viewModel.rule.action,
+            onEnterEditField = onEnterEditField,
+            onActionSaved = { newAction ->
+                viewModel.rule = viewModel.rule.copy(action = newAction)
+            },
+        )
+        Text(text = text, inlineContent = inlineTextContent, style = textStyles.defaultStyle)
 
-        when (val dialogShowing = shownDialogType) {
-            is EditDialogType.Action -> {
-                ActionChoiceDialog(
-                    onDismissRequest = { shownDialogType = EditDialogType.None },
-                    onActionSelected = { action -> selectedAction = action },
-                )
-            }
-            is EditDialogType.Contact -> {
-                ContactChoiceDialog(
-                    initialSearchQuery = dialogShowing.initialQuery,
-                    initialSelection = dialogShowing.initialSelectedContacts,
+        AddButton(
+            addFieldOptions = addFieldOptions,
+            toggleAddFieldDialogShowing = { isAddFieldDialogShowing = !isAddFieldDialogShowing },
+        )
+        if (isAddFieldDialogShowing) {
+            AddFieldDialog(
+                options = addFieldOptions,
+                onDismissRequest = { isAddFieldDialogShowing = false },
+                onOptionSelected = { editField -> onEnterEditField(editField) },
+            )
+        }
+    }
+}
+
+/** Renders a '+' button letting users add additional fields to the rule. */
+@Composable
+private fun AddButton(
+    addFieldOptions: List<RulesScreenViewState.EditField>,
+    toggleAddFieldDialogShowing: () -> Unit,
+) {
+    if (addFieldOptions.isEmpty()) {
+        return
+    }
+
+    Button(onClick = { toggleAddFieldDialogShowing() }) { Text(stringResource(R.string.add)) }
+}
+
+/**
+ * Builds a list of filter and condition fields that can be added to the rule. Only includes types
+ * that *aren't* present in the rule yet. (Types that *are* present can be edited by clicking their
+ * text.)
+ */
+private fun buildAddFieldOptions(
+    viewModel: NotificationRuleEditViewModel,
+    onExitEditField: () -> Unit,
+): List<RulesScreenViewState.EditField> {
+    return mutableListOf<RulesScreenViewState.EditField>().apply {
+        if (viewModel.rule.contacts == null) {
+            add(
+                RulesScreenViewState.EditField.Contacts(
                     onContactsSaved = { newContacts ->
-                        selectedContacts =
-                            if (newContacts.isNotEmpty()) {
-                                RuleValue.Specified(ContactsModel(newContacts))
-                            } else {
-                                // Saving with no selected contacts is effectively removing
-                                // contacts from the filter.
-                                null
-                            }
-                        shownDialogType = EditDialogType.None
+                        viewModel.onContactsSaved(newContacts, onExitEditField)
                     },
                     viewModel = viewModel,
                 )
-            }
-            is EditDialogType.IncludedApps -> {
-                AppChoiceDialog(viewModel = viewModel)
-            }
-            is EditDialogType.None -> {}
+            )
         }
-    }
-}
-
-/**
- * Builds the text shown to the user, including clickable spans where the user can modify aspects of
- * the rule.
- *
- * @param changeEditDialog invoked when a certain edit dialog should be shown or hidden based on
- *   what part of the rule the user clicked.
- */
-private fun buildAnnotatedText(
-    selectedAction: ActionModel,
-    selectedContacts: RuleValue<ContactsModel>?,
-    selectedIncludedApps: RuleValue<IncludedAppsModel>?,
-    shownDialogType: EditDialogType,
-    changeEditDialog: (EditDialogType) -> Unit,
-    textStyles: TextStyles,
-): AnnotatedString {
-    return buildAnnotatedString {
-        clickableText(
-            text = selectedAction.name,
-            isAmbiguous = false,
-            onClick = {
-                toggleEditDialogShown(
-                    desiredType = EditDialogType.Action,
-                    currentEditDialogShowing = shownDialogType,
-                    changeEditDialog = changeEditDialog,
+        if (viewModel.rule.includedApps == null) {
+            add(
+                RulesScreenViewState.EditField.Apps(
+                    viewModel = viewModel,
+                    onAppsSaved = { newApps -> viewModel.onAppsSaved(newApps, onExitEditField) },
                 )
-            },
-            textStyles = textStyles,
-        )
-
-        append(" all Conversation notifications")
-
-        selectedIncludedApps?.let {
-            append(" from ")
-            createIncludedAppsText(
-                selectedIncludedApps = selectedIncludedApps,
-                editDialogShowing = shownDialogType,
-                changeEditDialog = changeEditDialog,
-                textStyles = textStyles,
-            )
-        }
-
-        selectedContacts?.let {
-            append(" from ")
-            createContactsText(
-                selectedContacts = it,
-                editDialogShowing = shownDialogType,
-                changeEditDialog = changeEditDialog,
-                textStyles = textStyles,
-            )
-        }
-
-        append(" on weekdays")
-    }
-}
-
-/** Shows/hides the [desiredType] edit dialog, depending on whether it's currently open or not. */
-private fun toggleEditDialogShown(
-    desiredType: EditDialogType,
-    currentEditDialogShowing: EditDialogType,
-    changeEditDialog: (EditDialogType) -> Unit,
-) {
-    if (currentEditDialogShowing == desiredType) {
-        changeEditDialog.invoke(EditDialogType.None)
-    } else {
-        changeEditDialog.invoke(desiredType)
-    }
-}
-
-/** The type of value being edited in the edit dialog. */
-private sealed interface EditDialogType {
-    /** No edit dialog is showing. */
-    data object None : EditDialogType
-
-    /** The action is being edited. See [DraftRuleModel.action]. */
-    data object Action : EditDialogType
-
-    /**
-     * The contact list is being edited. See [DraftRuleModel.contacts].
-     *
-     * @param initialQuery the text to use as the beginning contact search query.
-     * @param initialSelectedContacts the contacts currently selected as part of the rule.
-     */
-    data class Contact(
-        val initialQuery: String = "",
-        val initialSelectedContacts: List<ContactModel>,
-    ) : EditDialogType
-
-    data object IncludedApps : EditDialogType
-    // TODO: b/478225883 - Add more edit types.
-}
-
-/**
- * Renders a dropdown menu to choose one rule action.
- *
- * @param onActionSelected invoked when the user selects an action in the menu.
- *
- * TODO: b/478225883 - Move to a separate file.
- */
-@Composable
-private fun ActionChoiceDialog(
-    onDismissRequest: () -> Unit,
-    onActionSelected: (ActionModel) -> Unit,
-) {
-    DropdownMenu(expanded = true, onDismissRequest = onDismissRequest) {
-        for (action in ActionModel.entries) {
-            DropdownMenuItem(
-                // TODO: b/478225883 - Add translated strings describing the actions.
-                text = { Text(text = action.name) },
-                onClick = {
-                    onActionSelected.invoke(action)
-                    onDismissRequest.invoke()
-                },
             )
         }
     }
 }
 
-/** Creates annotated text for the included apps filter field. */
-private fun AnnotatedString.Builder.createIncludedAppsText(
-    selectedIncludedApps: RuleValue<IncludedAppsModel>,
-    editDialogShowing: EditDialogType,
-    changeEditDialog: (EditDialogType) -> Unit,
-    textStyles: TextStyles,
-) {
-    val text =
-        when (selectedIncludedApps) {
-            is RuleValue.Specified -> {
-                val apps = selectedIncludedApps.value.apps
-                check(apps.isNotEmpty()) { "IncludedAppsModel.apps must be non-empty" }
-                val first = apps[0].label
-                if (apps.size > 1) {
-                    "$first +${apps.size - 1} more"
-                } else {
-                    first
-                }
-            }
-            is RuleValue.Ambiguous -> {
-                selectedIncludedApps.placeholderText
-            }
-        }
-    clickableText(
-        text = text,
-        isAmbiguous = selectedIncludedApps is RuleValue.Ambiguous,
-        onClick = {
-            toggleEditDialogShown(
-                desiredType = EditDialogType.IncludedApps,
-                currentEditDialogShowing = editDialogShowing,
-                changeEditDialog = changeEditDialog,
-            )
-        },
-        textStyles = textStyles,
-    )
-}
-
-/** Creates annotated text for the contacts filter field. */
-private fun AnnotatedString.Builder.createContactsText(
-    selectedContacts: RuleValue<ContactsModel>,
-    editDialogShowing: EditDialogType,
-    changeEditDialog: (EditDialogType) -> Unit,
-    textStyles: TextStyles,
-) {
-    when (selectedContacts) {
-        is RuleValue.Specified -> {
-            val contacts = selectedContacts.value.contacts
-            check(contacts.isNotEmpty()) { "ContactsModel.contacts must be non-empty" }
-
-            val first = contacts[0].name
-            val text =
-                if (contacts.size > 1) {
-                    "$first +${contacts.size - 1} more"
-                } else {
-                    first
-                }
-
-            clickableText(
-                text = text,
-                isAmbiguous = false,
-                onClick = {
-                    toggleEditDialogShown(
-                        desiredType =
-                            EditDialogType.Contact(
-                                initialQuery = "",
-                                initialSelectedContacts = contacts,
-                            ),
-                        currentEditDialogShowing = editDialogShowing,
-                        changeEditDialog = changeEditDialog,
-                    )
-                },
-                textStyles = textStyles,
-            )
-        }
-        is RuleValue.Ambiguous -> {
-            clickableText(
-                text = selectedContacts.placeholderText,
-                isAmbiguous = true,
-                onClick = {
-                    toggleEditDialogShown(
-                        desiredType =
-                            EditDialogType.Contact(
-                                initialQuery = selectedContacts.placeholderText,
-                                initialSelectedContacts = emptyList(),
-                            ),
-                        currentEditDialogShowing = editDialogShowing,
-                        changeEditDialog = changeEditDialog,
-                    )
-                },
-                textStyles = textStyles,
-            )
-        }
-    }
-}
-
-/**
- * Renders the given text as a clickable element.
- *
- * @param isAmbiguous true if the text represents an underspecified value. See
- *   [RuleValue.Ambiguous].
- */
-private fun AnnotatedString.Builder.clickableText(
-    text: String,
-    isAmbiguous: Boolean,
-    onClick: () -> Unit,
-    textStyles: TextStyles,
-) {
-    withLink(
-        LinkAnnotation.Clickable(
-            tag = text,
-            styles =
-                TextLinkStyles(
-                    style = if (isAmbiguous) textStyles.ambiguous else textStyles.default
-                ),
-            linkInteractionListener = { onClick.invoke() },
-        )
-    ) {
-        append(text)
-    }
-}
-
-private data class TextStyles(val default: SpanStyle, val ambiguous: SpanStyle)
-
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun rememberTextStyles(): TextStyles {
-    val baseStyle =
+    val defaultStyle = MaterialTheme.typography.titleLargeEmphasized
+    val baseValueSpanStyle =
         SpanStyle(textDecoration = TextDecoration.Underline, fontWeight = FontWeight.Bold)
-    val defaultStyle = baseStyle.copy(color = MaterialTheme.colorScheme.primary)
-    val ambiguousStyle = baseStyle.copy(color = MaterialTheme.colorScheme.error)
+    val specified = baseValueSpanStyle.copy(color = MaterialTheme.colorScheme.primary)
+    val ambiguous = baseValueSpanStyle.copy(color = MaterialTheme.colorScheme.error)
 
-    return remember(defaultStyle, ambiguousStyle) {
-        TextStyles(default = defaultStyle, ambiguous = ambiguousStyle)
+    return remember(defaultStyle, specified, ambiguous) {
+        TextStyles(
+            defaultStyle = defaultStyle,
+            specifiedValueSpanStyle = specified,
+            ambiguousValueSpanStyle = ambiguous,
+        )
     }
 }

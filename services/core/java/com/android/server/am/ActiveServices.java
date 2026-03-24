@@ -300,6 +300,9 @@ public final class ActiveServices {
 
     private static final boolean LOG_SERVICE_START_STOP = DEBUG_SERVICE;
 
+    private static final long EXTERNAL_SERVICE_FLAGS = Context.BIND_EXTERNAL_SERVICE_LONG
+            | Integer.toUnsignedLong(Context.BIND_EXTERNAL_SERVICE);
+
     // Foreground service types that always get immediate notification display,
     // expressed in the same bitmask format that ServiceRecord.foregroundServiceType
     // uses.
@@ -1094,10 +1097,11 @@ public final class ActiveServices {
             boolean isBgFgsRestrictionEnabledForService =  isBgFgsRestrictionEnabled(r, callingUid);
             logFgsBackgroundStart(r, isBgFgsRestrictionEnabledForService);
             if (!r.isFgsAllowedStart() && isBgFgsRestrictionEnabledForService) {
-                String msg = "startForegroundService() not allowed due to "
-                        + "mAllowStartForeground false: service "
+                final String msg = "startForegroundService() not allowed: "
+                        + "service "
                         + r.shortInstanceName;
-                Slog.w(TAG, msg);
+                Slog.w(TAG, msg + (r.mInfoAllowStartForeground != null
+                        ? "; " + r.mInfoAllowStartForeground : ""));
                 showFgsBgRestrictedNotificationLocked(r);
                 logFGSStateChangeLocked(r,
                         FOREGROUND_SERVICE_STATE_CHANGED__STATE__DENIED,
@@ -1192,7 +1196,7 @@ public final class ActiveServices {
                 ? callingApp.processName : callingPackage;
         final int callingProcessState =
                 callingApp != null && callingApp.getThread() != null && !callingApp.isKilled()
-                ? callingApp.getCurProcState() : ActivityManager.PROCESS_STATE_UNKNOWN;
+                ? callingApp.getProcState() : ActivityManager.PROCESS_STATE_UNKNOWN;
         r.updateProcessStateOnRequest();
 
         // The package could be frozen (meaning it's doing surgery), defer the actual
@@ -1300,7 +1304,7 @@ public final class ActiveServices {
         if (!callerFg && !fgRequired && r.getHostProcess() == null
                 && mAm.mUserController.hasStartedUserState(r.userId)) {
             ProcessRecord proc = mAm.getProcessRecordLocked(r.processName, getServiceUid(r));
-            if (proc == null || proc.getCurProcState() > PROCESS_STATE_RECEIVER) {
+            if (proc == null || proc.getProcState() > PROCESS_STATE_RECEIVER) {
                 // If this is not coming from a foreground caller, then we may want
                 // to delay the start if there are already other background services
                 // that are starting.  This is to avoid process start spam when lots
@@ -1328,7 +1332,7 @@ public final class ActiveServices {
                 }
                 if (DEBUG_DELAYED_STARTS) Slog.v(TAG_SERVICE, "Not delaying: " + r);
                 addToStarting = true;
-            } else if (proc.getCurProcState() >= ActivityManager.PROCESS_STATE_SERVICE) {
+            } else if (proc.getProcState() >= ActivityManager.PROCESS_STATE_SERVICE) {
                 // We slightly loosen when we will enqueue this new service as a background
                 // starting service we are waiting for, to also include processes that are
                 // currently running other services or receivers.
@@ -1337,7 +1341,7 @@ public final class ActiveServices {
                         "Not delaying, but counting as bg: " + r);
             } else if (DEBUG_DELAYED_STARTS) {
                 StringBuilder sb = new StringBuilder(128);
-                sb.append("Not potential delay (state=").append(proc.getCurProcState())
+                sb.append("Not potential delay (state=").append(proc.getProcState())
                         .append(' ').append(proc.getAdjType());
                 String reason = proc.makeAdjReason();
                 if (reason != null) {
@@ -2545,7 +2549,7 @@ public final class ActiveServices {
                                             SystemClock.elapsedRealtime() - (24 * 60 * 60 * 1000));
                                 final long lastTimeOutAt = fgsTypeInfo.getTimeLimitExceededAt();
                                 if (fgsTypeInfo.getFirstFgsStartRealtime() < before24Hr
-                                        || r.getHostProcess().getCurProcState() <= PROCESS_STATE_TOP
+                                        || r.getHostProcess().getProcState() <= PROCESS_STATE_TOP
                                         || (lastTimeOutAt != Long.MIN_VALUE
                                             && r.getHostProcess().getLastTopTime()
                                         > lastTimeOutAt)) {
@@ -2647,11 +2651,12 @@ public final class ActiveServices {
                         logFgsBackgroundStart(r, isBgFgsRestrictionEnabledForService);
                         if (!r.isFgsAllowedStart()
                                 && isBgFgsRestrictionEnabledForService) {
-                            final String msg = "Service.startForeground() not allowed due to "
-                                    + "mAllowStartForeground false: service "
+                            final String msg = "Service.startForeground() not allowed: "
+                                    + "service "
                                     + r.shortInstanceName
                                     + (isOldTypeShortFgs ? " (Called on SHORT_SERVICE)" : "");
-                            Slog.w(TAG, msg);
+                            Slog.w(TAG, msg + (r.mInfoAllowStartForeground != null
+                                    ? "; " + r.mInfoAllowStartForeground : ""));
                             showFgsBgRestrictedNotificationLocked(r);
                             updateServiceForegroundLocked(psr, true);
                             ignoreForeground = true;
@@ -3536,7 +3541,7 @@ public final class ActiveServices {
         }
 
         private boolean isNotTop() {
-            return mProcessRecord.getCurProcState() != PROCESS_STATE_TOP;
+            return mProcessRecord.getProcState() != PROCESS_STATE_TOP;
         }
 
         private void incrementOpCount(int op, boolean allowed) {
@@ -4007,7 +4012,7 @@ public final class ActiveServices {
                 return;
             }
 
-            final boolean currentlyTop = sr.getHostProcess().getCurProcState() <= PROCESS_STATE_TOP;
+            final boolean currentlyTop = sr.getHostProcess().getProcState() <= PROCESS_STATE_TOP;
             final long nowUptime = SystemClock.uptimeMillis();
             final long lastTopTime = currentlyTop
                     ? nowUptime : sr.getHostProcess().getLastTopTime();
@@ -4319,7 +4324,7 @@ public final class ActiveServices {
                 ? callingApp.processName : callingPackage;
         final int callingProcessState =
                 callingApp != null && callingApp.getThread() != null && !callingApp.isKilled()
-                ? callingApp.getCurProcState() : ActivityManager.PROCESS_STATE_UNKNOWN;
+                ? callingApp.getProcState() : ActivityManager.PROCESS_STATE_UNKNOWN;
         s.updateProcessStateOnRequest();
 
         // The package could be frozen (meaning it's doing surgery), defer the actual
@@ -4367,7 +4372,7 @@ public final class ActiveServices {
             final boolean wasStartRequested = s.isStartRequested();
             final boolean hadConnections = !s.getConnections().isEmpty();
             mAm.startAssociationLocked(callerApp.uid, callerApp.processName,
-                    callerApp.getCurProcState(), getServiceUid(s), s.appInfo.longVersionCode,
+                    callerApp.getProcState(), getServiceUid(s), s.appInfo.longVersionCode,
                     s.instanceName, s.processName);
             // Once the apps have become associated, if one of them is caller is ephemeral
             // the target app should now be able to see the calling app
@@ -4386,11 +4391,6 @@ public final class ActiveServices {
             }
             mAm.mProcessStateController.addConnection(clientPsr, c);
             c.startAssociationIfNeeded();
-            // Don't set hasAboveClient if binding to self to prevent modifyRawOomAdj() from
-            // dropping the process' adjustment level.
-            if (b.client != s.getHostProcess() && c.hasFlag(Context.BIND_ABOVE_CLIENT)) {
-                mAm.mProcessStateController.setHasAboveClient(clientPsr, true);
-            }
             if (c.hasFlag(BIND_ALLOW_WHITELIST_MANAGEMENT)) {
                 s.allowlistManager = true;
             }
@@ -4403,7 +4403,7 @@ public final class ActiveServices {
             }
 
             if (s.getHostProcess() != null
-                    && s.getHostProcess().getCurProcState() <= PROCESS_STATE_TOP
+                    && s.getHostProcess().getProcState() <= PROCESS_STATE_TOP
                     && c.hasFlag(Context.BIND_ALMOST_PERCEPTIBLE)) {
                 mAm.mProcessStateController.setLastTopAlmostPerceptibleBindRequest(s,
                         SystemClock.uptimeMillis());
@@ -4481,7 +4481,7 @@ public final class ActiveServices {
                 mAm.updateLruProcessLocked(s.getHostProcess(),
                         (callerApp.hasActivitiesOrRecentTasks()
                             && servicePsr.hasClientActivities())
-                        || (callerApp.getCurProcState() <= PROCESS_STATE_TOP
+                        || (callerApp.getProcState() <= PROCESS_STATE_TOP
                             && c.hasFlag(Context.BIND_TREAT_LIKE_ACTIVITY)),
                         b.client);
                 if (!s.wasOomAdjUpdated() && (serviceBindingOomAdjPolicy
@@ -4520,7 +4520,7 @@ public final class ActiveServices {
                     packageState,
                     s.packageName,
                     callerApp.info.packageName,
-                    callerApp.getCurProcState(),
+                    callerApp.getProcState(),
                     s.mProcessStateOnRequest,
                     firstLaunch,
                     0L /* TODO */);
@@ -4787,17 +4787,43 @@ public final class ActiveServices {
         return true;
     }
 
+    /**
+     * Normalizes the BIND_EXTERNAL_SERVICE and BIND_EXTERNAL_SERVICE_LONG flags in {@code flags}
+     * to match the versions found in {@code baseFlags}.
+     *
+     * <p>Due to historical reasons, clients may use BIND_EXTERNAL_SERVICE with integer flag API or
+     * BIND_EXTERNAL_SERVICE_LONG with Context.BindServiceFlags API. AMS does not normalize those
+     * flags internally, but just stores the raw flags passed in.
+     *
+     * <p>This method normalizes those flags for rebindServiceConnectionsLocked(), ensuring that
+     * if both sets of flags have some version of BIND_EXTERNAL_SERVICE, the new flags will be
+     * updated to use the base's version of the flag.
+     */
+    private static long normalizeExternalServiceBindFlags(long flags, long baseFlags) {
+        final long baseExternalFlags = baseFlags & EXTERNAL_SERVICE_FLAGS;
+        if (baseExternalFlags == 0) {
+            return flags;
+        }
+        final long newExternalFlags = flags & EXTERNAL_SERVICE_FLAGS;
+        if (newExternalFlags == 0) {
+            return flags;
+        }
+        return (flags & ~EXTERNAL_SERVICE_FLAGS) | baseExternalFlags;
+    }
+
     boolean rebindServiceConnectionsLocked(IBinder binder,
                                            ArrayList<ConnectionRecord> clist,
                                            long flags) {
         boolean needOomAdj = false;
         for (int i = 0, size = clist.size(); i < size; i++) {
             final ConnectionRecord r = clist.get(i);
-            final long updatedFlags = r.getFlags() ^ flags;
+            final long normalizedFlags = normalizeExternalServiceBindFlags(flags, r.getFlags());
+            final long updatedFlags = r.getFlags() ^ normalizedFlags;
             if (updatedFlags != (updatedFlags & Context.BIND_UPDATEABLE_FLAGS)) {
-                throw new IllegalArgumentException("Attempting to update non-updatable flags");
+                throw new IllegalArgumentException(
+                        "Attempting to update non-updatable flags: 0x" + Long.toHexString(flags));
             }
-            if (mAm.mProcessStateController.updateConnectionFlags(r, flags)) {
+            if (mAm.mProcessStateController.updateConnectionFlags(r, normalizedFlags)) {
                 final ProcessRecord app = r.binding.service.getHostProcess();
                 if (app != null) {
                     mAm.updateLruProcessLocked(app, true, null);
@@ -5529,8 +5555,7 @@ public final class ActiveServices {
                 }
             }
             if (r.getHostProcess() != null
-                    && r.getHostProcess().getCurProcState()
-                    > ActivityManager.PROCESS_STATE_SERVICE) {
+                    && r.getHostProcess().getProcState() > ActivityManager.PROCESS_STATE_SERVICE) {
                 // Enqueue the oom adj target anyway for opportunistic oom adj updates.
                 mAm.enqueueOomAdjTargetLocked(r.getHostProcess());
                 r.updateOomAdjSeq();
@@ -6003,11 +6028,15 @@ public final class ActiveServices {
         if (!Flags.deferServiceRestartWhenFrozen()) {
             return;
         }
+        final long now = SystemClock.uptimeMillis();
         for (int i = 0; i < psr.numberOfConnections(); i++) {
             final ConnectionRecord cr = psr.getConnectionAt(i);
             if (cr.hasFlag(Context.BIND_AUTO_CREATE)) {
                 final ServiceRecord sr = cr.getService();
-                if (mRestartingServices.contains(sr)) {
+                // If the service is scheduled for restart, only do it now if the
+                // scheduled time has already passed. Otherwise, let the existing
+                // restart timer handle it to respect the backoff policy.
+                if (now >= sr.nextRestartTime && mRestartingServices.contains(sr)) {
                     performServiceRestartLocked(sr);
                 }
             }
@@ -6185,8 +6214,14 @@ public final class ActiveServices {
         final boolean isolated = (r.serviceInfo.flags&ServiceInfo.FLAG_ISOLATED_PROCESS) != 0;
         final String procName = r.processName;
         final boolean isPcc = (r.serviceInfo.flags & ServiceInfo.FLAG_RUN_IN_PCC_SANDBOX) != 0;
+        final String hostingType;
+        if (r.isStartRequested()) {
+            hostingType = HostingRecord.HOSTING_TYPE_STARTED_SERVICE;
+        } else {
+            hostingType = HostingRecord.HOSTING_TYPE_BOUND_SERVICE;
+        }
         HostingRecord hostingRecord = new HostingRecord(
-                HostingRecord.HOSTING_TYPE_SERVICE, r.instanceName,
+                hostingType, r.instanceName,
                 r.definingPackageName, r.definingUid, r.serviceInfo.processName,
                 getHostingRecordTriggerType(r), isPcc, r.mRecentCallingUid,
                 r.getRecentCallerProcessName());
@@ -6266,7 +6301,7 @@ public final class ActiveServices {
                 app = r.isolationHostProc;
                 if (WebViewZygote.isMultiprocessEnabled()
                         && r.serviceInfo.packageName.equals(WebViewZygote.getPackageName())) {
-                    hostingRecord = HostingRecord.byWebviewZygote(r.instanceName,
+                    hostingRecord = HostingRecord.byWebviewZygote(hostingType, r.instanceName,
                             r.definingPackageName,
                             r.definingUid, r.serviceInfo.processName,
                             r.mRecentCallingUid, r.getRecentCallerProcessName());
@@ -6274,7 +6309,8 @@ public final class ActiveServices {
                 if ((r.serviceInfo.flags & ServiceInfo.FLAG_USE_APP_ZYGOTE) != 0) {
                     boolean isNativeService =
                             android.os.Flags.nativeAppZygote() && r.mIsNativeIsolated;
-                    hostingRecord = HostingRecord.byAppZygote(r.instanceName, r.definingPackageName,
+                    hostingRecord = HostingRecord.byAppZygote(hostingType, r.instanceName,
+                            r.definingPackageName,
                             r.definingUid, r.serviceInfo.processName, isNativeService,
                             r.mRecentCallingUid, r.getRecentCallerProcessName());
                 }
@@ -7051,9 +7087,6 @@ public final class ActiveServices {
         if (b.client != skipApp) {
             final ProcessServiceRecord psr = b.client.mServices;
             mAm.mProcessStateController.removeConnection(psr, c);
-            if (c.hasFlag(Context.BIND_ABOVE_CLIENT)) {
-                mAm.mProcessStateController.updateHasAboveClientLocked(psr);
-            }
             // If this connection requested allowlist management, see if we should
             // now clear that state.
             if (c.hasFlag(BIND_ALLOW_WHITELIST_MANAGEMENT)) {
@@ -9423,6 +9456,7 @@ public final class ActiveServices {
                         + "; callingUid: " + callingUid
                         + "; uidState: " + ProcessList.makeProcStateString(uidState)
                         + "; uidBFSL: " + (uidBfsl ? "[BFSL]" : "n/a")
+                        + "; BFGS denied: " + (ret == REASON_DENIED)
                         + "; intent: " + intent
                         + "; code:" + reasonCodeToString(ret)
                         + "; tempAllowListReason:<"
@@ -9438,7 +9472,7 @@ public final class ActiveServices {
                         + "; callerTargetSdkVersion:" + callerTargetSdkVersion
                         + "; startForegroundCount:" + r.mStartForegroundCount
                         + "; bindFromPackage:" + bindFromPackage
-                        + ": isBindService:" + isBindService
+                        + "; isBindService:" + isBindService
                         + "]";
         if (!debugInfo.equals(r.mInfoAllowStartForeground)) {
             r.mLoggedInfoAllowStartForeground = false;
@@ -9466,7 +9500,7 @@ public final class ActiveServices {
                     (mAm.getUidProcessCapabilityLocked(callingUid) & PROCESS_CAPABILITY_BFSL) != 0;
             final Integer allowedType = mAm.mProcessList.searchEachLruProcessesLOSP(false, app -> {
                 if (app.uid == callingUid) {
-                    final int procstate = app.getCurProcState();
+                    final int procstate = app.getProcState();
                     if ((procstate <= PROCESS_STATE_BOUND_TOP)
                             || (uidBfsl && (procstate <= PROCESS_STATE_BOUND_FOREGROUND_SERVICE))) {
                         return getReasonCodeFromProcState(procstate);

@@ -14,9 +14,16 @@ flag {
 }
 
 flag {
-  name: "headline_prototypes"
+  name: "always_show_minimal_hun"
   namespace: "notifications"
-  description: "This flag adds static control for enabling prototypes for the headline project"
+  description: "[prototype] Always show Minimal HUN, even if the device is not in full screen."
+  bug: "449676256"
+}
+
+flag {
+  name: "notifs_all_use_pill_buttons"
+  namespace: "notifications"
+  description: "[prototype] Change all notifications to use pill-shaped action buttons."
   bug: "449676256"
 }
 
@@ -80,6 +87,13 @@ flag {
 }
 
 flag {
+  name: "notification_flag_computer_control"
+  namespace: "notifications"
+  description: "Adds logic for NotificationManagerService to set or clear Notification.FLAG_COMPUTER_CONTROL for all notifications."
+  bug: "489800294"
+}
+
+flag {
   name: "remove_remote_views"
   namespace: "systemui"
   description: "Removes all custom views"
@@ -135,6 +149,23 @@ flag {
   namespace: "ailabs"
   description: "This flag enables the attribution in notification action."
   bug: "466466234"
+}
+
+flag {
+  name: "enable_automation_notification_ui"
+  namespace: "notifications"
+  description: "Whether automation visual treatment is enabled for notifications."
+  bug: "483447802"
+  metadata {
+    purpose: PURPOSE_FEATURE
+  }
+}
+
+flag {
+  name: "status_bar_headline"
+  namespace: "notifications"
+  description: "[prototype] Replaces ongoing activity chips with Headline."
+  bug: "486143387"
 }
 
 # Start: exported flags that cannot be removed

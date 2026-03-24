@@ -26,14 +26,17 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.AndroidEmbeddedExternalSurface
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.safeGestures
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -52,8 +56,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.android.compose.modifiers.thenIf
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.res.R
@@ -67,7 +74,19 @@ import com.android.systemui.statusbar.phone.create
 import com.android.systemui.util.view.listenToComputeInternalInsets
 import javax.inject.Inject
 import kotlin.coroutines.resume
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.suspendCancellableCoroutine
+
+/**
+ * Sample duration for the [android.view.ViewTreeObserver.OnComputeInternalInsetsListener] region
+ * changes. Updating it every time causes an underlying binder to overflow the cache and cause a
+ * crash.
+ */
+private val outsideRegionUpdateSampleDuration = 200.milliseconds
 
 @ScreenCaptureScope
 class ScreenCaptureOverlayUi
@@ -122,8 +141,8 @@ constructor(
 
     @Composable
     private fun DialogContent(window: Window) {
-        val drawingTouchableRegion = remember { Region.obtain() }
-        val cameraTouchableRegion = remember { Region.obtain() }
+        val drawingTouchableRegion = remember { Region() }
+        val cameraTouchableRegion = remember { Region() }
         LaunchedEffect(window.decorView.viewTreeObserver) {
             window.decorView.viewTreeObserver.listenToComputeInternalInsets {
                 setTouchableInsets(InternalInsetsInfo.TOUCHABLE_INSETS_REGION)
@@ -154,9 +173,8 @@ constructor(
                     cameraTransformationViewModel.create()
                 }
             var windowBounds: Rect by remember { mutableStateOf(Rect.Zero) }
-            LightLaunchedEffect(transformationViewModel.fillCameraInteractableRegionIndicator) {
-                transformationViewModel.fillCameraInteractableRegion(outTouchableRegion)
-            }
+            transformationViewModel.onUiBoundsChangedWithInsets(windowBounds)
+            transformationViewModel.fillTouchableRegionInto(outTouchableRegion)
 
             Box(
                 contentAlignment = Alignment.BottomCenter,
@@ -164,9 +182,7 @@ constructor(
                     modifier
                         .fillMaxSize()
                         .onGloballyPositioned { layoutCoordinates ->
-                            val layoutBounds = layoutCoordinates.boundsInWindow()
-                            windowBounds = layoutBounds
-                            transformationViewModel.onUiBoundsChanged(layoutBounds)
+                            windowBounds = layoutCoordinates.boundsInWindow()
                         }
                         .selfieTransformableModifier(
                             viewModel = transformationViewModel,
@@ -179,14 +195,16 @@ constructor(
                         targetValue = if (shouldShowCamera) 1f else 0f,
                         animationSpec = spring(stiffness = Spring.StiffnessHigh),
                     )
+                val sizeModifier =
+                    Modifier.fillMaxSmallDimension(windowBounds)
+                        .aspectRatio(
+                            viewModel.outputStreamSize?.run { width.toFloat() / height } ?: 1f
+                        )
                 AndroidEmbeddedExternalSurface(
                     surfaceSize = surfaceSize,
                     isOpaque = false,
                     transform = transformationViewModel.surfaceTransformation,
-                    modifier =
-                        Modifier.fillMaxSmallDimension(windowBounds)
-                            .graphicsLayer { alpha = surfaceAlpha }
-                            .aspectRatio(surfaceSize.height.toFloat() / surfaceSize.width),
+                    modifier = sizeModifier.graphicsLayer { alpha = surfaceAlpha },
                 ) {
                     onSurface { surface, width, height ->
                         viewModel.onSurfaceReady(surface = surface, width = width, height = height)
@@ -202,16 +220,11 @@ constructor(
                 }
                 Spacer(
                     modifier =
-                        Modifier.fillMaxSmallDimension(windowBounds)
-                            .aspectRatio(surfaceSize.height.toFloat() / surfaceSize.width)
+                        sizeModifier
                             .onGloballyPositioned { layoutCoordinates ->
                                 val boundsInWindow = layoutCoordinates.boundsInWindow(false)
                                 transformationViewModel.onSurfaceScreenBoundsUpdated(boundsInWindow)
                             }
-                            .selfieTransformableModifier(
-                                viewModel = transformationViewModel,
-                                isEverywhere = false,
-                            )
                             .graphicsLayer {
                                 translationX = transformationViewModel.offsetX
                                 translationY = transformationViewModel.offsetY
@@ -219,11 +232,20 @@ constructor(
                                 scaleX = transformationViewModel.scale
                                 scaleY = transformationViewModel.scale
                             }
-                            .clickable(
-                                interactionSource = null,
-                                indication = null,
-                                onClick = { viewModel.onSurfaceClicked() },
+                            .selfieTransformableModifier(
+                                viewModel = transformationViewModel,
+                                isEverywhere = false,
                             )
+                            .thenIf(viewModel.areTapsSupported) {
+                                Modifier.clickable(
+                                    interactionSource = null,
+                                    indication = null,
+                                    onClick = { viewModel.onSurfaceClicked() },
+                                )
+                            }
+                            .thenIf(transformationViewModel.shouldShowTouchBounds) {
+                                Modifier.background(Color.Green.copy(alpha = 0.5f))
+                            }
                 )
             }
         }
@@ -239,14 +261,14 @@ constructor(
         isEverywhere: Boolean,
     ): Modifier {
         return if (isEverywhere == viewModel.transformableByTouchAnywhere) {
-            transformable(viewModel)
+            transformable(viewModel.transformableState)
         } else {
             this
         }
     }
 
     /**
-     * Shows the UI and suspends until it's is dismissed. Cancelling the suspension dismisses the UI
+     * Shows the UI and suspends until it's dismissed. Cancelling the suspension dismisses the UI
      */
     suspend fun show(): Unit = suspendCancellableCoroutine { invocation ->
         dialog.setOnDismissListener {
@@ -263,11 +285,43 @@ constructor(
     }
 }
 
+@OptIn(FlowPreview::class)
+@Composable
+private fun ScreenCaptureCameraTransformationViewModel.fillTouchableRegionInto(outRegion: Region) {
+    LaunchedEffect(this, outRegion) {
+        snapshotFlow { touchableRegion }
+            .sample(outsideRegionUpdateSampleDuration)
+            .onEach { outRegion.set(it) }
+            .launchIn(this)
+    }
+}
+
+@Composable
+private fun ScreenCaptureCameraTransformationViewModel.onUiBoundsChangedWithInsets(
+    windowBounds: Rect
+) {
+    val insets: WindowInsets = WindowInsets.safeGestures
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    LaunchedEffect(this, density, layoutDirection, windowBounds, insets) {
+        onUiBoundsChanged(
+            uiBounds = windowBounds,
+            safeGestureBounds =
+                Rect(
+                    left = windowBounds.left + insets.getLeft(density, layoutDirection),
+                    top = windowBounds.top + insets.getTop(density),
+                    right = windowBounds.right - insets.getRight(density, layoutDirection),
+                    bottom = windowBounds.bottom - insets.getBottom(density),
+                ),
+        )
+    }
+}
+
 private fun Modifier.showDebugIfNeeded(vm: ScreenCaptureCameraTransformationViewModel): Modifier {
     return if (vm.shouldShowTouchBounds) {
         drawWithContent {
             drawContent()
-            val path = vm.debugTouchBounds?.boundaryPath?.asComposePath() ?: return@drawWithContent
+            val path = vm.touchableRegion.boundaryPath.asComposePath()
             drawPath(path = path, color = Color.Red, alpha = 0.2f)
         }
     } else {
@@ -282,14 +336,6 @@ private fun ConditionalLaunchedEffect(condition: Boolean, action: suspend () -> 
         if (condition) {
             action()
         }
-    }
-}
-
-@Composable
-private fun LightLaunchedEffect(key: Any?, action: () -> Unit) {
-    DisposableEffect(key) {
-        action()
-        onDispose {}
     }
 }
 

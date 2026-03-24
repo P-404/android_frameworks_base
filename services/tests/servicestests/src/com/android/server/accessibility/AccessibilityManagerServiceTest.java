@@ -26,6 +26,7 @@ import static android.provider.Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_
 import static android.provider.Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW;
 import static android.provider.Settings.Secure.NAVIGATION_MODE;
 import static android.security.advancedprotection.AdvancedProtectionManager.ADVANCED_PROTECTION_SYSTEM_ENTITY;
+import static android.security.advancedprotection.AdvancedProtectionManager.FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES;
 import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_3BUTTON;
 import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_GESTURAL;
 import static android.view.accessibility.Flags.FLAG_ALLOW_A11Y_BUTTON_ON_LARGE_SCREEN;
@@ -117,6 +118,7 @@ import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.Settings;
+import android.security.advancedprotection.AdvancedProtectionFeature;
 import android.security.advancedprotection.AdvancedProtectionManager;
 import android.security.advancedprotection.IAdvancedProtectionService;
 import android.testing.AndroidTestingRunner;
@@ -424,6 +426,10 @@ public class AccessibilityManagerServiceTest {
         when(mMockSystemSupport.getMagnificationProcessor()).thenReturn(
                 mock(MagnificationProcessor.class));
         mTestableContext.addMockService(COMPONENT_NAME, mMockBinder);
+
+        when(mMockServiceInfo.getComponentName()).thenReturn(COMPONENT_NAME);
+        when(mMockServiceInfo.getId()).thenReturn(COMPONENT_NAME.flattenToString());
+        userState.mInstalledServicesMap.put(COMPONENT_NAME, mMockServiceInfo);
 
         mMockServiceInfo.flags = serviceInfoFlag;
         mAccessibilityServiceConnection = new AccessibilityServiceConnection(
@@ -890,6 +896,24 @@ public class AccessibilityManagerServiceTest {
         setupAccessibilityServiceConnection(AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR);
         mAccessibilityServiceConnection.binderDied();
         verify(mMockSystemSupport).unbindImeLocked(mAccessibilityServiceConnection);
+    }
+
+    @Test
+    public void testUnbindService_whenServiceCrashedThenUserSwitched() {
+        setupAccessibilityServiceConnection(0);
+        final int userId = mA11yms.getCurrentUserIdLocked();
+        final AccessibilityUserState userState = mA11yms.mUserStates.get(userId);
+        assertThat(userState.mBoundServices).contains(mAccessibilityServiceConnection);
+
+        // Simulate crash
+        mAccessibilityServiceConnection.binderDied();
+        assertThat(userState.mBoundServices).doesNotContain(mAccessibilityServiceConnection);
+
+        // Switch user
+        switchUser(userId + 1);
+
+        // Verify that unbindService was called for the crashed connection
+        assertThat(mTestableContext.getUnboundServices()).contains(mAccessibilityServiceConnection);
     }
 
     @Test
@@ -2846,7 +2870,11 @@ public class AccessibilityManagerServiceTest {
         AccessibilityManagerService spyAms = spy(mA11yms);
         doNothing().when(spyAms).onUserStateChangedLocked(any(AccessibilityUserState.class));
 
-        spyAms.handleAdvancedProtectionModeStateChanged(false);
+        List<AdvancedProtectionFeature> features = new ArrayList<>();
+        features.add(new AdvancedProtectionFeature(
+                FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES, false,
+                AdvancedProtectionFeature.PROVISIONING_MODE_PROVISIONED_BY_DEFAULT));
+        spyAms.handleAdvancedProtectionModeStateChanged(features);
 
         verify(mDevicePolicyManager).clearUserRestrictionGlobally(
                 eq(ADVANCED_PROTECTION_SYSTEM_ENTITY),
@@ -2861,7 +2889,11 @@ public class AccessibilityManagerServiceTest {
         AccessibilityManagerService spyAms = spy(mA11yms);
         doNothing().when(spyAms).onUserStateChangedLocked(any(AccessibilityUserState.class));
 
-        spyAms.handleAdvancedProtectionModeStateChanged(true);
+        List<AdvancedProtectionFeature> features = new ArrayList<>();
+        features.add(new AdvancedProtectionFeature(
+                FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES, true,
+                AdvancedProtectionFeature.PROVISIONING_MODE_PROVISIONED_BY_DEFAULT));
+        spyAms.handleAdvancedProtectionModeStateChanged(features);
         mTestableLooper.processAllMessages();
 
         verify(mDevicePolicyManager).addUserRestrictionGlobally(
@@ -2929,7 +2961,7 @@ public class AccessibilityManagerServiceTest {
 
     @Test
     @EnableFlags(android.security.Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
-    public void testGetPermittedA11yServices_withPolicy_apmOn_systemAppOrTool() {
+    public void testGetPermittedA11yServices_withPolicy_apmOn_adminOverridesApm() {
         final int userId = mA11yms.mCurrentUserId;
         setupApmUserRestriction(userId, true);
         List<String> adminPermittedServices = Arrays.asList(
@@ -2958,8 +2990,10 @@ public class AccessibilityManagerServiceTest {
         Set<String> permitted = mA11yms.getPermittedAccessibilityServicePackages(
                 adminPermittedServices, userId);
 
-        // Expected: Intersection of admin policy and APM rules
-        assertThat(permitted).containsExactly("com.system.tool", "com.user.tool");
+        // Expected: Admin policy overrides APM. APM logic is skipped, legacy logic applies.
+        // Legacy logic keeps the admin allowlist AND appends any installed system apps.
+        assertThat(permitted).containsExactly("com.system.tool", "com.user.tool", "com.user.test",
+                "com.system.nontool");
     }
 
     @Test
@@ -3079,16 +3113,17 @@ public class AccessibilityManagerServiceTest {
                         MAGNIFICATION_COMPONENT_NAME.flattenToString()),
                 ShortcutUtils.convertToKey(HARDWARE));
 
-        doReturn(true).when(spyUserState).isShortcutTargetPermittedLocked(
+        doReturn(true).when(spyUserState).isAccessibilityFeaturePermittedLocked(
                 eq(toolComp.flattenToString()), any());
-        doReturn(true).when(spyUserState).isShortcutTargetPermittedLocked(
+        doReturn(true).when(spyUserState).isAccessibilityFeaturePermittedLocked(
                 eq(MAGNIFICATION_COMPONENT_NAME.flattenToString()), any());
-        doReturn(false).when(spyUserState).isShortcutTargetPermittedLocked(
+        doReturn(false).when(spyUserState).isAccessibilityFeaturePermittedLocked(
                 eq(nonToolShortcutComp.flattenToString()), any());
 
-        // 3. Mock DPM to return only Tool when APM is ON
+        // 3. Mock DPM to return null so we calculate AAPM-specific restricted counts.
+        // (If DPM returned a list, AAPM would be ignored).
         when(mDevicePolicyManager.getPermittedAccessibilityServices(anyInt()))
-                .thenReturn(Arrays.asList("com.pkg.tool"));
+                .thenReturn(null);
 
         // 4. Verify Stats (calculate counts as if APM were enabled)
         AccessibilityFeatureRestrictedCounts counts =
@@ -3107,7 +3142,11 @@ public class AccessibilityManagerServiceTest {
         final int userId = mA11yms.getCurrentUserIdLocked();
 
         // 2. Trigger APM (ensure it's off)
-        mA11yms.handleAdvancedProtectionModeStateChanged(false);
+        List<AdvancedProtectionFeature> features = new ArrayList<>();
+        features.add(new AdvancedProtectionFeature(
+                FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES, false,
+                AdvancedProtectionFeature.PROVISIONING_MODE_PROVISIONED_BY_DEFAULT));
+        mA11yms.handleAdvancedProtectionModeStateChanged(features);
 
         // 3. Verify Stats
         AccessibilityFeatureRestrictedCounts counts =
@@ -3331,11 +3370,22 @@ public class AccessibilityManagerServiceTest {
         private final Map<String, List<BroadcastReceiver>> mBroadcastReceivers = new ArrayMap<>();
         private ArrayMap<Integer, Context> mMockUserContexts = new ArrayMap<>();
         private boolean mIgnoreBindService = false;
+        private List<ServiceConnection> mUnboundServices = new ArrayList<>();
 
         A11yTestableContext(Context base) {
             super(base);
             mMockContext = mock(Context.class);
 
+        }
+
+        @Override
+        public void unbindService(ServiceConnection conn) {
+            mUnboundServices.add(conn);
+            super.unbindService(conn);
+        }
+
+        List<ServiceConnection> getUnboundServices() {
+            return mUnboundServices;
         }
 
         @Override
@@ -3428,7 +3478,7 @@ public class AccessibilityManagerServiceTest {
         for (String target : targets) {
             doReturn(true).when(userState).isShortcutTargetInstalledLocked(target);
             for (Integer user : users) {
-                doReturn(true).when(userState).isShortcutTargetPermittedLocked(target);
+                doReturn(true).when(userState).isAccessibilityFeaturePermittedLocked(target);
             }
         }
         mA11yms.mUserStates.put(userId, userState);

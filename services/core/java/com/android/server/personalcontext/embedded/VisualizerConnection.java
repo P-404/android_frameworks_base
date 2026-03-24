@@ -16,13 +16,18 @@
 
 package com.android.server.personalcontext.embedded;
 
+import android.Manifest;
 import android.annotation.RequiresNoPermission;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
 import android.os.IBinder;
 import android.os.RemoteException;
+import android.os.UserHandle;
+import android.permission.PermissionManager;
+import android.service.personalcontext.IOpCallback;
 import android.service.personalcontext.RenderToken;
 import android.service.personalcontext.embedded.IInsightSurfaceVisualizer;
 import android.service.personalcontext.embedded.IVisualizationResult;
@@ -33,8 +38,11 @@ import android.service.personalcontext.insight.PublishedContextInsightWrapper;
 import android.util.Log;
 import android.util.Slog;
 
+import androidx.annotation.NonNull;
+
 import com.android.internal.annotations.VisibleForTesting;
 
+import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -55,6 +63,7 @@ public class VisualizerConnection {
 
     private final Injector mInjector;
     private final ComponentName mComponentName;
+    private final Context mContext;
     private IInsightSurfaceVisualizer mVisualizer;
     // A queue of actions that have been deferred until a visualizer has connected.
     private final List<Runnable> mDeferredActions = new ArrayList<>();
@@ -77,12 +86,20 @@ public class VisualizerConnection {
 
         @Override
         public void onServiceDisconnected(ComponentName name) {
-            mInjector.executeAction(() -> teardownVisualizer(name, "service disconnected"));
+            mInjector.executeAction(() -> {
+                // Set mBound to false so we don't try to unbind (the service is already unbound).
+                mBound = false;
+                teardownVisualizer(name, "service disconnected");
+            });
         }
 
         @Override
         public void onBindingDied(ComponentName name) {
-            mInjector.executeAction(() -> teardownVisualizer(name, "binding died"));
+            mInjector.executeAction(() -> {
+                // Set mBound to false so we don't try to unbind (the service is already unbound).
+                mBound = false;
+                teardownVisualizer(name, "binding died");
+            });
         }
     };
 
@@ -92,6 +109,11 @@ public class VisualizerConnection {
      */
     @VisibleForTesting
     public interface Injector {
+        /**
+         * Returns the context to use for this {@link VisualizerConnection}.
+         */
+        Context getContext();
+
         /**
          * Connect to the visualizer service specified by the given intent.
          *
@@ -121,6 +143,11 @@ public class VisualizerConnection {
         DefaultInjector(Context context, Executor executor) {
             mContext = context;
             mExecutor = executor;
+        }
+
+        @Override
+        public Context getContext() {
+            return mContext;
         }
 
         @Override
@@ -155,6 +182,7 @@ public class VisualizerConnection {
             Injector injector) {
         mComponentName = componentName;
         mInjector = injector;
+        mContext = injector.getContext();
     }
 
     /** Return the {@link ComponentName} of the service this connection manages. */
@@ -175,7 +203,22 @@ public class VisualizerConnection {
                 callback.accept(false);
                 return;
             }
+            if (android.service.personalcontext.Flags.enforcePersonalContextPermissions()
+                    && !checkPermission(Manifest.permission.PERSONAL_CONTEXT_RECEIVE_INSIGHTS)) {
+                Slog.e(TAG, "Visualizer missing PERSONAL_CONTEXT_RECEIVE_INSIGHTS permission");
+                callback.accept(false);
+                return;
+            }
             try {
+                // TODO(b/485403335): Track connection lifetime.
+                final IOpCallback opCallback = new IOpCallback.Stub() {
+
+                    @RequiresNoPermission
+                    @Override
+                    public void signalCompletion() {
+                    }
+                };
+
                 mVisualizer.createVisualizationForClient(
                         new PublishedContextInsightWrapper(publishedContextInsight),
                         client,
@@ -184,15 +227,18 @@ public class VisualizerConnection {
                             @RequiresNoPermission
                             @Override
                             public void onResult(boolean success) {
-                                callback.accept(success);
-                                if (success) {
-                                    mConnectedClientIds.add(client.getId());
-                                } else {
-                                    maybeTeardownVisualizer(
-                                            mComponentName, "no visualization for client");
-                                }
+                                mInjector.executeAction(() -> {
+                                    callback.accept(success);
+                                    if (success) {
+                                        mConnectedClientIds.add(client.getId());
+                                    } else {
+                                        maybeTeardownVisualizer(
+                                                mComponentName, "no visualization for client");
+                                    }
+                                });
                             }
-                        });
+                        },
+                        opCallback);
             } catch (RemoteException e) {
                 throw e.rethrowFromSystemServer();
             }
@@ -203,9 +249,18 @@ public class VisualizerConnection {
     public void onClientDisconnected(InsightSurfaceClientInfo client) {
         mInjector.executeAction(() -> {
             try {
+                // TODO(b/485403335): Track connection lifetime.
+                final IOpCallback opCallback = new IOpCallback.Stub() {
+
+                    @RequiresNoPermission
+                    @Override
+                    public void signalCompletion() {
+                    }
+                };
+
                 // Don't bother trying to disconnect if the visualizer is null.
                 if (mVisualizer != null) {
-                    mVisualizer.onClientDisconnected(client);
+                    mVisualizer.onClientDisconnected(client, opCallback);
                 }
 
                 // Tear the visualizer down if there are no more connected clients.
@@ -227,6 +282,32 @@ public class VisualizerConnection {
                 () -> teardownVisualizer(mComponentName, "unregistered from visualizer"));
     }
 
+    /** Returns true if this service client has the given permission. */
+    protected boolean checkPermission(String permission) {
+        // TODO(b/489183723): use proper UserHandle when visualizers are per-user.
+        return mContext.getSystemService(PermissionManager.class)
+                .checkPackageNamePermission(
+                        permission,
+                        getComponentName().getPackageName(),
+                        Context.DEVICE_ID_DEFAULT,
+                        UserHandle.CURRENT.getIdentifier())
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /**
+     * Dump info about a connected visualizer.
+     */
+    public void dump(@NonNull PrintWriter fout) {
+        fout.write("  Name: " + mComponentName.flattenToShortString() + "\n");
+        fout.write("   Started: " + mStarted + "\n");
+        fout.write("   Bound: " + mBound + "\n");
+        fout.write("   Deferred Actions: " + mDeferredActions.size() + "\n");
+        fout.write("   Connected Clients:\n");
+        for (UUID clientId : mConnectedClientIds) {
+            fout.write("    Client ID: " + clientId + "\n");
+        }
+    }
+
     /**
      * If the visualizer is connected, perform the given action immediately. Otherwise, add the
      * action to the queue of deferred actions, which will be executed once the visualizer has
@@ -243,7 +324,7 @@ public class VisualizerConnection {
                 if (actionsCount >= MAX_PENDING_ACTIONS) {
                     Slog.w(TAG, "Too many deferred actions, evicting oldest actions");
                     mDeferredActions.subList(
-                            0, actionsCount - (actionsCount - MAX_PENDING_ACTIONS) - 1)
+                                    0, actionsCount - (actionsCount - MAX_PENDING_ACTIONS) - 1)
                             .clear();
                 }
                 mDeferredActions.add(action);
@@ -275,7 +356,9 @@ public class VisualizerConnection {
     }
 
     /**
-     * Tear down the connection to the visualizer if there no clients connected to it.
+     * Tear down the connection to the visualizer if there are no clients connected to it. This
+     * method assumes it is being executed using the injector's executeAction() method (i.e. on the
+     * injector's shared thread).
      */
     private void maybeTeardownVisualizer(ComponentName name, String reason) {
         if (mConnectedClientIds.isEmpty()) {

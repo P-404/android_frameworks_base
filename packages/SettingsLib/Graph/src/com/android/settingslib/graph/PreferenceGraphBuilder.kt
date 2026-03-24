@@ -36,16 +36,20 @@ import com.android.settingslib.graph.PreferenceGetterFlags.forceIncludeAllScreen
 import com.android.settingslib.graph.PreferenceGetterFlags.includeMetadata
 import com.android.settingslib.graph.PreferenceGetterFlags.includeValue
 import com.android.settingslib.graph.PreferenceGetterFlags.includeValueDescriptor
+import com.android.settingslib.graph.proto.KeyParametersSchemaProto
+import com.android.settingslib.graph.proto.ParameterDefinitionProto
 import com.android.settingslib.graph.proto.PreferenceGraphProto
 import com.android.settingslib.graph.proto.PreferenceGroupProto
 import com.android.settingslib.graph.proto.PreferenceProto
 import com.android.settingslib.graph.proto.PreferenceProto.ActionTarget
 import com.android.settingslib.graph.proto.PreferenceScreenProto
+import com.android.settingslib.graph.proto.PreferenceValueDescriptorProto
 import com.android.settingslib.graph.proto.TextProto
 import com.android.settingslib.metadata.CatalystFlagProviderFactory
+import com.android.settingslib.metadata.DiscreteIntValue
 import com.android.settingslib.metadata.EXTRA_BINDING_SCREEN_ARGS
 import com.android.settingslib.metadata.IntRangeValuePreference
-import com.android.settingslib.metadata.ValidatedKeyParameters
+import com.android.settingslib.metadata.KeyParametersSchema
 import com.android.settingslib.metadata.PersistentPreference
 import com.android.settingslib.metadata.PreferenceAvailabilityProvider
 import com.android.settingslib.metadata.PreferenceHierarchy
@@ -57,25 +61,38 @@ import com.android.settingslib.metadata.PreferenceScreenMetadata
 import com.android.settingslib.metadata.PreferenceScreenMetadataFactory
 import com.android.settingslib.metadata.PreferenceScreenMetadataParameterizedFactory
 import com.android.settingslib.metadata.PreferenceScreenRegistry
+import com.android.settingslib.metadata.PreferenceScreenRegistry.createScreenInstanceForMetadata
+import com.android.settingslib.metadata.PreferenceSetWarningProvider
 import com.android.settingslib.metadata.PreferenceSummaryProvider
 import com.android.settingslib.metadata.PreferenceTitleProvider
 import com.android.settingslib.metadata.ReadWritePermit
-import com.android.settingslib.metadata.SensitivityLevel.Companion.HIGH_SENSITIVITY
-import com.android.settingslib.metadata.SensitivityLevel.Companion.UNKNOWN_SENSITIVITY
+import com.android.settingslib.metadata.SensitivityLevel.Companion.DEEP_LINK_ONLY
+import com.android.settingslib.metadata.SensitivityLevel.Companion.DO_NOT_EXPOSE
+import com.android.settingslib.metadata.SensitivityLevel.Companion.REQUIRES_CONFIRMATION
+import com.android.settingslib.metadata.ValidatedKeyParameters
+import com.android.settingslib.metadata.ValueDescriptor
+import com.android.settingslib.metadata.getPreferenceIcon
+import com.android.settingslib.metadata.getTrampolinedLaunchIntent
+import com.android.settingslib.metadata.isExposable
+import com.android.settingslib.metadata.isPreferenceIndexable
 import com.android.settingslib.metadata.preferencesapi.ApiPreference
 import com.android.settingslib.metadata.preferencesapi.PreferencesApiScreen
-import com.android.settingslib.metadata.getPreferenceIcon
-import com.android.settingslib.metadata.isPreferenceIndexable
-import com.android.settingslib.metadata.isUiOnlyPreference
+import com.android.settingslib.metadata.preferencesapi.types.ApiType
+import com.android.settingslib.metadata.preferencesapi.types.FiniteOptionsType
+import com.android.settingslib.metadata.preferencesapi.types.IntInRange
 import com.android.settingslib.preference.PreferenceScreenCreator
 import com.android.settingslib.preference.PreferenceScreenFactory
 import com.android.settingslib.preference.PreferenceScreenProvider
 import com.android.settingslib.utils.applications.AppUtils
 import com.google.errorprone.annotations.CanIgnoreReturnValue
-import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import com.android.settingslib.metadata.preferencesapi.SafetyAnnotated
+import com.android.settingslib.metadata.preferencesapi.extractSafety
+import java.util.Locale
 
 private const val TAG = "PreferenceGraphBuilder"
 
@@ -92,28 +109,25 @@ private constructor(
         PreferenceScreenFactory(context.ofLocale(request.locale))
     }
     private val builder by lazy { PreferenceGraphProto.newBuilder() }
+    private val valueDescriptors = mutableMapOf<String, PreferenceValueDescriptorProto>()
     private val visitedScreens = request.visitedScreens.toMutableSet()
     private val screens = mutableMapOf<String, PreferenceScreenProto.Builder>()
     private val forceIncludeAllScreens = request.flags.forceIncludeAllScreens()
     private val includeParameters = (request.flags and PreferenceGetterFlags.PARAMETERS) != 0
     private val includeHierarchy = (request.flags and PreferenceGetterFlags.EXCLUDE_HIERARCHY) == 0
     private val shrinkHierarchy = (request.flags and PreferenceGetterFlags.SHRINK_HIERARCHY) != 0
-    private val excludeUiOnlyPreferences = !AppUtils.isDebuggable() || Settings.Global.getInt(
-        context.contentResolver,
-        "com.android.settings.EXCLUDE_UI_ONLY_PREFERENCES",
-        1
-    ) == 1
 
     private suspend fun init() {
         val factories = PreferenceScreenRegistry.preferenceScreenMetadataFactories
         for (screen in request.screens) {
             val screenKey = screen.screenKey
             val factory = factories[screenKey] ?: continue
-            val hasParameters = if (CatalystFlagProviderFactory.catalystUseKeyParameters()) {
-                screen.keyParameters != null
-            } else {
-                screen.args != null
-            }
+            val hasParameters =
+                if (CatalystFlagProviderFactory.catalystUseKeyParameters()) {
+                    screen.keyParameters != null
+                } else {
+                    screen.args != null
+                }
             if (!hasParameters && factory is PreferenceScreenMetadataParameterizedFactory) {
                 addPreferenceScreen(screenKey, factory)
             } else {
@@ -124,7 +138,8 @@ private constructor(
 
     fun build(): PreferenceGraphProto {
         for ((key, screenBuilder) in screens) builder.putScreens(key, screenBuilder.build())
-        return builder.build()
+        builder.putAllValueDescriptors(valueDescriptors)
+        return PreferenceGraphCompressor.shrink(builder.build())
     }
 
     /**
@@ -139,7 +154,7 @@ private constructor(
             intent.setClassName(context, activityClassName)
             if (
                 context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) ==
-                    null
+                null
             ) {
                 Log.e(TAG, "$activityClassName is not activity")
                 return
@@ -231,7 +246,6 @@ private constructor(
         }
 
         val args = preferenceScreen.peekExtras()?.getBundle(EXTRA_BINDING_SCREEN_ARGS)
-
         if (CatalystFlagProviderFactory.catalystUseKeyParameters()) {
             val parametersSchema = PreferenceScreenRegistry.getScreenParametersSchema(key)
             val keyParameters = args?.let { parametersSchema?.prepare(it) }
@@ -254,6 +268,10 @@ private constructor(
         screenKey: String,
         factory: PreferenceScreenMetadataFactory,
     ): Boolean {
+        val screenMetadata = createScreenInstanceForMetadata(context, factory)
+        val isScreenExposable = screenMetadata?.isExposable(context) ?: false
+        if (!isScreenExposable)
+            return false
         if (factory !is PreferenceScreenMetadataParameterizedFactory) {
             return addPreferenceScreen(factory.create(context))
         }
@@ -262,7 +280,8 @@ private constructor(
             screen.root = preferenceGroupProto { preference = preferenceProto { key = screenKey } }
             screen.parameterized = true
             if (CatalystFlagProviderFactory.catalystUseKeyParameters()) {
-                screen.parametersSchema = factory.parametersSchema.toJsonString(context)
+                screen.parametersSchema =
+                    factory.parametersSchema.toProto(context, valueDescriptors)
             }
             if (includeParameters) {
                 if (CatalystFlagProviderFactory.catalystUseKeyParameters()) {
@@ -277,11 +296,21 @@ private constructor(
         if (includeHierarchy) {
             var flagEnabled: Boolean? = null
             if (CatalystFlagProviderFactory.catalystUseKeyParameters()) {
-                factory.keyParameters(context).collect {
-                    if (flagEnabled == false) return@collect
-                    val screenMetadata = factory.createWithKeyParameters(context, it)
-                    if (flagEnabled == null) flagEnabled = checkScreenFlag(screenMetadata)
-                    if (flagEnabled) addPreferenceScreen(screenMetadata)
+                // We need to instantiate without parameters to add an empty default entry
+                // if there are no valid parameter sets
+                val parameters = factory.keyParameters(context).toList()
+                if (parameters.isEmpty()) {
+                    addPreferenceScreen(
+                        factory.create(context),
+                        PreferenceScreenCoordinate(screenKey + ":empty")
+                    )
+                } else {
+                    parameters.forEach {
+                        if (flagEnabled == false) return@forEach
+                        val screenMetadata = factory.createWithKeyParameters(context, it)
+                        if (flagEnabled == null) flagEnabled = checkScreenFlag(screenMetadata)
+                        if (flagEnabled) addPreferenceScreen(screenMetadata)
+                    }
                 }
             } else {
                 factory.parameters(context).collect {
@@ -296,39 +325,55 @@ private constructor(
     }
 
     @CanIgnoreReturnValue
-    private suspend fun addPreferenceScreen(metadata: PreferenceScreenMetadata): Boolean {
+    private suspend fun addPreferenceScreen(
+        metadata: PreferenceScreenMetadata,
+        coordinate: PreferenceScreenCoordinate = PreferenceScreenCoordinate(
+            metadata.key,
+            metadata.keyParameters
+        )
+    ): Boolean {
         if (!checkScreenFlag(metadata)) return false
+        if (!metadata.isExposable(context)) return false
 
         return if (CatalystFlagProviderFactory.catalystUseKeyParameters()) {
-            addPreferenceScreenWithKeyParameters(metadata.key, metadata.keyParameters) {
+            addPreferenceScreenWithKeyParameters(metadata.key, metadata.keyParameters, coordinate) {
                 completeHierarchy = metadata.hasCompleteHierarchy()
-                root = if (includeHierarchy) {
-                    metadata.getPreferenceHierarchy(context, coroutineScope).toProto(metadata, true)
-                } else {
-                    preferenceGroupProto { preference = toProto(metadata, metadata, true) }
-                }
+                root =
+                    if (includeHierarchy) {
+                        metadata
+                            .getPreferenceHierarchy(context, coroutineScope)
+                            .toProto(metadata, true)
+                    } else {
+                        preferenceGroupProto { preference = toProto(metadata, metadata, true) }
+                    }
             }
         } else {
             addPreferenceScreen(metadata.key, metadata.arguments) {
                 completeHierarchy = metadata.hasCompleteHierarchy()
-                root = if (includeHierarchy) {
-                    metadata.getPreferenceHierarchy(context, coroutineScope).toProto(metadata, true)
-                } else {
-                    preferenceGroupProto { preference = toProto(metadata, metadata, true) }
-                }
+                root =
+                    if (includeHierarchy) {
+                        metadata
+                            .getPreferenceHierarchy(context, coroutineScope)
+                            .toProto(metadata, true)
+                    } else {
+                        preferenceGroupProto { preference = toProto(metadata, metadata, true) }
+                    }
             }
         }
     }
 
     private fun checkScreenFlag(metadata: PreferenceScreenMetadata): Boolean {
-        val isFlagDisabled = when (metadata) {
-            is PreferenceScreenCreator, is PreferencesApiScreen -> {
-                !metadata.isFlagEnabled(context)
+        val isFlagDisabled =
+            when (metadata) {
+                is PreferenceScreenCreator,
+                is PreferencesApiScreen -> {
+                    !metadata.isFlagEnabled(context)
+                }
+
+                else -> {
+                    false
+                }
             }
-            else -> {
-                false
-            }
-        }
 
         if (!forceIncludeAllScreens && isFlagDisabled) {
             Log.w(TAG, "Ignore ${metadata.key} as the flag is disabled")
@@ -351,6 +396,11 @@ private constructor(
         } else if (args.isEmpty) { // parameterized screen with backward compatibility
             val builder = screens.getOrPut(key) { newParameterizedScreenBuilder() }
             init(builder)
+            val parameterizedScreen = parameterizedPreferenceScreenProto {
+                setArgs(args.toProto())
+                setScreen(newParameterizedScreenBuilder().also { init(it) })
+            }
+            builder.addParameterizedScreens(parameterizedScreen)
         } else { // parameterized screen with non-empty arguments
             val builder = screens.getOrPut(key) { newParameterizedScreenBuilder() }
             val parameterizedScreen = parameterizedPreferenceScreenProto {
@@ -366,15 +416,16 @@ private constructor(
     private suspend fun addPreferenceScreenWithKeyParameters(
         key: String,
         keyParameters: ValidatedKeyParameters?,
+        coordinate: PreferenceScreenCoordinate = PreferenceScreenCoordinate(key, keyParameters),
         init: suspend PreferenceScreenProto.Builder.() -> Unit,
     ): Boolean {
-        if (!visitedScreens.add(PreferenceScreenCoordinate(key, keyParameters))) return false
+        if (!visitedScreens.add(coordinate)) return false
 
         fun newParameterizedScreenBuilder() =
             PreferenceScreenProto.newBuilder().also {
                 it.parameterized = true
                 PreferenceScreenRegistry.getScreenParametersSchema(key)?.let { schema ->
-                    it.parametersSchema = schema.toJsonString(context)
+                    it.parametersSchema = schema.toProto(context, valueDescriptors)
                 }
             }
 
@@ -383,6 +434,11 @@ private constructor(
         } else if (keyParameters.isEmpty) { // parameterized screen with backward compatibility
             val builder = screens.getOrPut(key) { newParameterizedScreenBuilder() }
             init(builder)
+            val parameterizedScreen = parameterizedPreferenceScreenProto {
+                setKeyParameters(keyParameters.toProto())
+                setScreen(newParameterizedScreenBuilder().also { init(it) })
+            }
+            builder.addParameterizedScreens(parameterizedScreen)
         } else { // parameterized screen with non-empty arguments
             val builder = screens.getOrPut(key) { newParameterizedScreenBuilder() }
             val parameterizedScreen = parameterizedPreferenceScreenProto {
@@ -433,18 +489,21 @@ private constructor(
         screenMetadata: PreferenceScreenMetadata,
         isRoot: Boolean,
     ): PreferenceGroupProto = preferenceGroupProto {
-        if (!excludeUiOnlyPreferences || !this@toProto.metadata.isUiOnlyPreference(context)) {
+        if (this@toProto.metadata.isExposable(context)) {
             preference = toProto(screenMetadata, this@toProto.metadata, isRoot)
         }
         forEachAsync {
+            if (it !is PreferenceHierarchy && !it.metadata.isExposable(context))
+                return@forEachAsync
+            if(it.metadata is PreferenceScreenMetadata)
+                return@forEachAsync
+
             addPreferences(
                 preferenceOrGroupProto {
                     if (it is PreferenceHierarchy) {
                         group = it.toProto(screenMetadata, false)
                     } else {
-                        if (!excludeUiOnlyPreferences || !it.metadata.isUiOnlyPreference(context)) {
-                            preference = toProto(screenMetadata, it.metadata, false)
-                        }
+                        preference = toProto(screenMetadata, it.metadata, false)
                     }
                 }
             )
@@ -458,7 +517,15 @@ private constructor(
     ) =
         try {
             metadata
-                .toProto(context, callingPid, callingUid, screenMetadata, isRoot, request.flags)
+                .toProto(
+                    context,
+                    callingPid,
+                    callingUid,
+                    screenMetadata,
+                    isRoot,
+                    request.flags,
+                    valueDescriptors,
+                )
                 .also {
                     if (!isRoot && shrinkHierarchy) return@also
                     if (metadata is PreferenceScreenMetadata) {
@@ -492,7 +559,7 @@ private constructor(
     private suspend fun Class<out Fragment>.toActionTarget(extras: Bundle?): ActionTarget? {
         if (
             !PreferenceScreenProvider::class.java.isAssignableFrom(this) &&
-                !PreferenceScreenBindingKeyProvider::class.java.isAssignableFrom(this)
+            !PreferenceScreenBindingKeyProvider::class.java.isAssignableFrom(this)
         ) {
             return null
         }
@@ -518,7 +585,9 @@ private constructor(
                 val screenKey = screen?.key
                 if (!screenKey.isNullOrEmpty()) {
                     if (CatalystFlagProviderFactory.catalystUseKeyParameters()) {
-                        addPreferenceScreenWithKeyParameters(screenKey, null) { root = screen.toProto() }
+                        addPreferenceScreenWithKeyParameters(screenKey, null) {
+                            root = screen.toProto()
+                        }
                     } else {
                         @Suppress("CheckReturnValue")
                         addPreferenceScreen(screenKey, null) { root = screen.toProto() }
@@ -562,19 +631,29 @@ fun PreferenceMetadata.toProto(
     screenMetadata: PreferenceScreenMetadata,
     isRoot: Boolean,
     flags: Int,
+    valueDescriptors: MutableMap<String, PreferenceValueDescriptorProto>? = null,
 ) = preferenceProto {
     val metadata = this@toProto
-    key = metadata.bindingKey
+    key = metadata.key
     if (flags.includeMetadata()) {
         metadata.getTitleTextProto(context, isRoot)?.let { title = it }
-        if (metadata.summary != 0) {
+        if (metadata.summary != 0 && metadata !is PreferenceScreenMetadata) {
             summary = textProto { resourceId = metadata.summary }
-        } else {
+        } else if(metadata !is PreferenceScreenMetadata){
             (metadata as? PreferenceSummaryProvider)?.getSummary(context)?.let {
                 summary = textProto { string = it.toString() }
             }
         }
         val metadataIcon = metadata.getPreferenceIcon(context)
+        writable =
+            if (metadata is ApiPreference<*, *>) {
+                metadata.set != null
+            } else if (metadata is PersistentPreference<*>) {
+                metadata.supportsWrite
+            } else {
+                false
+            }
+
         if (metadataIcon != 0) icon = metadataIcon
         if (metadata.keywords != 0) keywords = metadata.keywords
         val preferenceExtras = metadata.extras(context)
@@ -599,23 +678,76 @@ fun PreferenceMetadata.toProto(
         } else {
             metadata.intent(context)?.let { actionTarget = it.toActionTarget(context) }
         }
-        val launchTarget = if (screenMetadata != metadata) metadata else null
-        screenMetadata.getLaunchIntent(context, launchTarget)?.let { launchIntent = it.toProto() }
+
+        if (CatalystFlagProviderFactory.catalystUseKeyParameters()) {
+            if (metadata is PreferenceScreenMetadata) {
+                metadata.keyParametersSchema?.let {
+                    parametersSchema = it.toProto(context, valueDescriptors)
+                }
+                metadata.keyParameters?.let { keyParameters = it.toProto() }
+            } else if (metadata is ApiPreference<*, *>) {
+                metadata.getParametersSchema()?.let {
+                    parametersSchema = it.toProto(context, valueDescriptors)
+                }
+                metadata.getParameters()?.let { keyParameters = it.toProto() }
+            } else {
+                // We don't automatically add key parameters onto the
+                // preferences in catalyst v1 so we can add them here.
+                screenMetadata.keyParametersSchema?.let {
+                    parametersSchema = it.toProto(context, valueDescriptors)
+                }
+                screenMetadata.keyParameters?.let { keyParameters = it.toProto() }
+            }
+        }
+
+        screenMetadata.getTrampolinedLaunchIntent(context, metadata)?.let {
+            launchIntent = it.toProto()
+        }
+
         for (tag in metadata.tags(context)) addTags(tag)
     }
     purpose = metadata.purpose
-    if (metadata is ApiPreference<*>) {
+    if (metadata is ApiPreference<*, *>) {
         metadata.screenPreconditions?.getDescription(context)?.let { addGetPreconditions(it) }
         metadata.preconditions?.getDescription(context)?.let { addGetPreconditions(it) }
         metadata.get.preconditions?.getDescription(context)?.let { addGetPreconditions(it) }
         metadata.set?.preconditions?.getDescription(context)?.let { addSetPreconditions(it) }
         metadata.set?.valuePreconditions?.getDescription(context)?.let { addSetPreconditions(it) }
-    } else if (metadata is PreferencesApiScreen) {
-        metadata.screenPreconditions?.getDescription(context)?.let { addGetPreconditions(it) }
+        metadata.set?.warning?.let { warningConfig ->
+            setWarning = setWarningProto {
+                warning = warningConfig.getWarning(context)
+                val preconditionsDescription =
+                    when {
+                        warningConfig.preconditions != null -> {
+                            warningConfig.preconditions!!.getDescription(context)
+                        }
+
+                        warningConfig.valuePreconditions != null -> {
+                            warningConfig.valuePreconditions!!.getDescription(context)
+                        }
+
+                        else -> null
+                    }
+                preconditionsDescription?.let { addPreconditions(it) }
+            }
+        }
+    } else {
+        if (metadata is PreferencesApiScreen) {
+            metadata.screenPreconditions?.getDescription(context)?.let { addGetPreconditions(it) }
+        } else if (metadata is PreferenceSetWarningProvider) {
+            metadata.setWarning?.let { warningInfo ->
+                setWarning =
+                    setWarningProto {
+                        warning = warningInfo.warningMessage
+                        warningInfo.preconditionsDescription?.let { addPreconditions(it) }
+                    }
+
+            }
+        }
     }
     persistent = metadata.isPersistent(context)
-    if (metadata !is PersistentPreference<*>) return@preferenceProto
     sensitivityLevel = metadata.sensitivityLevel
+    if (metadata !is PersistentPreference<*> || metadata is PreferenceScreenMetadata) return@preferenceProto
     metadata.getReadPermissions(context)?.let { if (it.size > 0) readPermissions = it.toProto() }
     metadata.getWritePermissions(context)?.let { if (it.size > 0) writePermissions = it.toProto() }
     val readPermit = metadata.evalReadPermit(context, callingPid, callingUid)
@@ -624,39 +756,113 @@ fun PreferenceMetadata.toProto(
     readWritePermit = ReadWritePermit.make(readPermit, writePermit)
     if (
         flags.includeValue() &&
-            enabled &&
-            (!hasAvailable() || available) &&
-            (!hasRestricted() || !restricted) &&
-            readPermit == ReadWritePermit.ALLOW
+        enabled &&
+        (!hasAvailable() || available) &&
+        (!hasRestricted() || !restricted) &&
+        readPermit == ReadWritePermit.ALLOW
     ) {
         val storage = metadata.storage(context)
         value = preferenceValueProto {
-            val key = metadata.bindingKey
+            val key = metadata.key
             when (metadata.valueType) {
+                Int::class.java,
                 Int::class.javaObjectType -> storage.getInt(key)?.let { intValue = it }
+
+                Boolean::class.java,
                 Boolean::class.javaObjectType -> storage.getBoolean(key)?.let { booleanValue = it }
+
+                Float::class.java,
                 Float::class.javaObjectType -> storage.getFloat(key)?.let { floatValue = it }
+
+                Long::class.java,
                 Long::class.javaObjectType -> storage.getLong(key)?.let { longValue = it }
-                String::class.javaObjectType -> storage.getString(key) ?.let {stringValue = it}
-                else -> {}
+                CharSequence::class.java,
+                CharSequence::class.javaObjectType,
+
+                String::class.java,
+                String::class.javaObjectType -> storage.getString(key)?.let { stringValue = it.toString() }
+
+                else -> error("Error: Unsupported type ${metadata.valueType}")
             }
         }
     }
     if (flags.includeValueDescriptor()) {
-        valueDescriptor = preferenceValueDescriptorProto {
-            when (metadata) {
-                is IntRangeValuePreference -> rangeValue = rangeValueProto {
+        if (metadata is ApiPreference<*, *>) {
+            valueDescriptor = metadata.type.toProto(context, valueDescriptors)
+        } else {
+            valueDescriptor = preferenceValueDescriptorProto {
+                if (metadata is IntRangeValuePreference) {
+                    rangeValue = rangeValueProto {
                         min = metadata.getMinValue(context)
                         max = metadata.getMaxValue(context)
                         step = metadata.getIncrementStep(context)
                     }
-                else -> {}
-            }
-            when (metadata.valueType) {
-                Boolean::class.javaObjectType -> booleanType = true
-                Float::class.javaObjectType -> floatType = true
-                Long::class.javaObjectType -> longType = true
-                String::class.javaObjectType -> stringType = true
+                }
+                if (metadata is DiscreteIntValue) {
+                    val values = context.resources.getIntArray(metadata.values)
+                    val descriptions = context.resources.getTextArray(metadata.valuesDescription)
+                    values.zip(descriptions).forEach { (value, desc) ->
+                        addPossibleValues(
+                            possibleValueProto {
+                                this.value = preferenceValueProto { intValue = value }
+                                description = desc.toString()
+                            }
+                        )
+                    }
+                }
+                if (metadata is com.android.settingslib.metadata.DiscreteTextValue) {
+                    val values = context.resources.getTextArray(metadata.values)
+                    val descriptions = context.resources.getTextArray(metadata.valuesDescription)
+                    values.zip(descriptions).forEach { (value, desc) ->
+                        addPossibleValues(
+                            possibleValueProto {
+                                this.value = preferenceValueProto { stringValue = value.toString() }
+                                description = desc.toString()
+                            }
+                        )
+                    }
+                }
+                if (metadata is com.android.settingslib.metadata.DiscreteStringValue) {
+                    val values = context.resources.getStringArray(metadata.values)
+                    val descriptions = context.resources.getTextArray(metadata.valuesDescription)
+                    values.zip(descriptions).forEach { (value, desc) ->
+                        addPossibleValues(
+                            possibleValueProto {
+                                this.value = preferenceValueProto { stringValue = value }
+                                description = desc.toString()
+                            }
+                        )
+                    }
+                }
+                when (metadata.valueType) {
+                    Int::class.java,
+                    Int::class.javaObjectType -> {
+                        if (!hasRangeValue()) {
+                            rangeValue = rangeValueProto {}
+                        }
+                    }
+
+                    Boolean::class.java,
+                    Boolean::class.javaObjectType -> booleanType = true
+
+                    Float::class.java,
+                    Float::class.javaObjectType -> floatType = true
+
+                    Long::class.java,
+                    Long::class.javaObjectType -> longType = true
+                    CharSequence::class.java,
+                    CharSequence::class.javaObjectType,
+
+                    String::class.java,
+                    String::class.javaObjectType -> stringType = true
+
+                    else -> error("Error: Unsupported type ${metadata.valueType}")
+                }
+                (metadata as? ValueDescriptor)?.getUnitOfMeasurement()?.let {
+                    parameters = keyParametersProto {
+                        putValues("unit", it)
+                    }
+                }
             }
         }
     }
@@ -669,8 +875,10 @@ fun <T> PersistentPreference<T>.evalReadPermit(
     callingUid: Int,
 ): Int =
     when {
+        sensitivityLevel == DO_NOT_EXPOSE -> ReadWritePermit.DISALLOW
         getReadPermissions(context)?.check(context, callingPid, callingUid) == false ->
             ReadWritePermit.REQUIRE_APP_PERMISSION
+
         else -> getReadPermit(context, callingPid, callingUid)
     }
 
@@ -680,22 +888,28 @@ fun <T> PersistentPreference<T>.evalWritePermit(
     callingPid: Int,
     callingUid: Int,
 ): Int? {
+    if (!supportsWrite) {
+        return ReadWritePermit.DISALLOW
+    }
+
     val isDebuggable = AppUtils.isDebuggable()
 
     // Use the global setting as a gate for debug environments
-    val hasUnknownSensitivitySettings = Settings.Global.getInt(
-        context.contentResolver,
-        "com.android.settings.UNKNOWN_SENSITIVITY_IS_AVAILABLE",
-        0
-    ) == 1
+    val hasUnknownSensitivitySettings =
+        Settings.Global.getInt(
+            context.contentResolver,
+            "com.android.settings.UNKNOWN_SENSITIVITY_IS_AVAILABLE",
+            0,
+        ) == 1
 
     return when {
         // High sensitivity is strictly disallowed.
-        sensitivityLevel == HIGH_SENSITIVITY -> ReadWritePermit.DISALLOW
+        sensitivityLevel == DEEP_LINK_ONLY -> ReadWritePermit.DISALLOW
+        sensitivityLevel == REQUIRES_CONFIRMATION -> ReadWritePermit.DISALLOW
 
         // Unknown sensitivity is disallowed, unless we are on a debuggable build
         // and the caller holds the WRITE_SECURE_SETTINGS permission.
-        sensitivityLevel == UNKNOWN_SENSITIVITY &&
+        sensitivityLevel == DO_NOT_EXPOSE &&
                 !(isDebuggable && hasUnknownSensitivitySettings) -> ReadWritePermit.DISALLOW
 
         // If the app lacks the required permissions, require them.
@@ -733,6 +947,119 @@ private fun Intent.toActionTarget(context: Context): ActionTarget {
         setClassName(context, component!!.className)
     }
     return actionTargetProto { intent = toProto() }
+}
+
+private fun KeyParametersSchema.toProto(
+    context: Context,
+    valueDescriptors: MutableMap<String, PreferenceValueDescriptorProto>? = null,
+): KeyParametersSchemaProto {
+    val builder = KeyParametersSchemaProto.newBuilder()
+    getParameters().forEach { (name, definition) ->
+        val schemaMap = definition.toParameterSchemaMap(context)
+        val purpose = schemaMap[KeyParametersSchema.ParameterDefinition.PURPOSE_KEY] as? String
+        val required =
+            schemaMap[KeyParametersSchema.ParameterDefinition.REQUIRED_KEY] as? Boolean ?: false
+        val paramProto = ParameterDefinitionProto.newBuilder().setRequired(required)
+        purpose?.let { paramProto.setPurpose(it) }
+
+        paramProto.setValueDescriptor(definition.type.toProto(context, valueDescriptors))
+
+        builder.putParameters(name, paramProto.build())
+    }
+    return builder.build()
+}
+
+private fun ApiType<*, *>.toProto(
+    context: Context,
+    valueDescriptors: MutableMap<String, PreferenceValueDescriptorProto>?,
+): PreferenceValueDescriptorProto {
+    val descriptorKey = getKey()
+
+    fun PreferenceValueDescriptorProto.Builder.setType() {
+        if (this@toProto is IntInRange) {
+            rangeValue = rangeValueProto {
+                this@toProto.min?.let { min = it }
+                this@toProto.max?.let { max = it }
+                this@toProto.step.let { step = it }
+            }
+        }
+        when (val valueType = this@toProto.getType()) {
+            Int::class.java,
+            Int::class.javaObjectType -> {
+                if (!hasRangeValue()) {
+                    rangeValue = rangeValueProto {}
+                }
+            }
+
+            Boolean::class.java,
+            Boolean::class.javaObjectType -> booleanType = true
+
+            Float::class.java,
+            Float::class.javaObjectType -> floatType = true
+
+            Long::class.java,
+            Long::class.javaObjectType -> longType = true
+
+            String::class.java,
+            String::class.javaObjectType -> stringType = true
+
+            else -> error("Error: Unsupported type $valueType")
+        }
+    }
+
+    fun createFullDescriptor() = preferenceValueDescriptorProto {
+        valueDescriptorKey = descriptorKey
+        description = this@toProto.getDescription(context)
+        this@toProto.getParametersSchema()?.let {
+            parametersSchema = it.toProto(context, valueDescriptors)
+        }
+        this@toProto.getParameters()?.let { parameters = it.toProto() }
+
+        setType()
+
+        if (this@toProto is FiniteOptionsType<*, *>) {
+            runBlocking {
+                this@toProto.getOptions(context).forEach {
+                    addPossibleValues(
+                        possibleValueProto {
+                            value = preferenceValueProto {
+                                when (this@toProto.getType()) {
+                                    Int::class.java,
+                                    Int::class.javaObjectType -> intValue = extractSafety(it.first) as Int
+
+                                    Boolean::class.java,
+                                    Boolean::class.javaObjectType -> booleanValue =
+                                        extractSafety(it.first) as Boolean
+
+                                    Float::class.java,
+                                    Float::class.javaObjectType -> floatValue = extractSafety(it.first) as Float
+
+                                    Long::class.java,
+                                    Long::class.javaObjectType -> longValue = extractSafety(it.first) as Long
+
+                                    String::class.java,
+                                    String::class.javaObjectType -> stringValue = extractSafety(it.first) as String
+
+                                    else -> error("Error: Unsupported type ${this@toProto.getType()}")
+                                }
+                            }
+                            description = extractSafety(it.second) as String
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    if (valueDescriptors != null) {
+        valueDescriptors.getOrPut(descriptorKey) { createFullDescriptor() }
+        return preferenceValueDescriptorProto {
+            valueDescriptorKey = descriptorKey
+            setType()
+        }
+    } else {
+        return createFullDescriptor()
+    }
 }
 
 @SuppressLint("AppBundleLocaleChanges")

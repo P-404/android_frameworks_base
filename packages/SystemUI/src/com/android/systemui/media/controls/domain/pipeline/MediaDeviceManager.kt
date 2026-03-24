@@ -28,7 +28,6 @@ import android.util.Log
 import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import androidx.annotation.WorkerThread
-import com.android.media.flags.Flags.enableOutputSwitcherPersonalAudioSharing
 import com.android.settingslib.bluetooth.LocalBluetoothManager
 import com.android.settingslib.flags.Flags.enableLeAudioSharing
 import com.android.settingslib.media.LocalMediaManager
@@ -36,7 +35,6 @@ import com.android.settingslib.media.MediaDevice
 import com.android.settingslib.media.PhoneMediaDevice
 import com.android.settingslib.media.SuggestedDeviceManager
 import com.android.settingslib.media.SuggestedDeviceState
-import com.android.settingslib.media.flags.Flags
 import com.android.systemui.Flags.enableSuggestedDeviceUi
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dagger.qualifiers.Main
@@ -98,6 +96,7 @@ constructor(
         data: MediaData,
         immediately: Boolean,
     ) {
+        logger.logMediaNotificationEnteredDeviceManager(data.packageName, data.song)
         bgExecutor.execute { onMediaLoaded(key, oldKey, data) }
     }
 
@@ -243,9 +242,6 @@ constructor(
             bgExecutor.execute {
                 if (!started) {
                     localMediaManager.registerCallback(this)
-                    if (!Flags.removeUnnecessaryRouteScanning()) {
-                        localMediaManager.startScan()
-                    }
                     muteAwaitConnectionManager.startListening()
                     playbackType = controller?.playbackInfo?.playbackType ?: PLAYBACK_TYPE_UNKNOWN
                     playbackVolumeControlId = controller?.playbackInfo?.volumeControlId
@@ -285,9 +281,6 @@ constructor(
                 if (started) {
                     started = false
                     controller?.unregisterCallback(this)
-                    if (!Flags.removeUnnecessaryRouteScanning()) {
-                        localMediaManager.stopScan()
-                    }
                     localMediaManager.unregisterCallback(this)
                     suggestedDeviceManager.removeListener(this)
                     suggestedDeviceManager.cancelAllRequests()
@@ -459,7 +452,7 @@ constructor(
         private fun getBroadcastDevice(): MediaDeviceData? =
             if (inBroadcast())
                 MediaDeviceData(
-                    enabled = enableOutputSwitcherPersonalAudioSharing(),
+                    enabled = true,
                     icon = MediaControlDrawables.getLeAudioSharing(context),
                     name = context.getString(R.string.audio_sharing_description),
                     intent = null,

@@ -13,6 +13,16 @@ flag {
 }
 
 flag {
+    name: "enable_autoclick_panel_bug_fixes"
+    namespace: "accessibility"
+    description: "Fix autoclick panel to move and drag properly."
+    bug: "486977188"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "enable_a11y_checker_logging"
     namespace: "accessibility"
     description: "Whether to identify and log app a11y issues."
@@ -55,6 +65,16 @@ flag {
 }
 
 flag {
+    name: "enable_magnification_hide_settings_button_in_temporary_mode"
+    namespace: "accessibility"
+    description: "When enabled, hides the magnification settings button while the user is interacting in temporary magnification mode."
+    bug: "473710664"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "enable_magnification_joystick"
     namespace: "accessibility"
     description: "Whether to enable joystick controls for magnification"
@@ -66,16 +86,6 @@ flag {
     namespace: "accessibility"
     description: "Whether to allow easy-mode (one finger panning gesture) for magnification"
     bug: "282039824"
-}
-
-flag {
-    name: "enable_magnification_rebased_delayed_motion_event"
-    namespace: "accessibility"
-    description: "Whether to dispatch rebased MotionEvents for Magnification delayed events to fix timestamp synchronization issues"
-    bug: "279211403"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
 }
 
 flag {
@@ -116,20 +126,20 @@ flag {
 }
 
 flag {
+    name: "flash_notifications_torch_callback_handler"
+    namespace: "accessibility"
+    description: "Provides an explicit handler for Flash Notifications torch callback"
+    bug: "484142373"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "fullscreen_fling_gesture"
     namespace: "accessibility"
     description: "When true, adds a fling gesture animation for fullscreen magnification"
     bug: "319175022"
-}
-
-flag {
-    name: "handle_multi_device_input"
-    namespace: "accessibility"
-    description: "Select a single active device when a multi-device stream is received by AccessibilityInputFilter"
-    bug: "310014874"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
 }
 
 flag {
@@ -163,30 +173,10 @@ flag {
 }
 
 flag {
-    name: "pass_through_unprocessed_motion_events"
-    namespace: "accessibility"
-    description: "Fixes screen freeze by passing through motion events that AccessibilityInputFilter declines to process (e.g. during mid-gesture feature enables)."
-    bug: "397138372"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "reduce_interactive_delay_with_magnification"
     namespace: "accessibility"
     description: "Reduces the delay for single-tap interactions when full-screen magnification is active but the triple-tap shortcut is disabled."
     bug: "479569749"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "release_a11y_lock_before_input_filter_call"
-    namespace: "accessibility"
-    description: "Releases the AccessibilityManagerService lock before calling into AccessibilityInputFilter to prevent deadlocks with the Input system."
-    bug: "465546957"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
@@ -234,14 +224,4 @@ flag {
     namespace: "accessibility"
     description: "Allow global dispatch for TYPE_SPEECH_STATE_CHANGE"
     bug: "444032233"
-}
-
-flag {
-    name: "use_state_for_action_up_injection"
-    namespace: "accessibility"
-    description: "Uses the current injected pointer state from mState as the source of truth for the pointer bitmask when sending ACTION_UP, preventing injection failures."
-    bug: "445338326"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
 }

@@ -54,6 +54,7 @@ import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.times;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.when;
+import static com.android.server.wm.ActivityRecord.State.RESTARTING_PROCESS;
 import static com.android.server.wm.ActivityRecord.State.RESUMED;
 import static com.android.server.wm.WindowContainer.POSITION_TOP;
 import static com.android.server.wm.WindowContainer.SYNC_STATE_READY;
@@ -2669,6 +2670,48 @@ public class WindowOrganizerTests extends WindowTestsBase {
     }
 
     @Test
+    public void testCreateTask_setTaskProperties() {
+        registerMockOrganizer();
+        final TaskCreationParams params = new TaskCreationParams.Builder()
+                .setTaskPropertiesRequest(
+                        new TaskPropertiesRequest()
+                                .setReparentLeafTaskIfRelaunchFromHome(true)
+                                .setDisallowOverrideWindowingModeForChildren(true)
+                                .setPreserveLeafTaskIfRelaunch(true)
+                                .setTaskForceExcludedFromRecents(true)
+                                .setDisablePip(true)
+                                .setDisableLaunchAdjacent(true)
+                                .setForceTranslucent(true))
+                .build();
+
+        final TaskAppearedInfo taskAppearedInfo =
+                mWm.mAtmService.mTaskOrganizerController.createTask(params);
+
+        assertNotNull(taskAppearedInfo);
+        final WindowContainerToken token = taskAppearedInfo.getTaskInfo().getToken();
+        assertNotNull(fromBinder(token.asBinder()));
+        final Task newTask = fromBinder(token.asBinder()).asTask();
+        assertNotNull(newTask);
+
+        assertTrue(newTask.mReparentLeafTaskIfRelaunchFromHome);
+        assertTrue(newTask.mPreserveLeafTaskIfRelaunch);
+        assertTrue(newTask.isForceExcludedFromRecents());
+        assertTrue(newTask.isDisablePip());
+        assertTrue(newTask.isLaunchAdjacentDisabled());
+        assertTrue(newTask.isForceTranslucent());
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testTaskPropertiesRequest_setForceOpaque_conflict() {
+        new TaskPropertiesRequest().setForceTranslucent(true).setForceOpaque(true);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testTaskPropertiesRequest_setForceTranslucent_conflict() {
+        new TaskPropertiesRequest().setForceOpaque(true).setForceTranslucent(true);
+    }
+
+    @Test
     public void testBoundsChange_withWindowingModeChange_resetLeafTaskBoundsFromOptions() {
         final Task task = new TaskBuilder(mSupervisor)
                 .setWindowingMode(WINDOWING_MODE_FREEFORM).build();
@@ -2749,6 +2792,47 @@ public class WindowOrganizerTests extends WindowTestsBase {
     }
 
     @NonNull
+    @Test
+    public void testRestartTaskProcessIfVisible() {
+        final Task rootTask = createRootTask();
+        final Task task = createTask(rootTask);
+        final ActivityRecord activity1 = new ActivityBuilder(mAtm).setTask(task).build();
+        final ActivityRecord activity2 = new ActivityBuilder(mAtm).setTask(task).build();
+
+        spyOn(activity1);
+        spyOn(activity2);
+        // activity1 is at the bottom, activity2 is at the top.
+        doReturn(true).when(activity1).attachedToProcess();
+        doReturn(true).when(activity2).attachedToProcess();
+        activity1.setVisibleRequested(true);
+        activity2.setVisibleRequested(true);
+        activity1.setState(RESUMED, "test");
+        activity2.setState(RESUMED, "test");
+
+        mWm.mAtmService.mTaskOrganizerController.restartTaskProcessIfVisible(
+                task.mRemoteToken.toWindowContainerToken());
+
+        assertEquals(RESTARTING_PROCESS, activity2.getState());
+        verify(activity1).resetCompatConfiguration();
+        verify(activity2).resetCompatConfiguration();
+        verify(activity2).restartProcessIfVisible();
+    }
+
+    @Test
+    public void testRestartTaskProcessIfVisible_nullTopActivity() {
+        final Task rootTask = createRootTask();
+        final Task task = createTask(rootTask);
+        final ActivityRecord activity1 = new ActivityBuilder(mAtm).setTask(task).build();
+        spyOn(activity1);
+        activity1.finishing = true;
+
+        mWm.mAtmService.mTaskOrganizerController.restartTaskProcessIfVisible(
+                task.mRemoteToken.toWindowContainerToken());
+
+        verify(activity1, never()).resetCompatConfiguration();
+        verify(activity1, never()).restartProcessIfVisible();
+    }
+
     private TaskFragmentOrganizer createTaskFragmentOrganizer(
             @NonNull WindowContainerTransaction t, boolean isSystemOrganizer) {
         final TaskFragmentOrganizer organizer = new TaskFragmentOrganizer(Runnable::run);

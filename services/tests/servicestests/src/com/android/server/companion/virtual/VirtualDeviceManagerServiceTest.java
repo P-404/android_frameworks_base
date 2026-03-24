@@ -17,6 +17,7 @@
 package com.android.server.companion.virtual;
 
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
+import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
 import static android.app.admin.DevicePolicyManager.NEARBY_STREAMING_NOT_CONTROLLED_BY_POLICY;
 import static android.app.admin.DevicePolicyManager.NEARBY_STREAMING_SAME_MANAGED_ACCOUNT_ONLY;
 import static android.companion.virtual.VirtualDeviceParams.DEVICE_POLICY_CUSTOM;
@@ -61,6 +62,7 @@ import android.companion.virtual.IVirtualDeviceActivityListener;
 import android.companion.virtual.IVirtualDeviceIntentInterceptor;
 import android.companion.virtual.IVirtualDeviceSoundEffectListener;
 import android.companion.virtual.ViewConfigurationParams;
+import android.companion.virtual.VirtualDevice;
 import android.companion.virtual.VirtualDeviceManager;
 import android.companion.virtual.VirtualDeviceParams;
 import android.companion.virtual.audio.IAudioConfigChangedCallback;
@@ -839,7 +841,6 @@ public class VirtualDeviceManagerServiceTest {
                 DEVICE_OWNER_UID_1);
         addVirtualDisplay(secondDevice, DISPLAY_ID_2);
 
-
         mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
                 Sets.newArraySet(new Pair<>(UID_1, PACKAGE_1)));
         secondDevice.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_2).onRunningAppsChanged(
@@ -1054,6 +1055,17 @@ public class VirtualDeviceManagerServiceTest {
         verify(mIPowerManagerMock, never()).acquireWakeLock(any(Binder.class), anyInt(),
                 nullable(String.class), nullable(String.class), nullable(WorkSource.class),
                 nullable(String.class), anyInt(), eq(null));
+    }
+
+    @Test
+    public void onVirtualDisplayCreated_allowsContentModeSwitch_setsEmptySupportedWindowingModes() {
+        addVirtualDisplay(mDeviceImpl, DISPLAY_ID_2, Display.FLAG_ALLOWS_CONTENT_MODE_SWITCH);
+        GenericWindowPolicyController gwpc = mDeviceImpl.getDisplayWindowPolicyControllerForTest(
+                DISPLAY_ID_2);
+        assertThat(gwpc.isWindowingModeSupported(WINDOWING_MODE_PINNED))
+                .isTrue();
+        assertThat(gwpc.isWindowingModeSupported(WINDOWING_MODE_FULLSCREEN))
+                .isTrue();
     }
 
     @Test
@@ -1588,6 +1600,23 @@ public class VirtualDeviceManagerServiceTest {
     }
 
     @Test
+    public void onUserStarting_callsViewConfigurationController() {
+        mDeviceImpl.close();
+        int userId = 5;
+        ViewConfigurationParams viewConfigurationParams =
+                new ViewConfigurationParams.Builder().setDoubleTapTimeoutDuration(
+                        Duration.ofMillis(10L)).build();
+        mDeviceImpl = createVirtualDevice(VIRTUAL_DEVICE_ID_1, DEVICE_OWNER_UID_1,
+                new VirtualDeviceParams.Builder().setViewConfigurationParams(
+                        viewConfigurationParams).build());
+
+        mDeviceImpl.onUserStarting(userId);
+
+        verify(mViewConfigurationControllerMock).applyViewConfigurationParamsForUser(userId,
+                VIRTUAL_DEVICE_ID_1, viewConfigurationParams);
+    }
+
+    @Test
     public void closeVirtualDevice_closesViewConfigurationController() {
         mDeviceImpl.close();
         verify(mViewConfigurationControllerMock).close();
@@ -1612,7 +1641,7 @@ public class VirtualDeviceManagerServiceTest {
                         new AttributionSource(
                                 ownerUid, VIRTUAL_DEVICE_OWNER_PACKAGE, "virtualdevice"),
                         virtualDeviceId,
-                        "DEVICE_PROFILE_TEST",
+                        VirtualDevice.DEVICE_PROFILE_APP_STREAMING,
                         mInputController,
                         mCameraAccessController,
                         mPendingTrampolineCallback,

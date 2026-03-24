@@ -19,6 +19,7 @@ package com.android.server.dreams;
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 import static android.os.BatteryManager.EXTRA_CHARGING_STATUS;
 import static android.service.dreams.Flags.FLAG_ALLOW_DREAM_WITH_CHARGE_LIMIT;
+import static android.service.dreams.Flags.FLAG_DREAMS_SWITCHER;
 import static android.service.dreams.Flags.FLAG_DREAMS_V2;
 import static android.service.dreams.Flags.FLAG_SYSTEM_DREAM_DEATH_RECIPIENT;
 
@@ -36,6 +37,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -52,6 +54,8 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.PackageManagerInternal;
+import android.content.pm.UserInfo;
 import android.hardware.display.AmbientDisplayConfiguration;
 import android.hardware.health.BatteryChargingState;
 import android.os.BatteryManager;
@@ -63,11 +67,16 @@ import android.os.PowerManager;
 import android.os.PowerManagerInternal;
 import android.os.UserHandle;
 import android.os.UserManager;
+import android.os.test.TestLooper;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.Settings;
+import android.service.dreams.DreamItem;
+import android.service.dreams.DreamPlaylist;
+import android.service.dreams.IDreamManagerListener;
 import android.testing.TestableContext;
 import android.testing.TestableResources;
+
 import androidx.test.filters.SmallTest;
 import androidx.test.runner.AndroidJUnit4;
 
@@ -75,7 +84,6 @@ import com.android.internal.util.test.LocalServiceKeeperRule;
 import com.android.server.SystemService;
 import com.android.server.input.InputManagerInternal;
 import com.android.server.pm.UserManagerInternal;
-import com.android.server.testutils.TestHandler;
 import com.android.server.wm.ActivityTaskManagerInternal;
 
 import org.junit.After;
@@ -86,6 +94,9 @@ import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+
+import java.util.Arrays;
+import java.util.Collections;
 
 /**
  * Test class for {@link DreamManagerService}.
@@ -113,6 +124,8 @@ public class DreamManagerServiceTest {
     @Mock
     private PackageManager mPackageManagerMock;
     @Mock
+    private PackageManagerInternal mPackageManagerInternalMock;
+    @Mock
     private PowerManagerInternal mPowerManagerInternalMock;
     @Mock
     private PowerManager mPowerManagerMock;
@@ -125,8 +138,6 @@ public class DreamManagerServiceTest {
     @Mock
     private AmbientDisplayConfiguration mDozeConfigMock;
     @Mock
-    private DreamValidator mDreamValidatorMock;
-    @Mock
     private DreamComponentsResolver mDreamComponentsResolver;
 
     @Rule
@@ -135,13 +146,13 @@ public class DreamManagerServiceTest {
     @Rule
     public final TestableContext mContext = new TestableContext(getInstrumentation().getContext());
 
-    private TestHandler mTestHandler;
+    private TestLooper mTestLooper;
     private TestableResources mResources;
     private UserHandle mCurrentUser = UserHandle.of(0);
 
     @Before
     public void setUp() throws Exception {
-        mTestHandler = new TestHandler(/* callback= */ null);
+        mTestLooper = new TestLooper();
         MockitoAnnotations.initMocks(this);
 
         mContext.getTestablePermissions().setPermission(
@@ -160,6 +171,8 @@ public class DreamManagerServiceTest {
                 mBatteryManagerInternal);
         mLocalServiceKeeperRule.overrideLocalService(InputManagerInternal.class,
                 mInputManagerInternal);
+        mLocalServiceKeeperRule.overrideLocalService(PackageManagerInternal.class,
+                mPackageManagerInternalMock);
         mLocalServiceKeeperRule.overrideLocalService(PowerManagerInternal.class,
                 mPowerManagerInternalMock);
         mLocalServiceKeeperRule.overrideLocalService(
@@ -201,10 +214,9 @@ public class DreamManagerServiceTest {
         return new DreamManagerService(
                 new TestInjector(
                         mContextSpy,
-                        mTestHandler,
+                        new Handler(mTestLooper.getLooper()),
                         mDreamControllerMock,
                         mDozeConfigMock,
-                        mDreamValidatorMock,
                         mDreamComponentsResolver,
                         mCurrentUser.getIdentifier()));
     }
@@ -271,7 +283,7 @@ public class DreamManagerServiceTest {
         enableDreaming();
         setupDreamPreconditions();
         final ComponentName dream = new ComponentName("a", "b");
-        when(mDreamComponentsResolver.resolve(anyBoolean(), anyInt(), anyBoolean(), any()))
+        when(mDreamComponentsResolver.resolve(anyBoolean(), anyBoolean(), any()))
                 .thenReturn(dream);
 
         // Initialize service so settings are read.
@@ -289,7 +301,7 @@ public class DreamManagerServiceTest {
     public void testCanStartDreaming_returnsFalseWhenNoDreamConfigured() {
         enableDreaming();
         setupDreamPreconditions();
-        when(mDreamComponentsResolver.resolve(anyBoolean(), anyInt(), anyBoolean(), any()))
+        when(mDreamComponentsResolver.resolve(anyBoolean(), anyBoolean(), any()))
                 .thenReturn(null);
 
         // Initialize service so settings are read.
@@ -341,7 +353,7 @@ public class DreamManagerServiceTest {
         // Set up preconditions.
         when(mUserManagerMock.isUserUnlocked(anyInt())).thenReturn(true);
         final ComponentName dream = new ComponentName("a", "b");
-        when(mDreamComponentsResolver.resolve(anyBoolean(), anyInt(), anyBoolean(), any()))
+        when(mDreamComponentsResolver.resolve(anyBoolean(), anyBoolean(), any()))
                 .thenReturn(dream);
 
         // Device is charging.
@@ -563,7 +575,7 @@ public class DreamManagerServiceTest {
 
         final ComponentName resolvedDream =
                 ComponentName.unflattenFromString("default.package/.DefaultDream");
-        when(mDreamComponentsResolver.resolve(anyBoolean(), anyInt(), anyBoolean(), any()))
+        when(mDreamComponentsResolver.resolve(anyBoolean(), anyBoolean(), any()))
                 .thenReturn(resolvedDream);
 
         // Initialize service and trigger dream.
@@ -603,10 +615,10 @@ public class DreamManagerServiceTest {
                 Settings.Secure.SCREENSAVER_COMPONENTS,
                 userDream.flattenToString(),
                 UserHandle.USER_CURRENT);
-        when(mDreamValidatorMock.validate(eq(userDream), anyInt())).thenReturn(true);
-        when(mDreamComponentsResolver.resolve(anyBoolean(), anyInt(), anyBoolean(), any()))
+
+        when(mDreamComponentsResolver.resolve(anyBoolean(), anyBoolean(), any()))
                 .thenAnswer(invocation -> {
-                    ComponentName systemDreamArg = invocation.getArgument(3);
+                    ComponentName systemDreamArg = invocation.getArgument(2);
                     return systemDreamArg != null ? systemDreamArg : userDream;
                 });
 
@@ -662,7 +674,7 @@ public class DreamManagerServiceTest {
         enableDreaming();
         setupDreamPreconditions();
 
-        when(mDreamComponentsResolver.resolve(anyBoolean(), anyInt(), anyBoolean(), any()))
+        when(mDreamComponentsResolver.resolve(anyBoolean(), anyBoolean(), any()))
                 .thenReturn(null);
 
         // Initialize service and trigger dream.
@@ -683,6 +695,484 @@ public class DreamManagerServiceTest {
                 anyString());
     }
 
+    @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
+    public void testRegisterListener_updateOnSettingsChange() throws Exception {
+        // Initialize service
+        final DreamManagerService service = createService();
+        service.onBootPhase(SystemService.PHASE_THIRD_PARTY_APPS_CAN_START);
+
+        // Register the listener
+        final IDreamManagerListener listener = registerListener(service);
+
+        // Change the settings
+        final ComponentName dream1 = ComponentName.unflattenFromString("com.test/.Dream1");
+        setupDreamComponent(Settings.Secure.SCREENSAVER_COMPONENTS, dream1, true);
+
+        service.refreshSettings(
+                mCurrentUser.getIdentifier(),
+                Settings.Secure.getUriFor(Settings.Secure.SCREENSAVER_COMPONENTS));
+
+        when(mDreamComponentsResolver.getDreamPlaylist(any()))
+                .thenReturn(
+                        new DreamPlaylist(
+                                Collections.singletonList(new DreamItem.Builder(dream1).build()),
+                                0));
+
+        // Flush handler
+        mTestLooper.dispatchAll();
+        mTestLooper.moveTimeForward(1000); // Wait for debounce
+        mTestLooper.dispatchAll();
+
+        // Verify updated playlist callback
+        verify(listener)
+                .onPlaylistChanged(
+                        eq(
+                                new DreamPlaylist(
+                                        Collections.singletonList(
+                                                new DreamItem.Builder(dream1).build()),
+                                        0)));
+    }
+
+    @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
+    public void testRegisterListener_noUpdateOnIrrelevantSettingsChange() throws Exception {
+        // Initialize service
+        final DreamManagerService service = createService();
+        service.onBootPhase(SystemService.PHASE_THIRD_PARTY_APPS_CAN_START);
+
+        // Register the listener
+        final IDreamManagerListener listener = registerListener(service);
+
+        // Change an irrelevant setting
+        service.refreshSettings(
+                mCurrentUser.getIdentifier(),
+                Settings.Secure.getUriFor(Settings.Secure.SCREENSAVER_ENABLED));
+
+        // Flush handler
+        mTestLooper.dispatchAll();
+
+        // Verify NO updated playlist callback
+        verify(listener, never()).onPlaylistChanged(any());
+    }
+
+    @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
+    public void testUnregisterListener() throws Exception {
+        // Initialize service
+        final DreamManagerService service = createService();
+        service.onBootPhase(SystemService.PHASE_THIRD_PARTY_APPS_CAN_START);
+
+        // Register the listener
+        final IDreamManagerListener listener = registerListener(service);
+
+        // Unregister the listener
+        service.unregisterListener(listener, mCurrentUser.getIdentifier());
+
+        // Change settings
+        final ComponentName dream1 = ComponentName.unflattenFromString("com.test/.Dream1");
+        setupDreamComponent(Settings.Secure.SCREENSAVER_COMPONENTS, dream1, true);
+
+        service.refreshSettings(
+                mCurrentUser.getIdentifier(),
+                Settings.Secure.getUriFor(Settings.Secure.SCREENSAVER_COMPONENTS));
+
+        // Flush handler
+        mTestLooper.dispatchAll();
+        mTestLooper.moveTimeForward(1000); // Wait for debounce
+        mTestLooper.dispatchAll();
+
+        // Verify NO updated playlist callback
+        verify(listener, never()).onPlaylistChanged(any(DreamPlaylist.class));
+    }
+
+    @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
+    public void testNotifyPlaylistChanged_deduplication() throws Exception {
+        // Initialize service
+        final DreamManagerService service = createService();
+        service.onBootPhase(SystemService.PHASE_THIRD_PARTY_APPS_CAN_START);
+
+        // Register the listener
+        final IDreamManagerListener listener = registerListener(service);
+
+        // Trigger change 1
+        final ComponentName dream1 = ComponentName.unflattenFromString("com.test/.Dream1");
+        setupDreamComponent(Settings.Secure.SCREENSAVER_COMPONENTS, dream1, true);
+        when(mDreamComponentsResolver.getDreamPlaylist(any()))
+                .thenReturn(
+                        new DreamPlaylist(
+                                Collections.singletonList(new DreamItem.Builder(dream1).build()),
+                                0));
+
+        service.refreshSettings(
+                mCurrentUser.getIdentifier(),
+                Settings.Secure.getUriFor(Settings.Secure.SCREENSAVER_COMPONENTS));
+        mTestLooper.dispatchAll();
+        mTestLooper.moveTimeForward(1000);
+        mTestLooper.dispatchAll();
+
+        verify(listener).onPlaylistChanged(any(DreamPlaylist.class));
+        clearInvocations(listener);
+
+        // Trigger change 1 again (same settings)
+        service.refreshSettings(
+                mCurrentUser.getIdentifier(),
+                Settings.Secure.getUriFor(Settings.Secure.SCREENSAVER_COMPONENTS));
+        mTestLooper.dispatchAll();
+        mTestLooper.moveTimeForward(1000);
+        mTestLooper.dispatchAll();
+
+        // Verify NO callback
+        verify(listener, never()).onPlaylistChanged(any(DreamPlaylist.class));
+    }
+
+    @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
+    public void testNotifyPlaylistChanged_stateChange() throws Exception {
+        // Initialize service
+        final DreamManagerService service = createService();
+        service.onBootPhase(SystemService.PHASE_THIRD_PARTY_APPS_CAN_START);
+
+        // Register the listener
+        final IDreamManagerListener listener = registerListener(service);
+
+        // Trigger change 1
+        final ComponentName dream1 = ComponentName.unflattenFromString("com.test/.Dream1");
+        setupDreamComponent(Settings.Secure.SCREENSAVER_COMPONENTS, dream1, true);
+        when(mDreamComponentsResolver.getDreamPlaylist(any()))
+                .thenReturn(
+                        new DreamPlaylist(
+                                Collections.singletonList(new DreamItem.Builder(dream1).build()),
+                                0));
+
+        service.refreshSettings(
+                mCurrentUser.getIdentifier(),
+                Settings.Secure.getUriFor(Settings.Secure.SCREENSAVER_COMPONENTS));
+        mTestLooper.dispatchAll();
+        mTestLooper.moveTimeForward(1000);
+        mTestLooper.dispatchAll();
+
+        verify(listener).onPlaylistChanged(any(DreamPlaylist.class));
+        clearInvocations(listener);
+
+        // Trigger change 2
+        final ComponentName dream2 = ComponentName.unflattenFromString("com.test/.Dream2");
+        setupDreamComponent(Settings.Secure.SCREENSAVER_COMPONENTS, dream2, true);
+        when(mDreamComponentsResolver.getDreamPlaylist(any()))
+                .thenReturn(
+                        new DreamPlaylist(
+                                Collections.singletonList(new DreamItem.Builder(dream2).build()),
+                                0));
+
+        service.refreshSettings(
+                mCurrentUser.getIdentifier(),
+                Settings.Secure.getUriFor(Settings.Secure.SCREENSAVER_COMPONENTS));
+        mTestLooper.dispatchAll();
+        mTestLooper.moveTimeForward(1000);
+        mTestLooper.dispatchAll();
+
+        verify(listener).onPlaylistChanged(any(DreamPlaylist.class));
+    }
+
+    @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
+    public void testNotifyPlaylistChanged_cacheCleanupOnUserStop() throws Exception {
+        // Initialize service
+        final DreamManagerService service = createService();
+        service.onBootPhase(SystemService.PHASE_THIRD_PARTY_APPS_CAN_START);
+
+        // Register the listener
+        final IDreamManagerListener listener = registerListener(service);
+
+        // Trigger change 1
+        final ComponentName dream1 = ComponentName.unflattenFromString("com.test/.Dream1");
+        setupDreamComponent(Settings.Secure.SCREENSAVER_COMPONENTS, dream1, true);
+        when(mDreamComponentsResolver.getDreamPlaylist(any()))
+                .thenReturn(
+                        new DreamPlaylist(
+                                Collections.singletonList(new DreamItem.Builder(dream1).build()),
+                                0));
+        service.refreshSettings(
+                mCurrentUser.getIdentifier(),
+                Settings.Secure.getUriFor(Settings.Secure.SCREENSAVER_COMPONENTS));
+        mTestLooper.dispatchAll();
+        mTestLooper.moveTimeForward(1000);
+        mTestLooper.dispatchAll();
+
+        verify(listener).onPlaylistChanged(any(DreamPlaylist.class));
+        clearInvocations(listener);
+
+        // Stop user
+        SystemService.TargetUser user = mock(SystemService.TargetUser.class);
+        when(user.getUserIdentifier()).thenReturn(mCurrentUser.getIdentifier());
+        service.onUserStopping(user);
+
+        // Re-register listener (as onUserStopping kills the listeners)
+        registerListener(service, listener);
+
+        // Trigger change 1 again. Should be broadcast because cache was cleared.
+        when(mDreamComponentsResolver.getDreamPlaylist(any()))
+                .thenReturn(
+                        new DreamPlaylist(
+                                Collections.singletonList(new DreamItem.Builder(dream1).build()),
+                                0));
+
+        service.refreshSettings(
+                mCurrentUser.getIdentifier(),
+                Settings.Secure.getUriFor(Settings.Secure.SCREENSAVER_COMPONENTS));
+        mTestLooper.dispatchAll();
+        mTestLooper.moveTimeForward(1000);
+        mTestLooper.dispatchAll();
+
+        verify(listener).onPlaylistChanged(any(DreamPlaylist.class));
+    }
+
+    @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
+    public void testSystemDreamComponentChange_notifiesPlaylistListener() throws Exception {
+        // Initialize service
+        final DreamManagerService service = createService();
+        service.onBootPhase(SystemService.PHASE_THIRD_PARTY_APPS_CAN_START);
+
+        // Register the listener
+        final IDreamManagerListener listener = registerListener(service);
+
+        // Set system dream component
+        final ComponentName systemDream = ComponentName.unflattenFromString("com.system/.Dream");
+        when(mDreamComponentsResolver.getDreamPlaylist(any()))
+                .thenReturn(
+                        new DreamPlaylist(
+                                Collections.singletonList(
+                                        new DreamItem.Builder(systemDream).build()),
+                                0));
+
+        service.setSystemDreamComponentInternal(systemDream, mock(IBinder.class));
+        mTestLooper.dispatchAll();
+        mTestLooper.moveTimeForward(1000);
+        mTestLooper.dispatchAll();
+
+        // Verify updated playlist callback
+        ArgumentCaptor<DreamPlaylist> playlistCaptor = ArgumentCaptor.forClass(DreamPlaylist.class);
+        verify(listener).onPlaylistChanged(playlistCaptor.capture());
+        assertThat(playlistCaptor.getValue().getActiveDream().componentName).isEqualTo(systemDream);
+    }
+
+    @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
+    public void testSetActiveDream_failsWhenComponentNotInPlaylist() {
+        final DreamManagerService service = createService();
+        final ComponentName validDream = ComponentName.unflattenFromString("com.test/.ValidDream");
+        final ComponentName invalidDream =
+                ComponentName.unflattenFromString("com.test/.InvalidDream");
+
+        // Setup: Playlist only contains 'validDream'
+        when(mDreamComponentsResolver.getDreamPlaylist(any()))
+                .thenReturn(
+                        new DreamPlaylist(
+                                Collections.singletonList(
+                                        new DreamItem.Builder(validDream).build()),
+                                0));
+
+        // Act: Try to set 'invalidDream' as active
+        boolean result = service.setActiveDreamInternal(invalidDream, mCurrentUser.getIdentifier());
+
+        // Assert: Should return false
+        assertThat(result).isFalse();
+    }
+
+    @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
+    public void testDreamSwitcher_restartsDreamWhenActiveDreamChanges() {
+        final DreamManagerService service = createService();
+        service.onBootPhase(SystemService.PHASE_THIRD_PARTY_APPS_CAN_START);
+
+        // 1. Setup: Device is currently dreaming "Dream A"
+        final ComponentName dreamA = ComponentName.unflattenFromString("com.test/.DreamA");
+        final ComponentName dreamB = ComponentName.unflattenFromString("com.test/.DreamB");
+        setupDreamComponent(Settings.Secure.SCREENSAVER_COMPONENTS, dreamA, true);
+        when(mDreamComponentsResolver.resolve(anyBoolean(), anyBoolean(), any()))
+                .thenReturn(dreamA);
+
+        // Start dream A
+        service.startDreamInternal(false, "test_start");
+        mTestLooper.dispatchAll();
+        verify(mDreamControllerMock)
+                .startDream(
+                        any(),
+                        eq(dreamA),
+                        anyBoolean(),
+                        anyBoolean(),
+                        anyInt(),
+                        any(),
+                        any(),
+                        eq("test_start"));
+        clearInvocations(mDreamControllerMock);
+
+        // 2. Act: Trigger a playlist update where "Dream B" becomes the active dream
+        DreamPlaylist newPlaylist =
+                new DreamPlaylist(
+                        Arrays.asList(
+                                new DreamItem.Builder(dreamA).build(),
+                                new DreamItem.Builder(dreamB).build()),
+                        1); // 1 is index of DreamB
+
+        // Trigger the callback directly
+        service.onDreamPlaylistChanged(mCurrentUser.getIdentifier(), newPlaylist);
+        mTestLooper.dispatchAll();
+
+        // 3. Assert: Verify startDream was called for Dream B
+        verify(mDreamControllerMock)
+                .startDream(
+                        any(),
+                        eq(dreamB), // Verify it switched to B
+                        anyBoolean(),
+                        anyBoolean(),
+                        anyInt(),
+                        any(),
+                        any(),
+                        eq("playlist changed") // Verify the reason string
+                        );
+    }
+
+    @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
+    public void testDreamSwitcher_doesNotSwitchWhenDozing() {
+        final DreamManagerService service = createService();
+        service.onBootPhase(SystemService.PHASE_THIRD_PARTY_APPS_CAN_START);
+
+        // 1. Setup: Device is currently dozing
+        final ComponentName dreamA = ComponentName.unflattenFromString("com.test/.DreamA");
+        final ComponentName dreamB = ComponentName.unflattenFromString("com.test/.DreamB");
+        setupDreamComponent(Settings.Secure.SCREENSAVER_COMPONENTS, dreamA, true);
+        when(mDreamComponentsResolver.resolve(anyBoolean(), anyBoolean(), any()))
+                .thenReturn(dreamA);
+
+        // Start dozing (startDream with doze=true)
+        service.startDreamInternal(true, "test_start_doze");
+        mTestLooper.dispatchAll();
+        verify(mDreamControllerMock)
+                .startDream(
+                        any(),
+                        eq(dreamA),
+                        anyBoolean(),
+                        eq(true), // doze=true
+                        anyInt(),
+                        any(),
+                        any(),
+                        eq("test_start_doze"));
+        clearInvocations(mDreamControllerMock);
+
+        // 2. Act: Trigger a playlist update where "Dream B" becomes the active dream
+        DreamPlaylist newPlaylist =
+                new DreamPlaylist(
+                        Arrays.asList(
+                                new DreamItem.Builder(dreamA).build(),
+                                new DreamItem.Builder(dreamB).build()),
+                        1);
+
+        service.onDreamPlaylistChanged(mCurrentUser.getIdentifier(), newPlaylist);
+        mTestLooper.dispatchAll();
+
+        // 3. Assert: Verify startDream was NOT called
+        verify(mDreamControllerMock, never())
+                .startDream(
+                        any(),
+                        any(),
+                        anyBoolean(),
+                        anyBoolean(),
+                        anyInt(),
+                        any(),
+                        any(),
+                        anyString());
+    }
+
+    @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
+    public void testDreamSwitcher_doesNotSwitchIfActiveDreamIsUnchanged() {
+        final DreamManagerService service = createService();
+        service.onBootPhase(SystemService.PHASE_THIRD_PARTY_APPS_CAN_START);
+
+        // 1. Setup: Device is currently dreaming "Dream A"
+        final ComponentName dreamA = ComponentName.unflattenFromString("com.test/.DreamA");
+        setupDreamComponent(Settings.Secure.SCREENSAVER_COMPONENTS, dreamA, true);
+        when(mDreamComponentsResolver.resolve(anyBoolean(), anyBoolean(), any()))
+                .thenReturn(dreamA);
+
+        service.startDreamInternal(false, "test_start");
+        mTestLooper.dispatchAll();
+        verify(mDreamControllerMock)
+                .startDream(
+                        any(),
+                        eq(dreamA),
+                        anyBoolean(),
+                        anyBoolean(),
+                        anyInt(),
+                        any(),
+                        any(),
+                        eq("test_start"));
+        clearInvocations(mDreamControllerMock);
+
+        // 2. Act: Trigger a playlist update where "Dream A" is STILL the active dream
+        // but maybe the list order changed or something else changed.
+        DreamPlaylist newPlaylist =
+                new DreamPlaylist(
+                        Collections.singletonList(new DreamItem.Builder(dreamA).build()), 0);
+
+        service.onDreamPlaylistChanged(mCurrentUser.getIdentifier(), newPlaylist);
+        mTestLooper.dispatchAll();
+
+        // 3. Assert: Verify startDream was NOT called
+        verify(mDreamControllerMock, never())
+                .startDream(
+                        any(),
+                        any(),
+                        anyBoolean(),
+                        anyBoolean(),
+                        anyInt(),
+                        any(),
+                        any(),
+                        anyString());
+    }
+
+    private IDreamManagerListener registerListener(DreamManagerService service) {
+        final IDreamManagerListener listener = mock(IDreamManagerListener.class);
+        final IBinder binder = mock(IBinder.class);
+        when(listener.asBinder()).thenReturn(binder);
+        registerListener(service, listener);
+        return listener;
+    }
+
+    private void registerListener(DreamManagerService service, IDreamManagerListener listener) {
+        service.registerListener(listener, mCurrentUser.getIdentifier());
+        mTestLooper.dispatchAll();
+        clearInvocations(listener);
+    }
+
+    @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
+    public void testOnUserUnlocked_refreshesPlaylist() {
+        final DreamManagerService service = createService();
+        service.onBootPhase(SystemService.PHASE_THIRD_PARTY_APPS_CAN_START);
+        final ComponentName dream = new ComponentName("a", "b");
+
+        // Mock resolver to return a playlist
+        when(mDreamComponentsResolver.getDreamPlaylist(any()))
+                .thenReturn(
+                        new DreamPlaylist(
+                                Collections.singletonList(new DreamItem.Builder(dream).build()),
+                                0));
+
+        // Call onUserUnlocked
+        service.onUserUnlocked(
+                new SystemService.TargetUser(
+                        new UserInfo(mCurrentUser.getIdentifier(), "test_user", 0)));
+        mTestLooper.dispatchAll();
+
+        // Verify resolver was called (refresh happened)
+        verify(mDreamComponentsResolver).getDreamPlaylist(any());
+    }
+
     private void enableDreaming() {
         Settings.Secure.putIntForUser(mContextSpy.getContentResolver(),
                 Settings.Secure.SCREENSAVER_ENABLED, 1, UserHandle.USER_CURRENT);
@@ -696,24 +1186,29 @@ public class DreamManagerServiceTest {
                 .thenReturn(true);
     }
 
+    private void setupDreamComponent(String setting, ComponentName component, boolean valid) {
+        Settings.Secure.putStringForUser(mContextSpy.getContentResolver(),
+                setting,
+                component.flattenToString(),
+                mCurrentUser.getIdentifier());
+    }
+
     private static final class TestInjector implements DreamManagerService.Injector {
         private final Context mContext;
         private final Handler mHandler;
         private final DreamController mDreamController;
         private final AmbientDisplayConfiguration mDozeConfig;
-        private final DreamValidator mDreamValidator;
         private final DreamComponentsResolver mDreamComponentsResolver;
         private final int mCurrentUser;
 
         TestInjector(Context context, Handler handler, DreamController dreamController,
-                AmbientDisplayConfiguration dozeConfig, DreamValidator dreamValidator,
+                AmbientDisplayConfiguration dozeConfig,
                 DreamComponentsResolver dreamComponentsResolver,
                 @UserIdInt int currentUser) {
             mContext = context;
             mHandler = handler;
             mDreamController = dreamController;
             mDozeConfig = dozeConfig;
-            mDreamValidator = dreamValidator;
             mDreamComponentsResolver = dreamComponentsResolver;
             mCurrentUser = currentUser;
         }
@@ -739,14 +1234,13 @@ public class DreamManagerServiceTest {
         }
 
         @Override
-        public DreamValidator getDreamValidator() {
-            return mDreamValidator;
-        }
-
-        @Override
-        public DreamComponentsResolver getDreamComponentsResolver(Context context,
-                DreamValidator dreamValidator, AmbientDisplayConfiguration dozeConfig,
-                UserManagerInternal userManagerInternal, boolean dreamsOnlyEnabledForDockUser) {
+        public DreamComponentsResolver getDreamComponentsResolver(
+                DreamValidator dreamValidator,
+                int userId,
+                AmbientDisplayConfiguration dozeConfig,
+                UserManagerInternal userManagerInternal,
+                boolean dreamsOnlyEnabledForDockUser,
+                DreamRepository dreamRepository) {
             return mDreamComponentsResolver;
         }
 

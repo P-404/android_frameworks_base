@@ -23,19 +23,29 @@ import android.app.WallpaperManager;
 import android.os.Handler;
 
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.server.LocalServices;
 import com.android.server.wallpaper.WallpaperManagerInternal;
 import com.android.systemui.monet.ColorScheme;
+
+import java.util.Collections;
+import java.util.List;
 
 /**
  * A safe wrapper for WallpaperManagerInternal.
  * <p>
  * This class handles cases where WallpaperManager might be missing (for example in Android Auto).
  */
+@VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
 public class ThemeWallpaperManager implements WallpaperColorsReader {
 
     @Nullable
     private final WallpaperManagerInternal mService;
 
+    ThemeWallpaperManager() {
+        this(LocalServices.getService(WallpaperManagerInternal.class));
+    }
+
+    @VisibleForTesting
     ThemeWallpaperManager(@Nullable WallpaperManagerInternal service) {
         mService = service;
     }
@@ -44,6 +54,7 @@ public class ThemeWallpaperManager implements WallpaperColorsReader {
      * Registers a listener for wallpaper color changes.
      * If the WallpaperManager is not available, this is a no-op.
      */
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     public void addOnColorsChangedListener(
             @NonNull WallpaperManagerInternal.ColorsChangedCallbackInternal listener,
             @NonNull Handler handler) {
@@ -75,6 +86,7 @@ public class ThemeWallpaperManager implements WallpaperColorsReader {
      * @return The seed color, or null if no wallpaper color is available.
      */
     @Nullable
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     public Integer getSeedColor(int userId) {
         WallpaperColors colors = getWallpaperColors(WallpaperManager.FLAG_SYSTEM, userId);
         if (colors == null) {
@@ -84,10 +96,38 @@ public class ThemeWallpaperManager implements WallpaperColorsReader {
     }
 
     /**
+     * Retrieves the prioritized seed colors from the current system wallpaper.
+     *
+     * @param userId The user ID to get the wallpaper colors for.
+     * @return A list of seed colors, or an empty list if none are available.
+     */
+    @NonNull
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    public List<Integer> getSeedColors(int userId) {
+        WallpaperColors colors = getWallpaperColors(WallpaperManager.FLAG_SYSTEM, userId);
+        if (colors == null) {
+            return Collections.emptyList();
+        }
+        return ColorScheme.getSeedColors(colors);
+    }
+
+    /**
+     * Retrieves prioritized seed colors from the provided WallpaperColors.
+     */
+    @NonNull
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    public List<Integer> getSeedColors(@Nullable WallpaperColors colors, boolean filter) {
+        if (colors == null) {
+            return Collections.emptyList();
+        }
+        return ColorScheme.getSeedColors(colors, filter);
+    }
+
+    /**
      * Checks if the WallpaperManager is available on this device.
      */
     @VisibleForTesting
-    boolean isWallpaperManagerAvailable() {
+    public boolean isWallpaperManagerAvailable() {
         return mService != null;
     }
 }

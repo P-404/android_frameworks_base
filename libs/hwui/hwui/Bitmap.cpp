@@ -16,6 +16,7 @@
 #include "Bitmap.h"
 
 #include <android-base/file.h>
+#include <com_android_graphics_surfaceflinger_flags.h>
 #include <utils/Trace.h>
 
 #include "FeatureFlags.h"
@@ -23,9 +24,7 @@
 #include "OutOfProcessRendering.h"
 #include "Properties.h"
 #include "utils/Color.h"
-
 #ifdef __ANDROID__  // Layoutlib does not support render thread
-#include <com_android_graphics_surfaceflinger_flags.h>
 #include <private/android/AHardwareBufferHelpers.h>
 #include <ui/GraphicBuffer.h>
 #include <ui/GraphicBufferMapper.h>
@@ -33,9 +32,7 @@
 #include "renderthread/RenderProxy.h"
 #endif
 
-#ifdef __linux__
 #include <com_android_graphics_hwui_flags.h>
-#endif // __linux__
 
 #ifndef _WIN32
 #include <sys/mman.h>
@@ -66,14 +63,6 @@
 #include <atomic>
 #include <format>
 #include <limits>
-
-#ifdef __linux__
-namespace hwui_flags = com::android::graphics::hwui::flags;
-#else
-namespace hwui_flags {
-constexpr bool bitmap_ashmem_long_name() { return false; }
-}
-#endif
 
 namespace android {
 
@@ -160,8 +149,7 @@ static sk_sp<Bitmap> allocateBitmap(SkBitmap* bitmap, AllocPixelRef alloc) {
 
 std::string Bitmap::getAshmemId(const char* tag, uint64_t bitmapId,
                                 int width, int height, size_t size) {
-    if (!hwui_flags::bitmap_ashmem_long_name() ||
-        !uirenderer::Properties::bitmapAshmemLongName) {
+    if (!uirenderer::Properties::bitmapAshmemLongName) {
         return "bitmap";
     }
     static std::string sCmdline = [] {
@@ -375,7 +363,8 @@ Bitmap::Bitmap(AHardwareBuffer* buffer, const SkImageInfo& info, size_t rowBytes
     setImmutable();  // HW bitmaps are always immutable
     mImage = SkImages::DeferredFromAHardwareBuffer(buffer, mInfo.alphaType(),
                                                    mInfo.refColorSpace());
-    uirenderer::oopr::registerBuffer(GraphicBuffer::fromAHardwareBuffer(buffer), mImage);
+    uirenderer::OoprClient::getInstance()->registerBuffer(
+            GraphicBuffer::fromAHardwareBuffer(buffer), mImage);
     traceBitmapCreate();
 }
 #endif
@@ -400,7 +389,7 @@ Bitmap::~Bitmap() {
             break;
         case PixelStorageType::Hardware:
 #ifdef __ANDROID__ // Layoutlib does not support hardware acceleration
-            uirenderer::oopr::deregisterBuffer(mImage);
+            uirenderer::OoprClient::getInstance()->deregisterBuffer(mImage);
             auto buffer = mPixelStorage.hardware.buffer;
             AHardwareBuffer_release(buffer);
             mPixelStorage.hardware.buffer = nullptr;
@@ -492,6 +481,10 @@ sk_sp<SkImage> Bitmap::makeImage() {
 #ifdef __ANDROID__
         // pinnable images are only supported with the Ganesh GPU backend compiled in.
         image = SkImages::PinnableRasterFromBitmap(skiaBitmap);
+
+        if (mPixelStorageType == PixelStorageType::Heap) {
+            mOoprResources.createAndRegisterShadowBuffer(skiaBitmap, image);
+        }
 #else
         image = SkImages::RasterFromBitmapNoCopy(skiaBitmap);
 #endif
@@ -638,7 +631,6 @@ BitmapPalette Bitmap::computePalette(const SkImageInfo& info, const void* addr, 
 }
 
 bool Bitmap::compress(JavaCompressFormat format, int32_t quality, SkWStream* stream) {
-#ifdef __ANDROID__  // TODO: This isn't built for host for some reason?
     if (hasGainmap()) {
         SkBitmap baseBitmap = getSkBitmap();
         SkBitmap gainmapBitmap = gainmap()->bitmap->getSkBitmap();
@@ -669,7 +661,6 @@ bool Bitmap::compress(JavaCompressFormat format, int32_t quality, SkWStream* str
                 ALOGI("Format: %d doesn't support gainmap compression!", format);
         }
     }
-#endif
     SkBitmap skbitmap;
     getSkBitmap(&skbitmap);
     return compress(skbitmap, format, quality, stream);

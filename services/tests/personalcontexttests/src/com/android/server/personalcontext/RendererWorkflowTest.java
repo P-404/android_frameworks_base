@@ -31,7 +31,7 @@ import static java.util.Collections.emptyList;
 import android.service.personalcontext.RenderToken;
 import android.service.personalcontext.hint.BundleHint;
 import android.service.personalcontext.hint.ContextHintTestUtils;
-import android.service.personalcontext.hint.ContextHintWithSignature;
+import android.service.personalcontext.hint.PublishedContextHint;
 import android.service.personalcontext.insight.BundleInsight;
 import android.service.personalcontext.insight.ContextInsight;
 import android.service.personalcontext.insight.PublishedContextInsight;
@@ -74,7 +74,7 @@ public class RendererWorkflowTest {
             throws GeneralSecurityException {
         return new BundleInsight.Builder()
                 .addOriginHint(
-                        new ContextHintWithSignature.Builder(new BundleHint.Builder().build(), key)
+                        new PublishedContextHint.Builder(new BundleHint.Builder().build(), key)
                                 .addRenderTokens(renderTokens)
                                 .build())
                 .build();
@@ -113,7 +113,7 @@ public class RendererWorkflowTest {
         final RendererWorkflow.ComponentProvider provider =
                 mock(RendererWorkflow.ComponentProvider.class);
         final PublishedContextInsight publishedInsight = buildPublishedInsight(
-                List.of(new RenderToken(UUID.randomUUID())),
+                List.of(new RenderToken(UUID.randomUUID(), null)),
                 key, componentId);
 
         doReturn(null).when(provider).getRendererById(any());
@@ -137,7 +137,7 @@ public class RendererWorkflowTest {
         final UUID componentId = UUID.randomUUID();
         final SecretKeySpec key = ContextHintTestUtils.generateSignedHintKey();
         final Renderer renderer = mock(Renderer.class);
-        final RenderToken renderToken = new RenderToken(componentId);
+        final RenderToken renderToken = new RenderToken(componentId, null);
         final RendererWorkflow.EventListener listener = mock(RendererWorkflow.EventListener.class);
         final RendererWorkflow.ComponentProvider provider =
                 mock(RendererWorkflow.ComponentProvider.class);
@@ -233,12 +233,12 @@ public class RendererWorkflowTest {
                 mock(RendererWorkflow.ComponentProvider.class);
         final ContextInsight insight = new BundleInsight.Builder()
                 .addOriginHint(
-                        new ContextHintWithSignature.Builder(new BundleHint.Builder().build(), key)
-                                .addRenderTokens(List.of(new RenderToken(UUID.randomUUID())))
+                        new PublishedContextHint.Builder(new BundleHint.Builder().build(), key)
+                                .addRenderTokens(List.of(new RenderToken(UUID.randomUUID(), null)))
                                 .build())
                 .addOriginHint(
-                        new ContextHintWithSignature.Builder(new BundleHint.Builder().build(), key)
-                                .addRenderTokens(List.of(new RenderToken(UUID.randomUUID())))
+                        new PublishedContextHint.Builder(new BundleHint.Builder().build(), key)
+                                .addRenderTokens(List.of(new RenderToken(UUID.randomUUID(), null)))
                                 .build())
                 .build();
         final PublishedContextInsight publishedInsight = new PublishedContextInsight(insight,

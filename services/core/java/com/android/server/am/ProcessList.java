@@ -172,7 +172,6 @@ import com.android.server.AppStateTracker;
 import com.android.server.LocalServices;
 import com.android.server.ServiceThread;
 import com.android.server.StorageManagerInternal;
-import com.android.server.privatecompute.PccSandboxManagerInternal;
 import com.android.server.SystemConfig;
 import com.android.server.Watchdog;
 import com.android.server.am.psc.ActiveUidsInternal;
@@ -184,6 +183,7 @@ import com.android.server.am.psc.UidRecordInternal;
 import com.android.server.compat.PlatformCompat;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.pm.pkg.PackageStateInternal;
+import com.android.server.privatecompute.PccSandboxManagerInternal;
 import com.android.server.wm.ActivityServiceConnectionsHolder;
 import com.android.server.wm.WindowManagerService;
 import com.android.server.wm.WindowProcessController;
@@ -1232,17 +1232,6 @@ public final class ProcessList extends ProcessListInternal
         }
     }
 
-    // write a process capabilities to the proto
-    private static void writeProcessCapabilitiesListToProto(ProtoOutputStream proto, int cap) {
-        for (int i = 0; i < 32; i++) {
-            final int capability = 1 << i;
-            if ((cap & capability) != 0) {
-                final int protoCapability = ActivityManager.processCapabilityAmToProto(capability);
-                proto.write(ProcessOomProto.Detail.CAPABILITY_FLAGS, protoCapability);
-            }
-        }
-    }
-
     public static void appendRamKb(StringBuilder sb, long ramKb) {
         for (int j = 0, fact = 10; j < 6; j++, fact *= 10) {
             if (ramKb < fact) {
@@ -1325,7 +1314,8 @@ public final class ProcessList extends ProcessListInternal
     public static final int PROC_MEM_CACHED = 4;
     public static final int PROC_MEM_NUM = 5;
 
-    // Map large set of system process states to
+    // Map large set of system process states to memory.
+    // LINT.IfChange(process_state_to_memory)
     private static final int[] sProcStateToProcMem = new int[] {
         PROC_MEM_PERSISTENT,            // ActivityManager.PROCESS_STATE_PERSISTENT
         PROC_MEM_PERSISTENT,            // ActivityManager.PROCESS_STATE_PERSISTENT_UI
@@ -1347,6 +1337,7 @@ public final class ProcessList extends ProcessListInternal
         PROC_MEM_CACHED,                // ActivityManager.PROCESS_STATE_CACHED_ACTIVITY_CLIENT
         PROC_MEM_CACHED,                // ActivityManager.PROCESS_STATE_CACHED_RECENT
         PROC_MEM_CACHED,                // ActivityManager.PROCESS_STATE_CACHED_EMPTY
+        PROC_MEM_CACHED,                // ActivityManager.PROCESS_STATE_NONEXISTENT
     };
 
     private static final long[] sFirstAwakePssTimes = new long[] {
@@ -1396,6 +1387,7 @@ public final class ProcessList extends ProcessListInternal
         PSS_TEST_SAME_BACKGROUND_INTERVAL,  // PROC_MEM_SERVICE
         PSS_TEST_SAME_BACKGROUND_INTERVAL,  // PROC_MEM_CACHED
     };
+    // LINT.ThenChange()
 
     public static final class ProcStateMemTracker {
         final int[] mHighestMem = new int[PROC_MEM_NUM];
@@ -2139,9 +2131,11 @@ public final class ProcessList extends ProcessListInternal
                     + " with non-zero pid:" + app.getPid());
         }
         app.setDisabledCompatChanges(null);
+        app.setEnabledCompatChanges(null);
         app.setLoggableCompatChanges(null);
         if (mPlatformCompat != null) {
             app.setDisabledCompatChanges(mPlatformCompat.getDisabledChanges(app.info));
+            app.setEnabledCompatChanges(mPlatformCompat.getEnabledChanges(app.info));
             app.setLoggableCompatChanges(mPlatformCompat.getLoggableChanges(app.info));
             app.setLogChangeChecksToStatsD(mPlatformCompat.isLogChangeChecksToStatsd());
         }
@@ -2493,7 +2487,7 @@ public final class ProcessList extends ProcessListInternal
                 // Use has-foreground-activities as a temporary hint so the current scheduling
                 // group won't be lost when the process is attaching. The actual state will be
                 // refreshed when computing oom-adj.
-                app.setHasForegroundActivities(true);
+                mService.mProcessStateController.setHasForegroundActivities(app, true);
             }
 
             Map<String, Pair<String, Long>> pkgDataInfoMap;
@@ -2615,7 +2609,8 @@ public final class ProcessList extends ProcessListInternal
                         app.processName, uid, uid, gids, runtimeFlags, mountExternal,
                         app.info.targetSdkVersion, seInfo, requiredAbi, instructionSet,
                         app.info.dataDir, null, app.info.packageName,
-                        app.getDisabledCompatChanges(), useDeliQueue, app.getStartSeq(),
+                        app.getDisabledCompatChanges(), app.getEnabledCompatChanges(),
+                        useDeliQueue, app.getStartSeq(),
                         new String[]{PROC_START_SEQ_IDENT + app.getStartSeq()});
             } else if (hostingRecord.usesAppZygote()) {
                 final AppZygote appZygote = createAppZygoteForProcessIfNeeded(app);
@@ -2636,7 +2631,8 @@ public final class ProcessList extends ProcessListInternal
                         app.processName, uid, gids, runtimeFlags, mountExternal,
                         app.info.targetSdkVersion, seInfo, requiredAbi, instructionSet,
                         app.info.dataDir, app.info.packageName, isTopApp,
-                        app.getDisabledCompatChanges(), useDeliQueue, pkgDataInfoMap,
+                        app.getDisabledCompatChanges(), app.getEnabledCompatChanges(),
+                        useDeliQueue, pkgDataInfoMap,
                         allowlistedAppDataInfoMap, app.getStartSeq(),
                         new String[]{PROC_START_SEQ_IDENT + app.getStartSeq()});
             } else {
@@ -2645,7 +2641,8 @@ public final class ProcessList extends ProcessListInternal
                         app.processName, uid, uid, gids, runtimeFlags, mountExternal,
                         app.info.targetSdkVersion, seInfo, requiredAbi, instructionSet,
                         app.info.dataDir, invokeWith, app.info.packageName, zygotePolicyFlags,
-                        isTopApp, app.getDisabledCompatChanges(), useDeliQueue, pkgDataInfoMap,
+                        isTopApp, app.getDisabledCompatChanges(), app.getEnabledCompatChanges(),
+                        useDeliQueue, pkgDataInfoMap,
                         allowlistedAppDataInfoMap, bindMountAppsData, bindMountAppStorageDirs,
                         bindOverrideSysprops, app.getStartSeq(),
                         new String[]{PROC_START_SEQ_IDENT + app.getStartSeq()});
@@ -3153,6 +3150,14 @@ public final class ProcessList extends ProcessListInternal
         final PackageManagerInternal pm = mService.getPackageManagerInternal();
         final ArrayList<Pair<ProcessRecord, Boolean>> procs = new ArrayList<>();
 
+        int pccAppId = Process.INVALID_UID;
+        if (enablePccFrameworkSupport() && packageName != null) {
+            final PackageStateInternal ps = pm.getPackageStateInternal(packageName);
+            if (ps != null) {
+                pccAppId = ps.getPccId();
+            }
+        }
+
         // Remove all processes this package may have touched: all with the
         // same UID (except for the system or root user), and all whose name
         // matches the package name.
@@ -3196,13 +3201,18 @@ public final class ProcessList extends ProcessListInternal
 
                 boolean shouldAllowRestart = false;
 
+                final int processAppId = UserHandle.getAppId(app.uid);
+                final boolean isAppIdMatch = (processAppId == appId);
+                final boolean isPccMatch =
+                        (pccAppId != Process.INVALID_UID && processAppId == pccAppId);
+
                 // If no package is specified, we call all processes under the
                 // given user id.
                 if (packageName == null) {
                     if (userId != UserHandle.USER_ALL && app.userId != userId) {
                         continue;
                     }
-                    if (appId >= 0 && UserHandle.getAppId(app.uid) != appId) {
+                    if (appId >= 0 && processAppId != appId) {
                         continue;
                     }
                     // Package has been specified, we want to hit all processes
@@ -3211,7 +3221,7 @@ public final class ProcessList extends ProcessListInternal
                 } else {
                     final boolean isDep = app.getPkgDeps() != null
                             && app.getPkgDeps().contains(packageName);
-                    if (!isDep && UserHandle.getAppId(app.uid) != appId) {
+                    if (!isDep && !isAppIdMatch && !isPccMatch) {
                         continue;
                     }
                     if (userId != UserHandle.USER_ALL && app.userId != userId) {
@@ -3236,14 +3246,17 @@ public final class ProcessList extends ProcessListInternal
                 if (setRemoved) {
                     app.setRemoved(true);
                 }
+
                 procs.add(new Pair<>(app, shouldAllowRestart));
             }
         }
 
         final boolean killingUserApp = appId >= Process.FIRST_APPLICATION_UID
                                     && appId <= Process.LAST_APPLICATION_UID;
+        final boolean killingPccApp = pccAppId >= Process.FIRST_PCC_UID
+                && pccAppId <= Process.LAST_PCC_UID;
 
-        if (killingUserApp) {
+        if (killingUserApp || killingPccApp) {
             procs.sort((o1, o2) -> Integer.compare(o1.first.uid, o2.first.uid));
         }
 
@@ -3251,10 +3264,12 @@ public final class ProcessList extends ProcessListInternal
         while (idx < procs.size()) {
             final List<Pair<ProcessRecord, Boolean>> uidProcs = getUIDSublist(procs, idx);
             final int packageUID = uidProcs.get(0).first.uid;
+            final int packageAppId = UserHandle.getAppId(packageUID);
 
             // Do not freeze for system apps or for dependencies of the targeted package, but
             // make sure to freeze the targeted package for all users if called with USER_ALL.
-            final boolean doFreeze = killingUserApp && UserHandle.getAppId(packageUID) == appId;
+            final boolean doFreeze = (killingUserApp && packageAppId == appId)
+                    || (killingPccApp && packageAppId == pccAppId);
 
             if (doFreeze) freezeBinderAndPackageCgroup(uidProcs, packageUID);
 
@@ -3555,8 +3570,8 @@ public final class ProcessList extends ProcessListInternal
                 && (info.flags & PERSISTENT_MASK) == PERSISTENT_MASK
                 && (TextUtils.equals(proc, info.processName))) {
             // The system process is initialized to SCHED_GROUP_DEFAULT in init.rc.
-            state.setCurrentSchedulingGroup(SCHED_GROUP_DEFAULT);
-            state.setSetSchedGroup(SCHED_GROUP_DEFAULT);
+            mService.mProcessStateController.setCurrentSchedulingGroup(state, SCHED_GROUP_DEFAULT);
+            mService.mProcessStateController.setSetSchedGroup(state, SCHED_GROUP_DEFAULT);
             r.setPersistent(true);
             mService.mProcessStateController.setMaxAdj(r, PERSISTENT_PROC_ADJ);
         }
@@ -4348,7 +4363,7 @@ public final class ProcessList extends ProcessListInternal
         }
         outInfo.lastTrimLevel = app.mProfile.getTrimMemoryLevel();
         final ProcessRecordInternal state = app;
-        final int procState = state.getCurProcState();
+        final int procState = state.getProcState();
         outInfo.importance = ActivityManager.RunningAppProcessInfo
                                 .procStateToImportanceForTargetSdk(procState, clientTargetSdk);
         if (outInfo.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_BACKGROUND) {
@@ -4523,7 +4538,7 @@ public final class ProcessList extends ProcessListInternal
         pw.print(": ");
         pw.print(makeOomAdjString(proc.getSetAdj(), false));
         pw.print(' ');
-        pw.print(makeProcStateString(proc.getCurProcState()));
+        pw.print(makeProcStateString(proc.getProcState()));
         pw.print(' ');
         ActivityManager.printCapabilitiesSummary(pw, proc.getCurCapability());
         pw.print(' ');
@@ -4848,7 +4863,7 @@ public final class ProcessList extends ProcessListInternal
                 proto.write(ProcessOomProto.SERVICES, true);
             }
             proto.write(ProcessOomProto.STATE,
-                    makeProcStateProtoEnum(state.getCurProcState()));
+                    makeProcStateProtoEnum(state.getProcState()));
             proto.write(ProcessOomProto.TRIM_MEMORY_LEVEL, r.mProfile.getTrimMemoryLevel());
             r.dumpDebug(proto, ProcessOomProto.PROC);
             proto.write(ProcessOomProto.ADJ_TYPE, state.getAdjType());
@@ -4868,16 +4883,8 @@ public final class ProcessList extends ProcessListInternal
             }
             if (inclDetails) {
                 long detailToken = proto.start(ProcessOomProto.DETAIL);
-                proto.write(ProcessOomProto.Detail.MAX_ADJ, state.getMaxAdj());
-                proto.write(ProcessOomProto.Detail.CUR_RAW_ADJ, state.getCurRawAdj());
-                proto.write(ProcessOomProto.Detail.SET_RAW_ADJ, state.getSetRawAdj());
-                proto.write(ProcessOomProto.Detail.CUR_ADJ, state.getCurAdj());
-                proto.write(ProcessOomProto.Detail.SET_ADJ, state.getSetAdj());
-                proto.write(ProcessOomProto.Detail.CURRENT_STATE,
-                        makeProcStateProtoEnum(state.getCurProcState()));
-                proto.write(ProcessOomProto.Detail.SET_STATE,
-                        makeProcStateProtoEnum(state.getSetProcState()));
-                writeProcessCapabilitiesListToProto(proto, state.getCurCapability());
+                state.writeDetailToProto(proto);
+
                 proto.write(ProcessOomProto.Detail.LAST_PSS, DebugUtils.sizeValueToString(
                         r.mProfile.getLastPss() * BYTES_IN_KB, new StringBuilder()));
                 proto.write(ProcessOomProto.Detail.LAST_SWAP_PSS, DebugUtils.sizeValueToString(
@@ -4886,9 +4893,6 @@ public final class ProcessList extends ProcessListInternal
                 // AppProfiler is no longer collecting PSS.
                 proto.write(ProcessOomProto.Detail.LAST_CACHED_PSS, DebugUtils.sizeValueToString(
                         r.mProfile.getLastCachedPss() * BYTES_IN_KB, new StringBuilder()));
-                proto.write(ProcessOomProto.Detail.CACHED, state.isCached());
-                proto.write(ProcessOomProto.Detail.EMPTY, state.isEmpty());
-                proto.write(ProcessOomProto.Detail.HAS_ABOVE_CLIENT, psr.isHasAboveClient());
 
                 if (state.getSetProcState() >= ActivityManager.PROCESS_STATE_SERVICE) {
                     long lastCpuTime = r.mProfile.mLastCpuTime.get();
@@ -4956,7 +4960,7 @@ public final class ProcessList extends ProcessListInternal
             } else {
                 foreground = ' ';
             }
-            String procState = makeProcStateString(state.getCurProcState());
+            String procState = makeProcStateString(state.getProcState());
             pw.print(prefix);
             pw.print(r.isPersistent() ? persistentLabel : normalLabel);
             pw.print(" #");
@@ -5015,7 +5019,7 @@ public final class ProcessList extends ProcessListInternal
                 pw.print(" set="); pw.println(state.getSetAdj());
                 pw.print(prefix);
                 pw.print("    ");
-                pw.print("state: cur="); pw.print(makeProcStateString(state.getCurProcState()));
+                pw.print("state: cur="); pw.print(makeProcStateString(state.getProcState()));
                 pw.print(" set="); pw.print(makeProcStateString(state.getSetProcState()));
                 // These values won't be collected if the flag is enabled.
                 if (service.mAppProfiler.isProfilingPss()) {
@@ -5036,7 +5040,7 @@ public final class ProcessList extends ProcessListInternal
                 pw.print("    ");
                 pw.print("cached="); pw.print(state.isCached());
                 pw.print(" empty="); pw.print(state.isEmpty());
-                pw.print(" hasAboveClient="); pw.println(psr.isHasAboveClient());
+                pw.print(" hasAboveClient="); pw.println(psr.hasBindAboveClient());
 
                 if (state.getSetProcState() >= ActivityManager.PROCESS_STATE_SERVICE) {
                     long lastCpuTime = r.mProfile.mLastCpuTime.get();

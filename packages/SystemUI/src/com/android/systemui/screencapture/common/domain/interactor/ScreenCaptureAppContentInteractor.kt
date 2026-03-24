@@ -25,7 +25,6 @@ import com.android.systemui.screencapture.common.shared.model.ScreenCaptureUiPar
 import java.lang.ref.WeakReference
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 /** The app content available to be shared for a single package. */
@@ -41,21 +40,6 @@ data class SingleAppContent(
     val projectionCallback: WeakReference<IAppContentProjectionCallback>,
 )
 
-/**
- * Contains a list of [ScreenCaptureAppContent] across multiple packages and a map of
- * [IAppContentProjectionCallback] keyed by package name.
- */
-data class MultiAppContent(
-    /** The list of all the app content that can be shared. */
-    val contents: List<ScreenCaptureAppContent>,
-    /**
-     * A map from package name to the corresponding projection callback. Each callback is a
-     * [WeakReference] for the same reason outlined in [SingleAppContent]: to prevent memory leaks
-     * by allowing the Binder proxy for each service connection to be garbage collected.
-     */
-    val projectionCallbacks: Map<String, WeakReference<IAppContentProjectionCallback>>,
-)
-
 /** Interactor for fetching app content info. */
 @ScreenCaptureUiScope
 class ScreenCaptureAppContentInteractor
@@ -67,12 +51,14 @@ constructor(
     /**
      * Fetch app content info for the given [packageName].
      *
-     * Thumbnails will be fetched at the given [thumbnailWidthPx] and [thumbnailHeightPx].
+     * Thumbnails will be fetched at the given [thumbnailWidthPx] and [thumbnailHeightPx]. Icons
+     * will be fetched at the given [iconSizePx].
      */
     fun appContentsFor(
         packageName: String,
         thumbnailWidthPx: Int,
         thumbnailHeightPx: Int,
+        iconSizePx: Int,
     ): Flow<Result<SingleAppContent>> =
         repository
             .appContentsFor(
@@ -80,6 +66,7 @@ constructor(
                 user = (parameters as ScreenCaptureUiParameters.ShareScreen).hostAppUserHandle,
                 thumbnailWidthPx = thumbnailWidthPx,
                 thumbnailHeightPx = thumbnailHeightPx,
+                iconSizePx = iconSizePx,
             )
             .map { result ->
                 result.map { appContentResult ->
@@ -92,40 +79,4 @@ constructor(
                     )
                 }
             }
-
-    /**
-     * Fetch app content info for all the given [packageNames].
-     *
-     * Thumbnails will be fetched at the given [thumbnailWidthPx] and [thumbnailHeightPx]. Only
-     * includes entries for packages that have app content that was successfully fetched.
-     */
-    fun appContentsFor(
-        packageNames: List<String>,
-        thumbnailWidthPx: Int,
-        thumbnailHeightPx: Int,
-    ): Flow<MultiAppContent> =
-        combine(
-            packageNames.distinct().map { packageName ->
-                appContentsFor(
-                        packageName = packageName,
-                        thumbnailWidthPx = thumbnailWidthPx,
-                        thumbnailHeightPx = thumbnailHeightPx,
-                    )
-                    .map { result -> packageName to result }
-            }
-        ) { results ->
-            val contents = mutableListOf<ScreenCaptureAppContent>()
-            val callbacks = mutableMapOf<String, WeakReference<IAppContentProjectionCallback>>()
-            results.forEach { (packageName, result) ->
-                result.onSuccess { singleResult ->
-                    // Check if the [WeakReference] still holds a valid object. It might be null if
-                    // the underlying IAppContentProjectionCallback has been garbage collected.
-                    if (singleResult.projectionCallback.get() != null) {
-                        contents.addAll(singleResult.contents)
-                        callbacks[packageName] = singleResult.projectionCallback
-                    }
-                }
-            }
-            MultiAppContent(contents = contents, projectionCallbacks = callbacks)
-        }
 }

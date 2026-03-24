@@ -18,9 +18,6 @@ package com.android.wm.shell.windowdecor.caption
 
 import android.app.ActivityManager.RunningTaskInfo
 import android.content.Context
-import android.content.pm.ActivityInfo.CONFIG_FONT_SCALE
-import android.content.pm.ActivityInfo.CONFIG_LOCALE
-import android.content.pm.ActivityInfo.CONFIG_UI_MODE
 import android.graphics.Point
 import android.graphics.Rect
 import android.os.Handler
@@ -31,7 +28,6 @@ import android.view.SurfaceControl
 import android.view.View
 import android.view.View.OnLongClickListener
 import android.view.WindowInsets
-import android.window.DesktopExperienceFlags
 import android.window.TaskSnapshot
 import android.window.WindowContainerTransaction
 import com.android.app.tracing.traceSection
@@ -77,6 +73,7 @@ import com.android.wm.shell.windowdecor.WindowDecorLinearLayout
 import com.android.wm.shell.windowdecor.WindowDecoration2.RelayoutParams
 import com.android.wm.shell.windowdecor.WindowDecorationActions
 import com.android.wm.shell.windowdecor.WindowManagerWrapper
+import com.android.wm.shell.windowdecor.common.DecorThemeUtil
 import com.android.wm.shell.windowdecor.common.WindowDecorTaskResourceLoader
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHost
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHostSupplier
@@ -120,7 +117,7 @@ class AppHeaderController(
     private val desktopState: DesktopState,
     private val windowDecorationActions: WindowDecorationActions,
     private val decorWindowContext: Context,
-    private val onCaptionTouchListener: View.OnTouchListener,
+    private val gestureInterceptor: WindowDecorLinearLayout.GestureInterceptor,
     private val onLongClickListener: OnLongClickListener,
     private val onCaptionGenericMotionListener: View.OnGenericMotionListener,
     private val appToWebRepository: AppToWebRepository,
@@ -135,6 +132,7 @@ class AppHeaderController(
     private val surfaceControlTransactionSupplier: () -> SurfaceControl.Transaction = {
         SurfaceControl.Transaction()
     },
+    private val decorThemeUtilFactory: DecorThemeUtil.Factory,
 ) :
     CaptionController<WindowDecorLinearLayout>(
         taskInfo,
@@ -179,11 +177,6 @@ class AppHeaderController(
         get() = taskInfo.positionInParent
 
     private val closeLayoutMenuRunnable = Runnable { closeLayoutMenu() }
-    private val isEducationOrHandleReportingEnabled =
-        Flags.enableDesktopWindowingAppHandleEducation() ||
-            DesktopExperienceFlags.ENABLE_DESKTOP_WINDOWING_APP_TO_WEB_EDUCATION_INTEGRATION
-                .isTrue ||
-            DesktopExperienceFlags.ENABLE_APP_HANDLE_POSITION_REPORTING.isTrue
     private val dimensions = LargeHeaderDimensions(decorWindowContext.resources)
 
     private var isLayoutMenuHovered = false
@@ -218,13 +211,11 @@ class AppHeaderController(
                 onLayoutButtonHoverExit()
             }
 
-            // Check for relevant configuration changes
-            val oldConfig = this.taskInfo.configuration
-            val newConfig = params.runningTaskInfo.configuration
-            val diff = newConfig.diff(oldConfig)
-            // Check for UI mode (dark/light), locale, or font scale changes
-            val configChanged =
-                (diff and (CONFIG_UI_MODE or CONFIG_LOCALE or CONFIG_FONT_SCALE)) != 0
+            if (hasGlobalFocus && !params.hasGlobalFocus) {
+                closeHandleMenu()
+                closeManageWindowsMenu()
+                closeLayoutMenu()
+            }
 
             val captionLayout =
                 super.relayout(
@@ -246,25 +237,9 @@ class AppHeaderController(
                 captionLayout.captionY + captionLayout.captionTopPadding,
             )
 
-            if (configChanged && isOpenByDefaultDialogActive) {
-                // Config changed, so destroy the old dialog and create a new one.
-                // The new one will inflate with the correct resources.
-                openByDefaultDialog?.dismiss() // Triggers onDialogDismissed, setting it to null
-                createOpenByDefaultDialog()
-            } else {
-                // No config change, just relayout the existing dialog for size/position changes.
-                openByDefaultDialog?.relayout(taskInfo)
-            }
-
             updateLayoutMenu(startT)
 
             updateViewHolder(params.hasGlobalFocus)
-
-            if (!params.hasGlobalFocus) {
-                closeHandleMenu()
-                closeManageWindowsMenu()
-                closeLayoutMenu()
-            }
 
             notifyCaptionStateChanged()
             return captionLayout
@@ -288,9 +263,6 @@ class AppHeaderController(
     }
 
     private fun notifyCaptionStateChanged() {
-        if (!desktopState.canEnterDesktopMode || !isEducationOrHandleReportingEnabled) {
-            return
-        }
         if (!isCaptionVisible || !hasGlobalFocus) {
             notifyNoCaption()
             return
@@ -299,7 +271,6 @@ class AppHeaderController(
     }
 
     private fun notifyNoCaption() {
-        if (!desktopState.canEnterDesktopMode || !isEducationOrHandleReportingEnabled) return
         windowDecorCaptionRepository.notifyCaptionChanged(CaptionState.NoCaption(taskInfo.taskId))
     }
 
@@ -385,6 +356,7 @@ class AppHeaderController(
                     },
                     transactionSupplier = surfaceControlTransactionSupplier,
                     desktopModeUiEventLogger = desktopModeUiEventLogger,
+                    splitScreenController = splitScreenController,
                 )
                 .apply {
                     show(
@@ -492,8 +464,7 @@ class AppHeaderController(
                         appToWebRepository.getAppToWebIntent(taskInfo, isBrowserApp)
                     } else {
                         // Skip request for assist content as it is only used for links, which are
-                        // not
-                        // supported
+                        // not supported
                         null
                     }
                 createHandleMenu(
@@ -531,7 +502,9 @@ class AppHeaderController(
                     // TODO(b/409648813): Have handle menus use [CaptionType]
                     layoutResId = R.layout.desktop_mode_app_header,
                     splitScreenController = splitScreenController,
-                    shouldShowWindowingPill = desktopState.canEnterDesktopModeOrShowAppHandle,
+                    shouldShowWindowingPill =
+                        !Flags.enableConsolidatedWindowOptions() &&
+                            desktopState.canEnterDesktopModeOrShowAppHandle,
                     shouldShowNewWindowButton = supportsMultiInstance,
                     shouldShowManageWindowsButton = shouldShowManageWindowsButton,
                     shouldShowChangeAspectRatioButton = shouldShowChangeAspectRatioButton,
@@ -555,13 +528,7 @@ class AppHeaderController(
                         openInAppOrBrowserClickListener = { intent ->
                             windowDecorationActions.onOpenInBrowser(taskInfo.taskId, intent)
                             appToWebRepository.onCapturedLinkUsed(taskInfo.taskId)
-                            if (
-                                DesktopExperienceFlags
-                                    .ENABLE_DESKTOP_WINDOWING_APP_TO_WEB_EDUCATION_INTEGRATION
-                                    .isTrue
-                            ) {
-                                windowDecorCaptionRepository.onAppToWebUsage()
-                            }
+                            windowDecorCaptionRepository.onAppToWebUsage()
                         },
                         onOpenByDefaultClickListener = { createOpenByDefaultDialog() },
                         onCloseMenuClickListener = { closeHandleMenu() },
@@ -579,14 +546,13 @@ class AppHeaderController(
         viewHolder.onHandleMenuClosed()
         handleMenu?.close()
         handleMenu = null
-        if (desktopState.canEnterDesktopMode && isEducationOrHandleReportingEnabled) {
-            notifyCaptionStateChanged()
-        }
+        notifyCaptionStateChanged()
     }
 
     private fun isBrowserApp(): Boolean =
-        taskInfo.baseActivity?.let { isBrowserApp(userContext, it.packageName, userContext.userId) }
-            ?: false
+        taskInfo.baseIntent.component?.let {
+            isBrowserApp(userContext, it.packageName, userContext.userId)
+        } ?: false
 
     /** Creates and shows the manage windows menu. */
     override fun createManageWindowsMenu(snapshotList: ArrayList<Pair<Int, TaskSnapshot>>) {
@@ -652,13 +618,14 @@ class AppHeaderController(
                 rootView = null,
                 context = decorWindowContext,
                 windowDecorationActions = windowDecorationActions,
-                onCaptionTouchListener = onCaptionTouchListener,
+                gestureInterceptor = gestureInterceptor,
                 onLongClickListener = onLongClickListener,
                 onCaptionGenericMotionListener = onCaptionGenericMotionListener,
                 onMaximizeHoverAnimationFinishedListener = { createLayoutMenu() },
                 desktopModeUiEventLogger = desktopModeUiEventLogger,
                 dimensions = dimensions,
                 focusTransitionObserver = focusTransitionObserver,
+                decorThemeUtilFactory = decorThemeUtilFactory,
             )
 
         loadAppInfoJob =
@@ -666,9 +633,7 @@ class AppHeaderController(
                 val (name, icon) = taskResourceLoader.getNameAndHeaderIcon(taskInfo)
                 viewHolder.setAppName(name)
                 viewHolder.setAppIcon(icon)
-                if (desktopState.canEnterDesktopMode && isEducationOrHandleReportingEnabled) {
-                    notifyCaptionStateChanged()
-                }
+                notifyCaptionStateChanged()
             }
         viewHolder = appHeaderViewHolder
         return appHeaderViewHolder
@@ -744,23 +709,14 @@ class AppHeaderController(
     override val occludingElements: List<OccludingElement>
         get() = viewHolder.getOccludingElements()
 
-    /**
-     * Announces that the app window is now being focused for accessibility. This is used after a
-     * window is minimized/closed, and a new app window gains focus.
-     */
-    fun a11yAnnounceFocused() {
-        viewHolder.a11yAnnounceFocused()
-    }
-
     override fun close(wct: WindowContainerTransaction, t: SurfaceControl.Transaction): Boolean {
         loadAppInfoJob?.cancel()
         closeHandleMenu()
         closeManageWindowsMenu()
         closeLayoutMenu()
         viewHolder.close()
-        if (desktopState.canEnterDesktopMode && isEducationOrHandleReportingEnabled) {
-            notifyNoCaption()
-        }
+        notifyNoCaption()
+        openByDefaultDialog?.dismiss()
         return super.close(wct, t)
     }
 

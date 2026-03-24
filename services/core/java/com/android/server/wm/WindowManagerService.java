@@ -48,7 +48,7 @@ import static android.internal.perfetto.protos.Windowmanagerservice.WindowManage
 import static android.internal.perfetto.protos.Windowmanagerservice.WindowManagerServiceDumpProto.WINDOW_FRAMES_VALID;
 import static android.os.InputConstants.DEFAULT_DISPATCHING_TIMEOUT_MILLIS;
 import static android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE;
-import static android.os.PerfettoTrace.BIG_LOCKS_V3;
+import static android.os.PerfettoCategories.BIG_LOCKS_CATEGORY;
 import static android.os.Process.SYSTEM_UID;
 import static android.os.Process.myPid;
 import static android.os.Process.myUid;
@@ -111,7 +111,6 @@ import static android.view.WindowManagerPolicyConstants.TYPE_LAYER_MULTIPLIER;
 import static android.view.displayhash.DisplayHashResultCallback.DISPLAY_HASH_ERROR_MISSING_WINDOW;
 import static android.view.displayhash.DisplayHashResultCallback.DISPLAY_HASH_ERROR_NOT_VISIBLE_ON_SCREEN;
 import static android.view.flags.Flags.sensitiveContentAppProtection;
-import static android.window.DesktopExperienceFlags.ENABLE_PRESENTATION_FOR_CONNECTED_DISPLAYS;
 import static android.window.ScreenCapture.ScreenCaptureParams.CAPTURE_MODE_REQUIRE_OPTIMIZED;
 import static android.window.ScreenCapture.ScreenCaptureParams.PROTECTED_CONTENT_POLICY_THROW_EXCEPTION;
 import static android.window.ScreenCapture.ScreenCaptureParams.SECURE_CONTENT_POLICY_THROW_EXCEPTION;
@@ -341,7 +340,6 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.SystemServerLock;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.annotations.VisibleForTesting.Visibility;
-import com.android.internal.dev.perfetto.sdk.PerfettoTrace;
 import com.android.internal.os.IResultReceiver;
 import com.android.internal.os.TransferPipe;
 import com.android.internal.policy.IKeyguardDismissCallback;
@@ -361,6 +359,7 @@ import com.android.server.DisplayThread;
 import com.android.server.FgThread;
 import com.android.server.LocalServices;
 import com.android.server.LockGuard;
+import com.android.server.StorageManagerInternal;
 import com.android.server.UiThread;
 import com.android.server.Watchdog;
 import com.android.server.am.UserState;
@@ -399,9 +398,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
@@ -1198,21 +1195,29 @@ public class WindowManagerService extends IWindowManager.Stub
      * Emits a trace event indicating the start of an attempt to acquire the main WMS lock.
      */
     public static void traceBeforeWmsLock() {
-        PerfettoTrace.instant(BIG_LOCKS_V3, "wms_lock_acquire").emit();
+        if (android.os.Flags.perfettoSdkTracingV3()) {
+            com.android.internal.dev.perfetto.sdk.PerfettoTrace.instant(BIG_LOCKS_CATEGORY,
+                    "wms_lock_acquire").emit();
+        }
     }
 
     /**
      * Emits a trace event indicating that the main WMS lock has been acquired and is now held.
      */
     public static void traceAfterWmsLock() {
-        PerfettoTrace.begin(BIG_LOCKS_V3, "wms_lock_held").emit();
+        if (android.os.Flags.perfettoSdkTracingV3()) {
+            com.android.internal.dev.perfetto.sdk.PerfettoTrace.begin(BIG_LOCKS_CATEGORY,
+                    "wms_lock_held").emit();
+        }
     }
 
     /**
      * Emits a trace event indicating the end of the critical section protected by the WMS lock.
      */
     public static void traceAfterWmsUnlock() {
-        PerfettoTrace.end(BIG_LOCKS_V3).emit();
+        if (android.os.Flags.perfettoSdkTracingV3()) {
+            com.android.internal.dev.perfetto.sdk.PerfettoTrace.end(BIG_LOCKS_CATEGORY).emit();
+        }
     }
 
     SystemPerformanceHinter mSystemPerformanceHinter;
@@ -1236,10 +1241,6 @@ public class WindowManagerService extends IWindowManager.Stub
             = new WindowManagerInternal.AppTransitionListener() {
 
         @Override
-        public void onAppTransitionCancelledLocked(boolean keyguardGoingAwayCancelled) {
-        }
-
-        @Override
         public void onAppTransitionFinishedLocked(IBinder token) {
             final ActivityRecord atoken = ActivityRecord.forTokenLocked(token);
             if (atoken == null) {
@@ -1251,7 +1252,9 @@ public class WindowManagerService extends IWindowManager.Stub
                 atoken.mLaunchTaskBehind = false;
             } else {
                 atoken.updateReportedVisibilityLocked();
-                if (atoken.mEnteringAnimation) {
+                if (com.android.window.flags.Flags.reportMissedEnterAnimOnResume()) {
+                    atoken.scheduleEnterAnimationCompleteIfNeeded();
+                } else if (atoken.mEnteringAnimation) {
                     atoken.mEnteringAnimation = false;
                     if (atoken.attachedToProcess()) {
                         try {
@@ -1978,15 +1981,13 @@ public class WindowManagerService extends IWindowManager.Stub
 
             // A presentation window needs a transition because its visibility affects the lifecycle
             // apps below (b/390481865).
-            final boolean isPresentationWindow =
-                    ENABLE_PRESENTATION_FOR_CONNECTED_DISPLAYS.isTrue() && win.isPresentation();
+            final boolean isPresentationWindow = win.isPresentation();
             // WindowContainer#assignLayers() is blocked for the majority of window containers if
             // a transition is playing. If there are multiple children in the display area for
             // screenshot windows, we could miss the chance to set correct z-orders on layers
             // without any synchronization (b/476223353).
             final boolean isScreenshotWindow =
-                    Flags.useTransitionForScreenshotWindowAdditions()
-                            && win.mAttrs.type == WindowManager.LayoutParams.TYPE_SCREENSHOT;
+                            win.mAttrs.type == WindowManager.LayoutParams.TYPE_SCREENSHOT;
             if (isPresentationWindow || isScreenshotWindow) {
                 final ActionChain chain = mAtmService.mChainTracker.startTransit("addWin");
                 final boolean wasTransitionOnDisplay = chain.isCollectingOnDisplay(displayContent);
@@ -2087,7 +2088,9 @@ public class WindowManagerService extends IWindowManager.Stub
 
         if (imMayMove) {
             displayContent.computeImeLayeringTarget(true /* update */);
-            if (WindowManager.useClientSurface() && displayContent.getImeLayeringTarget() == win) {
+            final WindowState imeWindow = displayContent.getImeWindow();
+            if (WindowManager.useClientSurface() && displayContent.getImeLayeringTarget() == win
+                    && imeWindow != null && imeWindow.isVisible()) {
                 // Since WindowState#showSurfaceOnCreation is false, explicitly show the surface if
                 // it is the IME layering target.
                 displayContent.getPendingTransaction().show(win.mSurfaceControl);
@@ -4299,6 +4302,15 @@ public class WindowManagerService extends IWindowManager.Stub
 
             if (!mShowingBootMessages && !mPolicy.canDismissBootAnimation()) {
                 return;
+            }
+
+            if (Flags.syncBeforeEnablingScreen()) {
+                final StorageManagerInternal smi =
+                        LocalServices.getService(StorageManagerInternal.class);
+                if (smi != null && smi.waitForCheckpointReady(this::enableScreenIfNeeded)) {
+                    ProtoLog.i(WM_DEBUG_BOOT, "Need to wait for the checkpoint to be ready");
+                    return;
+                }
             }
 
             // Don't enable the screen until all existing windows have been drawn.
@@ -7753,7 +7765,13 @@ public class WindowManagerService extends IWindowManager.Stub
         mH.post(() -> {
             synchronized (mGlobalLock) {
                 mAtmService.deferWindowLayout();
-                mRoot.forAllDisplays(dc -> dc.getDisplayPolicy().onOverlayChanged());
+                if (Flags.syncedDisplayModeUpdates()) {
+                    mRoot.forAllDisplays(dc -> dc.getDisplayPolicy().updateCurrentUserResources());
+                    mRoot.mDisplayUpdater.updateDisplays(() -> mRoot.forAllDisplays(
+                            dc -> dc.getDisplayPolicy().onResourcesUpdated()));
+                } else {
+                    mRoot.forAllDisplays(dc -> dc.getDisplayPolicy().onOverlayChanged());
+                }
                 mAtmService.continueWindowLayout();
             }
         });
@@ -8849,6 +8867,9 @@ public class WindowManagerService extends IWindowManager.Stub
                         "requestHardwareRendererOutputEnabled", false /* parallel */);
                 dc.forAllWindows(win -> {
                     if (win.isVisibleNow()) {
+                        // Reset the draw state to accurately know when the window has fully redrawn
+                        // following the re-enabling of hardware renderer output.
+                        win.mWinAnimator.resetDrawState();
                         mSyncEngine.addToSyncSet(syncId, win);
                     }
                 }, true /* traverseTopToBottom */);
@@ -8887,6 +8908,20 @@ public class WindowManagerService extends IWindowManager.Stub
                     return;
                 }
                 dc.enableClientRenderingLimitations(enable);
+            }
+        }
+
+        @Override
+        public void setCanStealTopFocusForDisplay(int displayId, boolean canStealTopFocus) {
+            synchronized (mGlobalLock) {
+                final DisplayContent dc = mRoot.getDisplayContent(displayId);
+                if (dc == null) {
+                    Slog.e(TAG, "Failed to change can-steal-top-focus override"
+                            + " for display: " + displayId
+                            + " - DisplayContent not found.");
+                    return;
+                }
+                mDisplayWindowSettings.setCanStealTopFocus(dc, canStealTopFocus);
             }
         }
 
@@ -9803,12 +9838,15 @@ public class WindowManagerService extends IWindowManager.Stub
         // apps to go behind home. See b/117376413
         if (task.isActivityTypeHome()) {
             // Only ignore root home task if the requested focus home Task is in the same
-            // TaskDisplayArea as the current focus Task.
-            TaskDisplayArea homeTda = task.getDisplayArea();
-            WindowState curFocusedWindow = getFocusedWindow();
-            if (curFocusedWindow != null && homeTda != null
-                    && curFocusedWindow.isDescendantOf(homeTda)) {
-                return;
+            // TaskDisplayArea or RootDisplayArea as the current focus window.
+            final WindowState curFocusedWindow = getFocusedWindow();
+            if (curFocusedWindow != null) {
+                final DisplayArea commonParent = curFocusedWindow.isActivityWindow()
+                        ? curFocusedWindow.getDisplayArea()
+                        : curFocusedWindow.getRootDisplayArea();
+                if (commonParent != null && task.isDescendantOf(commonParent)) {
+                    return;
+                }
             }
         }
 
@@ -11177,9 +11215,6 @@ public class WindowManagerService extends IWindowManager.Stub
      */
     @Override
     public boolean isCallerVirtualDeviceOwner(int displayId, int callingUid) {
-        if (!android.companion.virtualdevice.flags.Flags.statusBarAndInsets()) {
-            return false;
-        }
         final long identity = Binder.clearCallingIdentity();
         try {
             return mAtmService.mTaskSupervisor.isDeviceOwnerUid(displayId, callingUid);

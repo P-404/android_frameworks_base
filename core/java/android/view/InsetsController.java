@@ -100,17 +100,22 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
          */
         void notifyInsetsChanged();
 
-        void dispatchWindowInsetsAnimationPrepare(@NonNull WindowInsetsAnimation animation);
+        void dispatchWindowInsetsAnimationPrepare(@NonNull WindowInsetsAnimation animation,
+                boolean isUserAnimation, boolean isResizeAnimation, boolean hasAnimationCallback);
 
         @Nullable
         Bounds dispatchWindowInsetsAnimationStart(
-                @NonNull WindowInsetsAnimation animation, @NonNull Bounds bounds);
+                @NonNull WindowInsetsAnimation animation, @NonNull Bounds bounds,
+                boolean isUserAnimation, boolean isResizeAnimation, boolean hasAnimationCallback);
 
         @Nullable
         WindowInsets dispatchWindowInsetsAnimationProgress(@NonNull WindowInsets insets,
-                @NonNull List<WindowInsetsAnimation> runningAnimations);
+                @NonNull InsetsState state, @NonNull List<WindowInsetsAnimation> runningAnimations,
+                boolean hasUserAnimation, boolean hasResizeAnimation, boolean hasAnimationCallback,
+                @InsetsType int hidingTypes);
 
-        void dispatchWindowInsetsAnimationEnd(@NonNull WindowInsetsAnimation animation);
+        void dispatchWindowInsetsAnimationEnd(@NonNull WindowInsetsAnimation animation,
+                boolean isUserAnimation, boolean isResizeAnimation, boolean hasAnimationCallback);
 
         /**
          * Requests host to apply surface params in synchronized manner.
@@ -230,6 +235,20 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
          */
         default void updateAnimatingTypes(@InsetsType int animatingTypes,
                 @Nullable ImeTracker.Token statsToken) {
+        }
+
+        /**
+         * @return {@code true} if the default synchronized insets animation is enabled for this
+         *         host, {@code false} otherwise.
+         */
+        default boolean usesSyncedInsetsAnimationByDefault() {
+            return false;
+        }
+
+        /**
+         * Updates the parameters for calculating insets.
+         */
+        default void updateWindowInsetsInfo() {
         }
 
         /** @see ViewRootImpl#isHandlingPointerEvent */
@@ -402,11 +421,15 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
         @Nullable
         private final InputMethodJankContext mInputMethodJankContext;
 
+        /* The handler of the thread used for running inset animations. */
+        @Nullable
+        private final Handler mHandler;
+
         public InternalAnimationControlListener(boolean show, boolean hasAnimationCallbacks,
                 @InsetsType int requestedTypes, @Behavior int behavior, boolean disable,
                 int floatingImeBottomInset,
                 @Nullable WindowInsetsAnimationControlListener loggingListener,
-                @Nullable InputMethodJankContext jankContext) {
+                @Nullable InputMethodJankContext jankContext, @Nullable Handler handler) {
             mShow = show;
             mHasAnimationCallbacks = hasAnimationCallbacks;
             mRequestedTypes = requestedTypes;
@@ -415,6 +438,7 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
             mFloatingImeBottomInset = floatingImeBottomInset;
             mLoggingListener = loggingListener;
             mInputMethodJankContext = jankContext;
+            mHandler = handler;
         }
 
         @Override
@@ -471,7 +495,8 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
                     ImeTracker.forJank().onRequestAnimation(
                             mInputMethodJankContext,
                             getAnimationType(),
-                            !mHasAnimationCallbacks);
+                            !mHasAnimationCallbacks,
+                            mHandler);
                 }
 
                 @Override
@@ -539,7 +564,9 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
         @NonNull
         Interpolator getAlphaInterpolator() {
             if ((mRequestedTypes & ime()) != 0) {
-                if (mHasAnimationCallbacks && !mController.hasZeroInsetsIme()) {
+                if ((mHasAnimationCallbacks
+                        || com.android.window.flags.Flags.syncedInsetsAnimation())
+                        && !mController.hasZeroInsetsIme()) {
                     return input -> 1f;
                 } else if (mShow) {
                     // Alpha animation takes half the time with linear interpolation;
@@ -588,6 +615,10 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
         @AnimationType
         private int getAnimationType() {
             return mShow ? ANIMATION_TYPE_SHOW : ANIMATION_TYPE_HIDE;
+        }
+
+        public boolean hasAnimationCallbacks() {
+            return mHasAnimationCallbacks;
         }
     }
 
@@ -667,8 +698,6 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
     private final SparseArray<InsetsSourceControl> mTmpControlArray = new SparseArray<>();
     @NonNull
     private final ArrayList<RunningAnimation> mRunningAnimations = new ArrayList<>();
-    @Nullable
-    private WindowInsets mLastInsets;
 
     private boolean mAnimCallbackScheduled;
 
@@ -681,11 +710,12 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
 
     @LayoutParams.WindowType
     private int mWindowType;
-    private int mLastLegacySoftInputMode;
-    private int mLastLegacyWindowFlags;
-    private int mLastLegacySystemUiFlags;
+    private int mLegacySoftInputMode;
+    private int mLegacyWindowFlags;
+    private int mLegacySystemUiFlags;
+    private boolean mScreenRound;
     @WindowConfiguration.ActivityType
-    private int mLastActivityType;
+    private int mActivityType;
     private boolean mStartingAnimation;
     private int mImeCaptionBarInsetsHeight = 0;
     private boolean mAnimationsDisabled;
@@ -840,14 +870,25 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
             }
 
             final var runningAnimations = new ArrayList<WindowInsetsAnimation>();
-            final var finishedAnimations = new ArrayList<WindowInsetsAnimation>();
+            final var finishedRunners = new ArrayList<InsetsAnimationControlRunner>();
             final var state = new InsetsState(mState, true /* copySources */);
+            boolean hasUserAnimation = false;
+            boolean hasResizeAnimation = false;
+            boolean hasAnimationCallback = false;
+            @InsetsType int hidingTypes = 0;
             for (int i = mRunningAnimations.size() - 1; i >= 0; i--) {
                 RunningAnimation runningAnimation = mRunningAnimations.get(i);
                 if (DEBUG) {
                     Log.d(TAG, "Running animation type: " + runningAnimation.mType);
                 }
                 final InsetsAnimationControlRunner runner = runningAnimation.mRunner;
+                if (com.android.window.flags.Flags.syncedInsetsAnimation()
+                        && runningAnimation.mType == ANIMATION_TYPE_HIDE) {
+                    hidingTypes |= runner.getControllingTypes();
+                }
+                hasUserAnimation |= runner.getAnimationType() == ANIMATION_TYPE_USER;
+                hasResizeAnimation |= runner.getAnimationType() == ANIMATION_TYPE_RESIZE;
+                hasAnimationCallback |= runner.hasAnimationCallback();
                 if (runner instanceof WindowInsetsAnimationController) {
 
                     // Keep track of running animation to be dispatched. Aggregate it here such that
@@ -858,17 +899,18 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
                     }
 
                     if (((InternalInsetsAnimationController) runner).applyChangeInsets(state)) {
-                        finishedAnimations.add(runner.getAnimation());
+                        finishedRunners.add(runner);
                     }
                 }
             }
 
             final WindowInsets insets = state.calculateInsets(mFrame,
-                    mBounds, mState /* ignoringVisibilityState */, mLastInsets.isRound(),
-                    mLastLegacySoftInputMode, mLastLegacyWindowFlags, mLastLegacySystemUiFlags,
-                    mWindowType, mLastActivityType, null /* idSideMap */);
-            mHost.dispatchWindowInsetsAnimationProgress(insets,
-                    Collections.unmodifiableList(runningAnimations));
+                    mBounds, mState /* ignoringVisibilityState */, mScreenRound,
+                    mLegacySoftInputMode, mLegacyWindowFlags, mLegacySystemUiFlags,
+                    mWindowType, mActivityType, null /* idSideMap */);
+            mHost.dispatchWindowInsetsAnimationProgress(insets, state,
+                    Collections.unmodifiableList(runningAnimations), hasUserAnimation,
+                    hasResizeAnimation, hasAnimationCallback, hidingTypes);
             if (DEBUG) {
                 for (WindowInsetsAnimation anim : runningAnimations) {
                     Log.d(TAG, String.format("Running animation on insets type: %s, progress: %f",
@@ -876,8 +918,13 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
                 }
             }
 
-            for (int i = finishedAnimations.size() - 1; i >= 0; i--) {
-                dispatchAnimationEnd(finishedAnimations.get(i));
+            for (int i = finishedRunners.size() - 1; i >= 0; i--) {
+                final var runner = finishedRunners.get(i);
+                dispatchAnimationEnd(
+                        runner.getAnimation(),
+                        runner.getAnimationType() == ANIMATION_TYPE_USER,
+                        runner.getAnimationType() == ANIMATION_TYPE_RESIZE,
+                        runner.hasAnimationCallback());
             }
         };
 
@@ -990,6 +1037,22 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
     }
 
     /**
+     * Updates the parameters for calculating insets.
+     * @see #calculateInsets
+     */
+    @VisibleForTesting(visibility = PACKAGE)
+    public void setWindowInsetsInfo(boolean isScreenRound, @LayoutParams.WindowType int windowType,
+            @WindowConfiguration.ActivityType int activityType, int legacySoftInputMode,
+            int legacyWindowFlags, int legacySystemUiFlags) {
+        mScreenRound = isScreenRound;
+        mWindowType = windowType;
+        mActivityType = activityType;
+        mLegacySoftInputMode = legacySoftInputMode;
+        mLegacyWindowFlags = legacyWindowFlags;
+        mLegacySystemUiFlags = legacySystemUiFlags;
+    }
+
+    /**
      * @see InsetsState#calculateInsets(Rect, Rect, InsetsState, boolean, int, int, int, int, int,
      * android.util.SparseIntArray)
      */
@@ -999,25 +1062,23 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
             @LayoutParams.WindowType int windowType,
             @WindowConfiguration.ActivityType int activityType,
             int legacySoftInputMode, int legacyWindowFlags, int legacySystemUiFlags) {
-        mWindowType = windowType;
-        mLastActivityType = activityType;
-        mLastLegacySoftInputMode = legacySoftInputMode;
-        mLastLegacyWindowFlags = legacyWindowFlags;
-        mLastLegacySystemUiFlags = legacySystemUiFlags;
-        mLastInsets = mState.calculateInsets(mFrame, mBounds, null /* ignoringVisibilityState */,
+        setWindowInsetsInfo(isScreenRound, windowType, activityType, legacySoftInputMode,
+                legacyWindowFlags, legacySystemUiFlags);
+        return mState.calculateInsets(mFrame, mBounds, null /* ignoringVisibilityState */,
                 isScreenRound, legacySoftInputMode, legacyWindowFlags,
                 legacySystemUiFlags, windowType, activityType, null /* idSideMap */);
-        return mLastInsets;
     }
 
     /**
-     * @see InsetsState#calculateVisibleInsets(Rect, Rect, int, int, int, int)
+     * @see InsetsState#calculateVisibleInsets(Rect, Rect, int, int, int, int, int)
      */
-    public Insets calculateVisibleInsets(@LayoutParams.WindowType int windowType,
+    public Insets calculateVisibleInsets(@NonNull InsetsState state,
+            @LayoutParams.WindowType int windowType,
             @WindowConfiguration.ActivityType int activityType,
-            @SoftInputModeFlags int softInputMode, @LayoutParams.Flags int windowFlags) {
-        return mState.calculateVisibleInsets(mFrame, mBounds, windowType, activityType,
-                softInputMode, windowFlags);
+            @SoftInputModeFlags int softInputMode, @LayoutParams.Flags int windowFlags,
+            @InsetsType int ignoringTypes) {
+        return state.calculateVisibleInsets(mFrame, mBounds, windowType, activityType,
+                softInputMode, windowFlags, ignoringTypes);
     }
 
     /**
@@ -1543,6 +1604,15 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
             Trace.asyncTraceBegin(TRACE_TAG_VIEW, "IC.pendingAnim", 0);
         }
 
+        if (com.android.window.flags.Flags.syncedInsetsAnimation()) {
+            // For the first frame, ensure that parameters like the soft input mode are up to date.
+            // We also run the animation callback to initialize the animation progress insets for
+            // system-run animations, or to clear the animationProgress when a user-controlled
+            // animation starts.
+            mHost.updateWindowInsetsInfo();
+            mAnimCallback.run();
+        }
+
         onAnimationStateChanged(types, true /* running */);
 
         if (animationType == ANIMATION_TYPE_HIDE) {
@@ -1718,7 +1788,10 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
                 mRunningAnimations.remove(i);
                 removedTypes = runner.getTypes();
                 if (invokeCallback) {
-                    dispatchAnimationEnd(runningAnimation.mRunner.getAnimation());
+                    dispatchAnimationEnd(runner.getAnimation(),
+                            runner.getAnimationType() == ANIMATION_TYPE_USER,
+                            runner.getAnimationType() == ANIMATION_TYPE_RESIZE,
+                            runner.hasAnimationCallback());
                 } else {
                     if ((removedTypes & ime()) != 0
                             && runner.getAnimationType() == ANIMATION_TYPE_HIDE) {
@@ -1948,10 +2021,21 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
         }
 
         final boolean hasAnimationCallbacks = mHost.hasAnimationCallbacks();
+        final boolean useInsetsAnimationThread =
+                (!hasAnimationCallbacks && (!com.android.window.flags.Flags.syncedInsetsAnimation()
+                        || !mHost.usesSyncedInsetsAnimationByDefault())) || skipsCallbacks;
+
+        Handler handler = null;
+        if (Flags.fixJankTrackerImeAnimationDelay() && useInsetsAnimationThread) {
+            handler = android.view.InsetsAnimationThread.getHandler();
+        } else if (mHost.getRootViewContext() != null) {
+            handler = mHost.getRootViewContext().getMainThreadHandler();
+        }
+
         final var listener = new InternalAnimationControlListener(
                 show, hasAnimationCallbacks, types, mHost.getSystemBarsBehavior(),
                 skipsAnim || mAnimationsDisabled, mHost.dipToPx(FLOATING_IME_BOTTOM_INSET_DP),
-                mLoggingListener, mJankContext);
+                mLoggingListener, mJankContext, handler);
 
         // We are about to playing the default animation (show/hide). Passing a null frame indicates
         // the controlled types should be animated regardless of the frame.
@@ -1960,8 +2044,7 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
                 listener /* insetsAnimationSpec */,
                 show ? ANIMATION_TYPE_SHOW : ANIMATION_TYPE_HIDE,
                 show ? LAYOUT_INSETS_DURING_ANIMATION_SHOWN : LAYOUT_INSETS_DURING_ANIMATION_HIDDEN,
-                !hasAnimationCallbacks || skipsCallbacks /* useInsetsAnimationThread */, statsToken,
-                false /* fromPredictiveBack */);
+                useInsetsAnimationThread, statsToken, false /* fromPredictiveBack */);
     }
 
     /**
@@ -1996,7 +2079,10 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
     void startAnimation(@NonNull T runner, @NonNull WindowInsetsAnimationControlListener listener,
             @InsetsType int types, @NonNull WindowInsetsAnimation animation,
             @NonNull Bounds bounds) {
-        mHost.dispatchWindowInsetsAnimationPrepare(animation);
+        mHost.dispatchWindowInsetsAnimationPrepare(animation,
+                runner.getAnimationType() == ANIMATION_TYPE_USER,
+                runner.getAnimationType() == ANIMATION_TYPE_RESIZE,
+                runner.hasAnimationCallback());
         mHost.addOnPreDrawRunnable(() -> {
             if (runner.isCancelled()) {
                 if (WARN) {
@@ -2013,7 +2099,10 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
                 }
             }
             Trace.asyncTraceEnd(TRACE_TAG_VIEW, "IC.pendingAnim", 0);
-            mHost.dispatchWindowInsetsAnimationStart(animation, bounds);
+            mHost.dispatchWindowInsetsAnimationStart(animation, bounds,
+                    runner.getAnimationType() == ANIMATION_TYPE_USER,
+                    runner.getAnimationType() == ANIMATION_TYPE_RESIZE,
+                    runner.hasAnimationCallback());
             mStartingAnimation = true;
             if (runner.getAnimationType() == ANIMATION_TYPE_USER) {
                 ImeTracker.forLogging().onDispatched(runner.getStatsToken());
@@ -2024,12 +2113,13 @@ public class InsetsController implements WindowInsetsController, InsetsAnimation
         });
     }
 
-    @VisibleForTesting
-    public void dispatchAnimationEnd(@NonNull WindowInsetsAnimation animation) {
+    private void dispatchAnimationEnd(@NonNull WindowInsetsAnimation animation,
+            boolean isUserAnimation, boolean isResizeAnimation, boolean hasAnimationCallback) {
         Trace.asyncTraceEnd(TRACE_TAG_VIEW,
                 "InsetsAnimation: " + Type.toString(animation.getTypeMask()),
                 animation.getTypeMask());
-        mHost.dispatchWindowInsetsAnimationEnd(animation);
+        mHost.dispatchWindowInsetsAnimationEnd(animation, isUserAnimation, isResizeAnimation,
+                hasAnimationCallback);
     }
 
     @VisibleForTesting

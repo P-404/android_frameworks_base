@@ -17,9 +17,9 @@
 package com.android.server.display;
 
 import static android.hardware.devicestate.DeviceState.PROPERTY_EMULATED_ONLY;
+import static android.hardware.devicestate.DeviceState.PROPERTY_FOLDABLE_DISPLAY_CONFIGURATION_INNER_PRIMARY;
+import static android.hardware.devicestate.DeviceState.PROPERTY_FOLDABLE_DISPLAY_CONFIGURATION_OUTER_PRIMARY;
 import static android.hardware.devicestate.DeviceState.PROPERTY_FOLDABLE_HARDWARE_CONFIGURATION_FOLD_IN_CLOSED;
-import static android.hardware.devicestate.DeviceState.PROPERTY_FOLDABLE_HARDWARE_CONFIGURATION_FOLD_IN_HALF_OPEN;
-import static android.hardware.devicestate.DeviceState.PROPERTY_FOLDABLE_HARDWARE_CONFIGURATION_FOLD_IN_OPEN;
 import static android.hardware.devicestate.DeviceState.PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_DOCKED;
 import static android.hardware.devicestate.DeviceState.PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_LID_CLOSED;
 import static android.hardware.devicestate.DeviceState.PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_LID_OPEN;
@@ -185,6 +185,7 @@ class LogicalDisplayMapper implements DisplayDeviceRepository.Listener {
     private final LogicalDisplayMapperHandler mHandler;
     private final FoldSettingProvider mFoldSettingProvider;
     private final PowerManager mPowerManager;
+    private final ModeRequestManager mModeRequestManager;
 
     /**
      * Has an entry for every logical display that the rest of the system has been notified about.
@@ -238,22 +239,25 @@ class LogicalDisplayMapper implements DisplayDeviceRepository.Listener {
             @NonNull Listener listener, @NonNull DisplayManagerService.SyncRoot syncRoot,
             @NonNull Handler handler, DisplayManagerFlags flags,
             Predicate<DisplayInfo> isDisplayAllowedInTopology, boolean stableEdidsFlag,
-            CopyOnWriteSparseArray<LogicalDisplay.CachedDisplayInfo> displayInfoCache) {
+            CopyOnWriteSparseArray<LogicalDisplay.CachedDisplayInfo> displayInfoCache,
+            ModeRequestManager modeRequestManager) {
         this(context, foldSettingProvider, repo, listener, syncRoot, handler,
                 new DeviceStateToLayoutMap(
                         (isDefault) -> isDefault ? DEFAULT_DISPLAY
                                 : sNextNonDefaultDisplayId++, stableEdidsFlag),
                 flags, new DisplayGroupAllocator(context),
-                isDisplayAllowedInTopology, displayInfoCache);
+                isDisplayAllowedInTopology, displayInfoCache, modeRequestManager);
     }
 
     LogicalDisplayMapper(@NonNull Context context, FoldSettingProvider foldSettingProvider,
-            @NonNull DisplayDeviceRepository repo,
-            @NonNull Listener listener, @NonNull DisplayManagerService.SyncRoot syncRoot,
-            @NonNull Handler handler, @NonNull DeviceStateToLayoutMap deviceStateToLayoutMap,
-            DisplayManagerFlags flags, DisplayGroupAllocator displayGroupAllocator,
-            Predicate<DisplayInfo> isDisplayAllowedInTopology,
-            CopyOnWriteSparseArray<LogicalDisplay.CachedDisplayInfo> displayInfoCache) {
+                         @NonNull DisplayDeviceRepository repo, @NonNull Listener listener,
+                         @NonNull DisplayManagerService.SyncRoot syncRoot,
+                         @NonNull Handler handler,
+                         @NonNull DeviceStateToLayoutMap deviceStateToLayoutMap,
+                         DisplayManagerFlags flags, DisplayGroupAllocator displayGroupAllocator,
+                         Predicate<DisplayInfo> isDisplayAllowedInTopology,
+                         CopyOnWriteSparseArray<LogicalDisplay.CachedDisplayInfo> displayInfoCache,
+                         ModeRequestManager modeRequestManager) {
         mSyncRoot = syncRoot;
         mContext = context;
         mPowerManager = context.getSystemService(PowerManager.class);
@@ -276,6 +280,7 @@ class LogicalDisplayMapper implements DisplayDeviceRepository.Listener {
         mDisplayGroupAllocator = displayGroupAllocator;
         mIsDisplayAllowedInTopology = isDisplayAllowedInTopology;
         mDisplayInfoCache = displayInfoCache;
+        mModeRequestManager = modeRequestManager;
     }
 
     @Override
@@ -385,6 +390,18 @@ class LogicalDisplayMapper implements DisplayDeviceRepository.Listener {
         return displayIdsByGroupIds;
     }
 
+    public SparseIntArray getGroupIdsByDisplayIdsLocked() {
+        final SparseIntArray mapping = new SparseIntArray(mLogicalDisplays.size());
+
+        final int size = mLogicalDisplays.size();
+        for (int i = 0; i < size; i++) {
+            final var display = mLogicalDisplays.valueAt(i);
+            mapping.put(display.getDisplayIdLocked(), display.getDisplayGroupIdLocked());
+        }
+
+        return mapping;
+    }
+
     public void forEachLocked(Consumer<LogicalDisplay> consumer) {
         forEachLocked(consumer, /* includeDisabled= */ true);
     }
@@ -464,6 +481,11 @@ class LogicalDisplayMapper implements DisplayDeviceRepository.Listener {
         DisplayInfo displayInfo = new DisplayInfo(logicalDisplay.getDisplayInfoLocked());
         displayInfo.displayId = displayId;
         return displayInfo;
+    }
+
+    public boolean onUserPreferredModesRequestedLocked(
+            @NonNull ModeRequestManager.UserPreferredModeRequest[] requests) {
+        return mModeRequestManager.onUserPreferredModesRequestedLocked(requests, mLogicalDisplays);
     }
 
     public void dumpLocked(PrintWriter pw) {
@@ -607,9 +629,7 @@ class LogicalDisplayMapper implements DisplayDeviceRepository.Listener {
                 final int wakeReason;
                 final String wakeDetails;
                 if (!Flags.changeDefaultDisplayLidClosed() || state.hasProperty(
-                        PROPERTY_FOLDABLE_HARDWARE_CONFIGURATION_FOLD_IN_HALF_OPEN)
-                        || state.hasProperty(
-                        PROPERTY_FOLDABLE_HARDWARE_CONFIGURATION_FOLD_IN_OPEN)) {
+                        PROPERTY_FOLDABLE_DISPLAY_CONFIGURATION_INNER_PRIMARY)) {
                     wakeReason = PowerManager.WAKE_REASON_UNFOLD_DEVICE;
                     wakeDetails = "server.display:unfold";
                 } else if (state.hasProperty(PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_LID_OPEN)) {
@@ -627,7 +647,7 @@ class LogicalDisplayMapper implements DisplayDeviceRepository.Listener {
                 final int goToSleepReason;
                 final int goToSleepFlag;
                 if (!Flags.changeDefaultDisplayLidClosed() || state.hasProperty(
-                        PROPERTY_FOLDABLE_HARDWARE_CONFIGURATION_FOLD_IN_CLOSED)) {
+                        PROPERTY_FOLDABLE_DISPLAY_CONFIGURATION_OUTER_PRIMARY)) {
                     goToSleepReason = PowerManager.GO_TO_SLEEP_REASON_DEVICE_FOLD;
                     goToSleepFlag = mFoldSettingProvider.shouldSleepOnFold() ? 0
                             : PowerManager.GO_TO_SLEEP_FLAG_SOFT_SLEEP;
@@ -838,6 +858,10 @@ class LogicalDisplayMapper implements DisplayDeviceRepository.Listener {
     }
 
     private void handleDisplayDeviceRemovedLocked(DisplayDevice device) {
+        LogicalDisplay display = getDisplayLocked(device, true);
+        if (display != null) {
+            mModeRequestManager.onDisplayRemoved(display.getDisplayIdLocked());
+        }
         // Remove any virtual device mapping which exists for the display.
         mVirtualDeviceDisplayMapping.remove(device.getUniqueId());
 

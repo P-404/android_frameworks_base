@@ -20,6 +20,7 @@ import android.annotation.SuppressLint
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.view.ViewStub
+import android.widget.FrameLayout
 import androidx.constraintlayout.motion.widget.MotionLayout
 import com.android.compose.animation.scene.SceneKey
 import com.android.keyguard.logging.ScrimLogger
@@ -37,6 +38,7 @@ import com.android.systemui.scene.shared.model.SceneDataSourceDelegator
 import com.android.systemui.scene.ui.composable.Overlay
 import com.android.systemui.scene.ui.composable.Scene
 import com.android.systemui.scene.ui.view.SceneJankMonitor
+import com.android.systemui.scene.ui.view.SceneTransitionLatencyMonitor
 import com.android.systemui.scene.ui.view.SceneWindowRootView
 import com.android.systemui.scene.ui.view.WindowRootView
 import com.android.systemui.scene.ui.view.WindowRootViewKeyEventHandler
@@ -69,6 +71,7 @@ abstract class ShadeViewProviderModule {
 
     companion object {
         const val SHADE_HEADER = "large_screen_shade_header"
+        const val LOW_LIGHT_CONTAINER = "low_light_animation_container"
 
         @SuppressLint("InflateParams") // Root views don't have parents.
         @Provides
@@ -82,6 +85,7 @@ abstract class ShadeViewProviderModule {
             layoutInsetController: NotificationInsetsController,
             sceneDataSourceDelegator: Provider<SceneDataSourceDelegator>,
             sceneJankMonitorFactory: SceneJankMonitor.Factory,
+            sceneTransitionLatencyMonitor: SceneTransitionLatencyMonitor,
             windowRootViewKeyEventHandler: WindowRootViewKeyEventHandler,
             tintedIconManagerFactory: TintedIconManager.Factory,
             authRippleViewModelFactory: AuthRippleScrimViewModel.Factory,
@@ -100,6 +104,7 @@ abstract class ShadeViewProviderModule {
                     layoutInsetController = layoutInsetController,
                     sceneDataSourceDelegator = sceneDataSourceDelegator.get(),
                     sceneJankMonitorFactory = sceneJankMonitorFactory,
+                    sceneTransitionLatencyMonitor = sceneTransitionLatencyMonitor,
                     windowRootViewKeyEventHandler = windowRootViewKeyEventHandler,
                     tintedIconManagerFactory = tintedIconManagerFactory,
                     authRippleViewModelFactory = authRippleViewModelFactory,
@@ -171,6 +176,15 @@ abstract class ShadeViewProviderModule {
             notificationShadeWindowView: NotificationShadeWindowView
         ): SharedNotificationContainer {
             return notificationShadeWindowView.requireViewById(R.id.shared_notification_container)
+        }
+
+        @Provides
+        @Named(LOW_LIGHT_CONTAINER)
+        @SysUISingleton
+        fun providesLowLightAnimationContainer(
+            notificationShadeWindowView: NotificationShadeWindowView
+        ): FrameLayout {
+            return notificationShadeWindowView.requireViewById(R.id.low_light_animation_container)
         }
 
         // TODO(b/277762009): Only allow this view's controller to inject the view. See above.

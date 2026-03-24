@@ -18,7 +18,8 @@
 This XML file declares which system packages should be initially installed for new users based on
 their user type. All system packages on the device should ideally have an entry in an xml file
 (keyed by its manifest name), except for static overlays which are instead treated automatically
-according to the entry for their corresponding overlay target package.
+according to the entry for their corresponding overlay target package if they don't have their own
+explicit entry.
 
 Base user-types (every user will be at least one of these types) are:
   SYSTEM    (user 0)
@@ -190,12 +191,14 @@ to pre-existing users, but cannot uninstall pre-existing system packages from pr
 
     <!-- NFC (NfcNci/com.android.nfcservices) -->
     <install-in-user-type package="com.android.nfc">
+        <install-in user-type="SYSTEM" />
         <install-in user-type="FULL" />
         <install-in user-type="PROFILE" />
     </install-in-user-type>
 
     <!-- NFC sub-module (SecureElement) -->
     <install-in-user-type package="com.android.se">
+        <install-in user-type="SYSTEM" />
         <install-in user-type="FULL" />
         <install-in user-type="PROFILE" />
     </install-in-user-type>
@@ -210,6 +213,13 @@ to pre-existing users, but cannot uninstall pre-existing system packages from pr
 
     <!--  Contacts provider app (ContactsProvider) -->
     <install-in-user-type package="com.android.providers.contacts">
+        <install-in user-type="SYSTEM" />
+        <install-in user-type="FULL" />
+        <install-in user-type="PROFILE" />
+    </install-in-user-type>
+
+    <!--  Shell app (Shell) -->
+    <install-in-user-type package="com.android.shell">
         <install-in user-type="SYSTEM" />
         <install-in user-type="FULL" />
         <install-in user-type="PROFILE" />

@@ -29,8 +29,8 @@ import static android.view.WindowManagerPolicyConstants.KEYGUARD_GOING_AWAY_FLAG
 import static android.view.WindowManagerPolicyConstants.KEYGUARD_GOING_AWAY_FLAG_WITH_WALLPAPER;
 
 import static com.android.internal.config.sysui.SystemUiDeviceConfigFlags.NAV_BAR_HANDLE_SHOW_OVER_LOCKSCREEN;
-import static com.android.internal.jank.InteractionJankMonitor.CUJ_LOCKSCREEN_OCCLUSION;
 import static com.android.internal.jank.InteractionJankMonitor.CUJ_KEYGUARD_TRANSITION_AOD_TO_LOCKSCREEN;
+import static com.android.internal.jank.InteractionJankMonitor.CUJ_LOCKSCREEN_OCCLUSION;
 import static com.android.internal.jank.InteractionJankMonitor.CUJ_LOCKSCREEN_UNLOCK_ANIMATION;
 import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.SOME_AUTH_REQUIRED_AFTER_ADAPTIVE_AUTH_REQUEST;
 import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.SOME_AUTH_REQUIRED_AFTER_TRUSTAGENT_EXPIRED;
@@ -88,6 +88,7 @@ import android.provider.DeviceConfig;
 import android.provider.Settings;
 import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
+import android.uilatencystats.UiLatencyStatsManager;
 import android.util.Log;
 import android.util.Slog;
 import android.util.SparseBooleanArray;
@@ -116,6 +117,7 @@ import androidx.annotation.VisibleForTesting;
 
 import com.android.app.animation.Interpolators;
 import com.android.app.tracing.coroutines.TrackTracer;
+import com.android.compose.animation.scene.ObservableTransitionState;
 import com.android.internal.jank.InteractionJankMonitor;
 import com.android.internal.jank.InteractionJankMonitor.Configuration;
 import com.android.internal.logging.UiEventLogger;
@@ -162,7 +164,9 @@ import com.android.systemui.navigationbar.NavigationModeController;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
 import com.android.systemui.process.ProcessWrapper;
 import com.android.systemui.res.R;
+import com.android.systemui.scene.domain.interactor.SceneInteractor;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
+import com.android.systemui.scene.shared.model.Overlays;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.shade.ShadeController;
 import com.android.systemui.shade.ShadeExpansionStateManager;
@@ -189,11 +193,13 @@ import com.android.systemui.wallpapers.data.repository.WallpaperRepository;
 import com.android.window.flags.Flags;
 import com.android.wm.shell.keyguard.KeyguardTransitions;
 import com.android.wm.shell.shared.compat.AnimatedSurface;
+import com.android.wm.shell.shared.compat.AnimatedSurfaceUtils;
 import com.android.wm.shell.shared.compat.SurfaceTransition;
 
 import dagger.Lazy;
 
 import kotlinx.coroutines.CoroutineScope;
+import kotlinx.coroutines.Job;
 
 import java.io.PrintWriter;
 import java.lang.annotation.Retention;
@@ -202,7 +208,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 /**
@@ -374,6 +382,7 @@ public class KeyguardViewMediator implements CoreStartable,
     private final Lazy<ShadeController> mShadeController;
     private final Lazy<CommunalSceneInteractor> mCommunalSceneInteractor;
     private final Lazy<CommunalSettingsInteractor> mCommunalSettingsInteractor;
+    private final Lazy<SceneInteractor> mSceneInteractor;
     /*
      * Records the user id on request to go away, for validation when WM calls back to start the
      * exit animation.
@@ -697,6 +706,7 @@ public class KeyguardViewMediator implements CoreStartable,
             resetKeyguardDonePendingLocked();
             adjustStatusBarLocked();
             mKeyguardStateController.notifyKeyguardGoingAway(false);
+            mUpdateMonitor.setKeyguardGoingAway(false);
             if (mLockPatternUtils.isSecure(userId) && !mShowing) {
                 if (android.multiuser.Flags.credentialCapture()
                         && mContext.getResources().getBoolean(com.android.internal.R.bool
@@ -715,18 +725,48 @@ public class KeyguardViewMediator implements CoreStartable,
         }
     }
 
-    /**
-     * Handle {@link #USER_SWITCHING}
-     */
+    /** Handle {@link #USER_SWITCHING} */
     @VisibleForTesting
     void handleUserSwitching(int userId, Runnable resultCallback) {
         Log.d(TAG, String.format("onUserSwitching %d", userId));
         synchronized (KeyguardViewMediator.this) {
-            if (!mLockPatternUtils.isSecure(userId)) {
+            if(!mLockPatternUtils.isSecure(userId)) {
                 dismiss(null, null);
+                resultCallback.run();
+            } else if(transitionToBouncerWhileSwitchingUsersFlagEnabled()){
+                // Calling dismiss on a secure user will show the bouncer.
+                dismiss(null, null);
+                waitForTransitionToBouncer(resultCallback);
+            } else {
+                resultCallback.run();
             }
-            resultCallback.run();
         }
+    }
+
+    /**
+     * Waits for the scene transition to the bouncer to complete before running the result callback.
+     */
+    private void waitForTransitionToBouncer(Runnable resultCallback) {
+        if (!transitionToBouncerWhileSwitchingUsersFlagEnabled()) {
+            throw new IllegalStateException(
+                    "waitForTransitionToBouncer not supported when flag is disabled");
+        }
+
+        final AtomicReference<Job> jobRef = new AtomicReference<>();
+        jobRef.set(
+            mJavaAdapter.alwaysCollectFlow(
+                mSceneInteractor.get().getTransitionStateFlow(),
+                (ObservableTransitionState state) -> {
+                    if (state.isIdle(Overlays.Bouncer)) {
+                        resultCallback.run();
+                        Job job = jobRef.get();
+                        if (job != null) {
+                            job.cancel(null);
+                        }
+                    }
+                }
+            )
+        );
     }
 
     /**
@@ -735,17 +775,24 @@ public class KeyguardViewMediator implements CoreStartable,
     @VisibleForTesting
     void handleUserSwitchComplete(int userId) {
         Log.d(TAG, String.format("onUserSwitchComplete %d", userId));
-        // Calling dismiss on a secure user will show the bouncer
-        if (mLockPatternUtils.isSecure(userId)) {
-            // We are calling dismiss with a delay as there are race conditions in some scenarios
-            // caused by async layout listeners
-            mHandler.postDelayed(() -> dismiss(null /* callback */, null /* message */),
-                    mDismissToken, 500);
+        if (!transitionToBouncerWhileSwitchingUsersFlagEnabled()) {
+            // Calling dismiss on a secure user will show the bouncer
+            if (mLockPatternUtils.isSecure(userId)) {
+                // We are calling dismiss with a delay as there are race conditions in some
+                // scenarios caused by async layout listeners
+                mHandler.postDelayed(
+                        () -> dismiss(null /* callback */, null /* message */), mDismissToken, 500);
+            }
         }
         // We need to adjust the status bar in case there are race conditions where the
         // previous adjust event was sent before the user switch completed.
         Log.d(TAG, String.format("onUserSwitchComplete, adjustStatusBarLocked  %d", userId));
         adjustStatusBarLocked();
+    }
+
+    private boolean transitionToBouncerWhileSwitchingUsersFlagEnabled() {
+        return SceneContainerFlag.isEnabled()
+            && com.android.systemui.Flags.transitionToBouncerWhileSwitchingUsers();
     }
 
     KeyguardUpdateMonitorCallback mUpdateCallback = new KeyguardUpdateMonitorCallback() {
@@ -947,6 +994,9 @@ public class KeyguardViewMediator implements CoreStartable,
                 return;
             }
             Trace.beginSection("KeyguardViewMediator.mViewMediatorCallback#keyguardDonePending");
+            mUiLatencyStatsManager.ifPresent(m -> m.reportEvent(
+                    UiLatencyStatsManager.EVENT_LOCK_SCREEN_UNLOCK_START,
+                    mSystemClock.elapsedRealtime()));
             mKeyguardDonePendingForUser = targetUserId;
             mHideAnimationRun = true;
             mHideAnimationRunning = true;
@@ -1579,6 +1629,8 @@ public class KeyguardViewMediator implements CoreStartable,
     private final Lazy<WindowManagerLockscreenVisibilityManager> mWmLockscreenVisibilityManager;
 
     private WindowManagerOcclusionManager mWmOcclusionManager;
+    private final Optional<UiLatencyStatsManager> mUiLatencyStatsManager;
+
     /**
 
      * Injected constructor. See {@link KeyguardModule}.
@@ -1633,7 +1685,9 @@ public class KeyguardViewMediator implements CoreStartable,
             KeyguardTransitionBootInteractor transitionBootInteractor,
             Lazy<CommunalSceneInteractor> communalSceneInteractor,
             Lazy<CommunalSettingsInteractor> communalSettingsInteractor,
-            WindowManagerOcclusionManager wmOcclusionManager) {
+            WindowManagerOcclusionManager wmOcclusionManager,
+            Optional<UiLatencyStatsManager> uiLatencyStatsManager,
+            Lazy<SceneInteractor> sceneInteractor) {
         mContext = context;
         mUserTracker = userTracker;
         mFalsingCollector = falsingCollector;
@@ -1676,6 +1730,7 @@ public class KeyguardViewMediator implements CoreStartable,
         mTransitionBootInteractor = transitionBootInteractor;
         mCommunalSceneInteractor = communalSceneInteractor;
         mCommunalSettingsInteractor = communalSettingsInteractor;
+        mSceneInteractor = sceneInteractor;
 
         mStatusBarStateController = statusBarStateController;
         statusBarStateController.addCallback(this);
@@ -1714,6 +1769,7 @@ public class KeyguardViewMediator implements CoreStartable,
         mShowKeyguardWakeLock.setReferenceCounted(false);
 
         mWmOcclusionManager = wmOcclusionManager;
+        mUiLatencyStatsManager = uiLatencyStatsManager;
     }
 
     public void userActivity() {
@@ -2671,7 +2727,8 @@ public class KeyguardViewMediator implements CoreStartable,
      * Send message to keyguard telling it to reset its state.
      * @see #handleReset
      */
-    private void resetStateLocked() {
+    @VisibleForTesting
+    void resetStateLocked() {
         resetStateLocked(/* hideBouncer= */ true);
     }
 
@@ -3557,18 +3614,21 @@ public class KeyguardViewMediator implements CoreStartable,
                 // Filter out any closing apps, such as the dream.
                 AnimatedSurface[] openingApps = params.getApps();
                 if (dismissDreamOnKeyguardDismiss()) {
-                    openingApps = Arrays.stream(params.getApps()).filter(AnimatedSurface::isOpening)
+                    openingApps = Arrays.stream(params.getApps())
+                            .filter(AnimatedSurfaceUtils::isOpening)
                             .toArray(AnimatedSurface[]::new);
                 }
 
                 // Pass the surface and metadata to the unlock animation controller.
                 AnimatedSurface[] openingWallpapers =
                         Arrays.stream(Objects.requireNonNull(params.getWallpapers()))
-                                .filter(AnimatedSurface::isOpening).toArray(AnimatedSurface[]::new);
+                                .filter(AnimatedSurfaceUtils::isOpening)
+                                .toArray(AnimatedSurface[]::new);
 
                 AnimatedSurface[] closingWallpapers =
                         Arrays.stream(Objects.requireNonNull(params.getWallpapers()))
-                                .filter(AnimatedSurface::isClosing).toArray(AnimatedSurface[]::new);
+                                .filter(AnimatedSurfaceUtils::isClosing)
+                                .toArray(AnimatedSurface[]::new);
 
                 mKeyguardUnlockAnimationControllerLazy.get()
                         .notifyStartSurfaceBehindRemoteAnimation(
@@ -3852,6 +3912,7 @@ public class KeyguardViewMediator implements CoreStartable,
         mIsKeyguardExitAnimationCanceled = false;
 
         mKeyguardStateController.notifyKeyguardGoingAway(true);
+        mUpdateMonitor.setKeyguardGoingAway(true);
 
         if (!KeyguardWmStateRefactor.isEnabled()) {
             // Handled in WmLockscreenVisibilityManager.
@@ -3874,6 +3935,7 @@ public class KeyguardViewMediator implements CoreStartable,
     public void hideSurfaceBehindKeyguard() {
         mSurfaceBehindRemoteAnimationRequested = false;
         mKeyguardStateController.notifyKeyguardGoingAway(false);
+        mUpdateMonitor.setKeyguardGoingAway(false);
         if (mShowing) {
             setShowingLocked(true, true, "hideSurfaceBehindKeyguard");
         }
@@ -3905,6 +3967,7 @@ public class KeyguardViewMediator implements CoreStartable,
         mSurfaceBehindRemoteAnimationRequested = false;
         mSurfaceBehindRemoteAnimationRunning = false;
         mKeyguardStateController.notifyKeyguardGoingAway(false);
+        mUpdateMonitor.setKeyguardGoingAway(false);
 
         if (mSurfaceBehindRemoteParams != null
                 && mSurfaceBehindRemoteParams.hasFinishedCallback()) {
@@ -4029,10 +4092,13 @@ public class KeyguardViewMediator implements CoreStartable,
             mIsKeyguardExitAnimationCanceled = true;
 
             // There are cases where a reset will be triggered as the process to hide keyguard
-            // begins. Make sure to tell WM to cancel any requests to go away.
+            // begins. Make sure to tell WM to cancel any requests to go away and notify
+            // KeyguardStateController to ensure both understand that keyguard is showing.
             if (mHiding) {
                 setShowingLocked(true /* showing */, true /* force */,
                         "handleReset while mHiding == true");
+                mKeyguardStateController.notifyKeyguardState(true,
+                        mKeyguardStateController.isOccluded());
                 mKeyguardInteractor.showKeyguard();
             }
 

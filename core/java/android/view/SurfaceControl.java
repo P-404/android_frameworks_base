@@ -102,6 +102,7 @@ import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
+
 /**
  * Handle to an on-screen Surface managed by the system compositor. The SurfaceControl is
  * a combination of a buffer source, and metadata about how to display the buffers.
@@ -228,7 +229,7 @@ public final class SurfaceControl implements Parcelable {
     private static native DisplayedContentSample nativeGetDisplayedContentSample(
             IBinder displayToken, long numFrames, long timestamp);
     private static native boolean nativeSetDesiredDisplayModeSpecs(
-            DesiredDisplayModeSpecs[] desiredDisplayModeSpecs);
+            IBinder applyToken, DesiredDisplayModeSpecs[] desiredDisplayModeSpecs);
     private static native DesiredDisplayModeSpecs
             nativeGetDesiredDisplayModeSpecs(IBinder displayToken);
     private static native DisplayPrimaries nativeGetDisplayNativePrimaries(
@@ -294,6 +295,13 @@ public final class SurfaceControl implements Parcelable {
             @Size(4) float[] spotColor, float lightPosY, float lightPosZ, float lightRadius);
     private static native DisplayDecorationSupport nativeGetDisplayDecorationSupport(
             IBinder displayToken);
+
+    private static native void nativeSetPostProcess(long transactionObj, long nativeObject,
+            IBinder shader, byte[] uniforms, int target);
+
+    private static native IBinder nativeRegisterShader(String uniqueShaderName,
+            String shaderString);
+    private static native void nativeUnregisterShader(IBinder shader);
 
     private static native void nativeSetFrameRate(long transactionObj, long nativeObject,
             float frameRate, int compatibility, int changeFrameRateStrategy);
@@ -444,6 +452,32 @@ public final class SurfaceControl implements Parcelable {
         return BUFFER_TRANSFORM_IDENTITY;
     }
 
+    /**
+     * Registers a shader with the system.
+     *
+     * Requires having the android.permission.READ_FRAME_BUFFER permission
+     *
+     * @param uniqueShaderName The name for this shader effect, it should be
+     *                         unique across all shaders registered with the system.
+     * @param shaderString     The shader code.
+     * @return A handle to the registered shader.
+     * @hide
+     */
+    public static IBinder registerShader(@NonNull String uniqueShaderName,
+            @NonNull String shaderString) {
+        return nativeRegisterShader(uniqueShaderName, shaderString);
+    }
+
+    /**
+     * Unregisters a shader from the system.
+     *
+     * @param shader The handle to the shader to unregister.
+     * @hide
+     */
+    public static void unregisterShader(@NonNull IBinder shader) {
+        nativeUnregisterShader(shader);
+    }
+
     @Nullable
     @GuardedBy("mLock")
     private ArrayList<OnReparentListener> mReparentListeners;
@@ -526,13 +560,15 @@ public final class SurfaceControl implements Parcelable {
         private final @DurationNanosLong long mScheduledAppFrameTimeNs;
         private final @DurationNanosLong long mActualAppFrameTimeNs;
         private final @DurationNanosLong long mPresentDelayNs;
+        private final double mJankScore;
 
         /**
          * @hide
          */
         public JankData(long frameVsyncId, @JankType int jankTypeLegacy,
                 @JankType int jankTypeExperimental, long frameIntervalNs,
-                long scheduledAppFrameTimeNs, long actualAppFrameTimeNs, long presentDelayNs) {
+                long scheduledAppFrameTimeNs, long actualAppFrameTimeNs,
+                long presentDelayNs, double jankScore) {
             mFrameVsyncId = frameVsyncId;
             mJankTypeLegacy = jankTypeLegacy;
             mJankTypeExperimental = jankTypeExperimental;
@@ -540,6 +576,7 @@ public final class SurfaceControl implements Parcelable {
             mScheduledAppFrameTimeNs = scheduledAppFrameTimeNs;
             mActualAppFrameTimeNs = actualAppFrameTimeNs;
             mPresentDelayNs = presentDelayNs;
+            mJankScore = jankScore;
         }
 
         /**
@@ -629,6 +666,19 @@ public final class SurfaceControl implements Parcelable {
          */
         public @DurationNanosLong long getPresentDelayNanos() {
             return mPresentDelayNs;
+        }
+
+        /**
+         * Returns the jank severity score for this frame. This score is computed using the duration
+         * of the jank and the current frame rate. The score is normalized to a unit relative to a
+         * single frame jank at 120Hz. Therefore, for example, a score of 2 would mean a jank that
+         * is roughly equivalent to two single frame janks at 120Hz.
+         *
+         * @return the jank severity score
+         * @hide
+         */
+        public double getJankScore() {
+            return mJankScore;
         }
 
         @Override
@@ -2552,7 +2602,6 @@ public final class SurfaceControl implements Parcelable {
      */
     public static final class DesiredDisplayModeSpecs {
         public IBinder displayToken;
-        public IBinder applyToken;
 
         public int defaultMode;
 
@@ -2608,13 +2657,12 @@ public final class SurfaceControl implements Parcelable {
             copyFrom(other);
         }
 
-        public DesiredDisplayModeSpecs(IBinder displayToken, IBinder applyToken,
+        public DesiredDisplayModeSpecs(IBinder displayToken,
                 int defaultMode, boolean allowGroupSwitching,
                 RefreshRateRanges primaryRanges, RefreshRateRanges appRequestRanges,
                 @Nullable IdleScreenRefreshRateConfig idleScreenRefreshRateConfig,
                 @Nullable WorkDuration workDuration) {
             this.displayToken = displayToken;
-            this.applyToken = applyToken;
             this.defaultMode = defaultMode;
             this.allowGroupSwitching = allowGroupSwitching;
             this.primaryRanges =
@@ -2637,7 +2685,6 @@ public final class SurfaceControl implements Parcelable {
          */
         public boolean equals(DesiredDisplayModeSpecs other) {
             return other != null && displayToken == other.displayToken
-                    && applyToken == other.applyToken
                     && defaultMode == other.defaultMode
                     && allowGroupSwitching == other.allowGroupSwitching
                     && primaryRanges.equals(other.primaryRanges)
@@ -2657,7 +2704,6 @@ public final class SurfaceControl implements Parcelable {
          */
         public void copyFrom(DesiredDisplayModeSpecs other) {
             displayToken = other.displayToken;
-            applyToken = other.applyToken;
             defaultMode = other.defaultMode;
             allowGroupSwitching = other.allowGroupSwitching;
             primaryRanges.copyFrom(other.primaryRanges);
@@ -2670,7 +2716,6 @@ public final class SurfaceControl implements Parcelable {
         @Override
         public String toString() {
             return "displayToken=" + displayToken
-                    + "applyToken=" + applyToken
                     + "defaultMode=" + defaultMode
                     + " allowGroupSwitching=" + allowGroupSwitching
                     + " primaryRanges=" + primaryRanges
@@ -2696,19 +2741,25 @@ public final class SurfaceControl implements Parcelable {
     /**
      * Specifies the desired display mode(s) that should be applied atomically.
      *
-     * The `applyToken` is for synchronization. To change the resolution, the client must first
-     * request the `DisplayModeSpecs#defaultMode` for the new resolution, then commit a display
-     * transaction with the same `applyToken`. The `DisplayModeSpecs` and transaction will then
-     * be applied atomically. To atomically change modes for multiple displays, the client must
-     * pass multiple `DesiredDisplayModeSpecs` and pass the same `applyToken` in the subsequent
-     * display transaction that commits all displays.
+     * The `applyToken` is for synchronization. To change modes, the client must
+     * first request the `DisplayModeSpecs#defaultMode` for the new modes, then commit a display
+     * transaction with the same `applyToken`. The `DisplayModeSpecs` and transaction will then be
+     * applied atomically. To atomically change modes for multiple displays, the client must pass
+     * multiple `DesiredDisplayModeSpecs` and pass the same `applyToken` in the subsequent display
+     * transaction that commits all displays.
      *
+     * @param applyToken The mode apply token with which the specs should apply.
+     * @param desiredDisplayModeSpecs The new desired display mode specs.
+
      * @hide
      */
     public static boolean setDesiredDisplayModeSpecs(
-            DesiredDisplayModeSpecs[] desiredDisplayModeSpecs) {
+            IBinder applyToken, DesiredDisplayModeSpecs[] desiredDisplayModeSpecs) {
         if (desiredDisplayModeSpecs == null || desiredDisplayModeSpecs.length == 0) {
             throw new IllegalArgumentException("desiredDisplayModeSpecs must not be null or empty");
+        }
+        if (applyToken == null) {
+            throw new IllegalArgumentException("applyToken must not be null");
         }
 
         for (DesiredDisplayModeSpecs specs : desiredDisplayModeSpecs) {
@@ -2725,7 +2776,7 @@ public final class SurfaceControl implements Parcelable {
             }
         }
 
-        return nativeSetDesiredDisplayModeSpecs(desiredDisplayModeSpecs);
+        return nativeSetDesiredDisplayModeSpecs(applyToken, desiredDisplayModeSpecs);
     }
 
     /**
@@ -4859,6 +4910,39 @@ public final class SurfaceControl implements Parcelable {
         public @NonNull Transaction setBuffer(@NonNull SurfaceControl sc,
                 @Nullable HardwareBuffer buffer) {
             return setBuffer(sc, buffer, null);
+        }
+
+        /**
+         * Sample from the buffer set on the SurfaceControl
+         *
+         * @hide
+         */
+        public static final int SAMPLE_SELF = 0;
+
+        /**
+         * Sample from the content behind the SurfaceControl
+         *
+         * @hide
+         */
+        public static final int SAMPLE_BEHIND = 1;
+
+        /**
+         * Sets the post-process effect for the layer.
+         *
+         * @param sc The SurfaceControl to set the effect on.
+         * @param shader The shader to use.
+         * @param uniforms The uniforms to pass to the shader.
+         * @param target The target of the effect, either {@link #SAMPLE_SELF}
+         *               or {@link #SAMPLE_BEHIND}.
+         * @return This Transaction.
+         * @hide
+         */
+        @NonNull
+        public Transaction setPostProcess(@NonNull SurfaceControl sc, @Nullable IBinder shader,
+                @Nullable byte[] uniforms, int target) {
+            checkPreconditions(sc);
+            nativeSetPostProcess(mNativeObject, sc.mNativeObject, shader, uniforms, target);
+            return this;
         }
 
         /**

@@ -51,6 +51,9 @@ interface PreferenceScreenMetadata : PreferenceGroup {
     val arguments: Bundle?
         get() = null
 
+    val keyParametersSchema: KeyParametersSchema?
+        get() = null
+
     val keyParameters: ValidatedKeyParameters?
         get() = null
 
@@ -66,6 +69,10 @@ interface PreferenceScreenMetadata : PreferenceGroup {
      */
     val launchScreenExtra: Bundle?
         get() = null
+
+    /** The default sensitivity level of the screen. */
+    override val sensitivityLevel: @SensitivityLevel Int
+        get() = SensitivityLevel.NO_SENSITIVITY
 
     /**
      * The screen title resource, which precedes [getScreenTitle] if provided.
@@ -145,9 +152,11 @@ interface PreferenceScreenMetadata : PreferenceGroup {
             CatalystFlagProviderFactory.catalystUseKeyParameters() && keyParameters != null -> {
                 makeLaunchpadIntent(context, key, keyParameters!!, highlightKey)
             }
+
             arguments != null -> {
                 makeLaunchpadIntent(context, key, arguments!!, highlightKey)
             }
+
             else -> {
                 makeLaunchpadIntent(context, key, highlightKey)
             }
@@ -195,10 +204,9 @@ interface PreferenceScreenMetadata : PreferenceGroup {
         }
 
     companion object {
-        internal const val LAUNCH_SETTINGS_PAGES_ACTION =
-            "com.android.settings.action.LAUNCH_SETTINGS_PAGES"
-        internal const val EXTRA_SCREEN_KEY = "screen_key"
-        internal const val EXTRA_SCREEN_ARGS = "screen_args"
+        const val LAUNCH_SETTINGS_PAGES_ACTION = "com.android.settings.action.LAUNCH_SETTINGS_PAGES"
+        const val EXTRA_SCREEN_KEY = "screen_key"
+        const val EXTRA_SCREEN_ARGS = "screen_args"
         internal const val EXTRA_FRAGMENT_ARG_KEY = ":settings:fragment_args_key"
 
         /** Key for a Bundle of extras to be added to the launch intent. See [launchScreenExtra]. */

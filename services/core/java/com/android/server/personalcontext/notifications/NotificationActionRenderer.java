@@ -24,9 +24,9 @@ import android.service.notification.Adjustment;
 import android.service.notification.StatusBarNotification;
 import android.service.personalcontext.RenderToken;
 import android.service.personalcontext.hint.ContextHint;
-import android.service.personalcontext.hint.ContextHintWithSignature;
 import android.service.personalcontext.hint.NotificationEvent.NotificationEnqueuedEvent;
 import android.service.personalcontext.hint.NotificationHint;
+import android.service.personalcontext.hint.PublishedContextHint;
 import android.service.personalcontext.insight.ActionableInsight;
 import android.service.personalcontext.insight.ContextInsight;
 import android.service.personalcontext.insight.DisplayInsight;
@@ -79,9 +79,14 @@ public class NotificationActionRenderer implements Renderer {
         mNotificationActionFactory = notificationActionFactory;
     }
 
+    @Override
+    public int getProperties() {
+        return Renderer.PROPERTY_CAN_RECEIVE_NOTIFICATION_INSIGHTS;
+    }
+
     @Nullable
     private static StatusBarNotification getSbnFromInsight(ContextInsight insight) {
-        for (ContextHint hint : ContextHintWithSignature.unwrapList(insight.getOriginHints())) {
+        for (ContextHint hint : PublishedContextHint.unwrapList(insight.getOriginHints())) {
             if (hint instanceof NotificationHint notificationHint
                     && notificationHint.getNotificationEvent()
                             instanceof NotificationEnqueuedEvent enqueuedEvent) {
@@ -286,7 +291,7 @@ public class NotificationActionRenderer implements Renderer {
         }
 
         @Override
-        public void visit(@NonNull ActionableInsight insight) {
+        public void visit(@NonNull ActionableInsight insight, int index) {
             final AdjustmentInfo info = getAdjustmentInfo(insight);
             if (info == null || info.isActionLimitReached()) {
                 return;
@@ -301,7 +306,7 @@ public class NotificationActionRenderer implements Renderer {
         }
 
         @Override
-        public void visit(@NonNull DisplayInsight insight) {
+        public void visit(@NonNull DisplayInsight insight, int index) {
             final AdjustmentInfo info = getAdjustmentInfo(insight);
             if (info == null || info.isReplyLimitReached()) {
                 return;

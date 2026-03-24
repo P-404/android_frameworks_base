@@ -54,6 +54,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import com.android.server.wm.flicker.helpers.MotionEventHelper.InputMethod.TOUCH
+import com.android.window.flags.Flags
 import java.time.Duration
 import kotlin.math.abs
 
@@ -82,6 +83,8 @@ open class DesktopModeAppHelper(private val innerHelper: StandardAppHelper) :
         STANDARD,
         NON_RESIZABLE
     }
+
+    val appName = innerHelper.appName
 
     /** Launch an app and ensure it's moved to Desktop if it has not. */
     fun enterDesktopMode(
@@ -212,6 +215,8 @@ open class DesktopModeAppHelper(private val innerHelper: StandardAppHelper) :
         device: UiDevice,
         trigger: MaximizeDesktopAppTrigger = MaximizeDesktopAppTrigger.LAYOUT_MENU,
     ) {
+        val window = wmHelper.getWindow(innerHelper) ?: error("Unable to find the window\n")
+        val displayId = window.displayId
         val caption = getCaptionForTheApp(wmHelper, device)!!
         val maximizeButton = getMaximizeButtonForTheApp(caption)
 
@@ -230,7 +235,7 @@ open class DesktopModeAppHelper(private val innerHelper: StandardAppHelper) :
 
             MaximizeDesktopAppTrigger.MAXIMIZE_BUTTON_IN_MENU -> {
                 maximizeButton.longClick()
-                wmHelper.StateSyncBuilder().withAppTransitionIdle().waitForAndVerify()
+                wmHelper.StateSyncBuilder().withAppTransitionIdle(displayId).waitForAndVerify()
                 val buttonResId = MAXIMIZE_BUTTON_IN_MENU
                 val layoutMenu = getDesktopAppViewByRes(LAYOUT_MENU)
                 val maximizeButtonInMenu =
@@ -243,7 +248,7 @@ open class DesktopModeAppHelper(private val innerHelper: StandardAppHelper) :
                 maximizeButtonInMenu.click()
             }
         }
-        wmHelper.StateSyncBuilder().withAppTransitionIdle().waitForAndVerify()
+        wmHelper.StateSyncBuilder().withAppTransitionIdle(displayId).waitForAndVerify()
     }
 
     private fun getMinimizeButtonForTheApp(caption: UiObject2?): UiObject2 {
@@ -305,6 +310,16 @@ open class DesktopModeAppHelper(private val innerHelper: StandardAppHelper) :
             .waitForAndVerify()
     }
 
+    private fun openMaximizeMenu(
+        wmHelper: WindowManagerStateHelper,
+        device: UiDevice,
+    ) {
+        val caption = getCaptionForTheApp(wmHelper, device)
+        val maximizeButton = getMaximizeButtonForTheApp(caption)
+        maximizeButton.longClick()
+        wmHelper.StateSyncBuilder().withAppTransitionIdle().waitForAndVerify()
+    }
+
     /** Open maximize menu and click snap resize button on the app header for the given app. */
     fun snapResizeDesktopApp(
         wmHelper: WindowManagerStateHelper,
@@ -312,10 +327,7 @@ open class DesktopModeAppHelper(private val innerHelper: StandardAppHelper) :
         context: Context,
         toLeft: Boolean
     ) {
-        val caption = getCaptionForTheApp(wmHelper, device)
-        val maximizeButton = getMaximizeButtonForTheApp(caption)
-        maximizeButton.longClick()
-        wmHelper.StateSyncBuilder().withAppTransitionIdle().waitForAndVerify()
+        openMaximizeMenu(wmHelper, device)
 
         val buttonResId = if (toLeft) SNAP_LEFT_BUTTON else SNAP_RIGHT_BUTTON
         val layoutMenu = getDesktopAppViewByRes(LAYOUT_MENU)
@@ -388,16 +400,20 @@ open class DesktopModeAppHelper(private val innerHelper: StandardAppHelper) :
         wmHelper: WindowManagerStateHelper,
         device: UiDevice
     ): UiObject2? {
+        val window = wmHelper.getWindow(innerHelper) ?: error("Unable to find the window\n")
         if (
-            wmHelper.getWindow(innerHelper)?.windowingMode !=
-            WindowingMode.WINDOWING_MODE_FREEFORM.value
+            window.windowingMode != WindowingMode.WINDOWING_MODE_FREEFORM.value
         ) error("expected a freeform window with caption but window is not in freeform mode")
+        val displayId = window.displayId
         val captions =
-            device.wait(Until.findObjects(caption), TIMEOUT.toMillis())
+            device.wait(Until.findObjects(caption.displayId(displayId)), TIMEOUT.toMillis())
                 ?: error("Unable to find view $caption\n")
 
+        val task = wmHelper.currentState.wmState.getTaskForActivity(innerHelper)
+            ?: error("Unable to find task for $innerHelper")
+
         return captions.find {
-            wmHelper.getWindowRegion(innerHelper).bounds.contains(it.visibleBounds)
+            task.bounds.contains(it.visibleBounds)
         }
     }
 
@@ -517,6 +533,7 @@ open class DesktopModeAppHelper(private val innerHelper: StandardAppHelper) :
     fun dragToSnapResizeRegion(
         wmHelper: WindowManagerStateHelper,
         device: UiDevice,
+        context: Context,
         isLeft: Boolean,
     ) {
         val windowRect = wmHelper.getWindowRegion(innerHelper).bounds
@@ -535,10 +552,7 @@ open class DesktopModeAppHelper(private val innerHelper: StandardAppHelper) :
 
         // drag the window to snap resize
         device.drag(startX, startY, endX, endY, /* steps= */ 100)
-        wmHelper
-            .StateSyncBuilder()
-            .withAppTransitionIdle()
-            .waitForAndVerify()
+        waitAndVerifySnapResize(wmHelper, context, isLeft)
     }
 
     fun dragRight(wmHelper: WindowManagerStateHelper, device: UiDevice, distance: Int) {
@@ -632,10 +646,11 @@ open class DesktopModeAppHelper(private val innerHelper: StandardAppHelper) :
     }
 
     private fun clickAppHandle(wmHelper: WindowManagerStateHelper, device: UiDevice) {
-        val windowRect = wmHelper.getWindowRegion(innerHelper).bounds
-        val startX = windowRect.centerX()
+        val task = wmHelper.currentState.wmState.getTaskForActivity(innerHelper)
+            ?: error("Unable to find task for $innerHelper")
+        val startX = task.bounds.centerX()
         // Click a little under the top to prevent opening the notification shade.
-        val startY = windowRect.top + 30
+        val startY = task.bounds.top + 30
 
         // Click on the app handle coordinates.
         device.click(startX, startY)
@@ -720,8 +735,24 @@ open class DesktopModeAppHelper(private val innerHelper: StandardAppHelper) :
         wmHelper.StateSyncBuilder().withAppTransitionIdle().waitForAndVerify()
     }
 
-    fun exitDesktopModeToFullScreenWithAppHeader(wmHelper: WindowManagerStateHelper) {
-        clickOpenMenuButton(wmHelper)
+    /** Moves the given app to Fullscreen if it isn't already there. */
+    fun exitDesktopModeToFullScreenIfNeeded(
+        wmHelper: WindowManagerStateHelper,
+        device: UiDevice,
+    ) {
+        if (isInFullscreenMode(wmHelper)) return
+        exitDesktopModeToFullScreenWithDesktopLayoutMenu(wmHelper, device)
+    }
+
+    fun exitDesktopModeToFullScreenWithDesktopLayoutMenu(
+        wmHelper: WindowManagerStateHelper,
+        device: UiDevice,
+    ) {
+        if (Flags.enableConsolidatedWindowOptions()) {
+            openMaximizeMenu(wmHelper, device)
+        } else {
+            clickOpenMenuButton(wmHelper)
+        }
 
         val pill = getDesktopAppViewByRes(PILL_CONTAINER)
         val fullScreenModeButton =
@@ -733,8 +764,15 @@ open class DesktopModeAppHelper(private val innerHelper: StandardAppHelper) :
         waitForTransitionToFullscreen(wmHelper)
     }
 
-    fun exitDesktopModeToSplitScreenWithAppHeader(wmHelper: WindowManagerStateHelper) {
-        clickOpenMenuButton(wmHelper)
+    fun exitDesktopModeToSplitScreenWithDesktopLayoutMenu(
+        wmHelper: WindowManagerStateHelper,
+        device: UiDevice,
+    ) {
+        if (Flags.enableConsolidatedWindowOptions()) {
+            openMaximizeMenu(wmHelper, device)
+        } else {
+            clickOpenMenuButton(wmHelper)
+        }
 
         val pill = getDesktopAppViewByRes(PILL_CONTAINER)
         val splitScreenModeButton =

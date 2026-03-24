@@ -77,6 +77,7 @@ import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.FlagsParameterization;
 import android.telephony.TelephonyManager;
 import android.testing.TestableLooper;
+import android.uilatencystats.UiLatencyStatsManager;
 import android.view.RemoteAnimationTarget;
 import android.view.SurfaceControl;
 import android.view.View;
@@ -116,6 +117,7 @@ import com.android.systemui.log.SessionTracker;
 import com.android.systemui.navigationbar.NavigationModeController;
 import com.android.systemui.process.ProcessWrapper;
 import com.android.systemui.scene.FakeWindowRootViewComponent;
+import com.android.systemui.scene.domain.interactor.SceneInteractor;
 import com.android.systemui.scene.ui.view.WindowRootView;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.shade.NotificationShadeWindowControllerImpl;
@@ -169,6 +171,7 @@ import platform.test.runner.parameterized.ParameterizedAndroidJunit4;
 import platform.test.runner.parameterized.Parameters;
 
 import java.util.List;
+import java.util.Optional;
 
 @RunWith(ParameterizedAndroidJunit4.class)
 @TestableLooper.RunWithLooper
@@ -252,6 +255,8 @@ public class KeyguardViewMediatorTest extends SysuiTestCase {
     private @Mock DreamViewModel mDreamViewModel;
     private @Mock CommunalTransitionViewModel mCommunalTransitionViewModel;
     private @Mock SystemPropertiesHelper mSystemPropertiesHelper;
+
+    private @Mock UiLatencyStatsManager mUiLatencyStatsManager;
 
     private FakeFeatureFlags mFeatureFlags;
     private final int mDefaultUserId = 100;
@@ -995,6 +1000,27 @@ public class KeyguardViewMediatorTest extends SysuiTestCase {
 
     @Test
     @TestableLooper.RunWithLooper(setAsMainLooper = true)
+    public void reset_whenHideIsTrue_shouldNotifyKeyguardStateController() {
+        // When showing and provisioned
+        mViewMediator.onSystemReady();
+        when(mUpdateMonitor.isDeviceProvisioned()).thenReturn(true);
+        mViewMediator.setShowingLocked(true, "");
+        processAllMessagesAndBgExecutorMessages();
+
+        // Request keyguard going away, as if the user swiped up with an insecure keyguard
+        mViewMediator.hideLocked();
+        processAllMessagesAndBgExecutorMessages();
+
+        // Before hiding could run, a reset was issued which could happen on a user switch request
+        mViewMediator.resetStateLocked();
+        processAllMessagesAndBgExecutorMessages();
+
+        // KeyguardStateController must be notified to ensure consistent state with mShowing
+        verify(mKeyguardStateController).notifyKeyguardState(true, false);
+    }
+
+    @Test
+    @TestableLooper.RunWithLooper(setAsMainLooper = true)
     public void restoreBouncerWhenSimLockedAndKeyguardIsGoingAway_initiallyNotShowing() {
         // When showing and provisioned
         mViewMediator.onSystemReady();
@@ -1157,6 +1183,7 @@ public class KeyguardViewMediatorTest extends SysuiTestCase {
         mViewMediator.hideSurfaceBehindKeyguard();
 
         verify(mKeyguardStateController).notifyKeyguardGoingAway(false);
+        verify(mUpdateMonitor).setKeyguardGoingAway(false);
     }
 
     @Test
@@ -1867,7 +1894,9 @@ public class KeyguardViewMediatorTest extends SysuiTestCase {
                 mKeyguardTransitionBootInteractor,
                 mKosmos::getCommunalSceneInteractor,
                 mKosmos::getCommunalSettingsInteractor,
-                mock(WindowManagerOcclusionManager.class)) {
+                mock(WindowManagerOcclusionManager.class),
+                Optional.of(mUiLatencyStatsManager),
+                () -> mock(SceneInteractor.class)) {
 
                     @Override
                     void postAfterTraversal(Runnable runnable) {

@@ -27,6 +27,8 @@ class VeiledTaskResizer(
     private val displayController: DisplayController,
     private val desktopState: DesktopState,
 ) : TaskResizer {
+    private val changeBoundsResult = DragPositioningCallbackUtility.ChangeBoundsResult()
+
     override fun onResizeStart(session: DragSession) {
         for (listener in session.resizeEventListeners) {
             listener.onDragResizeStarted(
@@ -38,19 +40,19 @@ class VeiledTaskResizer(
         }
     }
 
-    override fun onResizeUpdate(session: DragSession, x: Float, y: Float) {
-        if (
-            DragPositioningCallbackUtility.changeBounds(
-                session.ctrlType,
-                session.repositionTaskBounds,
-                session.taskBoundsAtDragStart,
-                session.stableBounds,
-                DragPositioningCallbackUtility.calculateDelta(x, y, session.repositionStartPoint),
-                displayController,
-                session.windowDecoration,
-                desktopState.canEnterDesktopMode,
-            )
-        ) {
+    override fun onResizeUpdate(session: DragSession, x: Float, y: Float): Boolean {
+        DragPositioningCallbackUtility.changeBounds(
+            session.ctrlType,
+            session.repositionTaskBounds,
+            session.taskBoundsAtDragStart,
+            session.stableBounds,
+            DragPositioningCallbackUtility.calculateDelta(x, y, session.repositionStartPoint),
+            displayController,
+            session.windowDecoration,
+            desktopState.canEnterDesktopMode,
+            changeBoundsResult,
+        )
+        if (changeBoundsResult.boundsChanged) {
             if (!session.isResizingOrAnimatingResize) {
                 for (listener in session.resizeEventListeners) {
                     listener.onDragMove(session.windowDecoration.taskInfo.taskId)
@@ -68,6 +70,7 @@ class VeiledTaskResizer(
                 session.windowDecoration.updateResizeVeil(session.repositionTaskBounds)
             }
         }
+        return changeBoundsResult.violatingSizeConstraints
     }
 
     override fun onResizeEnd(
@@ -92,14 +95,29 @@ class VeiledTaskResizer(
             displayController,
             session.windowDecoration,
             desktopState.canEnterDesktopMode,
+            changeBoundsResult,
         )
 
         session.windowDecoration.updateResizeVeil(session.repositionTaskBounds)
-        if (session.taskBoundsAtDragStart != session.repositionTaskBounds) {
+        val boundsChanged = session.taskBoundsAtDragStart != session.repositionTaskBounds
+        logD(
+            TAG,
+            session.windowDecoration.taskInfo.taskId,
+            "onResizeEnd: boundsChanged=%b, bounds=%s",
+            boundsChanged,
+            session.repositionTaskBounds,
+        )
+        if (boundsChanged) {
             val wct = WindowContainerTransaction()
             wct.setBounds(session.windowDecoration.taskInfo.token, session.repositionTaskBounds)
             val captionInsets = session.windowDecoration.taskInfo.freeformCaptionInsets
             if (captionInsets != 0) {
+                logD(
+                    TAG,
+                    session.windowDecoration.taskInfo.taskId,
+                    "onResizeEnd: resetting app bounds for caption insets=%d",
+                    captionInsets,
+                )
                 // Reset app bounds if app bounds were overridden.
                 wct.setAppBounds(session.windowDecoration.taskInfo.token, null)
             }
@@ -111,6 +129,7 @@ class VeiledTaskResizer(
     }
 
     override fun cleanup(session: DragSession) {
+        logD(TAG, session.windowDecoration.taskInfo.taskId, "cleanup")
         endDragResizeSession(session)
     }
 
@@ -119,5 +138,9 @@ class VeiledTaskResizer(
             session.windowDecoration.hideResizeVeil()
             session.isResizingOrAnimatingResize = false
         }
+    }
+
+    companion object {
+        private const val TAG = "VeiledTaskResizer"
     }
 }

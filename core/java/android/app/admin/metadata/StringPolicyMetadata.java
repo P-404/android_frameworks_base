@@ -19,7 +19,6 @@ package android.app.admin.metadata;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.admin.PolicyIdentifier;
-
 import java.util.Set;
 
 /**
@@ -29,6 +28,7 @@ import java.util.Set;
  */
 public class StringPolicyMetadata extends PolicyMetadata<String> {
     private final boolean mEmptyStringAllowed;
+    private final boolean mUnprintableCharactersAllowed;
 
     public StringPolicyMetadata(
             @NonNull PolicyIdentifier<String> id,
@@ -37,21 +37,48 @@ public class StringPolicyMetadata extends PolicyMetadata<String> {
             @Nullable String requiredPermission,
             @Nullable String requiredCrossUserPermission,
             @NonNull Set<Integer> allowedDpcTypes,
-            boolean emptyStringAllowed
-    ) {
+            boolean emptyStringAllowed,
+            boolean unprintableCharactersAllowed) {
+        this(
+                id,
+                allowedScopes,
+                affectedResource,
+                requiredPermission,
+                requiredCrossUserPermission,
+                allowedDpcTypes,
+                null,
+                emptyStringAllowed,
+                unprintableCharactersAllowed);
+    }
+
+    public StringPolicyMetadata(
+            @NonNull PolicyIdentifier<String> id,
+            @NonNull Set<Integer> allowedScopes,
+            int affectedResource,
+            @Nullable String requiredPermission,
+            @Nullable String requiredCrossUserPermission,
+            @NonNull Set<Integer> allowedDpcTypes,
+            @Nullable ResolutionMechanismMetadata<String> resolutionMechanism,
+            boolean emptyStringAllowed,
+            boolean unprintableCharactersAllowed) {
         super(
                 id,
                 allowedScopes,
                 affectedResource,
                 requiredPermission,
                 requiredCrossUserPermission,
-                allowedDpcTypes
-        );
+                allowedDpcTypes,
+                resolutionMechanism);
 
         mEmptyStringAllowed = emptyStringAllowed;
+        mUnprintableCharactersAllowed = unprintableCharactersAllowed;
     }
 
     public boolean isEmptyStringAllowed() {
         return mEmptyStringAllowed;
+    }
+
+    public boolean isUnprintableCharactersAllowed() {
+        return mUnprintableCharactersAllowed;
     }
 }

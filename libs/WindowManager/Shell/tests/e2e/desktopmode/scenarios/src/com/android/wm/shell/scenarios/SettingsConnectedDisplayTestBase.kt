@@ -16,7 +16,9 @@
 
 package com.android.wm.shell.scenarios
 
+import android.app.ActivityOptions
 import android.app.Instrumentation
+import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
 import android.hardware.display.DisplayManager
 import android.platform.test.annotations.RequiresFlagsEnabled
 import android.platform.test.flag.junit.DeviceFlagsValueProvider
@@ -28,13 +30,14 @@ import android.tools.Rotation
 import android.tools.device.apphelpers.SettingsHelper
 import android.tools.traces.parsers.WindowManagerStateHelper
 import android.view.Display.DEFAULT_DISPLAY
+import android.view.Display.INVALID_DISPLAY
 import androidx.test.platform.app.InstrumentationRegistry.getInstrumentation
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import com.android.launcher3.tapl.LauncherInstrumentation
 import com.android.server.display.feature.flags.Flags.FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT
 import com.android.server.wm.flicker.helpers.DesktopModeAppHelper
-import com.android.settings.flags.Flags.FLAG_SHOW_TABBED_CONNECTED_DISPLAY_SETTING
+import com.android.settings.flags.Flags
 import com.android.window.flags.Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE
 import com.android.wm.shell.Utils
 import com.android.wm.shell.shared.desktopmode.DesktopState
@@ -44,16 +47,23 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Ignore
 import org.junit.Rule
-import platform.test.desktop.SimulatedConnectedDisplayTestRule
+import platform.test.desktop.DisplayDevice
+import platform.test.desktop.DisplayPeripheral
+import platform.test.desktop.DisplaySize
+import platform.test.desktop.Peripheral
+import platform.test.desktop.PeripheralDeviceTestRule
+import platform.test.desktop.PeripheralType
 
 /** Base test class for connected display settings CUJ. */
 @Ignore("Base Test Class")
 @RequiresFlagsEnabled(
     FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT,
     FLAG_ENABLE_DESKTOP_WINDOWING_MODE,
-    FLAG_SHOW_TABBED_CONNECTED_DISPLAY_SETTING,
 )
-abstract class SettingsConnectedDisplayTestBase {
+abstract class SettingsConnectedDisplayTestBase(
+    private val peripheralRequest: Peripheral =
+        DisplayPeripheral(PeripheralType.SIMULATED, DisplaySize.SIZE_1080P)
+) {
 
     val instrumentation: Instrumentation = getInstrumentation()
     val tapl = LauncherInstrumentation()
@@ -61,11 +71,12 @@ abstract class SettingsConnectedDisplayTestBase {
     val device = UiDevice.getInstance(instrumentation)
     val settingsApp = DesktopModeAppHelper(SettingsHelper(instrumentation))
     val displayManager = instrumentation.context.getSystemService(DisplayManager::class.java)
+    var addedDisplayId: Int = INVALID_DISPLAY
 
     @get:Rule(order = 0) val checkFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule()
     @get:Rule(order = 1)
     val testSetupRule = Utils.testSetupRule(NavBar.MODE_GESTURAL, Rotation.ROTATION_0)
-    @get:Rule(order = 2) val connectedDisplayRule = SimulatedConnectedDisplayTestRule()
+    @get:Rule(order = 2) val peripheralDeviceRule = PeripheralDeviceTestRule()
     @get:Rule(order = 3)
     val screenRecordRule = ScreenRecordRule(/* keepTestLevelRecordingOnSuccess= */ false)
 
@@ -74,14 +85,20 @@ abstract class SettingsConnectedDisplayTestBase {
         val desktopState = DesktopState.fromContext(instrumentation.context)
         assumeTrue(desktopState.isDesktopModeSupportedOnDisplay(DEFAULT_DISPLAY))
 
-        settingsApp.enterDesktopMode(wmHelper, device)
-        // Window should be maximized to ensure all components are visible
-        settingsApp.maximizeAppWithDragToTopDragZone(wmHelper, device)
-        wmHelper.StateSyncBuilder().withAppTransitionIdle().waitForAndVerify()
+        // Start with fullscreen to ensure all components are visible
+        val options = ActivityOptions.makeBasic()
+        options.setLaunchWindowingMode(WINDOWING_MODE_FULLSCREEN)
+        settingsApp.launchViaIntent(wmHelper, options = options)
 
-        val displayId = connectedDisplayRule.setupTestDisplay()
-        wmHelper.StateSyncBuilder().withDesktopModeOnDisplay(displayId).waitForAndVerify()
-        openExternalDisplayPage()
+        val response = peripheralDeviceRule.requestPeripherals(peripheralRequest)
+
+        val displayDevice =
+            response.devices.filterIsInstance<DisplayDevice>().firstOrNull()
+                ?: error("Failed to connect simulated display peripheral")
+        addedDisplayId = displayDevice.displayId
+
+        wmHelper.StateSyncBuilder().withDesktopModeOnDisplay(addedDisplayId).waitForAndVerify()
+        openExternalDisplayPage(addedDisplayId)
     }
 
     @After
@@ -90,10 +107,13 @@ abstract class SettingsConnectedDisplayTestBase {
     }
 
     /**
-     * Display settings are split per-display which can be navigated by clicking on toolbar (named
-     * based on displayName)
+     * Display settings are split per-display which can be navigated differently:
+     * - config_show_top_level_device_category (true): Specific external display page can be
+     *   navigated directly from the display list
+     * - config_show_top_level_device_category (false): External display page is navigated through
+     *   floating toolbar selection
      */
-    fun navigateToolbarToSelectedDisplaySettings(displayId: Int) {
+    fun selectDisplay(displayId: Int) {
         val displayName =
             if (displayId == DEFAULT_DISPLAY) {
                 BUILTIN_DISPLAY_NAME
@@ -106,23 +126,7 @@ abstract class SettingsConnectedDisplayTestBase {
             .click()
     }
 
-    fun getRotationPreference() =
-        waitForObj(
-            By.clazz("android.widget.RelativeLayout").hasDescendant(By.text(ROTATION_TEXT))
-        ) {
-            "Could not find the 'Rotation' preference, have " +
-                "`navigateToolbarToSelectedDisplaySettings(displayId)` been called and " +
-                "display is external display?"
-        }
-
-    fun getMirroringPreference() =
-        waitForObj(By.res(MIRROR_BUILT_IN_DISPLAY_SWITCH_ID)) {
-            "Could not find the 'Mirroring' preference, have " +
-                "`navigateToolbarToSelectedDisplaySettings(displayId)` been called and " +
-                "display is DEFAULT_DISPLAY?"
-        }
-
-    private fun openExternalDisplayPage() {
+    private fun openExternalDisplayPageFromConnectedDevicesPage() {
         waitForObj(By.text(CONNECTED_DEVICES_TEXT), UIAUTOMATOR_TIMEOUT) {
                 "Can't find 'Connected devices' setting"
             }
@@ -133,12 +137,35 @@ abstract class SettingsConnectedDisplayTestBase {
             .click()
     }
 
+    private fun openExternalDisplayPageDesktopFromDevicePage() {
+        waitForObj(By.text(DEVICE_TEXT), UIAUTOMATOR_TIMEOUT) { "Can't find 'Device' setting" }
+            .click()
+        waitForObj(By.text(DISPLAY_TEXT), UIAUTOMATOR_TIMEOUT) { "Can't find 'Display' setting" }
+            .click()
+    }
+
+    private fun openExternalDisplayPage(displayId: Int) {
+        if (shouldShowTopLevelDeviceCategory()) {
+            openExternalDisplayPageDesktopFromDevicePage()
+        } else {
+            openExternalDisplayPageFromConnectedDevicesPage()
+        }
+        selectDisplay(displayId)
+    }
+
+    private fun shouldShowTopLevelDeviceCategory(): Boolean {
+        val flagValue = Flags.showTopLevelDeviceCategory()
+        val showCategory = Utils.getSettingsBoolean(CONFIG_SHOW_TOP_LEVEL_DEVICE) ?: false
+        return flagValue && showCategory
+    }
+
     companion object {
         const val BUILTIN_DISPLAY_NAME = "Built-in display"
+        const val CONFIG_SHOW_TOP_LEVEL_DEVICE = "config_show_top_level_device_category"
         const val CONNECTED_DEVICES_TEXT = "Connected devices"
         const val EXTERNAL_DISPLAY_TEXT = "External displays"
-        const val ROTATION_TEXT = "Rotation"
-        const val MIRROR_BUILT_IN_DISPLAY_SWITCH_ID = "com.android.settings:id/switchWidget"
+        const val DEVICE_TEXT = "Device"
+        const val DISPLAY_TEXT = "Display"
         val UIAUTOMATOR_TIMEOUT = Duration.ofSeconds(10).platformAdjust()
     }
 }

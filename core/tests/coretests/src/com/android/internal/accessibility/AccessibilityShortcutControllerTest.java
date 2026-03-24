@@ -567,7 +567,7 @@ public class AccessibilityShortcutControllerTest {
 
     @Test
     public void getFrameworkFeatureMap_oneHandedModeEnabled_containsExpectedKey() {
-        TestUtils.setOneHandedModeEnabled(this, /* enabled= */ true);
+        AccessibilityShortcutController.setSupportOneHandedModeForTesting(true);
 
         final Map<ComponentName, AccessibilityShortcutController.FrameworkFeatureInfo>
                 frameworkFeatureMap =
@@ -578,7 +578,7 @@ public class AccessibilityShortcutControllerTest {
 
     @Test
     public void getFrameworkFeatureMap_oneHandedModeDisabled_containsExpectedKey() {
-        TestUtils.setOneHandedModeEnabled(this, /* enabled= */ false);
+        AccessibilityShortcutController.setSupportOneHandedModeForTesting(false);
 
         final Map<ComponentName, AccessibilityShortcutController.FrameworkFeatureInfo>
                 frameworkFeatureMap =

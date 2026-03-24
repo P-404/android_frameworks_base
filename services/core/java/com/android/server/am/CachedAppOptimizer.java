@@ -45,6 +45,13 @@ import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_UID_IDLE;
 import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_UI_VISIBILITY;
 import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_UNBIND_SERVICE;
 import static android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND;
+import static android.os.PerfettoCategories.FREEZER_CATEGORY;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidTrackEvent.FREEZER_EVENT;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidFreezerEvent.FROZEN_DUR_MS;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidFreezerEvent.UID;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidFreezerEvent.PID;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidFreezerEvent.UNFROZEN_DUR_MS;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidFreezerEvent.UNFREEZE_REASON;
 
 import static com.android.server.am.ActivityManagerDebugConfig.DEBUG_COMPACTION;
 import static com.android.server.am.ActivityManagerDebugConfig.DEBUG_FREEZER;
@@ -96,6 +103,7 @@ import android.util.SparseArray;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.Keep;
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.dev.perfetto.sdk.PerfettoTrace;
 import com.android.internal.os.BinderfsStatsReader;
 import com.android.internal.os.KernelAllocationStats;
 import com.android.internal.os.ProcLocksReader;
@@ -2573,6 +2581,18 @@ public class CachedAppOptimizer {
                 unfrozenDuration = opt.getFreezeUnfreezeTime() - unfreezeTime;
                 frozen = opt.isFrozen();
 
+                if (frozen && android.os.Flags.perfettoSdkTracingV3()) {
+                    PerfettoTrace.instant(FREEZER_CATEGORY, "freeze")
+                            .beginProto()
+                            .beginNested(FREEZER_EVENT)
+                            .addField(UID, proc.uid)
+                            .addField(PID, proc.getPid())
+                            .addField(UNFROZEN_DUR_MS, unfrozenDuration)
+                            .endNested()
+                            .endProto()
+                            .emit();
+                }
+
                 final UidRecord uidRec = proc.getUidRecord();
                 if (frozen && uidRec != null && uidRec.areAllProcessesFrozen()) {
                     uidRec.setFrozen(true);
@@ -2588,18 +2608,15 @@ public class CachedAppOptimizer {
             EventLog.writeEvent(EventLogTags.AM_FREEZE, pid, name);
 
             // See above for why we're not taking mPhenotypeFlagLock here
-            if (mRandom.nextFloat() < mFreezerStatsdSampleRate
-                    || Flags.unsampledFreezeAtomLogging()) {
-                ApplicationInfo appInfo = proc.info;
-                FrameworkStatsLog.write(FrameworkStatsLog.APP_FREEZE_CHANGED,
-                        FrameworkStatsLog.APP_FREEZE_CHANGED__ACTION__FREEZE_APP,
-                        pid,
-                        name,
-                        unfrozenDuration,
-                        FrameworkStatsLog.APP_FREEZE_CHANGED__UNFREEZE_REASON__NONE,
-                        UNFREEZE_REASON_NONE,
-                        appInfo != null ? appInfo.uid : -1);
-            }
+            ApplicationInfo appInfo = proc.info;
+            FrameworkStatsLog.write(FrameworkStatsLog.APP_FREEZE_CHANGED,
+                    FrameworkStatsLog.APP_FREEZE_CHANGED__ACTION__FREEZE_APP,
+                    pid,
+                    name,
+                    unfrozenDuration,
+                    FrameworkStatsLog.APP_FREEZE_CHANGED__UNFREEZE_REASON__NONE,
+                    UNFREEZE_REASON_NONE,
+                    appInfo != null ? appInfo.uid : -1);
 
             try {
                 // post-check to prevent races
@@ -2630,20 +2647,30 @@ public class CachedAppOptimizer {
             EventLog.writeEvent(EventLogTags.AM_UNFREEZE, pid, processName, reason);
             app.onProcessUnfrozen();
 
-            // See above for why we're not taking mPhenotypeFlagLock here
-            if (mRandom.nextFloat() < mFreezerStatsdSampleRate
-                    || Flags.unsampledFreezeAtomLogging()) {
-                ApplicationInfo appInfo = app.info;
-                FrameworkStatsLog.write(
-                        FrameworkStatsLog.APP_FREEZE_CHANGED,
-                        FrameworkStatsLog.APP_FREEZE_CHANGED__ACTION__UNFREEZE_APP,
-                        pid,
-                        processName,
-                        frozenDuration,
-                        FrameworkStatsLog.APP_FREEZE_CHANGED__UNFREEZE_REASON__NONE, // deprecated
-                        reason,
-                        appInfo != null ? appInfo.uid : -1);
+            if (android.os.Flags.perfettoSdkTracingV3()) {
+                PerfettoTrace.instant(FREEZER_CATEGORY, "unfreeze")
+                        .beginProto()
+                        .beginNested(FREEZER_EVENT)
+                        .addField(UID, app.uid)
+                        .addField(PID, pid)
+                        .addField(FROZEN_DUR_MS, frozenDuration)
+                        .addField(UNFREEZE_REASON, reason)
+                        .endNested()
+                        .endProto()
+                        .emit();
             }
+
+            // See above for why we're not taking mPhenotypeFlagLock here
+            ApplicationInfo appInfo = app.info;
+            FrameworkStatsLog.write(
+                    FrameworkStatsLog.APP_FREEZE_CHANGED,
+                    FrameworkStatsLog.APP_FREEZE_CHANGED__ACTION__UNFREEZE_APP,
+                    pid,
+                    processName,
+                    frozenDuration,
+                    FrameworkStatsLog.APP_FREEZE_CHANGED__UNFREEZE_REASON__NONE, // deprecated
+                    reason,
+                    appInfo != null ? appInfo.uid : -1);
         }
 
         @GuardedBy({"mAm"})

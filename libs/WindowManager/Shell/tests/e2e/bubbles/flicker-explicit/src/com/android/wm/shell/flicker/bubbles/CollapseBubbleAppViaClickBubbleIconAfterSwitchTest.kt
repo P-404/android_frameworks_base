@@ -17,6 +17,7 @@
 package com.android.wm.shell.flicker.bubbles
 
 import android.platform.test.annotations.Presubmit
+import android.platform.test.annotations.RequiresFlagsDisabled
 import android.platform.test.annotations.RequiresFlagsEnabled
 import android.tools.NavBar
 import android.tools.device.apphelpers.CalculatorAppHelper
@@ -68,6 +69,8 @@ import org.junit.runners.Parameterized.Parameters
  * - [BubbleFlickerTestBase]
  * - [CollapseBubbleAppTestCases]
  */
+// TODO(b/479182156) Remove this when bubbling is supported in desktop mode.
+@RequiresFlagsDisabled(Flags.FLAG_DISABLE_BUBBLE_ANYTHING_DESKTOP_WINDOWING)
 @RequiresFlagsEnabled(
     Flags.FLAG_ENABLE_CREATE_ANY_BUBBLE,
     com.android.window.flags.Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK,
@@ -138,7 +141,7 @@ class CollapseBubbleAppViaClickBubbleIconAfterSwitchTest(navBar: NavBar) :
 
     @Test
     override fun focusChanges() {
-        eventLogSubject.focusChanges(
+        focusEventSubject.focusChanges(
             testApp.toWindowName(), // LOST, the first click to switch out
             previousApp.toWindowName(), // GAINED, previousApp gets switch to expand
             LAUNCHER.toWindowName(), // GAINED, previousApp collapse from the second click

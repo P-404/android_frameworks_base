@@ -31,12 +31,9 @@ import com.android.app.animation.Interpolators
 import com.android.app.displaylib.PerDisplayRepository
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.internal.annotations.GuardedBy
-import com.android.systemui.Flags
-import com.android.systemui.Flags.fixPrivacyIndicatorBothDotChipVisibleQs
 import com.android.systemui.ScreenDecorationsThread
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
-import com.android.systemui.dagger.qualifiers.Default
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent
 import com.android.systemui.plugins.statusbar.StatusBarStateController
@@ -45,8 +42,6 @@ import com.android.systemui.privacy.PrivacyItem
 import com.android.systemui.res.R
 import com.android.systemui.shade.domain.interactor.ShadeDisplaysInteractor
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
-import com.android.systemui.statusbar.StatusBarState.SHADE
-import com.android.systemui.statusbar.StatusBarState.SHADE_LOCKED
 import com.android.systemui.statusbar.events.PrivacyDotCorner.BottomLeft
 import com.android.systemui.statusbar.events.PrivacyDotCorner.BottomRight
 import com.android.systemui.statusbar.events.PrivacyDotCorner.TopLeft
@@ -506,18 +501,14 @@ constructor(
 
     private fun updateStatusBarState() {
         synchronized(lock) {
-            if (fixPrivacyIndicatorBothDotChipVisibleQs()) {
-                nextViewState =
-                    nextViewState.copy(
-                        // When status bar is manipulated, both shade and qs are used to determine
-                        // if
-                        // the privacy dot should show.
-                        shadeExpanded = isShadeInQs(),
-                        qsExpanded = shadeInteractor.isQsExpanded.value,
-                    )
-            } else {
-                nextViewState = nextViewState.copy(shadeExpanded = isShadeInQs())
-            }
+            nextViewState =
+                nextViewState.copy(
+                    // When status bar is manipulated, both shade and qs are used to determine
+                    // if
+                    // the privacy dot should show.
+                    shadeExpanded = isShadeInQs(),
+                    qsExpanded = shadeInteractor.isQsExpanded.value,
+                )
         }
     }
 
@@ -528,23 +519,14 @@ constructor(
      */
     @GuardedBy("lock")
     private fun isShadeInQs(): Boolean {
-        val isShadeExpanded =
-            if (fixPrivacyIndicatorBothDotChipVisibleQs()) {
-                shadeInteractor.isShadeAnyExpanded.value
-            } else {
-                (stateController.isExpanded && stateController.state == SHADE)
-            }
+        val isShadeExpanded = shadeInteractor.isShadeAnyExpanded.value
         val isShadeExpandedOnThisDisplay =
             if (shadeDisplaysInteractor != null) {
                 isShadeExpanded && shadeDisplaysInteractor.get().displayId.value == displayId
             } else {
                 isShadeExpanded
             }
-        if (fixPrivacyIndicatorBothDotChipVisibleQs()) {
-            return isShadeExpandedOnThisDisplay
-        } else {
-            return isShadeExpandedOnThisDisplay || (stateController.state == SHADE_LOCKED)
-        }
+        return isShadeExpandedOnThisDisplay
     }
 
     private fun scheduleUpdate() {
@@ -793,23 +775,15 @@ object PrivacyDotViewControllerModule {
         @Application scope: CoroutineScope,
         configurationController: ConfigurationController,
         perDisplaySubcomponentRepo: PerDisplayRepository<SystemUIDisplaySubcomponent>,
-        @Default defaultAnimationSchedulerLazy: Lazy<SystemStatusAnimationScheduler>,
-        @Default defaultAvControlsChipInteractor: AvControlsChipInteractor,
     ): PrivacyDotViewController {
         val displaySubcomponent = perDisplaySubcomponentRepo[Display.DEFAULT_DISPLAY]!!
-        val animationScheduler =
-            if (Flags.systemStatusAnimationPerDisplay()) {
-                displaySubcomponent.systemStatusAnimationScheduler
-            } else {
-                defaultAnimationSchedulerLazy.get()
-            }
         return factory.create(
             scope,
             configurationController,
             displaySubcomponent.statusBarContentInsetsProvider,
             Display.DEFAULT_DISPLAY,
-            animationScheduler,
-            defaultAvControlsChipInteractor,
+            displaySubcomponent.systemStatusAnimationScheduler,
+            displaySubcomponent.avControlsChipInteractor,
         )
     }
 }

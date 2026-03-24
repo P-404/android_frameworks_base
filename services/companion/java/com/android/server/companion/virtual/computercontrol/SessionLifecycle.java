@@ -29,6 +29,7 @@ import android.util.Slog;
 import com.android.internal.annotations.GuardedBy;
 
 import java.util.Objects;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 /**
@@ -45,6 +46,8 @@ final class SessionLifecycle {
     @GuardedBy("mLifecycle")
     private final LifecycleConfig mLifecycleConfig = new LifecycleConfig();
 
+    private final Executor mCallbackExecutor;
+
     /** Configuration args that fully determine the lifecycle state of the session. */
     static final class LifecycleConfig {
 
@@ -59,6 +62,10 @@ final class SessionLifecycle {
         /** Package name of the app showing a FLAG_SECURE window on the display, if any. */
         @Nullable
         String mSecureWindowPackage = null;
+
+        /** Package name of the app requesting authentication prompt */
+        @Nullable
+        String mAuthenticationPromptPackage = null;
 
         /** Whether the session was requested to be blocked by the caller. */
         boolean mCallerInitiatedBlock = false;
@@ -80,12 +87,19 @@ final class SessionLifecycle {
                 return new Blocked(ComputerControlSession.BLOCK_REASON_SECURE_CONTENT,
                         mSecureWindowPackage);
             }
+            if (mAuthenticationPromptPackage != null) {
+                return new Blocked(
+                        ComputerControlSession.BLOCK_REASON_AUTHENTICATION_PROMPT_REQUESTED,
+                        mAuthenticationPromptPackage);
+            }
             return LifecycleState.ACTIVE;
         }
     }
 
-    SessionLifecycle(@NonNull ComputerControlSession.LifecycleCallback localCallback) {
-        mLifecycle.addCallback(localCallback);
+    SessionLifecycle(@NonNull Executor callbackExecutor,
+            @NonNull ComputerControlSession.LifecycleCallback localCallback) {
+        mCallbackExecutor = callbackExecutor;
+        mLifecycle.addCallback(callbackExecutor, localCallback);
     }
 
     /**
@@ -109,6 +123,10 @@ final class SessionLifecycle {
     LifecycleState exitBlockedState() {
         return updateLifecycleState(/* exitBlockedState = */ true,
                 (config) -> config.mCallerInitiatedBlock = false);
+    }
+
+    void monitor() {
+        synchronized (mLifecycle) { /* no-op */ }
     }
 
     private LifecycleState updateLifecycleState(boolean exitBlockedState,
@@ -164,7 +182,8 @@ final class SessionLifecycle {
             updateLifecycleState((config) -> {});
 
             // Adding the remote callback will immediately notify it of the initial state.
-            mLifecycle.addCallback(new ComputerControlSession.LifecycleCallback() {
+            mLifecycle.addCallback(mCallbackExecutor,
+                    new ComputerControlSession.LifecycleCallback() {
                 @Override
                 public void onActive() {
                     try {

@@ -83,15 +83,19 @@ public class DragPositioningCallbackUtility {
      * @param delta                 difference between start input and current input in x/y
      *                              coordinates
      * @param windowDecoration      window decoration of the task being dragged
-     * @return whether this method changed repositionTaskBounds
+     * @param result                the result of the change bounds calculation, including whether
+     *                              this method changed repositionTaskBounds, and whether the bounds
+     *                              is violating the size constraints
      */
-    static boolean changeBounds(int ctrlType, Rect repositionTaskBounds, Rect taskBoundsAtDragStart,
+    static void changeBounds(int ctrlType, Rect repositionTaskBounds, Rect taskBoundsAtDragStart,
             Rect stableBounds, PointF delta, DisplayController displayController,
-            WindowDecorationWrapper windowDecoration, boolean canEnterDesktopMode) {
+            WindowDecorationWrapper windowDecoration, boolean canEnterDesktopMode,
+            ChangeBoundsResult result) {
+        result.reset();
         // If task is being dragged rather than resized, return since this method only handles
         // with resizing
         if (ctrlType == CTRL_TYPE_UNDEFINED) {
-            return false;
+            return;
         }
 
         final int oldLeft = repositionTaskBounds.left;
@@ -144,21 +148,23 @@ public class DragPositioningCallbackUtility {
             }
         }
 
-        // If width or height are negative or exceeding the width or height constraints, revert the
+        // If width or height are negative or violating the width or height constraints, revert the
         // respective bounds to use previous bound dimensions.
-        if (isExceedingWidthConstraint(repositionTaskBounds.width(),
+        if (isViolatingWidthConstraints(repositionTaskBounds.width(),
                 /* startingWidth= */ oldRight - oldLeft, stableBounds, displayController,
                 windowDecoration, canEnterDesktopMode)) {
             repositionTaskBounds.right = oldRight;
             repositionTaskBounds.left = oldLeft;
             isAspectRatioMaintained = false;
+            result.violatingSizeConstraints = Flags.enableNoResizeCursor();
         }
-        if (isExceedingHeightConstraint(repositionTaskBounds.height(),
+        if (isViolatingHeightConstraints(repositionTaskBounds.height(),
                 /* startingHeight= */oldBottom - oldTop, stableBounds, displayController,
                 windowDecoration, canEnterDesktopMode)) {
             repositionTaskBounds.top = oldTop;
             repositionTaskBounds.bottom = oldBottom;
             isAspectRatioMaintained = false;
+            result.violatingSizeConstraints = Flags.enableNoResizeCursor();
         }
 
         int taskId = windowDecoration.getTaskInfo().taskId;
@@ -189,8 +195,9 @@ public class DragPositioningCallbackUtility {
         }
 
         // If there are no changes to the bounds after checking new bounds against minimum and
-        // maximum width and height, do not set bounds and return false
-        return oldLeft != repositionTaskBounds.left || oldTop != repositionTaskBounds.top
+        // maximum width and height, do not set bounds and set result.boundsChanged to false
+        result.boundsChanged = oldLeft != repositionTaskBounds.left
+                || oldTop != repositionTaskBounds.top
                 || oldRight != repositionTaskBounds.right
                 || oldBottom != repositionTaskBounds.bottom;
     }
@@ -251,16 +258,16 @@ public class DragPositioningCallbackUtility {
     }
 
     /**
-     * Checks whether the new task bounds exceed the allowed width.
+     * Checks whether the new task bounds violate the allowed width.
      *
      * @param repositionedWidth task width after repositioning.
      * @param startingWidth task width before repositioning.
      * @param maxResizeBounds stable bounds for display.
      * @param displayController display controller for the task being checked.
      * @param windowDecoration contains decor info and helpers for the task.
-     * @return whether the task is exceeding any of the width constrains, minimum or maximum.
+     * @return whether the task is violating any of the width constraints, minimum or maximum.
      */
-    public static boolean isExceedingWidthConstraint(int repositionedWidth, int startingWidth,
+    public static boolean isViolatingWidthConstraints(int repositionedWidth, int startingWidth,
             Rect maxResizeBounds, DisplayController displayController,
             WindowDecorationWrapper windowDecoration, boolean canEnterDesktopMode) {
         boolean isSizeIncreasing = (repositionedWidth - startingWidth) > 0;
@@ -277,16 +284,16 @@ public class DragPositioningCallbackUtility {
     }
 
     /**
-     * Checks whether the new task bounds exceed the allowed height.
+     * Checks whether the new task bounds violate the allowed height.
      *
      * @param repositionedHeight task's height after repositioning.
      * @param startingHeight task's height before repositioning.
      * @param maxResizeBounds stable bounds for display.
      * @param displayController display controller for the task being checked.
      * @param windowDecoration contains decor info and helpers for the task.
-     * @return whether the task is exceeding any of the height constrains, minimum or maximum.
+     * @return whether the task is violating any of the height constraints, minimum or maximum.
      */
-    public static boolean isExceedingHeightConstraint(int repositionedHeight, int startingHeight,
+    public static boolean isViolatingHeightConstraints(int repositionedHeight, int startingHeight,
             Rect maxResizeBounds, DisplayController displayController,
             WindowDecorationWrapper windowDecoration, boolean canEnterDesktopMode) {
         boolean isSizeIncreasing = (repositionedHeight - startingHeight) > 0;
@@ -406,5 +413,26 @@ public class DragPositioningCallbackUtility {
          */
         default void onDragResizeEnded(int taskId, @NonNull ResizeTrigger resizeTrigger,
                 @NonNull InputMethod inputMethod, @NonNull Rect endTaskBounds) {}
+    }
+
+    /**
+     * The result of a change bounds calculation.
+     */
+    public static class ChangeBoundsResult {
+        /**
+         * Whether the bounds have changed as a result of the calculation.
+         */
+        public boolean boundsChanged;
+
+        /**
+         * Whether the new bounds violate any size constraints (e.g. maximum or minimum
+         * width/height).
+         */
+        public boolean violatingSizeConstraints;
+
+        public void reset() {
+            boundsChanged = false;
+            violatingSizeConstraints = false;
+        }
     }
 }

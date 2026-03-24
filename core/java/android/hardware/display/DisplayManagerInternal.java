@@ -27,6 +27,7 @@ import android.os.Handler;
 import android.os.PowerManager;
 import android.util.IntArray;
 import android.util.SparseArray;
+import android.util.SparseIntArray;
 import android.view.Display;
 import android.view.DisplayInfo;
 import android.view.SurfaceControl;
@@ -159,6 +160,14 @@ public abstract class DisplayManagerInternal {
      * returned object must be treated as immutable.
      */
     public abstract DisplayInfo getDisplayInfo(int displayId);
+
+    /**
+     * Returns information about all the logical displays. In case there is an ongoing mode update
+     * process it returns the cached info for that display.
+     *
+     * @return a map with displayId as key and DisplayInfo as value.
+     */
+    public abstract DisplayInfos getNonOverrideDisplayInfos();
 
     /**
      * Returns a set of DisplayInfo, for the states that may be assumed by either the given display,
@@ -503,6 +512,11 @@ public abstract class DisplayManagerInternal {
      * Get the mapping of display group ids to the display ids that belong to them.
      */
     public abstract SparseArray<int[]> getDisplayIdsByGroupsIds();
+
+    /**
+     * Get the mapping of display ids to the group ids to which they belong.
+     */
+    public abstract SparseIntArray getGroupIdsByDisplayIds();
 
     /**
      * Get all available display ids.
@@ -992,4 +1006,5 @@ public abstract class DisplayManagerInternal {
             return Display.isSuspendedState(displayState);
         }
     }
+    public record DisplayInfos(SparseArray<DisplayInfo> displayInfos) {}
 }

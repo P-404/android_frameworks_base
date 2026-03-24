@@ -18,9 +18,11 @@ package com.android.wm.shell.desktopmode.data
 
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Region
 import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.platform.test.flag.junit.FlagsParameterization
+import android.testing.AndroidTestingRunner
 import android.util.ArrayMap
 import android.util.ArraySet
 import android.view.Display.DEFAULT_DISPLAY
@@ -38,6 +40,7 @@ import com.android.wm.shell.desktopmode.data.persistence.DesktopPersistentReposi
 import com.android.wm.shell.shared.desktopmode.FakeDesktopConfig
 import com.android.wm.shell.sysui.ShellInit
 import com.google.common.truth.Truth.assertThat
+import java.util.function.Consumer
 import junit.framework.Assert.fail
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -60,9 +63,11 @@ import org.mockito.Mock
 import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.spy
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.isNull
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
@@ -76,9 +81,9 @@ import platform.test.runner.parameterized.Parameters
  * Build/Install/Run: atest WMShellUnitTests:DesktopRepositoryTest
  */
 @SmallTest
-@RunWith(ParameterizedAndroidJunit4::class)
+@RunWith(AndroidTestingRunner::class)
 @ExperimentalCoroutinesApi
-class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
+class DesktopRepositoryTest : ShellTestCase() {
 
     private lateinit var repo: DesktopRepository
     private lateinit var shellInit: ShellInit
@@ -88,10 +93,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     @Mock private lateinit var persistentRepository: DesktopPersistentRepository
 
     private val desktopConfig = FakeDesktopConfig()
-
-    init {
-        mSetFlagsRule.setFlagsParameterization(flags)
-    }
 
     @Before
     fun setUp() {
@@ -225,7 +226,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun addTask_deskDoesNotExist_throws() {
         repo.removeDesk(deskId = 0)
 
@@ -240,7 +240,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun addTaskToDesk_deskDoesNotExist_throws() {
         repo.removeDesk(deskId = 2)
 
@@ -256,7 +255,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun addTaskToDesk_addsToZOrderList() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 2)
         repo.addDesk(DEFAULT_DISPLAY, deskId = 3)
@@ -296,7 +294,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun addTaskToDesk_visible_addsToVisible() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 2)
 
@@ -312,7 +309,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun addTaskToDesk_removesFromAllOtherDesks() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 2)
         repo.addDesk(DEFAULT_DISPLAY, deskId = 3)
@@ -336,7 +332,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun addTaskToDesk_notifiesTaskAppearingInDeskListener() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 5)
         val listener = TestDeskChangeListener()
@@ -404,7 +399,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeActiveTask_excludingDesk_leavesTaskInDesk() {
         repo.addDesk(displayId = 2, deskId = 11)
         repo.addDesk(displayId = 3, deskId = 12)
@@ -458,53 +452,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
-    @DisableFlags(Flags.FLAG_REPOSITORY_BASED_PERSISTENCE)
-    fun updateTaskVisibility_multipleTasks_persistsVisibleTasks() =
-        runTest(StandardTestDispatcher()) {
-            repo.updateTask(
-                DEFAULT_DISPLAY,
-                taskId = 1,
-                isVisible = true,
-                taskBounds = TEST_TASK_BOUNDS,
-            )
-            repo.updateTask(
-                DEFAULT_DISPLAY,
-                taskId = 2,
-                isVisible = true,
-                taskBounds = TEST_TASK_BOUNDS,
-            )
-
-            inOrder(persistentRepository).run {
-                verify(persistentRepository)
-                    .addOrUpdateDesktop(
-                        DEFAULT_USER_ID,
-                        DEFAULT_DESKTOP_ID,
-                        UNIQUE_DISPLAY_ID,
-                        visibleTasks = ArraySet(arrayOf(1)),
-                        minimizedTasks = ArraySet(),
-                        freeformTasksInZOrder = arrayListOf(),
-                        leftTiledTask = null,
-                        rightTiledTask = null,
-                    )
-                verify(persistentRepository)
-                    .addOrUpdateDesktop(
-                        DEFAULT_USER_ID,
-                        DEFAULT_DESKTOP_ID,
-                        UNIQUE_DISPLAY_ID,
-                        visibleTasks = ArraySet(arrayOf(1, 2)),
-                        minimizedTasks = ArraySet(),
-                        freeformTasksInZOrder = arrayListOf(),
-                        leftTiledTask = null,
-                        rightTiledTask = null,
-                    )
-            }
-        }
-
-    @Test
-    @EnableFlags(
-        Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE,
-        Flags.FLAG_REPOSITORY_BASED_PERSISTENCE,
-    )
     fun updateTaskVisibility_multipleTasks_persistsAllOfRepository() =
         runTest(StandardTestDispatcher()) {
             repo.updateTask(
@@ -529,7 +476,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
                     .addOrUpdateRepository(
                         DEFAULT_USER_ID,
                         expectedDesks1,
-                        DEFAULT_DESKTOP_ID,
+                        mapOf(UNIQUE_DISPLAY_ID to DEFAULT_DESKTOP_ID),
                         ArrayMap(),
                         ArrayMap(),
                     )
@@ -537,7 +484,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
                     .addOrUpdateRepository(
                         DEFAULT_USER_ID,
                         expectedDesks2,
-                        DEFAULT_DESKTOP_ID,
+                        mapOf(UNIQUE_DISPLAY_ID to DEFAULT_DESKTOP_ID),
                         ArrayMap(),
                         ArrayMap(),
                     )
@@ -565,42 +512,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
-    @DisableFlags(Flags.FLAG_REPOSITORY_BASED_PERSISTENCE)
-    fun leftTiledTask_updatedInRepoAndPersisted() {
-        runTest(StandardTestDispatcher()) {
-            repo.addLeftTiledTaskToDesk(
-                displayId = DEFAULT_DISPLAY,
-                taskId = 1,
-                deskId = DEFAULT_DESKTOP_ID,
-            )
-
-            assertThat(repo.getLeftTiledTask(deskId = DEFAULT_DESKTOP_ID)).isEqualTo(1)
-            verify(persistentRepository)
-                .addOrUpdateDesktop(
-                    DEFAULT_USER_ID,
-                    DEFAULT_DESKTOP_ID,
-                    UNIQUE_DISPLAY_ID,
-                    visibleTasks = ArraySet(),
-                    minimizedTasks = ArraySet(),
-                    freeformTasksInZOrder = arrayListOf(),
-                    leftTiledTask = 1,
-                    rightTiledTask = null,
-                )
-
-            repo.removeLeftTiledTaskFromDesk(
-                displayId = DEFAULT_DISPLAY,
-                deskId = DEFAULT_DESKTOP_ID,
-            )
-
-            assertThat(repo.getLeftTiledTask(deskId = DEFAULT_DESKTOP_ID)).isNull()
-        }
-    }
-
-    @Test
-    @EnableFlags(
-        Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE,
-        Flags.FLAG_REPOSITORY_BASED_PERSISTENCE,
-    )
     fun leftTiledTask_addAndRemove_updatedInRepoAndPersisted() {
         runTest(StandardTestDispatcher()) {
             repo.addLeftTiledTaskToDesk(
@@ -625,7 +536,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
                     .addOrUpdateRepository(
                         DEFAULT_USER_ID,
                         expectedDesksAfterAdding,
-                        DEFAULT_DESKTOP_ID,
+                        mapOf(UNIQUE_DISPLAY_ID to DEFAULT_DESKTOP_ID),
                         ArrayMap(),
                         ArrayMap(),
                     )
@@ -633,7 +544,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
                     .addOrUpdateRepository(
                         DEFAULT_USER_ID,
                         expectedDesksAfterRemoval,
-                        DEFAULT_DESKTOP_ID,
+                        mapOf(UNIQUE_DISPLAY_ID to DEFAULT_DESKTOP_ID),
                         ArrayMap(),
                         ArrayMap(),
                     )
@@ -643,41 +554,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
-    @DisableFlags(Flags.FLAG_REPOSITORY_BASED_PERSISTENCE)
-    fun rightTiledTask_updatedInRepoAndPersisted() {
-        runTest(StandardTestDispatcher()) {
-            repo.addRightTiledTaskToDesk(
-                displayId = DEFAULT_DISPLAY,
-                taskId = 1,
-                deskId = DEFAULT_DESKTOP_ID,
-            )
-
-            assertThat(repo.getRightTiledTask(deskId = DEFAULT_DESKTOP_ID)).isEqualTo(1)
-            verify(persistentRepository)
-                .addOrUpdateDesktop(
-                    DEFAULT_USER_ID,
-                    DEFAULT_DESKTOP_ID,
-                    UNIQUE_DISPLAY_ID,
-                    visibleTasks = ArraySet(),
-                    minimizedTasks = ArraySet(),
-                    freeformTasksInZOrder = arrayListOf(),
-                    leftTiledTask = null,
-                    rightTiledTask = 1,
-                )
-
-            repo.removeRightTiledTaskFromDesk(
-                displayId = DEFAULT_DISPLAY,
-                deskId = DEFAULT_DESKTOP_ID,
-            )
-            assertThat(repo.getRightTiledTask(deskId = DEFAULT_DESKTOP_ID)).isNull()
-        }
-    }
-
-    @Test
-    @EnableFlags(
-        Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE,
-        Flags.FLAG_REPOSITORY_BASED_PERSISTENCE,
-    )
     fun rightTiledTask_addAndRemove_updatedInRepoAndPersisted() {
         runTest(StandardTestDispatcher()) {
             repo.addRightTiledTaskToDesk(
@@ -702,7 +578,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
                     .addOrUpdateRepository(
                         DEFAULT_USER_ID,
                         expectedDesksAfterAdding,
-                        DEFAULT_DESKTOP_ID,
+                        mapOf(UNIQUE_DISPLAY_ID to DEFAULT_DESKTOP_ID),
                         ArrayMap(),
                         ArrayMap(),
                     )
@@ -710,7 +586,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
                     .addOrUpdateRepository(
                         DEFAULT_USER_ID,
                         expectedDesksAfterRemoval,
-                        DEFAULT_DESKTOP_ID,
+                        mapOf(UNIQUE_DISPLAY_ID to DEFAULT_DESKTOP_ID),
                         ArrayMap(),
                         ArrayMap(),
                     )
@@ -1123,57 +999,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
-    @DisableFlags(Flags.FLAG_REPOSITORY_BASED_PERSISTENCE)
-    fun addTask_noTaskExists_persistenceEnabled_addsToTop() =
-        runTest(StandardTestDispatcher()) {
-            repo.addTask(DEFAULT_DISPLAY, 5, isVisible = true, taskBounds = TEST_TASK_BOUNDS)
-            repo.addTask(DEFAULT_DISPLAY, 6, isVisible = true, taskBounds = TEST_TASK_BOUNDS)
-            repo.addTask(DEFAULT_DISPLAY, 7, isVisible = true, taskBounds = TEST_TASK_BOUNDS)
-
-            val tasks = repo.getFreeformTasksInZOrder(DEFAULT_DISPLAY)
-            assertThat(tasks).containsExactly(7, 6, 5).inOrder()
-            inOrder(persistentRepository).run {
-                verify(persistentRepository)
-                    .addOrUpdateDesktop(
-                        DEFAULT_USER_ID,
-                        DEFAULT_DESKTOP_ID,
-                        UNIQUE_DISPLAY_ID,
-                        visibleTasks = ArraySet(),
-                        minimizedTasks = ArraySet(),
-                        freeformTasksInZOrder = arrayListOf(5),
-                        leftTiledTask = null,
-                        rightTiledTask = null,
-                    )
-                verify(persistentRepository)
-                    .addOrUpdateDesktop(
-                        DEFAULT_USER_ID,
-                        DEFAULT_DESKTOP_ID,
-                        UNIQUE_DISPLAY_ID,
-                        visibleTasks = ArraySet(arrayOf(5)),
-                        minimizedTasks = ArraySet(),
-                        freeformTasksInZOrder = arrayListOf(6, 5),
-                        leftTiledTask = null,
-                        rightTiledTask = null,
-                    )
-                verify(persistentRepository)
-                    .addOrUpdateDesktop(
-                        DEFAULT_USER_ID,
-                        DEFAULT_DESKTOP_ID,
-                        UNIQUE_DISPLAY_ID,
-                        visibleTasks = ArraySet(arrayOf(5, 6)),
-                        minimizedTasks = ArraySet(),
-                        freeformTasksInZOrder = arrayListOf(7, 6, 5),
-                        leftTiledTask = null,
-                        rightTiledTask = null,
-                    )
-            }
-        }
-
-    @Test
-    @EnableFlags(
-        Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE,
-        Flags.FLAG_REPOSITORY_BASED_PERSISTENCE,
-    )
     fun addTask_noTaskExists_persistenceEnabled_addsTasksToTop() =
         runTest(StandardTestDispatcher()) {
             val taskIdsToAdd = listOf(5, 6, 7)
@@ -1196,7 +1021,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
                     .addOrUpdateRepository(
                         DEFAULT_USER_ID,
                         expectedDesksInOrder[0],
-                        DEFAULT_DESKTOP_ID,
+                        mapOf(UNIQUE_DISPLAY_ID to DEFAULT_DESKTOP_ID),
                         ArrayMap(),
                         ArrayMap(),
                     )
@@ -1204,7 +1029,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
                     .addOrUpdateRepository(
                         DEFAULT_USER_ID,
                         expectedDesksInOrder[1],
-                        DEFAULT_DESKTOP_ID,
+                        mapOf(UNIQUE_DISPLAY_ID to DEFAULT_DESKTOP_ID),
                         ArrayMap(),
                         ArrayMap(),
                     )
@@ -1212,7 +1037,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
                     .addOrUpdateRepository(
                         DEFAULT_USER_ID,
                         expectedDesksInOrder[2],
-                        DEFAULT_DESKTOP_ID,
+                        mapOf(UNIQUE_DISPLAY_ID to DEFAULT_DESKTOP_ID),
                         ArrayMap(),
                         ArrayMap(),
                     )
@@ -1246,71 +1071,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
-    @DisableFlags(Flags.FLAG_REPOSITORY_BASED_PERSISTENCE)
-    fun minimizeTask_persistenceEnabled_taskIsPersistedAsMinimized() =
-        runTest(StandardTestDispatcher()) {
-            repo.addTask(DEFAULT_DISPLAY, 5, isVisible = true, taskBounds = TEST_TASK_BOUNDS)
-            repo.addTask(DEFAULT_DISPLAY, 6, isVisible = true, taskBounds = TEST_TASK_BOUNDS)
-            repo.addTask(DEFAULT_DISPLAY, 7, isVisible = true, taskBounds = TEST_TASK_BOUNDS)
-
-            repo.minimizeTask(displayId = 0, taskId = 6)
-
-            val tasks = repo.getFreeformTasksInZOrder(DEFAULT_DISPLAY)
-            assertThat(tasks).containsExactly(7, 6, 5).inOrder()
-            assertThat(repo.isMinimizedTask(taskId = 6)).isTrue()
-            inOrder(persistentRepository).run {
-                verify(persistentRepository)
-                    .addOrUpdateDesktop(
-                        DEFAULT_USER_ID,
-                        DEFAULT_DESKTOP_ID,
-                        UNIQUE_DISPLAY_ID,
-                        visibleTasks = ArraySet(),
-                        minimizedTasks = ArraySet(),
-                        freeformTasksInZOrder = arrayListOf(5),
-                        leftTiledTask = null,
-                        rightTiledTask = null,
-                    )
-                verify(persistentRepository)
-                    .addOrUpdateDesktop(
-                        DEFAULT_USER_ID,
-                        DEFAULT_DESKTOP_ID,
-                        UNIQUE_DISPLAY_ID,
-                        visibleTasks = ArraySet(arrayOf(5)),
-                        minimizedTasks = ArraySet(),
-                        freeformTasksInZOrder = arrayListOf(6, 5),
-                        leftTiledTask = null,
-                        rightTiledTask = null,
-                    )
-                verify(persistentRepository)
-                    .addOrUpdateDesktop(
-                        DEFAULT_USER_ID,
-                        DEFAULT_DESKTOP_ID,
-                        UNIQUE_DISPLAY_ID,
-                        visibleTasks = ArraySet(arrayOf(5, 6)),
-                        minimizedTasks = ArraySet(),
-                        freeformTasksInZOrder = arrayListOf(7, 6, 5),
-                        leftTiledTask = null,
-                        rightTiledTask = null,
-                    )
-                verify(persistentRepository, times(2))
-                    .addOrUpdateDesktop(
-                        DEFAULT_USER_ID,
-                        DEFAULT_DESKTOP_ID,
-                        UNIQUE_DISPLAY_ID,
-                        visibleTasks = ArraySet(arrayOf(5, 7)),
-                        minimizedTasks = ArraySet(arrayOf(6)),
-                        freeformTasksInZOrder = arrayListOf(7, 6, 5),
-                        leftTiledTask = null,
-                        rightTiledTask = null,
-                    )
-            }
-        }
-
-    @Test
-    @EnableFlags(
-        Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE,
-        Flags.FLAG_REPOSITORY_BASED_PERSISTENCE,
-    )
     fun minimizeTask_repositoryBasedPersistenceEnabled_taskIsPersistedAsMinimized() =
         runTest(StandardTestDispatcher()) {
             val taskIdsToAdd = listOf(5, 6, 7)
@@ -1340,7 +1100,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
                     .addOrUpdateRepository(
                         DEFAULT_USER_ID,
                         expectedDesksInOrder[0],
-                        DEFAULT_DESKTOP_ID,
+                        mapOf(UNIQUE_DISPLAY_ID to DEFAULT_DESKTOP_ID),
                         ArrayMap(),
                         ArrayMap(),
                     )
@@ -1348,7 +1108,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
                     .addOrUpdateRepository(
                         DEFAULT_USER_ID,
                         expectedDesksInOrder[1],
-                        DEFAULT_DESKTOP_ID,
+                        mapOf(UNIQUE_DISPLAY_ID to DEFAULT_DESKTOP_ID),
                         ArrayMap(),
                         ArrayMap(),
                     )
@@ -1356,7 +1116,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
                     .addOrUpdateRepository(
                         DEFAULT_USER_ID,
                         expectedDesksInOrder[2],
-                        DEFAULT_DESKTOP_ID,
+                        mapOf(UNIQUE_DISPLAY_ID to DEFAULT_DESKTOP_ID),
                         ArrayMap(),
                         ArrayMap(),
                     )
@@ -1365,7 +1125,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
                     .addOrUpdateRepository(
                         DEFAULT_USER_ID,
                         expectedDesksInOrder[3],
-                        DEFAULT_DESKTOP_ID,
+                        mapOf(UNIQUE_DISPLAY_ID to DEFAULT_DESKTOP_ID),
                         ArrayMap(),
                         ArrayMap(),
                     )
@@ -1394,45 +1154,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
-    @DisableFlags(Flags.FLAG_REPOSITORY_BASED_PERSISTENCE)
-    fun removeTask_invalidDisplay_persistenceEnabled_removesTaskFromFreeformTasks() {
-        runTest(StandardTestDispatcher()) {
-            repo.addTask(
-                DEFAULT_DISPLAY,
-                taskId = 1,
-                isVisible = true,
-                taskBounds = TEST_TASK_BOUNDS,
-            )
-
-            repo.removeTask(taskId = 1)
-
-            verify(persistentRepository)
-                .addOrUpdateDesktop(
-                    DEFAULT_USER_ID,
-                    DEFAULT_DESKTOP_ID,
-                    UNIQUE_DISPLAY_ID,
-                    visibleTasks = ArraySet(),
-                    minimizedTasks = ArraySet(),
-                    freeformTasksInZOrder = arrayListOf(1),
-                    leftTiledTask = null,
-                    rightTiledTask = null,
-                )
-            verify(persistentRepository)
-                .addOrUpdateDesktop(
-                    DEFAULT_USER_ID,
-                    DEFAULT_DESKTOP_ID,
-                    UNIQUE_DISPLAY_ID,
-                    visibleTasks = ArraySet(),
-                    minimizedTasks = ArraySet(),
-                    freeformTasksInZOrder = ArrayList(),
-                    leftTiledTask = null,
-                    rightTiledTask = null,
-                )
-        }
-    }
-
-    @Test
     fun removeTask_validDisplay_removesTaskFromFreeformTasks() {
         repo.addTask(DEFAULT_DISPLAY, taskId = 1, isVisible = true, taskBounds = TEST_TASK_BOUNDS)
 
@@ -1444,48 +1165,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
-    @DisableFlags(Flags.FLAG_REPOSITORY_BASED_PERSISTENCE)
-    fun removeTask_validDisplay_persistenceEnabled_removesTaskFromFreeformTasks() {
-        runTest(StandardTestDispatcher()) {
-            repo.addTask(
-                DEFAULT_DISPLAY,
-                taskId = 1,
-                isVisible = true,
-                taskBounds = TEST_TASK_BOUNDS,
-            )
-
-            repo.removeTask(taskId = 1)
-
-            verify(persistentRepository)
-                .addOrUpdateDesktop(
-                    DEFAULT_USER_ID,
-                    DEFAULT_DESKTOP_ID,
-                    UNIQUE_DISPLAY_ID,
-                    visibleTasks = ArraySet(),
-                    minimizedTasks = ArraySet(),
-                    freeformTasksInZOrder = arrayListOf(1),
-                    leftTiledTask = null,
-                    rightTiledTask = null,
-                )
-            verify(persistentRepository)
-                .addOrUpdateDesktop(
-                    DEFAULT_USER_ID,
-                    DEFAULT_DESKTOP_ID,
-                    UNIQUE_DISPLAY_ID,
-                    visibleTasks = ArraySet(),
-                    minimizedTasks = ArraySet(),
-                    freeformTasksInZOrder = ArrayList(),
-                    leftTiledTask = null,
-                    rightTiledTask = null,
-                )
-        }
-    }
-
-    @Test
-    @EnableFlags(
-        Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE,
-        Flags.FLAG_REPOSITORY_BASED_PERSISTENCE,
-    )
     fun removeTask_validDisplay_repositoryBasedPersistenceEnabled_removesTaskFromFreeformTasks() {
         runTest(StandardTestDispatcher()) {
             repo.addTask(
@@ -1505,7 +1184,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
                     .addOrUpdateRepository(
                         DEFAULT_USER_ID,
                         expectedDesksAfterAddingTask,
-                        DEFAULT_DESKTOP_ID,
+                        mapOf(UNIQUE_DISPLAY_ID to DEFAULT_DESKTOP_ID),
                         ArrayMap(),
                         ArrayMap(),
                     )
@@ -1513,7 +1192,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
                     .addOrUpdateRepository(
                         DEFAULT_USER_ID,
                         expectedDesksAfterRemovingTask,
-                        DEFAULT_DESKTOP_ID,
+                        mapOf(UNIQUE_DISPLAY_ID to DEFAULT_DESKTOP_ID),
                         ArrayMap(),
                         ArrayMap(),
                     )
@@ -1843,7 +1522,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun setTaskInFullImmersiveState_inDesk_savedAsInImmersiveState() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.addTaskToDesk(
@@ -1861,7 +1539,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeTaskInFullImmersiveState_inDesk_removedAsInImmersiveState() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.addTaskToDesk(
@@ -1938,7 +1615,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeDesk_multipleDesks_active_removes() {
         repo.addDesk(displayId = DEFAULT_DISPLAY, deskId = 2)
         repo.addDesk(displayId = DEFAULT_DISPLAY, deskId = 3)
@@ -1951,7 +1627,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeDesk_multipleDesks_active_marksInactiveInDisplay() {
         repo.addDesk(displayId = DEFAULT_DISPLAY, deskId = 2)
         repo.addDesk(displayId = DEFAULT_DISPLAY, deskId = 3)
@@ -1963,7 +1638,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeDesk_multipleDesks_inactive_removes() {
         repo.addDesk(displayId = DEFAULT_DISPLAY, deskId = 2)
         repo.addDesk(displayId = DEFAULT_DISPLAY, deskId = 3)
@@ -1976,7 +1650,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeDesk_multipleDesks_inactive_keepsOtherDeskActiveInDisplay() {
         repo.addDesk(displayId = DEFAULT_DISPLAY, deskId = 2)
         repo.addDesk(displayId = DEFAULT_DISPLAY, deskId = 3)
@@ -1988,26 +1661,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(
-        Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND,
-        Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE,
-    )
-    @DisableFlags(Flags.FLAG_REPOSITORY_BASED_PERSISTENCE)
-    fun removeDesk_removesFromPersistence() =
-        runTest(StandardTestDispatcher()) {
-            repo.addDesk(displayId = DEFAULT_DISPLAY, deskId = 2)
-
-            repo.removeDesk(deskId = 2)
-
-            verify(persistentRepository).removeDesktop(DEFAULT_USER_ID, 2)
-        }
-
-    @Test
-    @EnableFlags(
-        Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND,
-        Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE,
-        Flags.FLAG_REPOSITORY_BASED_PERSISTENCE,
-    )
+    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
     fun removeDesk_repositoryBasedPersistenceEnabled_removesFromPersistence() =
         runTest(StandardTestDispatcher()) {
             repo.addDesk(displayId = DEFAULT_DISPLAY, deskId = 2)
@@ -2020,7 +1674,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
                 .addOrUpdateRepository(
                     DEFAULT_USER_ID,
                     expectedDesksAfterRemovingDesk,
-                    DEFAULT_DESKTOP_ID,
+                    mapOf(UNIQUE_DISPLAY_ID to DEFAULT_DESKTOP_ID),
                     ArrayMap(),
                     ArrayMap(),
                 )
@@ -2046,24 +1700,9 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
         assertThat(repo.getRememberedBoundsRatio(packageName)).isEqualTo(bounds)
     }
 
-    @Test
-    @DisableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
-    fun addTask_deskDoesNotExists_createsDesk() {
-        repo.addTask(displayId = 999, taskId = 6, isVisible = true, taskBounds = TEST_TASK_BOUNDS)
 
-        assertThat(repo.getActiveTaskIdsInDesk(999)).contains(6)
-    }
 
     @Test
-    @DisableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
-    fun getDisplayForDesk() {
-        repo.addDesk(SECOND_DISPLAY, SECOND_DISPLAY)
-
-        assertEquals(SECOND_DISPLAY, repo.getDisplayForDesk(deskId = SECOND_DISPLAY))
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun getDisplayForDesk_multipleDesks() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.addDesk(DEFAULT_DISPLAY, deskId = 7)
@@ -2075,29 +1714,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
-    @EnableFlags(Flags.FLAG_ENABLE_DISPLAY_DISCONNECT_INTERACTION)
-    fun testRemoveDisplay_singleDesk_removesDesk() {
-        val listener = TestDeskChangeListener()
-        val executor = TestShellExecutor()
-        repo.addDeskChangeListener(listener, executor)
-        repo.addDesk(DEFAULT_DISPLAY, deskId = DEFAULT_DISPLAY)
-        repo.addDesk(SECOND_DISPLAY, deskId = SECOND_DISPLAY)
-
-        repo.removeDisplay(SECOND_DISPLAY)
-        executor.flushAll()
-
-        assertEquals(repo.getDeskIds(SECOND_DISPLAY), emptySet())
-        assertEquals(repo.getDeskIds(DEFAULT_DISPLAY), setOf(DEFAULT_DISPLAY))
-        verify(repo, times(1)).notifyVisibleTaskListeners(SECOND_DISPLAY, visibleTasksCount = 0)
-        val lastRemoval = assertNotNull(listener.lastRemoval)
-        assertThat(lastRemoval.displayId).isEqualTo(SECOND_DISPLAY)
-        assertThat(lastRemoval.deskId).isEqualTo(SECOND_DISPLAY)
-    }
-
-    @Test
     @EnableFlags(
-        Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND,
         Flags.FLAG_ENABLE_DISPLAY_DISCONNECT_INTERACTION,
     )
     fun testRemoveDisplay_multiDesk_removesAllDesksOnDisplay() {
@@ -2122,7 +1739,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
 
     @Test
     @EnableFlags(
-        Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND,
         Flags.FLAG_ENABLE_DISPLAY_DISCONNECT_INTERACTION,
     )
     fun testOnDeskDisplayChanged_movesDeskToNewDisplay_invokesCallbacks() {
@@ -2156,7 +1772,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
 
     @Test
     @EnableFlags(
-        Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND,
         Flags.FLAG_ENABLE_DISPLAY_RECONNECT_INTERACTION,
         Flags.FLAG_ENABLE_DISPLAY_DISCONNECT_INTERACTION,
     )
@@ -2236,7 +1851,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun setDeskActive() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
 
@@ -2246,7 +1860,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun setDeskInactive() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.setActiveDesk(DEFAULT_DISPLAY, deskId = 6)
@@ -2257,7 +1870,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun getDeskIdForTask() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.addTaskToDesk(
@@ -2272,7 +1884,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeTaskFromDesk_clearsBoundsBeforeMaximize() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.addTaskToDesk(
@@ -2290,7 +1901,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeTaskFromDesk_clearsBoundsBeforeImmersive() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.addTaskToDesk(
@@ -2308,7 +1918,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeTaskFromDesk_removesFromZOrderList() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.addTaskToDesk(
@@ -2325,7 +1934,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeTaskFromDesk_removesFromMinimized() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.addTaskToDesk(
@@ -2343,7 +1951,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeTaskFromDesk_removesFromImmersive() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.addTaskToDesk(
@@ -2361,7 +1968,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeTaskFromDesk_removesFromActiveTasks() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.addTaskToDesk(
@@ -2378,7 +1984,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeTaskFromDesk_removesFromVisibleTasks() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.addTaskToDesk(
@@ -2395,39 +2000,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(
-        Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND,
-        Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE,
-    )
-    @DisableFlags(Flags.FLAG_REPOSITORY_BASED_PERSISTENCE)
-    fun removeTaskFromDesk_updatesPersistence() = runTest {
-        repo.addDesk(DEFAULT_DISPLAY, deskId = 6, uniqueDisplayId = UNIQUE_DISPLAY_ID)
-        repo.addTaskToDesk(
-            DEFAULT_DISPLAY,
-            deskId = 6,
-            taskId = 10,
-            isVisible = true,
-            taskBounds = TEST_TASK_BOUNDS,
-        )
-        clearInvocations(persistentRepository)
-
-        repo.removeTaskFromDesk(deskId = 6, taskId = 10)
-
-        verify(persistentRepository)
-            .addOrUpdateDesktop(
-                userId = eq(DEFAULT_USER_ID),
-                desktopId = eq(6),
-                uniqueDisplayId = eq(UNIQUE_DISPLAY_ID),
-                visibleTasks = any(),
-                minimizedTasks = any(),
-                freeformTasksInZOrder = any(),
-                leftTiledTask = isNull(),
-                rightTiledTask = isNull(),
-            )
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun addDesk_updatesListener() {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2442,7 +2014,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun addDesk_atDeskLimit_updatesCanCreateDeskListener() {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2460,7 +2031,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeDesk_updatesListener() {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2477,7 +2047,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeDesk_belowDeskLimit_updatesCanCreateDeskListener() {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2497,7 +2066,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeDesk_didNotExist_doesNotUpdateListener() {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2512,7 +2080,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeDesk_wasActive_updatesActiveChangeListener() {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2531,7 +2098,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun setDeskActive_fromNoActive_updatesListener() {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2548,7 +2114,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun setDeskActive_fromOtherActive_updatesListener() {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2567,7 +2132,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun setDeskActive_alreadyActive_doesNotUpdateListenerTwice() {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2586,7 +2150,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun setDeskInactive_updatesListener() {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2604,7 +2167,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun getPreviousDeskId() {
         repo.addDesk(displayId = 5, deskId = 1)
         repo.addDesk(displayId = 5, deskId = 2)
@@ -2616,7 +2178,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun getNextDeskId() {
         repo.addDesk(displayId = 5, deskId = 1)
         repo.addDesk(displayId = 5, deskId = 2)
@@ -2628,7 +2189,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun addDesk_transientDesk_persistentRepoNotUpdated() = runTest {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2649,7 +2209,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun addTiledTasks_toTransientDesk_persistentRepoNotUpdated() = runTest {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2672,7 +2231,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun addActiveTask_toTransientDesk_persistentRepoNotUpdated() = runTest {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2700,7 +2258,33 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
+    fun addTaskToDesk_transientDesk_doesNotRemoveFromOtherDesks() {
+        // Create non-transient desk with task, then transient desk.
+        repo.addDesk(DEFAULT_DISPLAY, deskId = 1)
+        repo.addTaskToDesk(
+            displayId = DEFAULT_DISPLAY,
+            deskId = 1,
+            taskId = 10,
+            isVisible = true,
+            taskBounds = TEST_TASK_BOUNDS,
+        )
+        repo.addDesk(DEFAULT_DISPLAY, deskId = 2, transientDesk = true)
+
+        // Add task to transient desk.
+        repo.addTaskToDesk(
+            displayId = DEFAULT_DISPLAY,
+            deskId = 2,
+            taskId = 10,
+            isVisible = true,
+            taskBounds = TEST_TASK_BOUNDS,
+        )
+
+        // Assert desk 1 didn't lose the task and desk 2 successfully added it.
+        assertThat(repo.getFreeformTasksIdsInDeskInZOrder(1)).contains(10)
+        assertThat(repo.getFreeformTasksIdsInDeskInZOrder(2)).contains(10)
+    }
+
+    @Test
     fun removeActiveTask_fromTransientDesk_listenersNotUpdated() = runTest {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2730,7 +2314,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun preserveDesk_activeDesk_deskPreservedAsActive() = runTest {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2755,7 +2338,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun preserveDesk_inactiveDesk_preservedActiveDeskIsNull() = runTest {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2780,7 +2362,6 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun minimizeTask_inTransientDesk_persistentRepoNotUpdated() = runTest {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -2828,11 +2409,11 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     fun removeDesk_lastDeskOnDisplay_persistsEmptyList() = runTest {
         repo.addDesk(displayId = SECOND_DISPLAY, deskId = 1, uniqueDisplayId = "unique_id_1")
         clearInvocations(persistentRepository)
 
+        repo.removeDesk(deskId = DEFAULT_DESKTOP_ID)
         repo.removeDesk(deskId = 1)
         bgScope.testScheduler.advanceUntilIdle()
 
@@ -2840,7 +2421,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
             .addOrUpdateRepository(
                 userId = eq(DEFAULT_USER_ID),
                 desks = eq(emptyList()),
-                activeDeskId = isNull(),
+                activeDeskIdToUniqueDisplayId = any(),
                 preservedDisplays = any(),
                 rememberedBoundsRatioByPackageName = any(),
             )
@@ -2862,10 +2443,23 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
             .addOrUpdateRepository(
                 userId = eq(DEFAULT_USER_ID),
                 desks = any(),
-                activeDeskId = any(),
+                activeDeskIdToUniqueDisplayId = any(),
                 preservedDisplays = any(),
                 rememberedBoundsRatioByPackageName = eq(ArrayMap()),
             )
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_REMEMBERED_BOUNDS)
+    fun setRememberedBoundsRatio_clearRememberedBoundsRatio_noChange() = runTest {
+        val packageName = "com.test.app"
+        assertThat(repo.getRememberedBoundsRatio(packageName)).isNull()
+
+        repo.clearRememberedBoundsRatio(packageName)
+        bgScope.testScheduler.advanceUntilIdle()
+
+        verify(persistentRepository, never())
+            .addOrUpdateRepository(any(), any(), any(), any(), any())
     }
 
     @Test
@@ -2893,7 +2487,7 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
             .addOrUpdateRepository(
                 userId = eq(DEFAULT_USER_ID),
                 desks = any(),
-                activeDeskId = any(),
+                activeDeskIdToUniqueDisplayId = any(),
                 preservedDisplays = any(),
                 rememberedBoundsRatioByPackageName = eq(ArrayMap()),
             )
@@ -2916,6 +2510,116 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
         // THEN nothing happens and persistence is not triggered
         verify(persistentRepository, never())
             .addOrUpdateRepository(any(), any(), any(), any(), any())
+    }
+
+    @Test
+    fun setExclusionRegionListener_notifiesListenerWithCurrentRegion() {
+        // Setup: Add an exclusion region before setting the listener to ensure the listener
+        // is called with the current state upon registration.
+        val taskId = 1
+        val region = Region(10, 10, 100, 100)
+        repo.updateTaskExclusionRegions(taskId, region)
+
+        val mockListener: Consumer<Region> = mock()
+        val executor = TestShellExecutor()
+
+        // Action: Set the listener.
+        repo.setExclusionRegionListener(mockListener, executor)
+        executor.flushAll()
+
+        // Verification: Listener should be notified with the existing region.
+        val regionCaptor = argumentCaptor<Region>()
+        verify(mockListener).accept(regionCaptor.capture())
+        assertThat(regionCaptor.firstValue).isEqualTo(region)
+    }
+
+    @Test
+    fun updateTaskExclusionRegions_notifiesListenerWithUpdatedRegion() {
+        // Setup: Set a listener.
+        val mockListener: Consumer<Region> = mock()
+        val executor = TestShellExecutor()
+        repo.setExclusionRegionListener(mockListener, executor)
+        executor.flushAll() // Initial notification
+        clearInvocations(mockListener)
+
+        // Action: Update task exclusion regions.
+        val taskId = 1
+        val region = Region(10, 10, 100, 100)
+        repo.updateTaskExclusionRegions(taskId, region)
+        executor.flushAll()
+
+        // Verification: Listener should be notified with the new region.
+        val regionCaptor = argumentCaptor<Region>()
+        verify(mockListener).accept(regionCaptor.capture())
+        assertThat(regionCaptor.firstValue).isEqualTo(region)
+    }
+
+    @Test
+    fun updateTaskExclusionRegions_multipleTasks_notifiesWithUnionRegion() {
+        // Setup
+        val mockListener: Consumer<Region> = mock()
+        val executor = TestShellExecutor()
+        repo.setExclusionRegionListener(mockListener, executor)
+        executor.flushAll() // Initial notification with empty region
+        clearInvocations(mockListener)
+
+        // Action: Add region for first task
+        val taskId1 = 1
+        val region1 = Region(10, 10, 100, 100)
+        repo.updateTaskExclusionRegions(taskId1, region1)
+        executor.flushAll()
+
+        // Verification for first task
+        val regionCaptor1 = argumentCaptor<Region>()
+        verify(mockListener).accept(regionCaptor1.capture())
+        assertThat(regionCaptor1.firstValue).isEqualTo(region1)
+        clearInvocations(mockListener)
+
+        // Action: Add region for second task
+        val taskId2 = 2
+        val region2 = Region(150, 150, 200, 200)
+        repo.updateTaskExclusionRegions(taskId2, region2)
+        executor.flushAll()
+
+        // Verification for second task (union of regions)
+        val expectedUnionRegion = Region()
+        expectedUnionRegion.op(region1, Region.Op.UNION)
+        expectedUnionRegion.op(region2, Region.Op.UNION)
+
+        val regionCaptor2 = argumentCaptor<Region>()
+        verify(mockListener).accept(regionCaptor2.capture())
+        assertThat(regionCaptor2.firstValue).isEqualTo(expectedUnionRegion)
+    }
+
+    @Test
+    fun removeExclusionRegion_notifiesListenerWithUpdatedRegion() {
+        // Setup
+        val mockListener: Consumer<Region> = mock()
+        val executor = TestShellExecutor()
+        repo.setExclusionRegionListener(mockListener, executor)
+        val taskId = 1
+        val region = Region(10, 10, 100, 100)
+        repo.updateTaskExclusionRegions(taskId, region)
+        executor.flushAll() // Notifications for set listener and update
+        clearInvocations(mockListener)
+
+        // Action: Remove the exclusion region.
+        repo.removeExclusionRegion(taskId)
+        executor.flushAll()
+
+        // Verification: Listener should be notified with an empty region.
+        val regionCaptor = argumentCaptor<Region>()
+        verify(mockListener).accept(regionCaptor.capture())
+        assertThat(regionCaptor.firstValue.isEmpty).isTrue()
+    }
+
+    @Test
+    fun updateTaskExclusionRegions_noListenerSet_doesNotCrash() {
+        // Action: Update task exclusion regions without a listener set.
+        val taskId = 1
+        val region = Region(10, 10, 100, 100)
+        repo.updateTaskExclusionRegions(taskId, region)
+        // No crash is the verification.
     }
 
     private class TestDeskChangeListener : DesktopRepository.DeskChangeListener {
@@ -3024,10 +2728,5 @@ class DesktopRepositoryTest(flags: FlagsParameterization) : ShellTestCase() {
         private const val UNIQUE_DISPLAY_ID = "uniqueDisplayId"
         private const val UNIQUE_DISPLAY_ID2 = "uniqueDisplayId2"
         private val TEST_TASK_BOUNDS = Rect(100, 100, 200, 200)
-
-        @JvmStatic
-        @Parameters(name = "{0}")
-        fun getParams(): List<FlagsParameterization> =
-            FlagsParameterization.allCombinationsOf(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     }
 }

@@ -166,7 +166,7 @@ bool SkiaPipeline::setupMultiFrameCapture() {
         // passing the GrDirectContext to the SerialContext allows us to raster/serialize GPU images
         mSerialContext->setDirectContext(mRenderThread.getGrContext());
         SkSerialProcs procs;
-        procs.fImageProc = SkSharingSerialContext::serializeImage;
+        procs.fImageProc = SkSharingContext::serializeImage;
         procs.fImageCtx = mSerialContext.get();
         procs.fTypefaceProc = [](SkTypeface* tf, void* ctx) -> SkSerialReturnType {
             return tf->serialize(SkTypeface::SerializeBehavior::kDoIncludeData);
@@ -584,6 +584,38 @@ uint64_t SkiaPipeline::getFrameNumber() {
         return 0;
     }
     return ANativeWindow_getNextFrameId(anw);
+}
+
+int SkiaPipeline::getFrameTimestamps(uint64_t frameNumber, nsecs_t* outRequestedPresentTime,
+                                     nsecs_t* outAcquireTime, nsecs_t* outLatchTime,
+                                     nsecs_t* outFirstRefreshStartTime,
+                                     nsecs_t* outLastRefreshStartTime,
+                                     nsecs_t* outGpuCompositionDoneTime,
+                                     nsecs_t* outDisplayPresentTime, nsecs_t* outDequeueReadyTime,
+                                     nsecs_t* outReleaseTime) {
+    ANativeWindow* anw = getSurface();
+    if (!anw) {
+        return -1;
+    }
+    return native_window_get_frame_timestamps(
+            anw, frameNumber, outRequestedPresentTime, outAcquireTime, outLatchTime,
+            outFirstRefreshStartTime, outLastRefreshStartTime, outGpuCompositionDoneTime,
+            outDisplayPresentTime, outDequeueReadyTime, outReleaseTime);
+}
+
+void SkiaPipeline::setFrameTimelineInfo(const struct ANativeWindowFrameTimelineInfo& info) {
+    ANativeWindow* anw = getSurface();
+    if (anw) {
+        native_window_set_frame_timeline_info(anw, info);
+    }
+}
+
+int64_t SkiaPipeline::getLastDequeueDuration() {
+    ANativeWindow* anw = getSurface();
+    if (anw) {
+        return ANativeWindow_getLastDequeueDuration(anw);
+    }
+    return 0;
 }
 
 } /* namespace skiapipeline */

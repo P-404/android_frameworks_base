@@ -55,7 +55,7 @@ static struct {
 class NativeInputEventSender : public LooperCallback {
 public:
     NativeInputEventSender(JNIEnv* env, jobject senderWeak,
-                           const std::shared_ptr<InputChannel>& inputChannel,
+                           std::unique_ptr<InputChannel> inputChannel,
                            const sp<MessageQueue>& messageQueue);
 
     status_t initialize();
@@ -87,10 +87,10 @@ private:
 };
 
 NativeInputEventSender::NativeInputEventSender(JNIEnv* env, jobject senderWeak,
-                                               const std::shared_ptr<InputChannel>& inputChannel,
+                                               std::unique_ptr<InputChannel> inputChannel,
                                                const sp<MessageQueue>& messageQueue)
       : mSenderWeakGlobal(env->NewGlobalRef(senderWeak)),
-        mInputPublisher(inputChannel),
+        mInputPublisher(std::move(inputChannel)),
         mMessageQueue(messageQueue),
         mNextPublishedSeq(1) {
     if (kDebugDispatchCycle) {
@@ -328,8 +328,8 @@ bool NativeInputEventSender::notifyConsumerResponse(
 
 static jlong nativeInit(JNIEnv* env, jclass clazz, jobject senderWeak,
         jobject inputChannelObj, jobject messageQueueObj) {
-    std::shared_ptr<InputChannel> inputChannel =
-            android_view_InputChannel_getInputChannel(env, inputChannelObj);
+    std::unique_ptr<InputChannel> inputChannel =
+            android_view_InputChannel_extractInputChannel(env, inputChannelObj);
     if (inputChannel == NULL) {
         jniThrowRuntimeException(env, "InputChannel is not initialized.");
         return 0;
@@ -341,8 +341,8 @@ static jlong nativeInit(JNIEnv* env, jclass clazz, jobject senderWeak,
         return 0;
     }
 
-    sp<NativeInputEventSender> sender = new NativeInputEventSender(env,
-            senderWeak, inputChannel, messageQueue);
+    sp<NativeInputEventSender> sender =
+            new NativeInputEventSender(env, senderWeak, std::move(inputChannel), messageQueue);
     status_t status = sender->initialize();
     if (status) {
         String8 message;

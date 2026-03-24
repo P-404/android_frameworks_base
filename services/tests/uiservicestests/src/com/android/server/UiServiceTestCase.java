@@ -24,6 +24,7 @@ import static org.mockito.Mockito.when;
 
 import android.annotation.UserIdInt;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManagerInternal;
 import android.net.Uri;
 import android.os.Binder;
@@ -34,7 +35,9 @@ import android.testing.TestableContext;
 
 import androidx.test.InstrumentationRegistry;
 
+import com.android.internal.pm.parsing.pkg.PackageImpl;
 import com.android.server.pm.UserManagerInternal;
+import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.uri.UriGrantsManagerInternal;
 
 import org.junit.After;
@@ -105,6 +108,22 @@ public class UiServiceTestCase {
         when(mPmi.isSameApp(eq(PKG_R), anyLong(), eq(UID_R), eq(mUserId))).thenReturn(true);
         when(mPmi.isSameApp(eq(mContext.getPackageName()), anyLong(), eq(mUid), eq(mUserId)))
                 .thenReturn(true);
+        when(mPmi.isSameApp(anyString(), anyInt(), anyInt())).thenReturn(true);
+        when(mPmi.getPackageUid(eq(PKG_N_MR1), anyLong(), anyInt())).thenReturn(UID_N_MR1);
+        when(mPmi.getPackageUid(eq(PKG_O), anyLong(),  anyInt())).thenReturn(UID_O);
+        when(mPmi.getPackageUid(eq(PKG_P), anyLong(),  anyInt())).thenReturn(UID_P);
+        when(mPmi.getPackageUid(eq(PKG_R), anyLong(),  anyInt())).thenReturn(UID_R);
+        when(mPmi.getPackageUid(eq(mContext.getPackageName()), anyLong(), eq(mUserId)))
+                .thenReturn(mUid);
+        when(mPmi.getPackage(UID_N_MR1)).thenReturn(
+                (AndroidPackage) PackageImpl.forTesting(PKG_N_MR1, "test"));
+        when(mPmi.getPackage(UID_O)).thenReturn(
+                (AndroidPackage) PackageImpl.forTesting(PKG_O, "test"));
+        when(mPmi.getPackage(UID_P)).thenReturn(
+                (AndroidPackage) PackageImpl.forTesting(PKG_P, "test"));
+        when(mPmi.getPackage(UID_R)).thenReturn(
+                (AndroidPackage) PackageImpl.forTesting(PKG_R, "test"));
+
         LocalServices.removeServiceForTest(UserManagerInternal.class);
         LocalServices.addService(UserManagerInternal.class, mUmi);
         LocalServices.removeServiceForTest(UriGrantsManagerInternal.class);
@@ -117,6 +136,31 @@ public class UiServiceTestCase {
         Mockito.doReturn(new Intent()).when(mContext).registerReceiver(any(), any());
         Mockito.doReturn(new Intent()).when(mContext).registerReceiver(any(), any(), anyInt());
         Mockito.doNothing().when(mContext).unregisterReceiver(any());
+    }
+
+    protected ApplicationInfo getApplicationInfo(String pkg, int uid) {
+        final ApplicationInfo applicationInfo = new ApplicationInfo();
+        applicationInfo.packageName = pkg;
+        applicationInfo.uid = uid;
+        applicationInfo.sourceDir = mContext.getApplicationInfo().sourceDir;
+        switch (pkg) {
+            case PKG_N_MR1:
+                applicationInfo.targetSdkVersion = Build.VERSION_CODES.N_MR1;
+                break;
+            case PKG_O:
+                applicationInfo.targetSdkVersion = Build.VERSION_CODES.O;
+                break;
+            case PKG_P:
+                applicationInfo.targetSdkVersion = Build.VERSION_CODES.P;
+                break;
+            case PKG_R:
+                applicationInfo.targetSdkVersion = Build.VERSION_CODES.R;
+                break;
+            default:
+                applicationInfo.targetSdkVersion = Build.VERSION_CODES.CUR_DEVELOPMENT;
+                break;
+        }
+        return applicationInfo;
     }
 
     @After

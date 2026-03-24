@@ -37,16 +37,18 @@ import android.widget.FrameLayout
 import android.window.DesktopExperienceFlags
 import androidx.core.animation.doOnEnd
 import com.android.internal.annotations.VisibleForTesting
+import com.android.internal.protolog.ProtoLog
 import com.android.wm.shell.R
 import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.DisplayLayout
 import com.android.wm.shell.common.ShellExecutor
 import com.android.wm.shell.common.SyncTransactionQueue
 import com.android.wm.shell.desktopmode.DesktopModeVisualIndicator.IndicatorType
+import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.shared.annotations.ShellDesktopThread
 import com.android.wm.shell.shared.annotations.ShellMainThread
-import com.android.wm.shell.shared.bubbles.BubbleFlagHelper
 import com.android.wm.shell.shared.bubbles.BubbleDropTargetBoundsProvider
+import com.android.wm.shell.shared.bubbles.BubbleFlagHelper
 import com.android.wm.shell.windowdecor.WindowDecoration.SurfaceControlViewHostFactory
 import com.android.wm.shell.windowdecor.tiling.SnapEventHandler
 
@@ -153,6 +155,8 @@ constructor(
             val t = SurfaceControl.Transaction()
             t.show(indicatorLeash)
             // We want this indicator to be behind the dragged task, but in front of all others.
+            // TODO(411292927): If the indicator is on a different display, this relative layer
+            // might not work as expected, but we'll address that in the functional CL.
             t.setRelativeLayer(indicatorLeash, taskSurface, -1)
             syncQueue.runInSync { transaction: SurfaceControl.Transaction ->
                 transaction.merge(t)
@@ -172,24 +176,31 @@ constructor(
      */
     @ShellMainThread
     fun transitionIndicator(
-        taskInfo: ActivityManager.RunningTaskInfo,
+        displayId: Int,
         displayController: DisplayController,
         currentType: IndicatorType,
         newType: IndicatorType,
     ) {
         if (currentType == newType || isReleased) return
         desktopExecutor.execute {
-            val layout =
-                displayController.getDisplayLayout(taskInfo.displayId)
-                    ?: error("Expected to find DisplayLayout for taskId${taskInfo.taskId}.")
+            val layout = displayController.getDisplayLayout(displayId)
+            if (layout == null) {
+                ProtoLog.w(
+                    WM_SHELL_DESKTOP_MODE,
+                    "%s: null display layout for displayId=%d",
+                    TAG,
+                    displayId,
+                )
+                return@execute
+            }
             if (currentType == IndicatorType.NO_INDICATOR) {
-                fadeInIndicatorInternal(layout, newType, taskInfo.displayId, snapEventHandler)
+                fadeInIndicatorInternal(layout, newType, displayId, snapEventHandler)
             } else if (newType == IndicatorType.NO_INDICATOR) {
                 fadeOutIndicator(
                     layout,
                     currentType,
                     /* finishCallback= */ null,
-                    taskInfo.displayId,
+                    displayId,
                     snapEventHandler,
                 )
             } else {
@@ -202,7 +213,7 @@ constructor(
                         animStartType,
                         newType,
                         bubbleBoundsProvider,
-                        taskInfo.displayId,
+                        displayId,
                         snapEventHandler,
                     )
                 if (BubbleFlagHelper.enableBubbleToFullscreen()) {
@@ -566,10 +577,8 @@ constructor(
                         desktopStableBounds.right -= padding
                         return desktopStableBounds
                     }
-
                     IndicatorType.TO_DESKTOP_INDICATOR -> {
-                        val adjustmentPercentage =
-                            (1f - DESKTOP_MODE_INITIAL_BOUNDS_SCALE)
+                        val adjustmentPercentage = (1f - DESKTOP_MODE_INITIAL_BOUNDS_SCALE)
                         return Rect(
                             (adjustmentPercentage * desktopStableBounds.width() / 2).toInt(),
                             (adjustmentPercentage * desktopStableBounds.height() / 2).toInt(),
@@ -581,7 +590,6 @@ constructor(
                                 .toInt(),
                         )
                     }
-
                     IndicatorType.TO_SPLIT_LEFT_INDICATOR -> {
                         val currentLeftBounds = snapEventHandler.getLeftSnapBoundsIfTiled(displayId)
                         return Rect(
@@ -609,6 +617,7 @@ constructor(
                         return bubbleBoundsProvider?.getBubbleBarExpandedViewDropTargetBounds(
                             /* onLeft= */ false
                         ) ?: Rect()
+
                     else -> throw IllegalArgumentException("Invalid indicator type provided.")
                 }
             }
@@ -661,5 +670,9 @@ constructor(
     private fun IndicatorType.isBubbleType(): Boolean {
         return this == IndicatorType.TO_BUBBLE_LEFT_INDICATOR ||
             this == IndicatorType.TO_BUBBLE_RIGHT_INDICATOR
+    }
+
+    companion object {
+        private const val TAG = "VisualIndicatorViewContainer"
     }
 }

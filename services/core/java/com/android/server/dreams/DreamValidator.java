@@ -26,23 +26,28 @@ import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.NameNotFoundException;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
-import android.os.UserHandle;
 import android.util.Slog;
 
-/** Validates that a dream component exists and has the necessary permissions. */
+/**
+ * Validates that a dream component exists and has the necessary permissions.
+ *
+ * @deprecated Replaced by {@link DreamMetadataProvider} when the
+ *     android.service.dreams.dreams_switcher flag is enabled
+ */
+@Deprecated
 final class DreamValidator {
     private static final String TAG = "DreamValidator";
 
     private final Context mContext;
 
-    public DreamValidator(Context context) {
+    DreamValidator(Context context) {
         mContext = context;
     }
 
     /** returns true if the component is a valid dream. */
     public boolean validate(@Nullable ComponentName component, int userId) {
         if (component == null) return false;
-        final ServiceInfo serviceInfo = getServiceInfo(component, userId);
+        final ServiceInfo serviceInfo = getServiceInfo(component);
         if (serviceInfo == null) {
             Slog.w(TAG, "Dream " + component + " does not exist on user " + userId);
             return false;
@@ -61,11 +66,9 @@ final class DreamValidator {
     }
 
     @Nullable
-    private ServiceInfo getServiceInfo(@NonNull ComponentName name, int userId) {
+    private ServiceInfo getServiceInfo(@NonNull ComponentName name) {
         try {
-            final Context userContext = mContext.createContextAsUser(UserHandle.of(userId), 0);
-            return userContext
-                    .getPackageManager()
+            return mContext.getPackageManager()
                     .getServiceInfo(name, PackageManager.MATCH_DEBUG_TRIAGED_MISSING);
         } catch (NameNotFoundException e) {
             return null;

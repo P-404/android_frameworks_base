@@ -109,6 +109,7 @@ import static android.view.WindowManager.LayoutParams.TYPE_INPUT_METHOD;
 import static android.view.WindowManager.LayoutParams.TYPE_INPUT_METHOD_DIALOG;
 import static android.view.WindowManager.LayoutParams.TYPE_NAVIGATION_BAR;
 import static android.view.WindowManager.LayoutParams.TYPE_NOTIFICATION_SHADE;
+import static android.view.WindowManager.LayoutParams.TYPE_POINTER;
 import static android.view.WindowManager.LayoutParams.TYPE_SYSTEM_DIALOG;
 import static android.view.WindowManager.LayoutParams.TYPE_SYSTEM_ERROR;
 import static android.view.WindowManager.LayoutParams.TYPE_TOAST;
@@ -119,8 +120,9 @@ import static android.view.WindowManager.TRANSIT_FLAG_KEYGUARD_OCCLUDING;
 import static android.view.WindowManager.TRANSIT_OPEN;
 import static android.view.WindowManager.TRANSIT_TO_FRONT;
 import static android.view.WindowManager.TRANSIT_WAKE;
+import static android.view.WindowManagerPolicyConstants.TYPE_LAYER_MULTIPLIER;
+import static android.view.WindowManagerPolicyConstants.TYPE_LAYER_OFFSET;
 import static android.view.inputmethod.ImeTracker.DEBUG_IME_VISIBILITY;
-import static android.window.DesktopExperienceFlags.ENABLE_PRESENTATION_FOR_CONNECTED_DISPLAYS;
 import static android.window.DisplayAreaOrganizer.FEATURE_ROOT;
 
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_BOOT;
@@ -365,6 +367,12 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
      * overlay.
      */
     private SurfaceControl mOverlayLayer;
+
+    /**
+     * A SurfaceControl that contains pointer-specific visuals, including the cursor icon and
+     *  interactive effects. This is managed as a child of {@link #mOverlayLayer}.
+     */
+    private SurfaceControl mPointerOverlayLayer;
 
     /**
      * A SurfaceControl that contains input overlays used for cases where we need to receive input
@@ -1433,12 +1441,12 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                     .setName("DisplayMirrorParent")
                     .setCallsite("DisplayContent#createMirrorForDisplay")
                     .setContainerLayer()
+                    .setHidden(true)
                     .build();
             mMirrorSurfaceControl = SurfaceControl.mirrorSurface(source);
             try (var t = mWmService.mTransactionFactory.get()) {
                 t.reparent(mMirrorSurfaceControl, mMirrorParent)
                         .show(mMirrorSurfaceControl)
-                        .show(mMirrorParent)
                         .apply();
             }
         }
@@ -1620,6 +1628,13 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
             transaction.reparent(mOverlayLayer, mSurfaceControl);
         }
 
+        if (mPointerOverlayLayer == null) {
+            mPointerOverlayLayer = b.setName("Pointer Overlays").setParent(
+                    mOverlayLayer).build();
+        } else {
+            transaction.reparent(mPointerOverlayLayer, mOverlayLayer);
+        }
+
         if (mInputOverlayLayer == null) {
             mInputOverlayLayer = b.setName("Input Overlays").setParent(mSurfaceControl).build();
         } else {
@@ -1653,11 +1668,18 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                 .show(mSurfaceControl)
                 .setLayer(mOverlayLayer, Integer.MAX_VALUE)
                 .show(mOverlayLayer)
+                .setLayer(mPointerOverlayLayer, getPointerOverlayLayerZOrder())
+                .show(mPointerOverlayLayer)
                 .setLayer(mInputOverlayLayer, Integer.MAX_VALUE - 1)
                 .show(mInputOverlayLayer)
                 .show(mPointerEventDispatcherOverlayLayer)
                 .setLayer(mA11yOverlayLayer, Integer.MAX_VALUE - 2)
                 .show(mA11yOverlayLayer);
+    }
+
+    private int getPointerOverlayLayerZOrder() {
+        return mWmService.mPolicy.getWindowLayerFromTypeLw(TYPE_POINTER) * TYPE_LAYER_MULTIPLIER
+                + TYPE_LAYER_OFFSET;
     }
 
     private void configurePointerEventDispatcherOverlayLayer(SurfaceControl.Transaction transaction,
@@ -2100,7 +2122,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                 }
             }
             if (handleTopActivityLaunchingInDifferentOrientation(
-                    topCandidate, r, true /* checkOpening */)) {
+                    topCandidate, r, true /* checkOpening */, ROTATION_UNDEFINED)) {
                 // Display orientation should be deferred until the top fixed rotation is finished.
                 return false;
             }
@@ -2238,8 +2260,8 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
     }
 
     boolean handleTopActivityLaunchingInDifferentOrientation(@NonNull ActivityRecord r,
-            boolean checkOpening) {
-        return handleTopActivityLaunchingInDifferentOrientation(r, r, checkOpening);
+            boolean checkOpening, int knownRotation) {
+        return handleTopActivityLaunchingInDifferentOrientation(r, r, checkOpening, knownRotation);
     }
 
     /**
@@ -2252,10 +2274,13 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
      *                       "behind" orientation.
      * @param checkOpening Whether to check if the activity is animating by transition. Set to
      *                     {@code true} if the caller is not sure whether the activity is launching.
+     * @param knownRotation The rotation to apply. Usually ROTATION_UNDEFINED to calculate it from
+     *                      {@code orientationSrc}, unless a specific rotation (e.g. from a task
+     *                      snapshot) is already known.
      * @return {@code true} if the fixed rotation is started.
      */
     private boolean handleTopActivityLaunchingInDifferentOrientation(@NonNull ActivityRecord r,
-            @NonNull ActivityRecord orientationSrc, boolean checkOpening) {
+            @NonNull ActivityRecord orientationSrc, boolean checkOpening, int knownRotation) {
         if (!WindowManagerService.ENABLE_FIXED_ROTATION_TRANSFORM) {
             return false;
         }
@@ -2306,7 +2331,9 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
             // animation is not running (it may be swiping to home).
             return false;
         }
-        final int rotation = rotationForActivityInDifferentOrientation(orientationSrc);
+        final int rotation = knownRotation == ROTATION_UNDEFINED
+                ? rotationForActivityInDifferentOrientation(orientationSrc)
+                : knownRotation;
         if (rotation == ROTATION_UNDEFINED) {
             // The display rotation won't be changed by current top activity. The client side
             // adjustments of previous rotated activity should be cleared earlier. Otherwise if
@@ -2685,6 +2712,19 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         return mDisplayCutoutCache.getOrCompute(
                 mIsSizeForced ? mBaseDisplayCutout : mInitialDisplayCutout, rotation)
                         .getDisplayCutout();
+    }
+
+    InsetsState getInsetsStateForRotation(int rotation) {
+        final DisplayInfo displayInfo = computeScreenConfiguration(mTmpConfiguration, rotation);
+        final DisplayCutout cutout = displayInfo.displayCutout != null
+                ? displayInfo.displayCutout : DisplayCutout.NO_CUTOUT;
+        final DisplayFrames rotatedDisplayFrames = new DisplayFrames(new InsetsState(),
+                displayInfo, cutout,
+                calculateRoundedCornersForRotation(rotation),
+                calculatePrivacyIndicatorBoundsForRotation(rotation),
+                calculateDisplayShapeForRotation(rotation));
+        mDisplayPolicy.simulateLayoutDisplay(rotatedDisplayFrames);
+        return rotatedDisplayFrames.mInsetsState;
     }
 
     static WmDisplayCutout calculateDisplayCutoutForRotationAndDisplaySizeUncached(
@@ -3787,6 +3827,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
             // -> this DisplayContent.
             setRemoteInsetsController(null);
             mOverlayLayer.release();
+            mPointerOverlayLayer.release();
             mInputOverlayLayer.release();
             mA11yOverlayLayer.release();
             mPointerEventDispatcherOverlayLayer.release();
@@ -4249,7 +4290,10 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
      * @return True if this display can become the top focused display, false otherwise.
      */
     boolean canStealTopFocus() {
-        return (mDisplayInfo.flags & Display.FLAG_STEAL_TOP_FOCUS_DISABLED) == 0;
+        if ((mDisplayInfo.flags & Display.FLAG_STEAL_TOP_FOCUS_DISABLED) != 0) {
+            return false;
+        }
+        return mWmService.mDisplayWindowSettings.canStealTopFocus(this);
     }
 
     /**
@@ -4264,8 +4308,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
      */
     WindowState findFocusedWindowIfNeeded(int topFocusedDisplayId) {
         return (hasOwnFocus() || topFocusedDisplayId == INVALID_DISPLAY
-                || (ENABLE_PRESENTATION_FOR_CONNECTED_DISPLAYS.isTrue()
-                && mWmService.mPresentationController.isPresentationVisible(mDisplayId)))
+                || mWmService.mPresentationController.isPresentationVisible(mDisplayId))
                     ? findFocusedWindow() : null;
     }
 
@@ -5184,8 +5227,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
 
             // Report ImeDrawn to Shell when the visible IME is reparented, allowing Shell to
             // proceed with starting window removal after a task or activity switch.
-            if (Flags.deferSnapshotRemovalForPredictiveBackWithIme()
-                    && mImeControlTarget != null && originalParent != newParent
+            if (mImeControlTarget != null && originalParent != newParent
                     && mInsetsStateController.getImeSourceProvider().isImeShowing()) {
                 mInsetsStateController.getImeSourceProvider()
                         .reportImeDrawnForOrganizerIfNeeded(mImeControlTarget);
@@ -6105,6 +6147,10 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         return mOverlayLayer;
     }
 
+    SurfaceControl getPointerOverlayLayer() {
+        return mPointerOverlayLayer;
+    }
+
     SurfaceControl getInputOverlayLayer() {
         return mInputOverlayLayer;
     }
@@ -6751,6 +6797,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
 
     private void clearAllTasksOnDisplay(@Nullable Runnable clearTasksCallback,
             boolean isRemovingDisplay) {
+        final boolean wasFocused = this == mRootWindowContainer.getTopFocusedDisplayContent();
         Task lastReparentedRootTask;
         mRootWindowContainer.mTaskSupervisor.beginDeferResume();
         try {
@@ -6774,7 +6821,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         // Only update focus/visibility for the last one because there may be many root tasks are
         // reparented and the intermediate states are unnecessary.
         if (lastReparentedRootTask != null) {
-            lastReparentedRootTask.resumeNextFocusAfterReparent();
+            lastReparentedRootTask.resumeNextFocusAfterReparent(wasFocused);
         }
     }
 
@@ -7073,10 +7120,10 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         final KeyguardController keyguardController = mRootWindowContainer.mTaskSupervisor
                 .getKeyguardController();
         if (keyguardController.getTopOccludingActivity(mDisplayId) != null) {
-            return keyguardController.getTopOccludingActivity(mDisplayId).getRootTask();
+            return keyguardController.getTopOccludingActivity(mDisplayId).getTask();
         }
         if (keyguardController.getDismissKeyguardActivity(mDisplayId) != null) {
-            return keyguardController.getDismissKeyguardActivity(mDisplayId).getRootTask();
+            return keyguardController.getDismissKeyguardActivity(mDisplayId).getTask();
         }
         return null;
     }
@@ -7099,8 +7146,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
 
     @Override
     boolean getIgnoreOrientationRequest() {
-        if (mHasSetIgnoreOrientationRequest
-                || !com.android.window.flags.Flags.universalResizableByDefault()) {
+        if (mHasSetIgnoreOrientationRequest) {
             return super.getIgnoreOrientationRequest();
         }
         // Large screen (sw >= 600dp) ignores orientation request by default.
@@ -7626,15 +7672,6 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                 .reparent(mA11yOverlayLayer, null)
                 .apply();
     }
-
-    // LINT.IfChange(isTaskMoveAllowedOnDisplay)
-    boolean isTaskMoveAllowedOnDisplay() {
-        // Keep the WindowContainer's subtypes we are traversing here in sync with
-        // WindowContainer#canHoldSelfMovableTasks.
-        return forAllTaskDisplayAreas(TaskDisplayArea::getIsTaskMoveAllowed)
-                || forAllRootTasks(Task::getIsTaskMoveAllowed);
-    }
-    // LINT.ThenChange(WindowContainer.java:canHoldSelfMovableTasks)
 
     /**
      * Sets the user engagement mode for this display.

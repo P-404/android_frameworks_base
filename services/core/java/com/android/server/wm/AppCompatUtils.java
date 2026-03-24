@@ -148,19 +148,11 @@ final class AppCompatUtils {
         // Whether the direct top activity is in size compat mode.
         appCompatTaskInfo.setTopActivityInSizeCompat(
                 isTopActivityVisible && top.inSizeCompatMode());
-        if (Flags.appCompatUiRestartOnFullTransparency()) {
-            if (appCompatTaskInfo.isTopActivityInSizeCompat()) {
-                // We hide the restart button in case of transparent activities with an opaque
-                // activity below.
-                appCompatTaskInfo.setTopActivityInSizeCompat(
-                        !top.mAppCompatController.getTransparentPolicy().isRunning());
-            }
-        } else {
-            if (appCompatTaskInfo.isTopActivityInSizeCompat()
-                    && top.mWmService.mAppCompatConfiguration.isTranslucentLetterboxingEnabled()) {
-                // We hide the restart button in case of transparent activities.
-                appCompatTaskInfo.setTopActivityInSizeCompat(top.fillsParent());
-            }
+        if (appCompatTaskInfo.isTopActivityInSizeCompat()) {
+            // We hide the restart button in case of transparent activities with an opaque
+            // activity below.
+            appCompatTaskInfo.setTopActivityInSizeCompat(
+                    !top.mAppCompatController.getTransparentPolicy().isRunning());
         }
         // Whether the direct top activity is eligible for letterbox education.
         appCompatTaskInfo.setEligibleForLetterboxEducation(isTopActivityResumed
@@ -195,11 +187,12 @@ final class AppCompatUtils {
                 ? aspectRatio : TaskInfo.PROPERTY_VALUE_UNSET;
         final AppCompatLetterboxPolicy letterboxPolicy =
                 top.mAppCompatController.getLetterboxPolicy();
-        final boolean isTopActivityLetterboxed = letterboxPolicy.isRunning();
-        appCompatTaskInfo.setTopActivityLetterboxed(isTopActivityLetterboxed);
+        final boolean isLetterboxRunning = letterboxPolicy.isRunning();
+        appCompatTaskInfo.setTopActivityLetterboxed(top.areBoundsLetterboxed());
         appCompatTaskInfo.setHasMainWindowRoundedCorners(
                 letterboxPolicy.hasMainWindowRoundedCorners());
-        if (isTopActivityLetterboxed) {
+        appCompatTaskInfo.setTopActivityLetterboxRunning(isLetterboxRunning);
+        if (isLetterboxRunning) {
             // TODO(b/379824541) Remove duplicate information.
             appCompatTaskInfo.topActivityLetterboxBounds = new Rect();
             letterboxPolicy.getLetterboxInnerBounds(appCompatTaskInfo.topActivityLetterboxBounds);
