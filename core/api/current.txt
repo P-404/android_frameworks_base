@@ -25987,6 +25987,7 @@ package android.media {
     field public static final int AMR_WB = 2; // 0x2
     field public static final int DEFAULT = 0; // 0x0
     field public static final int HE_AAC = 4; // 0x4
+    field public static final int HE_AAC_PS = 8; // 0x8
     field public static final int OPUS = 7; // 0x7
     field public static final int VORBIS = 6; // 0x6
   }
