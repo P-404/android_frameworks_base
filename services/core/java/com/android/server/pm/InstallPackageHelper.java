@@ -3978,17 +3978,33 @@ final class InstallPackageHelper {
     protected void readListOfTelephonyPackagesToBeDisabled() {
 // QTI_END: 2025-02-12: Core: Add provision to disable applications for QSPA enabled targets
 // QTI_BEGIN: 2024-11-13: Telephony: Add provision to prevent installation of some apps
+        String deviceFeatures = SystemProperties.get(
+                "persist.vendor.telephony.feature_list", "FULL");
+
         boolean wifiOnly = SystemProperties.getBoolean(PROPERTY_NO_RIL, false);
-        if (!wifiOnly) {
-            // Apps need to be disabled only for modem-less devices
+
+        if (wifiOnly) {
+            deviceFeatures = "NONE";
+        }
+
+        List<String> featureList = Arrays.asList(deviceFeatures.split(","));
+        Slog.d(TAG, "Disabling packages for telephony device, featureList: " + featureList);
+
+        // If FULL, do not disable anything
+        if (featureList.contains("FULL")) {
             return;
         }
 
         final String TELEPHONY_PACKAGES_PATH = "etc/telephony_packages.xml";
         File telephonyPackagesFile =
                 new File(Environment.getVendorDirectory(), TELEPHONY_PACKAGES_PATH);
+
+        if (!telephonyPackagesFile.exists()) {
+            Slog.e(TAG, "File not found: " + telephonyPackagesFile);
+            return;
+        }
+
         FileReader packagesReader = null;
-        Slog.d(TAG, "Disabling packages for wifi-only device, source: " + telephonyPackagesFile);
 
         try {
             XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
@@ -3999,14 +4015,27 @@ final class InstallPackageHelper {
             if (packagesParser != null) {
                 packagesParser.setInput(packagesReader);
                 int eventType = packagesParser.getEventType();
+                String currentFeatureName = null;
                 while (eventType != XmlPullParser.END_DOCUMENT) {
                     String tagName = packagesParser.getName();
                     switch (eventType) {
                         case XmlPullParser.START_TAG:
-                            if (TextUtils.equals(tagName, "packageinfo")) {
+                            if (TextUtils.equals(tagName, "feature")) {
+                                currentFeatureName = packagesParser.getAttributeValue(null, "name");
+                            } else if (TextUtils.equals(tagName, "packageinfo")) {
                                 String name = packagesParser.getAttributeValue(null, "name");
                                 String path = packagesParser.getAttributeValue(null, "path");
-                                mPackagesToBeDisabled.put(name, path);
+
+                                if ((featureList.contains("NONE"))|| (currentFeatureName != null
+                                        && !featureList.contains(currentFeatureName))) {
+                                    mPackagesToBeDisabled.put(name, path);
+                                }
+
+                            }
+                            break;
+                        case XmlPullParser.END_TAG:
+                            if (TextUtils.equals(tagName, "feature")) {
+                                currentFeatureName = null;
                             }
                             break;
                     }
