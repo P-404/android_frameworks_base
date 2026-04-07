@@ -217,6 +217,7 @@ import java.util.Arrays;
 import java.util.Collections;
 // QTI_BEGIN: 2024-11-13: Telephony: Add provision to prevent installation of some apps
 import java.util.HashMap;
+import com.android.qcomfeatureconfig.QcomTelephonyFeatureListConfig;
 // QTI_END: 2024-11-13: Telephony: Add provision to prevent installation of some apps
 import java.util.HashSet;
 import java.util.List;
@@ -3978,62 +3979,154 @@ final class InstallPackageHelper {
     protected void readListOfTelephonyPackagesToBeDisabled() {
 // QTI_END: 2025-02-12: Core: Add provision to disable applications for QSPA enabled targets
 // QTI_BEGIN: 2024-11-13: Telephony: Add provision to prevent installation of some apps
-        boolean wifiOnly = SystemProperties.getBoolean(PROPERTY_NO_RIL, false);
-        if (!wifiOnly) {
-            // Apps need to be disabled only for modem-less devices
-            return;
-        }
+        if (!QcomTelephonyFeatureListConfig.TELEPHONY_FEATURE_LIST_ENABLED) {
+            boolean wifiOnly = SystemProperties.getBoolean(PROPERTY_NO_RIL, false);
+            if (!wifiOnly) {
+                // Apps need to be disabled only for modem-less devices
+                return;
+            }
 
-        final String TELEPHONY_PACKAGES_PATH = "etc/telephony_packages.xml";
-        File telephonyPackagesFile =
-                new File(Environment.getVendorDirectory(), TELEPHONY_PACKAGES_PATH);
-        FileReader packagesReader = null;
-        Slog.d(TAG, "Disabling packages for wifi-only device, source: " + telephonyPackagesFile);
+            final String TELEPHONY_PACKAGES_PATH = "etc/telephony_packages.xml";
+            File telephonyPackagesFile =
+                    new File(Environment.getVendorDirectory(), TELEPHONY_PACKAGES_PATH);
+            FileReader packagesReader = null;
+            Slog.d(TAG, "Disabling packages for wifi-only device, source: "
+                    + telephonyPackagesFile);
 
-        try {
-            XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
-            factory.setNamespaceAware(true);
-            XmlPullParser packagesParser = factory.newPullParser();
-            packagesReader = new FileReader(telephonyPackagesFile);
+            try {
+                XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
+                factory.setNamespaceAware(true);
+                XmlPullParser packagesParser = factory.newPullParser();
+                packagesReader = new FileReader(telephonyPackagesFile);
 
-            if (packagesParser != null) {
-                packagesParser.setInput(packagesReader);
-                int eventType = packagesParser.getEventType();
-                while (eventType != XmlPullParser.END_DOCUMENT) {
-                    String tagName = packagesParser.getName();
-                    switch (eventType) {
-                        case XmlPullParser.START_TAG:
-                            if (TextUtils.equals(tagName, "packageinfo")) {
-                                String name = packagesParser.getAttributeValue(null, "name");
-                                String path = packagesParser.getAttributeValue(null, "path");
-                                mPackagesToBeDisabled.put(name, path);
-                            }
-                            break;
+                if (packagesParser != null) {
+                    packagesParser.setInput(packagesReader);
+                    int eventType = packagesParser.getEventType();
+                    while (eventType != XmlPullParser.END_DOCUMENT) {
+                        String tagName = packagesParser.getName();
+                        switch (eventType) {
+                            case XmlPullParser.START_TAG:
+                                if (TextUtils.equals(tagName, "packageinfo")) {
+                                    String name = packagesParser.getAttributeValue(null, "name");
+                                    String path = packagesParser.getAttributeValue(null, "path");
+                                    mPackagesToBeDisabled.put(name, path);
+                                }
+                                break;
+                        }
+                        eventType = packagesParser.next();
                     }
-                    eventType = packagesParser.next();
+                }
+            } catch (XmlPullParserException e) {
+                Log.e(TAG, "XmlPullParserException parsing '"+ telephonyPackagesFile + "'", e);
+            } catch (IOException e) {
+                Log.e(TAG, "IOException parsing '" + telephonyPackagesFile + "'", e);
+            } catch (Exception e) {
+                Log.e(TAG, "Exception parsing '" + telephonyPackagesFile + "'", e);
+            }
+
+            if (packagesReader != null) {
+                try {
+                    packagesReader.close();
+                } catch (IOException e) {
+                    // do nothing
                 }
             }
-        } catch (XmlPullParserException e) {
-            Log.e(TAG, "XmlPullParserException parsing '"+ telephonyPackagesFile + "'", e);
-        } catch (IOException e) {
-            Log.e(TAG, "IOException parsing '" + telephonyPackagesFile + "'", e);
-        } catch (Exception e) {
-            Log.e(TAG, "Exception parsing '" + telephonyPackagesFile + "'", e);
-        }
 
-        if (packagesReader != null) {
-            try {
-                packagesReader.close();
-            } catch (IOException e) {
-                // do nothing
+            if (DEBUG_PACKAGE_SCANNING) {
+                for (String packageName : mPackagesToBeDisabled.keySet()) {
+                    Slog.d(TAG, "readListOfPackagesToBeDisabled"
+                            + ", package: " + packageName
+                            + ", path: " + mPackagesToBeDisabled.get(packageName));
+                }
             }
-        }
+        } else {
+            String deviceFeatures = SystemProperties.get(
+                    "persist.vendor.telephony.feature_list", "FULL");
 
-        if (DEBUG_PACKAGE_SCANNING) {
-            for (String packageName : mPackagesToBeDisabled.keySet()) {
-                Slog.d(TAG, "readListOfPackagesToBeDisabled"
-                        + ", package: " + packageName
-                        + ", path: " + mPackagesToBeDisabled.get(packageName));
+            boolean wifiOnly = SystemProperties.getBoolean(PROPERTY_NO_RIL, false);
+
+            if (wifiOnly) {
+                deviceFeatures = "NONE";
+            }
+
+            List<String> featureList = Arrays.asList(deviceFeatures.split(","));
+            Slog.d(TAG, "Disabling packages for telephony device, featureList: " + featureList);
+
+            // If FULL, do not disable anything
+            if (featureList.contains("FULL")) {
+                return;
+            }
+
+            final String TELEPHONY_PACKAGES_PATH = "etc/telephony_packages.xml";
+            File telephonyPackagesFile =
+                    new File(Environment.getVendorDirectory(), TELEPHONY_PACKAGES_PATH);
+
+            if (!telephonyPackagesFile.exists()) {
+                Slog.e(TAG, "File not found: " + telephonyPackagesFile);
+                return;
+            }
+
+            FileReader packagesReader = null;
+
+            try {
+                XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
+                factory.setNamespaceAware(true);
+                XmlPullParser packagesParser = factory.newPullParser();
+                packagesReader = new FileReader(telephonyPackagesFile);
+
+                if (packagesParser != null) {
+                    packagesParser.setInput(packagesReader);
+                    int eventType = packagesParser.getEventType();
+                    String currentFeatureName = null;
+                    while (eventType != XmlPullParser.END_DOCUMENT) {
+                        String tagName = packagesParser.getName();
+                        switch (eventType) {
+                            case XmlPullParser.START_TAG:
+                                if (TextUtils.equals(tagName, "feature")) {
+                                    currentFeatureName = packagesParser.getAttributeValue(null,
+                                            "name");
+                                } else if (TextUtils.equals(tagName, "packageinfo")) {
+                                    String name = packagesParser.getAttributeValue(null, "name");
+                                    String path = packagesParser.getAttributeValue(null, "path");
+
+                                    if ((featureList.contains("NONE"))|| (currentFeatureName != null
+                                            && !featureList.contains(currentFeatureName))) {
+                                        mPackagesToBeDisabled.put(name, path);
+                                    }
+
+                                }
+                                break;
+                            case XmlPullParser.END_TAG:
+                                if (TextUtils.equals(tagName, "feature")) {
+                                    currentFeatureName = null;
+                                }
+                                break;
+                        }
+                        eventType = packagesParser.next();
+                    }
+                }
+            } catch (XmlPullParserException e) {
+                Log.e(TAG, "XmlPullParserException parsing '"+ telephonyPackagesFile + "'", e);
+            } catch (IOException e) {
+                Log.e(TAG, "IOException parsing '" + telephonyPackagesFile + "'", e);
+            } catch (Exception e) {
+                Log.e(TAG, "Exception parsing '" + telephonyPackagesFile + "'", e);
+            }
+
+            if (packagesReader != null) {
+                try {
+                    packagesReader.close();
+                } catch (IOException e) {
+                    // do nothing
+                }
+            }
+
+            if (DEBUG_PACKAGE_SCANNING) {
+                for (String packageName : mPackagesToBeDisabled.keySet()) {
+                    Slog.d(TAG, "readListOfPackagesToBeDisabled"
+                            + ", package: " + packageName
+                            + ", path: " + mPackagesToBeDisabled.get(packageName));
+                }
             }
         }
     }
