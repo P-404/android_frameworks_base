@@ -17,6 +17,7 @@ package com.android.server.notification;
 
 import static android.app.AppOpsManager.MODE_ALLOWED;
 import static android.app.AppOpsManager.MODE_DEFAULT;
+import static android.os.Process.INVALID_UID;
 import static android.app.AppOpsManager.OP_SYSTEM_ALERT_WINDOW;
 import static android.app.Notification.VISIBILITY_PRIVATE;
 import static android.app.Notification.VISIBILITY_SECRET;
@@ -3236,7 +3237,6 @@ public class PreferencesHelperTest extends UiServiceTestCase {
             legacy.targetSdkVersion = Build.VERSION_CODES.N_MR1;
             when(mPm.getApplicationInfoAsUser(eq(PKG_N_MR1), anyInt(), anyInt()))
                     .thenReturn(legacy);
-
             // create records with the default channel for all user 0 and user 1 uids
             mHelper.setShowBadge(PKG_N_MR1, user0Uids[i], true);
             mHelper.setShowBadge(PKG_N_MR1, user1Uids[i], true);
@@ -6356,8 +6356,7 @@ public class PreferencesHelperTest extends UiServiceTestCase {
 
     @Test
     public void testRestoredWithoutUid_threadSafety() throws Exception {
-        when(mPm.getPackageUidAsUser(anyString(), anyInt())).thenThrow(
-                new PackageManager.NameNotFoundException("Package not found"));
+        when(mPm.getPackageUidAsUser(anyString(), anyInt())).thenReturn(INVALID_UID);
         when(mPm.getApplicationInfoAsUser(anyString(), anyInt(), anyInt())).thenThrow(
                 new PackageManager.NameNotFoundException());
         when(mClock.millis()).thenReturn(System.currentTimeMillis());
