@@ -1538,6 +1538,7 @@ public final class ProcessList extends ProcessListInternal
         buf.putInt(pid);
         buf.putInt(uid);
         buf.putInt(amt);
+        buf.putInt(0);
         buf.putInt(forLmkdOnly ? 1 : 0);
         writeLmkd(buf, null);
         long now = SystemClock.elapsedRealtime();
@@ -1562,7 +1563,7 @@ public final class ProcessList extends ProcessListInternal
      * {@hide}
      */
 // QTI_END: 2025-07-03: Performance: framework_base: Extend LMK_PROCPRIO Payload for AMS-LMKD Communication
-    public static void setOomAdjExt(int pid, int uid, int amt, int weight) {
+    public static void setOomAdjExt(int pid, int uid, int amt, int weight, boolean forLmkdOnly) {
 // QTI_BEGIN: 2025-07-03: Performance: framework_base: Extend LMK_PROCPRIO Payload for AMS-LMKD Communication
         // This indicates that the process is not started yet and so no need to proceed further.
         if (pid <= 0) {
@@ -1581,6 +1582,8 @@ public final class ProcessList extends ProcessListInternal
         buf.putInt(amt);
 // QTI_END: 2025-07-03: Performance: framework_base: Extend LMK_PROCPRIO Payload for AMS-LMKD Communication
         buf.putInt(weight);
+        buf.putInt(0);
+        buf.putInt(forLmkdOnly ? 1 : 0);
 // QTI_BEGIN: 2025-07-03: Performance: framework_base: Extend LMK_PROCPRIO Payload for AMS-LMKD Communication
         writeLmkd(buf, null);
         long now = SystemClock.elapsedRealtime();
@@ -1617,6 +1620,7 @@ public final class ProcessList extends ProcessListInternal
             final int pid = apps.get(i).getPid();
             final int amt = apps.get(i).getCurAdj();
             final int uid = apps.get(i).uid;
+            final boolean forLmkdOnly = apps.get(i).isZramWrittenBack();
             if (pid <= 0 || amt == UNKNOWN_ADJ) continue;
             if (total_procs_in_buf >= MAX_PROCS_PRIO_PACKET_SIZE) {
                 writeLmkd(buf, null);
@@ -1629,6 +1633,7 @@ public final class ProcessList extends ProcessListInternal
             buf.putInt(uid);
             buf.putInt(amt);
             buf.putInt(0);  // Default proc type to PROC_TYPE_APP
+            buf.putInt(forLmkdOnly ? 1 : 0);
 // QTI_BEGIN: 2025-07-03: Performance: framework_base: Extend LMK_PROCPRIO Payload for AMS-LMKD Communication
             total_procs_in_buf++;
         }
@@ -1655,7 +1660,7 @@ public final class ProcessList extends ProcessListInternal
         }
 
 // QTI_END: 2025-07-03: Performance: framework_base: Extend LMK_PROCPRIO Payload for AMS-LMKD Communication
-        final int MAX_OOM_ADJ_BATCH_LENGTH = ((4 * 5) * MAX_PROCS_PRIO_PACKET_SIZE) + 4;
+        final int MAX_OOM_ADJ_BATCH_LENGTH = ((4 * 6) * MAX_PROCS_PRIO_PACKET_SIZE) + 4;
 // QTI_BEGIN: 2025-07-03: Performance: framework_base: Extend LMK_PROCPRIO Payload for AMS-LMKD Communication
         ByteBuffer buf = ByteBuffer.allocate(MAX_OOM_ADJ_BATCH_LENGTH);
         int total_procs_in_buf = 0;
@@ -1666,6 +1671,7 @@ public final class ProcessList extends ProcessListInternal
             final int amt = apps.get(i).getCurAdj();
             final int uid = apps.get(i).uid;
             final int weight = weights.get(i);
+            final boolean forLmkdOnly = apps.get(i).isZramWrittenBack();
 // QTI_BEGIN: 2025-07-03: Performance: framework_base: Extend LMK_PROCPRIO Payload for AMS-LMKD Communication
             if (pid <= 0 || amt == UNKNOWN_ADJ) continue;
             if (total_procs_in_buf >= MAX_PROCS_PRIO_PACKET_SIZE) {
@@ -1683,6 +1689,7 @@ public final class ProcessList extends ProcessListInternal
 // QTI_BEGIN: 2025-07-03: Performance: framework_base: Extend LMK_PROCPRIO Payload for AMS-LMKD Communication
             buf.putInt(0);  // Default proc type to PROC_TYPE_APP
 // QTI_END: 2025-07-03: Performance: framework_base: Extend LMK_PROCPRIO Payload for AMS-LMKD Communication
+            buf.putInt(forLmkdOnly ? 1 : 0);
             total_procs_in_buf++;
         }
         writeLmkd(buf, null);
@@ -2613,7 +2620,7 @@ public final class ProcessList extends ProcessListInternal
                 // Use has-foreground-activities as a temporary hint so the current scheduling
                 // group won't be lost when the process is attaching. The actual state will be
                 // refreshed when computing oom-adj.
-                app.setHasForegroundActivities(true);
+                mService.mProcessStateController.setHasForegroundActivities(app, true);
             }
 
             Map<String, Pair<String, Long>> pkgDataInfoMap;
@@ -3298,6 +3305,14 @@ public final class ProcessList extends ProcessListInternal
         final PackageManagerInternal pm = mService.getPackageManagerInternal();
         final ArrayList<Pair<ProcessRecord, Boolean>> procs = new ArrayList<>();
 
+        int pccAppId = Process.INVALID_UID;
+        if (enablePccFrameworkSupport() && packageName != null) {
+            final PackageStateInternal ps = pm.getPackageStateInternal(packageName);
+            if (ps != null) {
+                pccAppId = ps.getPccId();
+            }
+        }
+
         // Remove all processes this package may have touched: all with the
         // same UID (except for the system or root user), and all whose name
         // matches the package name.
@@ -3341,13 +3356,18 @@ public final class ProcessList extends ProcessListInternal
 
                 boolean shouldAllowRestart = false;
 
+                final int processAppId = UserHandle.getAppId(app.uid);
+                final boolean isAppIdMatch = (processAppId == appId);
+                final boolean isPccMatch =
+                        (pccAppId != Process.INVALID_UID && processAppId == pccAppId);
+
                 // If no package is specified, we call all processes under the
                 // given user id.
                 if (packageName == null) {
                     if (userId != UserHandle.USER_ALL && app.userId != userId) {
                         continue;
                     }
-                    if (appId >= 0 && UserHandle.getAppId(app.uid) != appId) {
+                    if (appId >= 0 && processAppId != appId) {
                         continue;
                     }
                     // Package has been specified, we want to hit all processes
@@ -3356,7 +3376,7 @@ public final class ProcessList extends ProcessListInternal
                 } else {
                     final boolean isDep = app.getPkgDeps() != null
                             && app.getPkgDeps().contains(packageName);
-                    if (!isDep && UserHandle.getAppId(app.uid) != appId) {
+                    if (!isDep && !isAppIdMatch && !isPccMatch) {
                         continue;
                     }
                     if (userId != UserHandle.USER_ALL && app.userId != userId) {
@@ -3381,14 +3401,17 @@ public final class ProcessList extends ProcessListInternal
                 if (setRemoved) {
                     app.setRemoved(true);
                 }
+
                 procs.add(new Pair<>(app, shouldAllowRestart));
             }
         }
 
         final boolean killingUserApp = appId >= Process.FIRST_APPLICATION_UID
                                     && appId <= Process.LAST_APPLICATION_UID;
+        final boolean killingPccApp = pccAppId >= Process.FIRST_PCC_UID
+                && pccAppId <= Process.LAST_PCC_UID;
 
-        if (killingUserApp) {
+        if (killingUserApp || killingPccApp) {
             procs.sort((o1, o2) -> Integer.compare(o1.first.uid, o2.first.uid));
         }
 
@@ -3396,10 +3419,12 @@ public final class ProcessList extends ProcessListInternal
         while (idx < procs.size()) {
             final List<Pair<ProcessRecord, Boolean>> uidProcs = getUIDSublist(procs, idx);
             final int packageUID = uidProcs.get(0).first.uid;
+            final int packageAppId = UserHandle.getAppId(packageUID);
 
             // Do not freeze for system apps or for dependencies of the targeted package, but
             // make sure to freeze the targeted package for all users if called with USER_ALL.
-            final boolean doFreeze = killingUserApp && UserHandle.getAppId(packageUID) == appId;
+            final boolean doFreeze = (killingUserApp && packageAppId == appId)
+                    || (killingPccApp && packageAppId == pccAppId);
 
             if (doFreeze) freezeBinderAndPackageCgroup(uidProcs, packageUID);
 
@@ -3700,8 +3725,8 @@ public final class ProcessList extends ProcessListInternal
                 && (info.flags & PERSISTENT_MASK) == PERSISTENT_MASK
                 && (TextUtils.equals(proc, info.processName))) {
             // The system process is initialized to SCHED_GROUP_DEFAULT in init.rc.
-            state.setCurrentSchedulingGroup(SCHED_GROUP_DEFAULT);
-            state.setSetSchedGroup(SCHED_GROUP_DEFAULT);
+            mService.mProcessStateController.setCurrentSchedulingGroup(state, SCHED_GROUP_DEFAULT);
+            mService.mProcessStateController.setSetSchedGroup(state, SCHED_GROUP_DEFAULT);
             r.setPersistent(true);
             mService.mProcessStateController.setMaxAdj(r, PERSISTENT_PROC_ADJ);
         }
