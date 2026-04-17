@@ -52,7 +52,6 @@ import static com.android.server.locksettings.SyntheticPasswordManager.TOKEN_TYP
 import static com.android.server.locksettings.SyntheticPasswordManager.TOKEN_TYPE_WEAK;
 import static com.android.server.locksettings.UnifiedProfilePasswordCrypto.decryptProfilePassword;
 import static com.android.server.locksettings.UnifiedProfilePasswordCrypto.decryptProfilePasswordLegacy;
-import static com.android.server.locksettings.UnifiedProfilePasswordCrypto.encryptProfilePasswordLegacy;
 import static com.android.server.locksettings.UnifiedProfilePasswordCrypto.profilePasswordDecryptLegacyAlias;
 import static com.android.server.locksettings.UnifiedProfilePasswordCrypto.profilePasswordEncryptLegacyAlias;
 import static com.android.server.locksettings.UnifiedProfilePasswordCrypto.removeKeystoreProfileKeyLegacy;
@@ -464,15 +463,7 @@ public class LockSettingsService extends ILockSettings.Stub {
         // as its parent.
         if (!isUserSecure(parent.id) && !profileUserPassword.isNone()) {
             Slogf.i(TAG, "Clearing password for profile user %d to match parent", profileUserId);
-            if (android.security.Flags.enableAtomicChildProfileLskf()) {
-                clearUnifiedProfilePassword(profileUserPassword, profileUserId);
-            } else {
-                setLockCredentialInternal(
-                        LockscreenCredential.createNone(),
-                        profileUserPassword,
-                        profileUserId,
-                        /* isLockTiedToParent= */ true);
-            }
+            clearUnifiedProfilePassword(profileUserPassword, profileUserId);
             return;
         }
         final long parentSid;
@@ -494,9 +485,6 @@ public class LockSettingsService extends ILockSettings.Stub {
                     profileUserPassword,
                     profileUserId,
                     /* isLockTiedToParent= */ true);
-            if (!android.security.Flags.enableAtomicChildProfileLskf()) {
-                tieProfilePasswordToParent(profileUserId, parent.id, unifiedProfilePassword);
-            }
             mUnifiedProfilePasswordCache.storePassword(
                     profileUserId, unifiedProfilePassword, parentSid);
         }
@@ -902,36 +890,10 @@ public class LockSettingsService extends ILockSettings.Stub {
             userHandle);
     }
 
-    @VisibleForTesting
-    void onUserStopped(int userId) {
+    private void onUserStopped(int userId) {
         hideEncryptionNotification(new UserHandle(userId));
-
-        if (android.security.Flags.resetAuthFlagsAndMetricsInLockUser()) {
-            // Don't perform any locking actions (e.g. locking CE storage) here, since the user is
-            // not necessarily being locked. These actions happen in lockUser() instead.
-            return;
-        }
-
-        // Normally, CE storage is locked when a user is stopped, and restarting the user requires
-        // strong auth.  Therefore, reset the user's strong auth flags.  The exception is users that
-        // allow delayed locking; under some circumstances, biometric authentication is allowed to
-        // restart such users.  Don't reset the strong auth flags for such users.
-        //
-        // TODO(b/319142556): It might make more sense to reset the strong auth flags when CE
-        // storage is locked, instead of when the user is stopped.  This would ensure the flags get
-        // reset if CE storage is locked later for a user that allows delayed locking.
-        UserProperties userProperties = getUserProperties(userId);
-        if (userProperties != null && userProperties.getAllowStoppingUserWithDelayedLocking()) {
-            return;
-        }
-        int strongAuthRequired = LockPatternUtils.StrongAuthTracker.getDefaultFlags(mContext);
-        requireStrongAuth(strongAuthRequired, userId);
-
-        // Don't keep the password metrics in memory for a stopped user that will require strong
-        // auth to start again, since strong auth will make the password metrics available again.
-        synchronized (this) {
-            mUserPasswordMetrics.remove(userId);
-        }
+        // Don't perform any locking actions (e.g. locking CE storage) here, since the user is not
+        // necessarily being locked. These actions happen in lockUser() instead.
     }
 
     private void onUserStarting(final int userId) {
@@ -1406,8 +1368,7 @@ public class LockSettingsService extends ILockSettings.Stub {
 
     /** Answers whether the profile user is configured to use the same lock as the parent. */
     private boolean isUseOneLockSettingEnabledInternal(int userId) {
-        if (android.security.Flags.enableAtomicChildProfileLskf()
-                && getCredentialTypeInternal(userId) != CREDENTIAL_TYPE_NONE) {
+        if (getCredentialTypeInternal(userId) != CREDENTIAL_TYPE_NONE) {
             return hasUnifiedProfilePassword(userId);
         }
         return !getSeparateProfileChallengeEnabledInternal(userId);
@@ -1675,7 +1636,7 @@ public class LockSettingsService extends ILockSettings.Stub {
                 throw new FileNotFoundException("Child profile lock file not found");
             }
             credential = decryptProfilePasswordLegacy(mKeyStore, userId, storedData);
-            migrate = android.security.Flags.enableAtomicChildProfileLskf();
+            migrate = true;
         } else {
             credential = decryptProfilePassword(mKeyStore, userId, protectorId, storedData);
             migrate = false;
@@ -2085,7 +2046,7 @@ public class LockSettingsService extends ILockSettings.Stub {
                     return false;
                 }
                 setSeparateProfileChallengeEnabledLocked(userId, true, /* unused */ null);
-                notifyPasswordChanged(credential, userId);
+                notifyPasswordMetricsChanged(credential, userId);
             }
             if (isCredentialShareableWithParent(userId)) {
                 // Make sure the profile doesn't get locked straight after setting challenge.
@@ -2198,6 +2159,13 @@ public class LockSettingsService extends ILockSettings.Stub {
     }
 
     private void onPostLockCredentialChanged(LockscreenCredential newCredential, int userId) {
+        if (android.security.Flags.moveNotifyLockCredentialCalls()) {
+            LocalServices.getService(WindowManagerInternal.class).reportPasswordChanged(userId);
+            if (android.security.Flags.appLockApis()) {
+                LocalServices.getService(PackageManagerInternal.class)
+                        .reportLockCredentialChanged(userId);
+            }
+        }
         updatePasswordHistory(newCredential, userId);
         mContext.getSystemService(TrustManager.class).reportEnabledTrustAgentsChanged(userId);
         sendMainUserCredentialChangedNotificationIfNeeded(userId);
@@ -2369,29 +2337,6 @@ public class LockSettingsService extends ILockSettings.Stub {
         }
     }
 
-    /**
-     * Sets up an encrypted password protected by a new encryption key bound to the parent sid. The
-     * credential must be a PASSWORD, rather than NONE.
-     */
-    @VisibleForTesting
-    void tieProfilePasswordToParent(
-            int profileUserId, int parentUserId, LockscreenCredential password) {
-        Slogf.i(
-                TAG,
-                "Tying password for profile user %d to parent user %d",
-                profileUserId,
-                parentUserId);
-        final long parentSid;
-        try {
-            parentSid = getGateKeeperService().getSecureUserId(parentUserId);
-        } catch (RemoteException e) {
-            throw new IllegalStateException("Failed to talk to GateKeeper service", e);
-        }
-        byte[] encryptedPasswordData = encryptProfilePasswordLegacy(mKeyStore, profileUserId,
-                parentSid, password);
-        mStorage.writeChildProfileLock(profileUserId, encryptedPasswordData);
-    }
-
     private void setCeStorageProtection(@UserIdInt int userId, SyntheticPassword sp) {
         final byte[] secret = sp.deriveFileBasedEncryptionKey();
         try {
@@ -2502,19 +2447,15 @@ public class LockSettingsService extends ILockSettings.Stub {
                 int piUserId = profileUserIds.get(i);
                 LockscreenCredential piUserDecryptedPassword = profileUserDecryptedPasswords.get(i);
                 if (piUserId != USER_ALL && piUserDecryptedPassword != null) {
-                    if (android.security.Flags.enableAtomicChildProfileLskf()) {
-                        long protectorId = getCurrentLskfBasedProtectorId(piUserId);
-                        if (protectorId != SyntheticPasswordManager.NULL_PROTECTOR_ID) {
-                            mSpManager.tieProtectorToParent(
-                                    mGateKeeperService,
-                                    piUserId,
-                                    protectorId,
-                                    userId,
-                                    piUserDecryptedPassword);
-                            mStorage.syncSyntheticPasswordState(piUserId);
-                        }
-                    } else {
-                        tieProfilePasswordToParent(piUserId, userId, piUserDecryptedPassword);
+                    long protectorId = getCurrentLskfBasedProtectorId(piUserId);
+                    if (protectorId != SyntheticPasswordManager.NULL_PROTECTOR_ID) {
+                        mSpManager.tieProtectorToParent(
+                                mGateKeeperService,
+                                piUserId,
+                                protectorId,
+                                userId,
+                                piUserDecryptedPassword);
+                        mStorage.syncSyntheticPasswordState(piUserId);
                     }
                 }
                 if (piUserDecryptedPassword != null) {
@@ -2799,9 +2740,9 @@ public class LockSettingsService extends ILockSettings.Stub {
     }
 
     /**
-     * Keep track of the given user's latest password metric. This should be called
-     * when the user is authenticating or when a new password is being set. In comparison,
-     * {@link #notifyPasswordChanged} only needs to be called when the user changes the password.
+     * Keep track of the given user's latest password metric. This should be called when the user is
+     * authenticating or when a new password is being set. In comparison, {@link
+     * #notifyPasswordMetricsChanged} only needs to be called when the user changes the password.
      */
     private void setUserPasswordMetrics(LockscreenCredential password, @UserIdInt int userHandle) {
         synchronized (this) {
@@ -2839,22 +2780,31 @@ public class LockSettingsService extends ILockSettings.Stub {
     }
 
     /**
-     * Call after {@link #setUserPasswordMetrics} so metrics are updated before
-     * reporting the password changed.
+     * Notifies consumers of the new {@link PasswordMetrics} after {@link #setUserPasswordMetrics}
+     * has been called after lock credentials have been changed for a user.
+     *
+     * <p>Note: this method is intended to be used for operations relating to the {@link
+     * PasswordMetrics} for the new credentials. New calls to services wishing to be notified should
+     * go into {@link #onPostLockCredentialChanged} instead.
      */
-    private void notifyPasswordChanged(LockscreenCredential newCredential, @UserIdInt int userId) {
+    private void notifyPasswordMetricsChanged(
+            LockscreenCredential newCredential, @UserIdInt int userId) {
         // Must compute the PasswordMetrics for newCredential outside the mHandler asynchronous
         // call, as once the handler actually runs the thread the newCredential parameter may be
         // zeroized by the caller.
         PasswordMetrics newMetrics = PasswordMetrics.computeForCredential(newCredential);
-        mHandler.post(() -> {
-            mInjector.getDevicePolicyManager().reportPasswordChanged(newMetrics, userId);
-            LocalServices.getService(WindowManagerInternal.class).reportPasswordChanged(userId);
-            if (android.security.Flags.appLockApis()) {
-                LocalServices.getService(
-                        PackageManagerInternal.class).reportLockCredentialChanged(userId);
-            }
-        });
+        mHandler.post(
+                () -> {
+                    mInjector.getDevicePolicyManager().reportPasswordChanged(newMetrics, userId);
+                    if (!android.security.Flags.moveNotifyLockCredentialCalls()) {
+                        LocalServices.getService(WindowManagerInternal.class)
+                                .reportPasswordChanged(userId);
+                        if (android.security.Flags.appLockApis()) {
+                            LocalServices.getService(PackageManagerInternal.class)
+                                    .reportLockCredentialChanged(userId);
+                        }
+                    }
+                });
     }
 
     private void createNewUser(@UserIdInt int userId, int userSerialNumber) {
@@ -3691,7 +3641,7 @@ public class LockSettingsService extends ILockSettings.Stub {
                 // the caller like DPMS), otherwise it can lead to deadlock.
                 mHandler.post(() -> unlockUser(userId));
             }
-            notifyPasswordChanged(credential, userId);
+            notifyPasswordMetricsChanged(credential, userId);
             notifySeparateProfileChallengeChanged(userId);
         }
         return result;
@@ -3764,27 +3714,13 @@ public class LockSettingsService extends ILockSettings.Stub {
             lockKeystore(userId);
         }
 
-        if (android.security.Flags.resetAuthFlagsAndMetricsInLockUser()) {
-            // Reset the user's strong auth flags.
-            int strongAuthFlags = LockPatternUtils.StrongAuthTracker.getDefaultFlags(mContext);
-            requireStrongAuth(strongAuthFlags, userId);
+        // Reset the user's strong auth flags.
+        int strongAuthFlags = LockPatternUtils.StrongAuthTracker.getDefaultFlags(mContext);
+        requireStrongAuth(strongAuthFlags, userId);
 
-            // Remove the user's password metrics.
-            synchronized (this) {
-                mUserPasswordMetrics.remove(userId);
-            }
-        } else {
-            // Reset the user's strong auth flags, if it wasn't already done by onUserStopped().
-            mHandler.post(
-                    () -> {
-                        UserProperties userProperties = getUserProperties(userId);
-                        if (userProperties != null
-                                && userProperties.getAllowStoppingUserWithDelayedLocking()) {
-                            int strongAuthRequired =
-                                    LockPatternUtils.StrongAuthTracker.getDefaultFlags(mContext);
-                            requireStrongAuth(strongAuthRequired, userId);
-                        }
-                    });
+        // Remove the user's password metrics.
+        synchronized (this) {
+            mUserPasswordMetrics.remove(userId);
         }
     }
 

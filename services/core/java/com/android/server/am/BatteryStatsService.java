@@ -596,7 +596,7 @@ public final class BatteryStatsService extends IBatteryStats.Stub
             BatteryStatsService.this.noteJobsDeferred(uid, numDeferred, sinceLast);
         }
 
-        private int transportToSubsystem(NetworkCapabilities nc) {
+        private @CpuWakeupSubsystem int transportToSubsystem(NetworkCapabilities nc) {
             if (nc.hasTransport(TRANSPORT_WIFI)) {
                 return CPU_WAKEUP_SUBSYSTEM_WIFI;
             } else if (nc.hasTransport(TRANSPORT_CELLULAR)) {
@@ -615,7 +615,7 @@ public final class BatteryStatsService extends IBatteryStats.Stub
             }
             final ConnectivityManager cm = mContext.getSystemService(ConnectivityManager.class);
             final NetworkCapabilities nc = cm.getNetworkCapabilities(network);
-            final int subsystem = transportToSubsystem(nc);
+            final @CpuWakeupSubsystem int subsystem = transportToSubsystem(nc);
 
             if (subsystem == CPU_WAKEUP_SUBSYSTEM_UNKNOWN) {
                 Slog.wtf(TAG, "Could not map transport for network: " + network
@@ -668,6 +668,13 @@ public final class BatteryStatsService extends IBatteryStats.Stub
      */
     void noteCpuWakingActivity(@CpuWakeupSubsystem int subsystem, long elapsedMillis, int... uids) {
         Objects.requireNonNull(uids);
+        if (Integer.bitCount(subsystem) != 1) {
+            throw new IllegalArgumentException(
+                    "Exactly one subsystem expected while reporting cpu waking activity. Received"
+                            + " subsystem: 0x" + Integer.toHexString(subsystem)
+                            + " elapsedMillis: " + elapsedMillis
+                            + " uids: " + Arrays.toString(uids));
+        }
         mHandler.post(() -> mCpuWakeupStats.noteWakingActivity(subsystem, elapsedMillis, uids));
     }
 
@@ -1806,34 +1813,30 @@ public final class BatteryStatsService extends IBatteryStats.Stub
     @EnforcePermission(UPDATE_DEVICE_STATS)
     public void noteScreenState(final int displayId, final int state, final int reason) {
         super.noteScreenState_enforcePermission();
-        if (com.android.server.am.Flags.batteryStatsLogCombinedDisplayState()) {
-            int combinedState = Display.STATE_UNKNOWN;
-            synchronized (mDisplayStatesLock) {
-                if (mDisplayStates == null) {
-                    Slog.w(TAG, "noteScreenState called with displayId: " + displayId
-                            + ", but mDisplayStates is null.");
-                    return;
-                }
-                if (displayId < 0 || displayId >= mDisplayStates.length) {
-                    Slog.w(TAG, "noteScreenState called with out of bounds displayId: " + displayId
-                            + ", mDisplayStates.length=" + mDisplayStates.length);
-                    return;
-                }
-                mDisplayStates[displayId] = BatteryStatsImpl.getSanitizedDisplayState(state);
-                combinedState = mDisplayStates[displayId];
-                int currentPriority = BatteryStatsImpl.getDisplayStatePriority(combinedState);
-                for (int i = 0; i < mDisplayStates.length; i++) {
-                    if (BatteryStatsImpl.getDisplayStatePriority(mDisplayStates[i])
-                            > currentPriority) {
-                        combinedState = mDisplayStates[i];
-                        currentPriority = BatteryStatsImpl.getDisplayStatePriority(combinedState);
-                    }
+        int combinedState = Display.STATE_UNKNOWN;
+        synchronized (mDisplayStatesLock) {
+            if (mDisplayStates == null) {
+                Slog.w(TAG, "noteScreenState called with displayId: " + displayId
+                        + ", but mDisplayStates is null.");
+                return;
+            }
+            if (displayId < 0 || displayId >= mDisplayStates.length) {
+                Slog.w(TAG, "noteScreenState called with out of bounds displayId: " + displayId
+                        + ", mDisplayStates.length=" + mDisplayStates.length);
+                return;
+            }
+            mDisplayStates[displayId] = BatteryStatsImpl.getSanitizedDisplayState(state);
+            combinedState = mDisplayStates[displayId];
+            int currentPriority = BatteryStatsImpl.getDisplayStatePriority(combinedState);
+            for (int i = 0; i < mDisplayStates.length; i++) {
+                if (BatteryStatsImpl.getDisplayStatePriority(mDisplayStates[i])
+                        > currentPriority) {
+                    combinedState = mDisplayStates[i];
+                    currentPriority = BatteryStatsImpl.getDisplayStatePriority(combinedState);
                 }
             }
-            FrameworkStatsLog.write(FrameworkStatsLog.SCREEN_STATE_CHANGED, combinedState);
-        } else {
-            FrameworkStatsLog.write(FrameworkStatsLog.SCREEN_STATE_CHANGED, state);
         }
+        FrameworkStatsLog.write(FrameworkStatsLog.SCREEN_STATE_CHANGED, combinedState);
 
         synchronized (mClock) {
             final long elapsedRealtime = mClock.elapsedRealtime();

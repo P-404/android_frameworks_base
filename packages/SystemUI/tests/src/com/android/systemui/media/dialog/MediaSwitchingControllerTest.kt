@@ -21,7 +21,9 @@ import android.bluetooth.BluetoothDevice
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.pm.PackageManager.ApplicationInfoFlags
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import android.media.AudioDeviceAttributes
@@ -404,6 +406,39 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
         mMediaSwitchingController.tryToLaunchInAppRoutingIntent(TEST_DEVICE_1_ID, mDialogLaunchView)
 
         verify(mStarter).startActivity(any<Intent>(), any(), eq(mController))
+    }
+
+    @Test
+    @RequiresFlagsEnabled(FLAG_ACCESS_LOCAL_NETWORK_PERMISSION_ENABLED)
+    fun tryToLaunchMissingPermissionsResolveIntent_noMissingPermissions_doesNothing() {
+        whenever(mLocalMediaManager.missingPermissionsInfo).thenReturn(null)
+        mMediaSwitchingController.start(mCallback)
+
+        mMediaSwitchingController.tryToLaunchMissingPermissionsResolveIntent()
+
+        verify(mCallback, never()).dismissDialog()
+        verify(mSpyContext, never()).startActivityAsUser(any(), any())
+    }
+
+    @Test
+    @RequiresFlagsEnabled(FLAG_ACCESS_LOCAL_NETWORK_PERMISSION_ENABLED)
+    fun tryToLaunchMissingPermissionsResolveIntent_hasMissingPermissions_launchesActivity() {
+        val componentName = ComponentName(mPackageName, "class")
+        val perms = setOf("perm1", "perm2")
+        val info = MissingPermissionsInfo(componentName, perms)
+        val user = UserHandle.of(123)
+        whenever(mLocalMediaManager.missingPermissionsInfo).thenReturn(info)
+        whenever(mLocalMediaManager.userHandle).thenReturn(user)
+        mContext.prepareCreateContextAsUser(user, mContext)
+        mMediaSwitchingController.start(mCallback)
+
+        mMediaSwitchingController.tryToLaunchMissingPermissionsResolveIntent()
+
+        verify(mCallback).dismissDialog()
+        val intentCaptor = argumentCaptor<Intent>()
+        verify(mSpyContext).startActivityAsUser(intentCaptor.capture(), eq(user))
+        assertThat(intentCaptor.firstValue.action)
+            .isEqualTo(RouteListingPreference.ACTION_RESOLVE_MISSING_PERMISSIONS)
     }
 
     @Test
@@ -791,7 +826,6 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_OUTPUT_SWITCHER_PERSONAL_AUDIO_SHARING)
     fun onDeviceListUpdate_groupPlaybackAndExpanded_allSelectedDevicesOnTop() {
         whenever(mMediaDevice1.isSelected).thenReturn(true)
         whenever(mMediaDevice2.isSelected).thenReturn(true)
@@ -825,7 +859,6 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_OUTPUT_SWITCHER_PERSONAL_AUDIO_SHARING)
     fun onDeviceListUpdate_groupPlaybackAndCollapsed_groupControlAtTheTop() {
         whenever(mMediaDevice1.isSelected).thenReturn(true)
         whenever(mMediaDevice2.isSelected).thenReturn(true)
@@ -854,7 +887,6 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_OUTPUT_SWITCHER_PERSONAL_AUDIO_SHARING)
     fun onDeviceListUpdate_sessionVolumeUnavailable_noGroupControl() {
         whenever(mMediaDevice1.isSelected).thenReturn(true)
         whenever(mMediaDevice2.isSelected).thenReturn(true)
@@ -887,7 +919,6 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_OUTPUT_SWITCHER_PERSONAL_AUDIO_SHARING)
     fun onDeviceListUpdate_groupPlaybackCreatedLater_noGroupControl() {
         whenever(mMediaDevice1.isSelected).thenReturn(true)
         whenever(mMediaDevice2.isSelected).thenReturn(false)
@@ -1094,88 +1125,95 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
         assertThat(mMediaSwitchingController.isSingleConnectedDevice(mMediaDevice2)).isFalse()
     }
 
+    @DisableFlags(Flags.FLAG_MOVE_OUTPUT_SWITCHER_CALLS_TO_BACKGROUND_THREAD)
     @Test
-    fun addDeviceToPlayMedia_callsLocalMediaManager() {
-        val testMediaSwitchingController =
-            MediaSwitchingController(
-                mSpyContext,
-                mPackageName = null,
-                mSpyContext.user,
-                mToken = null,
-                mediaSwitchingType = null,
-                mMediaSessionManager,
-                mLocalBluetoothManager,
-                mStarter,
-                mNotifCollection,
-                mDialogTransitionAnimator,
-                mNearbyMediaDevicesManager,
-                mAudioManager,
-                mPowerExemptionManager,
-                mKeyguardManager,
-                mClock,
-                mFakeBackgroundExecutor,
-                mVolumePanelGlobalStateInteractor,
-                mUserTracker,
-                mJavaAdapter,
-                mAudioSharingRepository,
-                mExpandedAudioTileDetailsFeatureInteractor,
-            )
-
+    fun addDeviceToPlayMedia_callsLocalMediaManagerOnMainThread() {
+        val testMediaSwitchingController: MediaSwitchingController =
+            createTestMediaSwitchingController()
         val mockLocalMediaManager = mock<LocalMediaManager>()
         testMediaSwitchingController.mLocalMediaManager = mockLocalMediaManager
+        val captor = argumentCaptor<RoutingChangeInfo>()
 
         testMediaSwitchingController.addDeviceToPlayMedia(mMediaDevice2)
-        val captor = argumentCaptor<RoutingChangeInfo>()
+
         verify(mockLocalMediaManager).addDeviceToPlayMedia(eq(mMediaDevice2), captor.capture())
         val capturedInfo = captor.firstValue
-        assertThat(capturedInfo.entryPoint).isEqualTo(ENTRY_POINT_SYSTEM_OUTPUT_SWITCHER)
-        assertThat(capturedInfo.isSuggested).isEqualTo(false)
-    }
-
-    @Test
-    fun removeDeviceFromPlayMedia_callsLocalMediaManager() {
-        val testMediaSwitchingController =
-            MediaSwitchingController(
-                mSpyContext,
-                mPackageName = null,
-                mSpyContext.user,
-                mToken = null,
-                mediaSwitchingType = null,
-                mMediaSessionManager,
-                mLocalBluetoothManager,
-                mStarter,
-                mNotifCollection,
-                mDialogTransitionAnimator,
-                mNearbyMediaDevicesManager,
-                mAudioManager,
-                mPowerExemptionManager,
-                mKeyguardManager,
-                mClock,
-                mFakeBackgroundExecutor,
-                mVolumePanelGlobalStateInteractor,
-                mUserTracker,
-                mJavaAdapter,
-                mAudioSharingRepository,
-                mExpandedAudioTileDetailsFeatureInteractor,
-            )
-
-        val mockLocalMediaManager = mock<LocalMediaManager>()
-        testMediaSwitchingController.mLocalMediaManager = mockLocalMediaManager
-
-        testMediaSwitchingController.removeDeviceFromPlayMedia(mMediaDevice2)
-        val argumentCaptor = argumentCaptor<RoutingChangeInfo>()
-        verify(mockLocalMediaManager)
-            .removeDeviceFromPlayMedia(eq(mMediaDevice2), argumentCaptor.capture())
-        val capturedInfo = argumentCaptor.firstValue
         assertThat(capturedInfo.entryPoint).isEqualTo(ENTRY_POINT_SYSTEM_OUTPUT_SWITCHER)
         assertThat(capturedInfo.isSuggested).isFalse()
     }
 
+    @DisableFlags(Flags.FLAG_MOVE_OUTPUT_SWITCHER_CALLS_TO_BACKGROUND_THREAD)
     @Test
-    fun adjustSessionVolume_adjustWithoutId_triggersFromLocalMediaManager() {
+    fun removeDeviceFromPlayMedia_callsLocalMediaManagerOnMainThread() {
+        val testMediaSwitchingController = createTestMediaSwitchingController()
+        val mockLocalMediaManager = mock<LocalMediaManager>()
+        testMediaSwitchingController.mLocalMediaManager = mockLocalMediaManager
+        val captor = argumentCaptor<RoutingChangeInfo>()
+
+        testMediaSwitchingController.removeDeviceFromPlayMedia(mMediaDevice2)
+
+        verify(mockLocalMediaManager).removeDeviceFromPlayMedia(eq(mMediaDevice2), captor.capture())
+        val capturedInfo = captor.firstValue
+        assertThat(capturedInfo.entryPoint).isEqualTo(ENTRY_POINT_SYSTEM_OUTPUT_SWITCHER)
+        assertThat(capturedInfo.isSuggested).isFalse()
+    }
+
+    @DisableFlags(Flags.FLAG_MOVE_OUTPUT_SWITCHER_CALLS_TO_BACKGROUND_THREAD)
+    @Test
+    fun adjustSessionVolume_adjustWithoutId_triggersFromLocalMediaManagerInMainThread() {
         val testVolume = 10
+
         mMediaSwitchingController.adjustSessionVolume(testVolume)
 
+        verify(mLocalMediaManager).adjustSessionVolume(testVolume)
+    }
+
+    @EnableFlags(Flags.FLAG_MOVE_OUTPUT_SWITCHER_CALLS_TO_BACKGROUND_THREAD)
+    @Test
+    fun addDeviceToPlayMedia_callsLocalMediaManagerOnBackgroundThread() {
+        val testMediaSwitchingController: MediaSwitchingController =
+            createTestMediaSwitchingController()
+        val mockLocalMediaManager = mock<LocalMediaManager>()
+        testMediaSwitchingController.mLocalMediaManager = mockLocalMediaManager
+        val captor = argumentCaptor<RoutingChangeInfo>()
+
+        testMediaSwitchingController.addDeviceToPlayMedia(mMediaDevice2)
+
+        verify(mockLocalMediaManager, never()).addDeviceToPlayMedia(any(), any())
+        mFakeBackgroundExecutor.runAllReady()
+        verify(mockLocalMediaManager).addDeviceToPlayMedia(eq(mMediaDevice2), captor.capture())
+        val capturedInfo = captor.firstValue
+        assertThat(capturedInfo.entryPoint).isEqualTo(ENTRY_POINT_SYSTEM_OUTPUT_SWITCHER)
+        assertThat(capturedInfo.isSuggested).isFalse()
+    }
+
+    @EnableFlags(Flags.FLAG_MOVE_OUTPUT_SWITCHER_CALLS_TO_BACKGROUND_THREAD)
+    @Test
+    fun removeDeviceFromPlayMedia_callsLocalMediaManagerOnBackgroundThread() {
+        val testMediaSwitchingController = createTestMediaSwitchingController()
+        val mockLocalMediaManager = mock<LocalMediaManager>()
+        testMediaSwitchingController.mLocalMediaManager = mockLocalMediaManager
+        val captor = argumentCaptor<RoutingChangeInfo>()
+
+        testMediaSwitchingController.removeDeviceFromPlayMedia(mMediaDevice2)
+
+        verify(mockLocalMediaManager, never()).removeDeviceFromPlayMedia(any(), any())
+        mFakeBackgroundExecutor.runAllReady()
+        verify(mockLocalMediaManager).removeDeviceFromPlayMedia(eq(mMediaDevice2), captor.capture())
+        val capturedInfo = captor.firstValue
+        assertThat(capturedInfo.entryPoint).isEqualTo(ENTRY_POINT_SYSTEM_OUTPUT_SWITCHER)
+        assertThat(capturedInfo.isSuggested).isFalse()
+    }
+
+    @EnableFlags(Flags.FLAG_MOVE_OUTPUT_SWITCHER_CALLS_TO_BACKGROUND_THREAD)
+    @Test
+    fun adjustSessionVolume_adjustWithoutId_triggersFromLocalMediaManagerInBackgroundThread() {
+        val testVolume = 10
+
+        mMediaSwitchingController.adjustSessionVolume(testVolume)
+
+        verify(mLocalMediaManager, never()).adjustSessionVolume(any())
+        mFakeBackgroundExecutor.runAllReady()
         verify(mLocalMediaManager).adjustSessionVolume(testVolume)
     }
 
@@ -1219,8 +1257,19 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
         verify(mLocalMediaManager).getSessionName()
     }
 
+    @EnableFlags(Flags.FLAG_MOVE_OUTPUT_SWITCHER_CALLS_TO_BACKGROUND_THREAD)
     @Test
-    fun releaseSession_triggersFromLocalMediaManager() {
+    fun releaseSession_triggersFromLocalMediaManagerInBackgroundThread() {
+        mMediaSwitchingController.releaseSession()
+
+        verify(mLocalMediaManager, never()).releaseSession()
+        mFakeBackgroundExecutor.runAllReady()
+        verify(mLocalMediaManager).releaseSession()
+    }
+
+    @DisableFlags(Flags.FLAG_MOVE_OUTPUT_SWITCHER_CALLS_TO_BACKGROUND_THREAD)
+    @Test
+    fun releaseSession_triggersFromLocalMediaManagerInMainThread() {
         mMediaSwitchingController.releaseSession()
 
         verify(mLocalMediaManager).releaseSession()
@@ -1795,72 +1844,6 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_ENABLE_USE_OF_SESSION_RELEASE_TYPE_FOR_STOP_BUTTON)
-    fun getStopButtonText_remotePlaybackDevice_returnDefaultText() {
-        doReturn(mMediaDevice1).whenever(mLocalMediaManager).currentConnectedDevice
-        whenever(mMediaDevice1.features).thenReturn(listOf(MediaRoute2Info.FEATURE_REMOTE_PLAYBACK))
-
-        assertThat(mMediaSwitchingController.getStopButtonStringRes())
-            .isEqualTo(R.string.media_output_dialog_button_stop_casting)
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_ENABLE_USE_OF_SESSION_RELEASE_TYPE_FOR_STOP_BUTTON)
-    fun getStopButtonText_remoteAudioPlaybackDevice_returnDefaultText() {
-        doReturn(mMediaDevice1).whenever(mLocalMediaManager).currentConnectedDevice
-        whenever(mMediaDevice1.features)
-            .thenReturn(listOf(MediaRoute2Info.FEATURE_REMOTE_AUDIO_PLAYBACK))
-
-        assertThat(mMediaSwitchingController.getStopButtonStringRes())
-            .isEqualTo(R.string.media_output_dialog_button_stop_casting)
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_ENABLE_USE_OF_SESSION_RELEASE_TYPE_FOR_STOP_BUTTON)
-    fun getStopButtonText_remoteVideoPlaybackDevice_returnDefaultText() {
-        doReturn(mMediaDevice1).whenever(mLocalMediaManager).currentConnectedDevice
-        whenever(mMediaDevice1.features)
-            .thenReturn(listOf(MediaRoute2Info.FEATURE_REMOTE_VIDEO_PLAYBACK))
-
-        assertThat(mMediaSwitchingController.getStopButtonStringRes())
-            .isEqualTo(R.string.media_output_dialog_button_stop_casting)
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_ENABLE_USE_OF_SESSION_RELEASE_TYPE_FOR_STOP_BUTTON)
-    fun getStopButtonText_remoteGroupPlaybackDevice_returnDefaultText() {
-        doReturn(mMediaDevice1).whenever(mLocalMediaManager).currentConnectedDevice
-        whenever(mMediaDevice1.features)
-            .thenReturn(listOf(MediaRoute2Info.FEATURE_REMOTE_GROUP_PLAYBACK))
-
-        assertThat(mMediaSwitchingController.getStopButtonStringRes())
-            .isEqualTo(R.string.media_output_dialog_button_stop_casting)
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_ENABLE_USE_OF_SESSION_RELEASE_TYPE_FOR_STOP_BUTTON)
-    fun getStopButtonText_localDevice_returnNull() {
-        whenever(mMediaDevice1.features).thenReturn(listOf(MediaRoute2Info.FEATURE_LOCAL_PLAYBACK))
-
-        assertThat(mMediaSwitchingController.getStopButtonStringRes()).isNull()
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_ENABLE_USE_OF_SESSION_RELEASE_TYPE_FOR_STOP_BUTTON)
-    fun getStopButtonText_mediaSwitchingTypeIsInput_returnNull() {
-        mMediaSwitchingController = createDefaultMediaSwitchingController(MediaSwitchingType.INPUT)
-
-        doReturn(mMediaDevice1).whenever(mLocalMediaManager).currentConnectedDevice
-        whenever(mMediaDevice1.features).thenReturn(listOf(MediaRoute2Info.FEATURE_REMOTE_PLAYBACK))
-
-        assertThat(mMediaSwitchingController.getStopButtonStringRes()).isNull()
-    }
-
-    @Test
-    @EnableFlags(
-        Flags.FLAG_ENABLE_USE_OF_SESSION_RELEASE_TYPE_FOR_STOP_BUTTON,
-        Flags.FLAG_ENABLE_OUTPUT_SWITCHER_PERSONAL_AUDIO_SHARING,
-    )
     fun getStopButtonText_sessionReleaseSharing_returnsSharingText() {
         doReturn(RoutingSessionInfo.RELEASE_TYPE_SHARING)
             .whenever(mLocalMediaManager)
@@ -1871,18 +1854,6 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_USE_OF_SESSION_RELEASE_TYPE_FOR_STOP_BUTTON)
-    @DisableFlags(Flags.FLAG_ENABLE_OUTPUT_SWITCHER_PERSONAL_AUDIO_SHARING)
-    fun getStopButtonText_sessionReleaseSharingDisabled_returnsNull() {
-        doReturn(RoutingSessionInfo.RELEASE_TYPE_SHARING)
-            .whenever(mLocalMediaManager)
-            .sessionReleaseType
-
-        assertThat(mMediaSwitchingController.getStopButtonStringRes()).isNull()
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_ENABLE_USE_OF_SESSION_RELEASE_TYPE_FOR_STOP_BUTTON)
     fun getStopButtonText_sessionReleaseCasting_returnsCastingText() {
         doReturn(RoutingSessionInfo.RELEASE_TYPE_CASTING)
             .whenever(mLocalMediaManager)
@@ -1893,7 +1864,6 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_USE_OF_SESSION_RELEASE_TYPE_FOR_STOP_BUTTON)
     fun getStopButtonText_sessionReleaseUnsupported_returnsNull() {
         doReturn(RoutingSessionInfo.RELEASE_UNSUPPORTED)
             .whenever(mLocalMediaManager)
@@ -1929,50 +1899,50 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
 
     @Test
     @RequiresFlagsEnabled(FLAG_ACCESS_LOCAL_NETWORK_PERMISSION_ENABLED)
-    fun getMissingPermissionsResolveIntent_noMissingPermissionsInfo_returnsNull() {
+    fun getMissingPermissionsWarning_noMissingPermissionsInfo_returnsNull() {
         whenever(mLocalMediaManager.missingPermissionsInfo).thenReturn(null)
 
-        assertThat(mMediaSwitchingController.getMissingPermissionsResolveIntent()).isNull()
+        assertThat(mMediaSwitchingController.getMissingPermissionsWarning()).isNull()
     }
 
     @Test
     @RequiresFlagsEnabled(FLAG_ACCESS_LOCAL_NETWORK_PERMISSION_ENABLED)
-    fun getMissingPermissionsResolveIntent_emptyPermissions_returnsNull() {
+    fun getMissingPermissionsWarning_emptyPermissions_returnsNull() {
         val componentName = ComponentName(mPackageName, "class")
         val info = MissingPermissionsInfo(componentName, setOf())
         whenever(mLocalMediaManager.missingPermissionsInfo).thenReturn(info)
 
-        assertThat(mMediaSwitchingController.getMissingPermissionsResolveIntent()).isNull()
+        assertThat(mMediaSwitchingController.getMissingPermissionsWarning()).isNull()
     }
 
     @Test
     @RequiresFlagsDisabled(FLAG_ACCESS_LOCAL_NETWORK_PERMISSION_ENABLED)
-    fun getMissingPermissionsResolveIntent_flagDisabled_returnsNull() {
+    fun getMissingPermissionsWarning_flagDisabled_returnsNull() {
         val componentName = ComponentName(mPackageName, "class")
         val perms = setOf("perm1", "perm2")
         val info = MissingPermissionsInfo(componentName, perms)
         whenever(mLocalMediaManager.missingPermissionsInfo).thenReturn(info)
-        assertThat(mMediaSwitchingController.getMissingPermissionsResolveIntent()).isNull()
+        assertThat(mMediaSwitchingController.getMissingPermissionsWarning()).isNull()
     }
 
     @Test
     @RequiresFlagsEnabled(FLAG_ACCESS_LOCAL_NETWORK_PERMISSION_ENABLED)
-    fun getMissingPermissionsResolveIntent_validInfo_returnsIntent() {
+    fun getMissingPermissionsWarning_validInfo_returnsWarning() {
         val componentName = ComponentName(mPackageName, "class")
         val perms = setOf("perm1", "perm2")
         val info = MissingPermissionsInfo(componentName, perms)
+        val user = UserHandle.of(123)
         whenever(mLocalMediaManager.missingPermissionsInfo).thenReturn(info)
+        whenever(mLocalMediaManager.userHandle).thenReturn(user)
+        mContext.prepareCreateContextAsUser(user, mContext)
+        whenever(mPackageManager.getApplicationInfo(any(), any<ApplicationInfoFlags>()))
+            .thenReturn(ApplicationInfo())
+        whenever(mPackageManager.getApplicationLabel(any())).thenReturn("Test Name")
 
-        val intent = mMediaSwitchingController.getMissingPermissionsResolveIntent()
+        val warningInfo = mMediaSwitchingController.getMissingPermissionsWarning()
 
-        assertThat(intent).isNotNull()
-        assertThat(intent!!.getAction())
-            .isEqualTo(RouteListingPreference.ACTION_RESOLVE_MISSING_PERMISSIONS)
-        assertThat(intent.getComponent()).isEqualTo(componentName)
-        val extraPermissions =
-            intent.getStringArrayListExtra(RouteListingPreference.EXTRA_MISSING_PERMISSIONS)
-        assertThat(extraPermissions).containsExactly("perm1", "perm2")
-        assertThat(intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK).isNotEqualTo(0)
+        assertThat(warningInfo).isNotNull()
+        assertThat(warningInfo!!.appName).isEqualTo("Test Name")
     }
 
     private fun getMediaDevices(mediaItemList: List<MediaItem>): List<MediaDevice> {
@@ -1994,6 +1964,32 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
             mContext.user,
             mToken = null,
             mediaSwitchingType,
+            mMediaSessionManager,
+            mLocalBluetoothManager,
+            mStarter,
+            mNotifCollection,
+            mDialogTransitionAnimator,
+            mNearbyMediaDevicesManager,
+            mAudioManager,
+            mPowerExemptionManager,
+            mKeyguardManager,
+            mClock,
+            mFakeBackgroundExecutor,
+            mVolumePanelGlobalStateInteractor,
+            mUserTracker,
+            mJavaAdapter,
+            mAudioSharingRepository,
+            mExpandedAudioTileDetailsFeatureInteractor,
+        )
+    }
+
+    private fun createTestMediaSwitchingController(): MediaSwitchingController {
+        return MediaSwitchingController(
+            mSpyContext,
+            null, /* packageName */
+            mUserHandle, /* userHandle */
+            null, /* token */
+            null, /* mediaSwitchingType */
             mMediaSessionManager,
             mLocalBluetoothManager,
             mStarter,
@@ -2052,7 +2048,8 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
         @Parameters(name = "{0}")
         fun getParams(): List<FlagsParameterization> {
             return FlagsParameterization.allCombinationsOf(
-                Flags.FLAG_ENABLE_AUDIO_INPUT_DEVICE_ROUTING_AND_VOLUME_CONTROL
+                Flags.FLAG_ENABLE_AUDIO_INPUT_DEVICE_ROUTING_AND_VOLUME_CONTROL,
+                Flags.FLAG_MOVE_OUTPUT_SWITCHER_CALLS_TO_BACKGROUND_THREAD,
             )
         }
     }

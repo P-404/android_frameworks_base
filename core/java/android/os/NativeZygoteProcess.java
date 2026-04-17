@@ -82,7 +82,8 @@ public class NativeZygoteProcess implements IZygoteProcess {
 
     private static native int nativeStartNativeProcess(
             FileDescriptor fd, int uid, int gid, long startSeq, String packageName, String niceName,
-            int targetSdkVersion, boolean startChildZygote, int runtimeFlags, String seInfo)
+            int targetSdkVersion, boolean startChildZygote, int runtimeFlags, String seInfo,
+            boolean isTopApp)
             throws IOException;
 
     private static native int nativeStartNativeChildZygote(
@@ -107,6 +108,7 @@ public class NativeZygoteProcess implements IZygoteProcess {
                                                   int zygotePolicyFlags,
                                                   boolean isTopApp,
                                                   @Nullable long[] disabledCompatChanges,
+                                                  @Nullable long[] enabledCompatChanges,
                                                   boolean useDeliQueue,
                                                   @Nullable Map<String, Pair<String, Long>>
                                                           pkgDataInfoMap,
@@ -122,7 +124,7 @@ public class NativeZygoteProcess implements IZygoteProcess {
             connectToZygote();
             pid = nativeStartNativeProcess(mSocket.getFileDescriptor(), uid, gid, startSeq,
                     packageName, niceName, targetSdkVersion, /*startChildZygote=*/false,
-                    runtimeFlags, seInfo);
+                    runtimeFlags, seInfo, isTopApp);
             if (pid == -1) {
                 throw new RuntimeException("Failed to fork a native process");
             }
@@ -154,7 +156,15 @@ public class NativeZygoteProcess implements IZygoteProcess {
         // path to Native Zygote over the JNI code.
         String serverAddressForNative = "@" + serverAddress;
 
-        LoadedApk.LinkerNamespaceParams params = LoadedApk.createLinkerNamespaceParams(appInfo);
+        LoadedApk loadedApk = new LoadedApk(
+                /*activityThread*/ null,
+                appInfo,
+                /*compatInfo*/ null,
+                /*classLoader*/ null,
+                /*securityViolation*/ false,
+                /*includeCode*/ true,
+                /*registerPackage*/ false);
+        LoadedApk.LinkerNamespaceParams params = loadedApk.createLinkerNamespaceParams();
 
         int pid;
         try {

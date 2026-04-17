@@ -376,14 +376,17 @@ package android.app {
 
   public class NotificationManager {
     method @NonNull public String addAutomaticZenRule(@NonNull android.app.AutomaticZenRule, boolean);
+    method @FlaggedApi("android.app.nm_contextual_display_launch") @Nullable public android.app.NotificationRule addNotificationRule(@NonNull android.app.NotificationRule, int);
     method public void allowAssistantAdjustment(@NonNull String);
     method public void cleanUpCallersAfter(long);
     method public void disallowAssistantAdjustment(@NonNull String);
     method @NonNull public android.service.notification.ZenPolicy getDefaultZenPolicy();
     method public android.content.ComponentName getEffectsSuppressor();
+    method @FlaggedApi("android.app.nm_contextual_display_launch") @NonNull public java.util.List<android.app.NotificationRule> getNotificationRules();
     method @NonNull public java.util.Set<java.lang.String> getUnsupportedAdjustmentTypes();
     method public boolean isNotificationPolicyAccessGrantedForPackage(@NonNull String);
     method public boolean removeAutomaticZenRule(@NonNull String, boolean);
+    method @FlaggedApi("android.app.nm_contextual_display_launch") public boolean removeNotificationRule(int);
     method @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public void requestSystemAdjustments(@NonNull java.util.List<android.service.notification.Adjustment>);
     method public void setAssistantAdjustmentKeyTypeState(int, boolean);
     method public void setCanPostPromotedNotifications(@NonNull String, int, boolean);
@@ -391,6 +394,7 @@ package android.app {
     method @RequiresPermission(android.Manifest.permission.MANAGE_TOAST_RATE_LIMITING) public void setToastRateLimitingEnabled(boolean);
     method public boolean updateAutomaticZenRule(@NonNull String, @NonNull android.app.AutomaticZenRule, boolean);
     method public void updateNotificationChannel(@NonNull String, int, @NonNull android.app.NotificationChannel);
+    method @FlaggedApi("android.app.nm_contextual_display_launch") @Nullable public android.app.NotificationRule updateNotificationRule(@NonNull android.app.NotificationRule);
   }
 
   public static class NotificationManager.Policy implements android.os.Parcelable {
@@ -681,6 +685,14 @@ package android.app.admin {
     ctor public IntentFilterPolicyKey(@NonNull String, @NonNull android.content.IntentFilter);
   }
 
+  @FlaggedApi("android.app.admin.flags.policy_streamlining") public final class LeastRecent<V> extends android.app.admin.ResolutionMechanism<V> {
+    ctor public LeastRecent();
+    method public int describeContents();
+    method public void writeToParcel(@NonNull android.os.Parcel, int);
+    field @NonNull public static final android.os.Parcelable.Creator<android.app.admin.LeastRecent<?>> CREATOR;
+    field @NonNull public static final android.app.admin.LeastRecent<?> LEAST_RECENT;
+  }
+
   public final class MostRecent<V> extends android.app.admin.ResolutionMechanism<V> {
     ctor public MostRecent();
     method public int describeContents();
@@ -702,11 +714,6 @@ package android.app.admin {
 
   public final class PackagePolicyKey extends android.app.admin.PolicyKey {
     ctor public PackagePolicyKey(@NonNull String, @NonNull String);
-  }
-
-  @FlaggedApi("android.app.admin.flags.policy_streamlining") public final class PolicyIdentifier<T> {
-    ctor public PolicyIdentifier(@NonNull String);
-    method @NonNull public String getId();
   }
 
   public final class PolicyState<V> implements android.os.Parcelable {
@@ -1202,6 +1209,7 @@ package android.content.pm {
     field public static final long OVERRIDE_ENABLE_COMPAT_FAKE_FOCUS = 263259275L; // 0xfb1048bL
     field @FlaggedApi("com.android.window.flags.app_compat_properties_api") public static final long OVERRIDE_ENABLE_COMPAT_IGNORE_ORIENTATION_REQUEST_WHEN_LOOP_DETECTED = 273509367L; // 0x104d6bf7L
     field public static final long OVERRIDE_ENABLE_COMPAT_IGNORE_REQUESTED_ORIENTATION = 254631730L; // 0xf2d5f32L
+    field @FlaggedApi("com.android.window.flags.virtual_gamepad_developer_opt_out") public static final long OVERRIDE_ENABLE_VIRTUAL_GAMEPAD = 447093535L; // 0x1aa61b1fL
     field @FlaggedApi("com.android.window.flags.exclude_caption_insets_opt_out_api") public static final long OVERRIDE_EXCLUDE_CAPTION_INSETS_FROM_APP_BOUNDS = 388014743L; // 0x1720a297L
     field public static final long OVERRIDE_LANDSCAPE_ORIENTATION_TO_REVERSE_LANDSCAPE = 266124927L; // 0xfdcbe7fL
     field public static final long OVERRIDE_MIN_ASPECT_RATIO = 174042980L; // 0xa5faf64L
@@ -1446,6 +1454,7 @@ package android.content.theming {
     method @NonNull public static int[] values();
     field public static final int CLOCK = 8; // 0x8
     field public static final int CLOCK_VIBRANT = 9; // 0x9
+    field public static final int CMF = 10; // 0xa
     field public static final int CONTENT = 6; // 0x6
     field public static final int EXPRESSIVE = 3; // 0x3
     field public static final int FRUIT_SALAD = 5; // 0x5
@@ -1848,7 +1857,7 @@ package android.hardware.camera2.params {
     method public void setColorSpace(@NonNull android.graphics.ColorSpace.Named);
   }
 
-  @FlaggedApi("com.android.internal.camera.flags.camera_multi_client") public final class SharedSessionConfiguration {
+  public final class SharedSessionConfiguration {
     ctor public SharedSessionConfiguration(int, @NonNull long[]);
   }
 
@@ -2022,7 +2031,9 @@ package android.hardware.input {
     method @RequiresPermission("android.permission.ASSOCIATE_INPUT_DEVICE_TO_DISPLAY") public void addUniqueIdAssociationByPort(@NonNull String, @NonNull String);
     method @FlaggedApi("com.android.hardware.input.controller_remapping") @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void clearAllControllerAxisRemappings(@NonNull android.hardware.input.InputDeviceIdentifier);
     method @FlaggedApi("com.android.hardware.input.controller_remapping") @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void clearAllControllerButtonRemappings(@NonNull android.hardware.input.InputDeviceIdentifier);
+    method @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void clearAllControllerButtonToAxisRemappings(@NonNull android.hardware.input.InputDeviceIdentifier);
     method @RequiresPermission(android.Manifest.permission.REMAP_MODIFIER_KEYS) public void clearAllModifierKeyRemappings();
+    method @NonNull @RequiresPermission(android.Manifest.permission.INJECT_EVENTS) public android.hardware.input.VirtualMouse createVirtualMouse(@NonNull android.hardware.input.VirtualMouseConfig);
     method @FlaggedApi("com.android.hardware.input.controller_remapping") @NonNull @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public java.util.Map<java.lang.Integer,java.lang.Integer> getControllerAxisRemappings(@NonNull android.hardware.input.InputDeviceIdentifier);
     method @FlaggedApi("com.android.hardware.input.controller_remapping") @NonNull @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public java.util.Map<java.lang.Integer,java.lang.Integer> getControllerButtonRemappings(@NonNull android.hardware.input.InputDeviceIdentifier);
     method @Nullable @RequiresPermission(android.Manifest.permission.INJECT_EVENTS) public android.graphics.PointF getCursorPosition(int);
@@ -2032,9 +2043,11 @@ package android.hardware.input {
     method public int getMousePointerSpeed();
     method @FlaggedApi("com.android.hardware.input.controller_remapping") @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void remapControllerAxis(@NonNull android.hardware.input.InputDeviceIdentifier, int, int);
     method @FlaggedApi("com.android.hardware.input.controller_remapping") @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void remapControllerButton(@NonNull android.hardware.input.InputDeviceIdentifier, int, int);
+    method @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void remapControllerButtonToAxis(@NonNull android.hardware.input.InputDeviceIdentifier, int, int);
     method @RequiresPermission(android.Manifest.permission.REMAP_MODIFIER_KEYS) public void remapModifierKey(int, int);
     method @FlaggedApi("com.android.hardware.input.controller_remapping") @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void removeControllerAxisRemapping(@NonNull android.hardware.input.InputDeviceIdentifier, int);
     method @FlaggedApi("com.android.hardware.input.controller_remapping") @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void removeControllerButtonRemapping(@NonNull android.hardware.input.InputDeviceIdentifier, int);
+    method @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void removeControllerButtonToAxisRemapping(@NonNull android.hardware.input.InputDeviceIdentifier, int);
     method @FlaggedApi("com.android.input.flags.device_associations") @RequiresPermission("android.permission.ASSOCIATE_INPUT_DEVICE_TO_DISPLAY") public void removeUniqueIdAssociationByDescriptor(@NonNull String);
     method @RequiresPermission("android.permission.ASSOCIATE_INPUT_DEVICE_TO_DISPLAY") public void removeUniqueIdAssociationByPort(@NonNull String);
     method public void resetLockedModifierState();
@@ -2927,7 +2940,7 @@ package android.os.allowlist {
     method @RequiresPermission(android.Manifest.permission.QUERY_ALLOWLIST) public void notifyAllowlistChangedListenersForTestProvider(@NonNull java.util.List<android.os.allowlist.AllowlistRequest>);
     method @RequiresPermission(android.Manifest.permission.QUERY_ALLOWLIST) public void setTestProviderEnabled(boolean);
     field public static final int ALLOWLIST_ID_TEST = 1; // 0x1
-    field public static final String REQUEST_DATA_TEST_RESPONSE_STATUS = "android.allowlist.request.data.TEST_RESPONSE_STATUS";
+    field public static final String REQUEST_KEY_TEST_RESPONSE_STATUS = "android.allowlist.request.key.TEST_RESPONSE_STATUS";
   }
 
 }
@@ -3543,9 +3556,10 @@ package android.service.notification {
     method @FlaggedApi("android.app.nm_contextual_display_launch") public int getOriginatingRuleOrder();
     method @FlaggedApi("android.app.nm_contextual_display_launch") public void setOriginatingRuleId(int);
     method @FlaggedApi("android.app.nm_contextual_display_launch") public void setOriginatingRuleOrder(int);
+    field @FlaggedApi("android.app.nm_contextual_display_launch") public static final String KEY_BREAKTHROUGH_ALL_MODES = "breakthrough_all_modes";
     field @FlaggedApi("android.app.nm_contextual_display_launch") public static final String KEY_HIGHLIGHT = "highlight";
     field @FlaggedApi("android.app.nm_contextual_display_launch") public static final String KEY_LIGHT = "light";
-    field @FlaggedApi("android.app.nm_contextual_display_launch") public static final String KEY_MODE_BREAKTHROUGHS = "mode_breakthrough";
+    field @FlaggedApi("android.app.nm_contextual_display_launch") public static final String KEY_MODE_BREAKTHROUGH_LIST = "mode_breakthrough";
     field @FlaggedApi("android.app.nm_contextual_display_launch") public static final String KEY_SOUND = "sound";
   }
 
@@ -3574,7 +3588,6 @@ package android.service.notification {
 package android.service.personalcontext {
 
   @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public final class RenderToken implements java.lang.Comparable<android.service.personalcontext.RenderToken> android.os.Parcelable {
-    ctor public RenderToken(@NonNull java.util.UUID);
     ctor public RenderToken(@NonNull java.util.UUID, @Nullable String);
   }
 
@@ -3583,7 +3596,7 @@ package android.service.personalcontext {
 package android.service.personalcontext.hint {
 
   public static final class AutofillInlineRequestHint.Builder {
-    method @NonNull public android.service.personalcontext.hint.AutofillInlineRequestHint.Builder setAugmentedAutofillProxy(@NonNull android.service.personalcontext.hint.autofill.AugmentedAutofillProxy);
+    ctor public AutofillInlineRequestHint.Builder(int, int, @NonNull java.time.Instant, @NonNull android.content.ComponentName, @NonNull android.view.autofill.AutofillId, @NonNull android.view.autofill.AutofillValue, @NonNull android.view.inputmethod.InlineSuggestionsRequest, @NonNull android.service.personalcontext.hint.autofill.AugmentedAutofillProxy);
   }
 
   @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public abstract class ContextHint {
@@ -3591,32 +3604,32 @@ package android.service.personalcontext.hint {
     method @NonNull public android.os.Bundle toBundle();
   }
 
-  @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public final class ContextHintWithSignature {
+  @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public final class HintFilter implements android.os.Parcelable {
+    method @NonNull public java.util.Set<android.service.personalcontext.hint.PublishedContextHint> getInterestedHintClusters(@NonNull java.util.Set<android.service.personalcontext.hint.PublishedContextHint>, @NonNull java.util.Set<java.util.UUID>);
+  }
+
+  @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public final class PublishedContextHint {
     method public boolean isSignatureValid(@NonNull javax.crypto.spec.SecretKeySpec) throws java.security.GeneralSecurityException;
     field public static final String HMAC_ALGORITHM = "HmacSHA256";
   }
 
-  public static final class ContextHintWithSignature.Builder {
-    ctor public ContextHintWithSignature.Builder(@NonNull android.service.personalcontext.hint.ContextHint, @NonNull javax.crypto.spec.SecretKeySpec);
-    method @NonNull public android.service.personalcontext.hint.ContextHintWithSignature.Builder addAttributionHint(@NonNull android.service.personalcontext.hint.ContextHintWithSignature);
-    method @NonNull public android.service.personalcontext.hint.ContextHintWithSignature.Builder addAttributionHints(@NonNull java.util.Collection<android.service.personalcontext.hint.ContextHintWithSignature>);
-    method @NonNull public android.service.personalcontext.hint.ContextHintWithSignature.Builder addRenderTokens(@NonNull java.util.Collection<android.service.personalcontext.RenderToken>);
-    method @NonNull public android.service.personalcontext.hint.ContextHintWithSignature build() throws java.security.GeneralSecurityException;
-    method @NonNull public android.service.personalcontext.hint.ContextHintWithSignature.Builder setOriginatingPackage(@Nullable String);
+  public static final class PublishedContextHint.Builder {
+    ctor public PublishedContextHint.Builder(@NonNull android.service.personalcontext.hint.ContextHint, @NonNull javax.crypto.spec.SecretKeySpec);
+    method @NonNull public android.service.personalcontext.hint.PublishedContextHint.Builder addAttributionHint(@NonNull android.service.personalcontext.hint.PublishedContextHint);
+    method @NonNull public android.service.personalcontext.hint.PublishedContextHint.Builder addAttributionHints(@NonNull java.util.Collection<android.service.personalcontext.hint.PublishedContextHint>);
+    method @NonNull public android.service.personalcontext.hint.PublishedContextHint.Builder addRenderTokens(@NonNull java.util.Collection<android.service.personalcontext.RenderToken>);
+    method @NonNull public android.service.personalcontext.hint.PublishedContextHint build() throws java.security.GeneralSecurityException;
+    method @NonNull public android.service.personalcontext.hint.PublishedContextHint.Builder setOriginatingPackage(@Nullable String);
   }
 
-  @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public final class ContextHintWithSignatureWrapper implements android.os.Parcelable {
-    ctor public ContextHintWithSignatureWrapper(@NonNull android.service.personalcontext.hint.ContextHintWithSignature);
+  @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public final class PublishedContextHintWrapper implements android.os.Parcelable {
+    ctor public PublishedContextHintWrapper(@NonNull android.service.personalcontext.hint.PublishedContextHint);
     method public int describeContents();
-    method @NonNull public android.service.personalcontext.hint.ContextHintWithSignature getContextHintWithSignature();
-    method @NonNull public static <T extends java.util.Collection<android.service.personalcontext.hint.ContextHintWithSignature>> T unwrapInto(@NonNull java.util.Collection<android.service.personalcontext.hint.ContextHintWithSignatureWrapper>, @NonNull T);
-    method @NonNull public static java.util.List<android.service.personalcontext.hint.ContextHintWithSignatureWrapper> wrapList(@NonNull java.util.Collection<android.service.personalcontext.hint.ContextHintWithSignature>);
+    method @NonNull public android.service.personalcontext.hint.PublishedContextHint getPublishedContextHint();
+    method @NonNull public static <T extends java.util.Collection<android.service.personalcontext.hint.PublishedContextHint>> T unwrapInto(@NonNull java.util.Collection<android.service.personalcontext.hint.PublishedContextHintWrapper>, @NonNull T);
+    method @NonNull public static java.util.List<android.service.personalcontext.hint.PublishedContextHintWrapper> wrapList(@NonNull java.util.Collection<android.service.personalcontext.hint.PublishedContextHint>);
     method public void writeToParcel(@NonNull android.os.Parcel, int);
-    field @NonNull public static final android.os.Parcelable.Creator<android.service.personalcontext.hint.ContextHintWithSignatureWrapper> CREATOR;
-  }
-
-  @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public final class HintFilter implements android.os.Parcelable {
-    method @NonNull public java.util.Set<android.service.personalcontext.hint.ContextHintWithSignature> getInterestedHintClusters(@NonNull java.util.Set<android.service.personalcontext.hint.ContextHintWithSignature>, @NonNull java.util.Set<java.util.UUID>);
+    field @NonNull public static final android.os.Parcelable.Creator<android.service.personalcontext.hint.PublishedContextHintWrapper> CREATOR;
   }
 
 }
@@ -3639,7 +3652,7 @@ package android.service.personalcontext.insight {
   }
 
   @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public static final class HintInvalidationInsight.Builder {
-    ctor public HintInvalidationInsight.Builder(@NonNull android.service.personalcontext.hint.ContextHintWithSignature);
+    ctor public HintInvalidationInsight.Builder(@NonNull android.service.personalcontext.hint.PublishedContextHint);
     method @NonNull public android.service.personalcontext.insight.HintInvalidationInsight.Builder addToken(@NonNull android.service.personalcontext.Token);
     method @NonNull public android.service.personalcontext.insight.HintInvalidationInsight build();
   }
@@ -4136,6 +4149,7 @@ package android.view {
     method @Nullable public android.view.Display.Mode getUserPreferredDisplayMode();
     method public boolean hasAccess(int);
     method @RequiresPermission(android.Manifest.permission.MODIFY_USER_PREFERRED_DISPLAY_MODE) public void setUserPreferredDisplayMode(@NonNull android.view.Display.Mode);
+    field @FlaggedApi("com.android.server.display.feature.flags.virtual_displays_support_desktop_mode") public static final int FLAG_ALLOWS_CONTENT_MODE_SWITCH = 32768; // 0x8000
     field public static final int FLAG_ALWAYS_UNLOCKED = 512; // 0x200
     field public static final int FLAG_OWN_FOCUS = 2048; // 0x800
     field public static final int FLAG_TOUCH_FEEDBACK_DISABLED = 1024; // 0x400
@@ -4190,7 +4204,7 @@ package android.view {
     method public final int getDisplayId();
     method public final void setDisplayId(int);
     field public static final int FLAG_IS_ACCESSIBILITY_EVENT = 2048; // 0x800
-    field public static final int LAST_KEYCODE = 338; // 0x152
+    field public static final int LAST_KEYCODE = 340; // 0x154
   }
 
   public final class KeyboardShortcutGroup implements android.os.Parcelable {
@@ -4335,7 +4349,6 @@ package android.view.accessibility {
 package android.view.animation {
 
   public class AnimationUtils {
-    method @FlaggedApi("android.view.flags.expected_presentation_time_read_only") public static void lockAnimationClock(long, long);
     method public static void lockAnimationClock(long);
     method public static void unlockAnimationClock();
   }

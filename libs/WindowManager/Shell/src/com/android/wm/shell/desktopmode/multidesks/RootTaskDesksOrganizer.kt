@@ -52,6 +52,7 @@ import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.sysui.ShellCommandHandler
 import com.android.wm.shell.sysui.ShellInit
 import java.io.PrintWriter
+import com.android.wm.shell.desktopmode.desktopfirst.isDisplayDesktopFirst
 
 /**
  * A [DesksOrganizer] that uses root tasks as the container of each desk.
@@ -81,12 +82,10 @@ class RootTaskDesksOrganizer(
     private var backPressedOnDeskListener: ((task: RunningTaskInfo) -> Unit)? = null
 
     init {
-        if (DesktopExperienceFlags.ENABLE_MULTIPLE_DESKTOPS_BACKEND.isTrue) {
-            shellInit.addInitCallback(
-                { shellCommandHandler.addDumpCallback(this::dump, this) },
-                this,
-            )
-        }
+        shellInit.addInitCallback(
+            { shellCommandHandler.addDumpCallback(this::dump, this) },
+            this,
+        )
     }
 
     override fun warmUpDefaultDesk(displayId: Int, userId: Int) {
@@ -243,6 +242,8 @@ class RootTaskDesksOrganizer(
         // Core display policy will change the desk's windowing mode to UNDEFINED, causing desk
         // (and children) to become fullscreen via inheritance. Set the desk to FREEFORM explicitly
         // to prevent this when the changes merge.
+        // TODO: b/491858802 - add policy to set the windowing mode on reparent so that this
+        // correction isn't needed.
         wct.setWindowingMode(root.token, WINDOWING_MODE_FREEFORM)
         wct.setWindowingMode(minimizationRoot.token, WINDOWING_MODE_FREEFORM)
         wct.setDensityDpi(root.token, Configuration.DENSITY_DPI_UNDEFINED)
@@ -258,7 +259,7 @@ class RootTaskDesksOrganizer(
         val root = checkNotNull(deskRootsByDeskId[deskId]) { "Root not found for desk: $deskId" }
         if (!skipReorder) wct.reorder(root.token, /* onTop= */ true)
         updateLaunchRoot(wct, deskId, enabled = true)
-        updateTaskMoveAllowed(wct, deskId, allowed = true)
+        updateTaskMoveAllowed(wct, root.taskInfo.displayId, deskActivated = true)
         if (Flags.reparentDeskLeafTasksIfRelaunched()) {
             wct.setReparentLeafTaskIfRelaunch(root.token, /* reparentLeafTaskIfRelaunch */ false)
         }
@@ -287,7 +288,7 @@ class RootTaskDesksOrganizer(
         }
         if (!skipReorder) wct.reorder(root.taskInfo.token, /* onTop= */ false)
         updateLaunchRoot(wct, deskId, enabled = false)
-        updateTaskMoveAllowed(wct, deskId, allowed = false)
+        updateTaskMoveAllowed(wct, root.taskInfo.displayId, deskActivated = false)
         if (Flags.reparentDeskLeafTasksIfRelaunched()) {
             wct.setReparentLeafTaskIfRelaunch(root.token, /* reparentLeafTaskIfRelaunch */ true)
         }
@@ -323,25 +324,20 @@ class RootTaskDesksOrganizer(
 
     private fun updateTaskMoveAllowed(
         wct: WindowContainerTransaction,
-        deskId: Int,
-        allowed: Boolean,
+        displayId: Int,
+        deskActivated: Boolean,
     ) {
-        val root = checkNotNull(deskRootsByDeskId[deskId]) { "Root not found for desk: $deskId" }
-        if (root.isTaskMoveAllowed == allowed) {
-            logD(
-                "updateTaskMoveAllowed desk=%d Task move allowed already set to allowed=%b",
-                deskId,
-                allowed,
-            )
+        // If the display is desktop-first, we want to keep TDA#isTaskMoveAllowed true.
+        // LINT.IfChange(updateTaskMoveAllowed)
+        if (rootTaskDisplayAreaOrganizer.isDisplayDesktopFirst(displayId)) {
             return
         }
-        root.isTaskMoveAllowed = allowed
-        logD(
-            "updateTaskMoveAllowed changing desk=%d Task move allowed to allowed=%b",
-            deskId,
-            allowed,
-        )
-        wct.setIsTaskMoveAllowed(root.taskInfo.token, allowed)
+        // LINT.ThenChange(/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/desktopfirst/DesktopDisplayModeController.kt:setIsTaskMoveAllowed)
+        val displayAreaInfo =
+            checkNotNull(rootTaskDisplayAreaOrganizer.getDisplayAreaInfo(displayId)) {
+                "DisplayAreaInfo not found for displayId=$displayId"
+            }
+        wct.setIsTaskMoveAllowed(displayAreaInfo.token, deskActivated)
     }
 
     override fun moveTaskToDesk(
@@ -350,7 +346,7 @@ class RootTaskDesksOrganizer(
         task: TaskInfo,
         minimized: Boolean,
     ) {
-        logV("moveTaskToDesk task=${task.taskId} desk=$deskId minimized=$minimized")
+        logV("moveTaskToDesk task=%d desk=%d minimized=%b", task.taskId, deskId, minimized)
         val root = deskRootsByDeskId[deskId] ?: error("Root not found for desk: $deskId")
         if (task is RecentTaskInfo) {
             wct.startTask(task.taskId, createActivityOptionsForStartTask(deskId, this).toBundle())
@@ -374,7 +370,7 @@ class RootTaskDesksOrganizer(
         deskId: Int,
         task: RunningTaskInfo,
     ) {
-        logV("reorderTaskToFront task=${task.taskId} desk=$deskId")
+        logV("reorderTaskToFront task=%d desk=%d", task.taskId, deskId)
         val root = deskRootsByDeskId[deskId] ?: error("Root not found for desk: $deskId")
         if (task.taskId in root.children) {
             wct.reorder(task.token, /* onTop= */ true, /* includingParents= */ true)
@@ -389,11 +385,11 @@ class RootTaskDesksOrganizer(
             wct.reorder(task.token, /* onTop= */ true, /* includingParents= */ true)
             return
         }
-        logE("Attempted to reorder task=${task.taskId} in desk=$deskId but it was not a child")
+        logE("Attempted to reorder task=%d in desk=%d but it was not a child", task.taskId, deskId)
     }
 
     override fun minimizeTask(wct: WindowContainerTransaction, deskId: Int, task: RunningTaskInfo) {
-        logV("minimizeTask task=${task.taskId} desk=$deskId")
+        logV("minimizeTask task=%d desk=%d", task.taskId, deskId)
         minimizeTaskInner(wct, deskId, task, enforceTaskInDesk = true)
     }
 
@@ -417,11 +413,15 @@ class RootTaskDesksOrganizer(
             }
         val taskId = task.taskId
         if (taskId in minimizationRoot.children) {
-            logV("Task #$taskId is already minimized in desk #$deskId")
+            logV("Task #%d is already minimized in desk #%d", taskId, deskId)
             return
         }
         if (enforceTaskInDesk && taskId !in deskRoot.children) {
-            logE("Attempted to minimize task=${task.taskId} in desk=$deskId but it was not a child")
+            logE(
+                "Attempted to minimize task=%d in desk=%d but it was not a child",
+                task.taskId,
+                deskId,
+            )
             return
         }
         wct.reparent(task.token, minimizationRoot.token, /* onTop= */ true)
@@ -433,7 +433,7 @@ class RootTaskDesksOrganizer(
         task: RunningTaskInfo,
     ) {
         val taskId = task.taskId
-        logV("unminimizeTask task=$taskId desk=$deskId")
+        logV("unminimizeTask task=%d desk=%d", taskId, deskId)
         val deskRoot =
             checkNotNull(deskRootsByDeskId[deskId]) { "Root not found for desk: $deskId" }
         val minimizationRoot =
@@ -441,11 +441,15 @@ class RootTaskDesksOrganizer(
                 "Minimization root not found for desk: $deskId"
             }
         if (taskId in deskRoot.children) {
-            logV("Task #$taskId is already unminimized in desk=$deskId")
+            logV("Task #%d is already unminimized in desk=%d", taskId, deskId)
             return
         }
         if (taskId !in minimizationRoot.children) {
-            logE("Attempted to unminimize task=$taskId in desk=$deskId but it was not a child")
+            logE(
+                "Attempted to unminimize task=%d in desk=%d but it was not a child",
+                taskId,
+                deskId,
+            )
             return
         }
         wct.reparent(task.token, deskRoot.token, /* onTop= */ true)
@@ -499,6 +503,16 @@ class RootTaskDesksOrganizer(
         change.taskInfo?.taskId == deskId &&
             change.taskInfo?.isVisibleRequested == true &&
             change.mode == TRANSIT_TO_FRONT
+
+    override fun isTaskInDesk(taskId: Int, deskId: Int): Boolean {
+        val deskRoot =
+            checkNotNull(deskRootsByDeskId[deskId]) { "Root not found for desk: $deskId" }
+        val minimizationRoot =
+            checkNotNull(deskMinimizationRootsByDeskId[deskId]) {
+                "Minimization root not found for desk: $deskId"
+            }
+        return taskId in deskRoot.children || taskId in minimizationRoot.children
+    }
 
     override fun addOnDesktopTaskInfoChangedListener(listener: (RunningTaskInfo) -> Unit) {
         if (listener in onTaskInfoChangedListeners) return
@@ -565,7 +579,7 @@ class RootTaskDesksOrganizer(
         if (taskInfo.parentTaskId in deskRootsByDeskId) {
             val deskId = taskInfo.parentTaskId
             val taskId = taskInfo.taskId
-            logV("Task #$taskId appeared in desk #$deskId")
+            logV("Task #%d appeared in desk #%d", taskId, deskId)
             childLeashes.put(taskId, leash)
             addChildToDesk(taskId = taskId, deskId = deskId)
             return
@@ -576,7 +590,7 @@ class RootTaskDesksOrganizer(
         if (minimizationRoot != null) {
             val deskId = minimizationRoot.deskId
             val taskId = taskInfo.taskId
-            logV("Task #$taskId was minimized in desk #$deskId ")
+            logV("Task #%d was minimized in desk #%d", taskId, deskId)
             childLeashes.put(taskId, leash)
             addChildToMinimizationRoot(taskId = taskId, deskId = deskId)
             return
@@ -606,10 +620,10 @@ class RootTaskDesksOrganizer(
         if (deskRequest != null) {
             // Appearing root matches desk request.
             val deskId = taskInfo.taskId
-            logV("Desk #$deskId appeared")
+            logV("Desk #%d appeared", deskId)
             if (taskInfo.windowingMode != WINDOWING_MODE_FREEFORM) {
-                logW(
-                    "Desk is not in FREEFORM mode: %s",
+                logWtf(
+                    "Desk is not in FREEFORM mode: %s. This is illegal state. Please file a bug.",
                     windowingModeToString(taskInfo.windowingMode),
                 )
             }
@@ -647,7 +661,7 @@ class RootTaskDesksOrganizer(
             return
         }
         val deskId = deskMinimizationRootRequest.deskId
-        logV("Minimization container for desk #$deskId appeared with id=${taskInfo.taskId}")
+        logV("Minimization container for desk #%d appeared with id=%d", deskId, taskInfo.taskId)
         val deskMinimizationRoot = DeskMinimizationRoot(deskId, taskInfo, leash)
         deskMinimizationRootsByDeskId[deskId] = deskMinimizationRoot
         createDeskMinimizationRootRequests.remove(deskMinimizationRootRequest)
@@ -658,17 +672,26 @@ class RootTaskDesksOrganizer(
     private fun handleTaskInfoChanged(taskInfo: RunningTaskInfo) {
         if (deskRootsByDeskId.contains(taskInfo.taskId)) {
             val deskId = taskInfo.taskId
+            val previousDeskDisplayId = deskRootsByDeskId[deskId].taskInfo.displayId
             deskRootsByDeskId[deskId] = deskRootsByDeskId[deskId].copy(taskInfo = taskInfo)
             logV(
-                "Desk #$deskId's task info changed in display#%d visible=%b children=%s",
+                "Desk #%d's task info changed in display#%d visible=%b children=%s",
+                deskId,
                 taskInfo.displayId,
                 taskInfo.isVisible,
                 deskRootsByDeskId[deskId].children,
             )
             if (taskInfo.windowingMode != WINDOWING_MODE_FREEFORM) {
-                logW(
-                    "Desk is not in FREEFORM mode: %s",
+                logWtf(
+                    "Desk is not in FREEFORM mode: %s. This is illegal state. Please file a bug.",
                     windowingModeToString(taskInfo.windowingMode),
+                )
+            }
+            if (previousDeskDisplayId != taskInfo.displayId) {
+                logD(
+                    "Desk moved from display #%d to display #%d.",
+                    previousDeskDisplayId,
+                    taskInfo.displayId,
                 )
             }
             return
@@ -679,7 +702,7 @@ class RootTaskDesksOrganizer(
             deskMinimizationRootsByDeskId.remove(minimizationRoot.deskId)
             deskMinimizationRootsByDeskId[minimizationRoot.deskId] =
                 minimizationRoot.copy(taskInfo = taskInfo)
-            logV("Minimization root for desk#${minimizationRoot.deskId} task info changed")
+            logV("Minimization root for desk#%d task info changed", minimizationRoot.deskId)
             return
         }
 
@@ -702,11 +725,11 @@ class RootTaskDesksOrganizer(
         if (parentMinimizationRoot != null) {
             val deskId = parentMinimizationRoot.deskId
             val taskId = taskInfo.taskId
-            logV("onTaskInfoChanged: Task #$taskId was minimized in desk #$deskId ")
+            logV("onTaskInfoChanged: Task #%d was minimized in desk #%d", taskId, deskId)
             addChildToMinimizationRoot(taskId = taskId, deskId = deskId)
             return
         }
-        logE("onTaskInfoChanged: unknown task: ${taskInfo.taskId}")
+        logE("onTaskInfoChanged: unknown task: %d", taskInfo.taskId)
     }
 
     private fun handleTaskVanished(taskInfo: RunningTaskInfo) {
@@ -716,7 +739,7 @@ class RootTaskDesksOrganizer(
             // Use the last saved taskInfo to obtain the displayId. Using the local one here will
             // return -1 since the task is not unassociated with a display.
             val displayId = deskRoot.taskInfo.displayId
-            logV("Desk #$deskId vanished from display #$displayId")
+            logV("Desk #%d vanished from display #%d", deskId, displayId)
             deskRootsByDeskId.remove(deskId)
             removeDeskRootRequests.remove(deskId)
             return
@@ -724,7 +747,7 @@ class RootTaskDesksOrganizer(
         val deskMinimizationRoot =
             deskMinimizationRootsByDeskId.values.singleOrNull { it.rootId == taskInfo.taskId }
         if (deskMinimizationRoot != null) {
-            logV("Minimization root for desk ${deskMinimizationRoot.deskId} vanished")
+            logV("Minimization root for desk %d vanished", deskMinimizationRoot.deskId)
             deskMinimizationRootsByDeskId.remove(deskMinimizationRoot.deskId)
             return
         }
@@ -734,7 +757,7 @@ class RootTaskDesksOrganizer(
         // so search through each root to remove this if it's a child.
         deskRootsByDeskId.forEach { deskId, deskRoot ->
             if (deskRoot.children.remove(taskInfo.taskId)) {
-                logV("Task #${taskInfo.taskId} vanished from desk #$deskId")
+                logV("Task #%d vanished from desk #%d", taskInfo.taskId, deskId)
                 cleanUpChildTask(taskInfo)
                 return
             }
@@ -743,7 +766,7 @@ class RootTaskDesksOrganizer(
         deskMinimizationRootsByDeskId.values.forEach { root ->
             val taskId = taskInfo.taskId
             if (root.children.remove(taskId)) {
-                logV("Task #$taskId vanished from minimization root of desk #${root.deskId}")
+                logV("Task #%d vanished from minimization root of desk #%d", taskId, root.deskId)
                 cleanUpChildTask(taskInfo)
                 return
             }
@@ -773,7 +796,7 @@ class RootTaskDesksOrganizer(
                 .build()
         val taskAppearedInfo = shellTaskOrganizer.createTask(params, this)
         if (taskAppearedInfo == null) {
-            logE("Failed to create minimization root for desk #$deskId")
+            logE("Failed to create minimization root for desk #%d", deskId)
             return
         }
         createDeskMinimizationRootRequests +=
@@ -894,6 +917,12 @@ class RootTaskDesksOrganizer(
         ProtoLog.e(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
     }
 
+    // TODO(b/478792808): Remove suppression
+    @SuppressWarnings("ProtoLogNonConstantFormat")
+    private fun logWtf(msg: String, vararg arguments: Any?) {
+        ProtoLog.wtf(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
+    }
+
     override fun dump(pw: PrintWriter, prefix: String) {
         val innerPrefix = "$prefix  "
         pw.println("$prefix$TAG")
@@ -912,7 +941,6 @@ class RootTaskDesksOrganizer(
                 "$innerPrefix    winMode=" + windowingModeToString(root.taskInfo.windowingMode)
             )
             pw.println("$innerPrefix    isLaunchRootRequested=${root.isLaunchRootRequested}")
-            pw.println("$innerPrefix    isTaskMoveAllowed=${root.isTaskMoveAllowed}")
             pw.println("$innerPrefix    children=${root.children}")
             pw.println("$innerPrefix    users=${root.users}")
             if (minimizationRoot != null) {

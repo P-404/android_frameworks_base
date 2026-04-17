@@ -22,6 +22,8 @@ import static android.content.theming.FieldColorSource.VALUE_PRESET;
 
 import static com.google.common.truth.Truth.assertThat;
 
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
@@ -50,16 +52,14 @@ import com.android.server.om.OverlayManagerInternal;
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.wallpaper.WallpaperManagerInternal;
 
-import com.google.ux.material.libmonet.dynamiccolor.ColorSpec.SpecVersion;
-import com.google.ux.material.libmonet.dynamiccolor.DynamicScheme;
-import com.google.ux.material.libmonet.dynamiccolor.DynamicScheme.Platform;
-
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+
+import java.util.List;
 
 @HardwareColors(color = "", options = {
         "*|TONAL_SPOT|#00FF00"
@@ -83,10 +83,11 @@ public class ThemeBinderServiceTests {
 
     private int mUserId;
     private ThemeBinderService mUnderTest;
-    private ThemeManagerInternal mInternal;
+    private ThemeManagerImpl mInternal;
     private ThemeSettings mDefaultSettings;
     private ThemeStateManager mThemeStateManager;
     private FakeScheduledExecutorService mSchedulerExecutor;
+    private ThemeEnvironment mEnvironment;
 
     @Mock
     private WallpaperManagerInternal mMockWmi;
@@ -98,6 +99,8 @@ public class ThemeBinderServiceTests {
     private ActivityManagerInternal mActivityManagerInternal;
     @Mock
     private ThemeOverlayHelper mOverlayHelper;
+    @Mock
+    private ThemeUserLifecycle mUserLifecycle;
 
     @Before
     public void setup() {
@@ -128,10 +131,14 @@ public class ThemeBinderServiceTests {
         perms.setPermission(android.Manifest.permission.INTERACT_ACROSS_USERS, PERMISSION_GRANTED);
 
         when(mUserManager.getProfileParentId(eq(mUserId))).thenReturn(mUserId);
+        when(mUserManager.getProfileIds(anyInt(), anyBoolean())).thenAnswer(invocation -> {
+            int requestedUserId = invocation.getArgument(0);
+            return new int[]{requestedUserId};
+        });
         when(mActivityManagerInternal.getCurrentUserId()).thenReturn(mUserId);
+        when(mUserLifecycle.loadUserStateAndNotifyStateManager(anyInt())).thenReturn(true);
 
-        ThemeWallpaperManager themeWallpaperManager = new ThemeWallpaperManager(mMockWmi);
-        ThemeSettingsManager themeSettingsManager = new ThemeSettingsManager(themeWallpaperManager);
+        ThemeWallpaperManager themeWallpaperManager = new ThemeWallpaperManager();
         SystemPropertiesReader systemPropertiesReader = new SystemPropertiesReader() {
             @NonNull
             @Override
@@ -139,16 +146,27 @@ public class ThemeBinderServiceTests {
                 return mHardwareColorRule.color;
             }
         };
+
+        mEnvironment = new ThemeEnvironment(context, systemPropertiesReader);
+        mEnvironment.setBootingComplete(mUserLifecycle);
+        ThemeSettingsManager themeSettingsManager = new ThemeSettingsManager(themeWallpaperManager,
+                mEnvironment.getConfig());
         mSchedulerExecutor = new FakeScheduledExecutorService();
-        mThemeStateManager = new ThemeStateManager(context, mSchedulerExecutor,
-                Platform.PHONE, SpecVersion.SPEC_2025);
+        mThemeStateManager = new ThemeStateManager(context, mSchedulerExecutor, mEnvironment);
         mThemeStateManager.onServicesReady();
-        mInternal = new ThemeManagerInternal(context, themeSettingsManager,
-                systemPropertiesReader, mThemeStateManager, mOverlayHelper,
-                Platform.PHONE, SpecVersion.SPEC_2025);
+        mThemeStateManager.onUserStart(UserHandle.of(mUserId), true, List.of(Color.BLUE), 0.5f,
+                ThemeStyle.VIBRANT);
+        mInternal = new ThemeManagerImpl(context, themeSettingsManager,
+                mThemeStateManager, mOverlayHelper, mEnvironment, themeWallpaperManager,
+                systemPropertiesReader) {
+            @Override
+            public boolean onBootAnimationDismissing() {
+                return true;
+            }
+        };
+        // mInternal.setup() is not called here in the provided snippet.
         mUnderTest = new ThemeBinderService(context, mInternal);
-        mDefaultSettings = themeSettingsManager.createDefaultThemeSettings(context.getResources(),
-                systemPropertiesReader, mUserId);
+        mDefaultSettings = themeSettingsManager.createDefaultThemeSettings(mUserId);
     }
 
     @Test
@@ -183,7 +201,7 @@ public class ThemeBinderServiceTests {
         final ThemeSettings newPayload = new ThemeSettings.Builder()
                 .setThemeStyle(ThemeStyle.VIBRANT)
                 .setColorSource(VALUE_PRESET)
-                .setSystemPalette(testColor)
+                .setSeedColors(testColor)
                 .build();
         final ThemeSettings[] returnedOldSettings = {null};
         final ThemeSettings[] returnedNewSettings = {null};
@@ -208,14 +226,14 @@ public class ThemeBinderServiceTests {
         final ThemeSettings oldPayload = new ThemeSettings.Builder()
                 .setThemeStyle(ThemeStyle.TONAL_SPOT)
                 .setColorSource(VALUE_PRESET)
-                .setSystemPalette(oldColor)
+                .setSeedColors(oldColor)
                 .build();
 
         final Color newColor = Color.valueOf(Color.RED);
         final ThemeSettings newPayload = new ThemeSettings.Builder()
                 .setThemeStyle(ThemeStyle.VIBRANT)
                 .setColorSource(VALUE_PRESET)
-                .setSystemPalette(newColor)
+                .setSeedColors(newColor)
                 .build();
 
         final ThemeSettings[] returnedOldSettings = {null};
@@ -244,7 +262,7 @@ public class ThemeBinderServiceTests {
         assertThat(returnedOldPreset.timeStamp().toEpochMilli()).isEqualTo(
                 oldPayload.timeStamp().toEpochMilli());
         assertThat(returnedOldPreset.themeStyle()).isEqualTo(oldPayload.themeStyle());
-        assertThat(returnedOldPreset.systemPalette()).isEqualTo(oldPayload.systemPalette());
+        assertThat(returnedOldPreset.seedColors()).isEqualTo(oldPayload.seedColors());
     }
 
     @Test
@@ -255,7 +273,7 @@ public class ThemeBinderServiceTests {
 
     @Test
     public void testThemeChangedCallback_receivesNewValue() {
-        mThemeStateManager.onUserStart(UserHandle.of(mUserId), true, Color.BLUE, 0.5f,
+        mThemeStateManager.onUserStart(UserHandle.of(mUserId), true, List.of(Color.BLUE), 0.5f,
                 ThemeStyle.VIBRANT);
         mSchedulerExecutor.fastForwardTime(ThemeStateManager.DEBOUNCE_MS + 100L);
 
@@ -270,12 +288,12 @@ public class ThemeBinderServiceTests {
         mInternal.notifyThemeChanged(mUserId);
 
         assertThat(returnedValue[0]).isNotNull();
-        assertThat(returnedValue[0].seedColor.toArgb()).isEqualTo(Color.BLUE);
+        assertThat(returnedValue[0].seedColors.getFirst().toArgb()).isEqualTo(Color.BLUE);
         assertThat(returnedValue[0].style).isEqualTo(ThemeStyle.VIBRANT);
         assertThat(returnedValue[0].contrast).isEqualTo(0.5f);
         assertThat(returnedValue[0].specVersion).isEqualTo(
-                DynamicScheme.DEFAULT_SPEC_VERSION.name());
-        assertThat(returnedValue[0].platform).isEqualTo(DynamicScheme.DEFAULT_PLATFORM.name());
+                mEnvironment.getConfig().specVersion().name());
+        assertThat(returnedValue[0].platform).isEqualTo(mEnvironment.getConfig().platform().name());
     }
 
     @Test
@@ -290,7 +308,7 @@ public class ThemeBinderServiceTests {
         final ThemeSettings storedSettings = new ThemeSettings.Builder()
                 .setThemeStyle(ThemeStyle.VIBRANT)
                 .setColorSource(VALUE_PRESET)
-                .setSystemPalette(testColor)
+                .setSeedColors(testColor)
                 .build();
         mInternal.updateThemeSettings(mUserId, storedSettings);
 
@@ -302,7 +320,7 @@ public class ThemeBinderServiceTests {
         assertThat(returnedPreset.timeStamp().toEpochMilli()).isEqualTo(
                 storedSettings.timeStamp().toEpochMilli());
         assertThat(returnedPreset.themeStyle()).isEqualTo(storedSettings.themeStyle());
-        assertThat(returnedPreset.systemPalette()).isEqualTo(storedSettings.systemPalette());
+        assertThat(returnedPreset.seedColors()).isEqualTo(storedSettings.seedColors());
     }
 
     @Test
@@ -310,7 +328,7 @@ public class ThemeBinderServiceTests {
         ThemeSettings settings = mUnderTest.getThemeSettingsOrDefault();
         assertThat(settings.themeStyle()).isEqualTo(mDefaultSettings.themeStyle());
         assertThat(settings.colorSource()).isEqualTo(mDefaultSettings.colorSource());
-        assertThat(settings.systemPalette()).isEqualTo(mDefaultSettings.systemPalette());
+        assertThat(settings.seedColors()).isEqualTo(mDefaultSettings.seedColors());
         assertThat(settings.timeStamp().toEpochMilli()).isAtLeast(
                 mDefaultSettings.timeStamp().toEpochMilli());
     }
@@ -321,7 +339,7 @@ public class ThemeBinderServiceTests {
         final ThemeSettings storedSettings = new ThemeSettings.Builder()
                 .setThemeStyle(ThemeStyle.VIBRANT)
                 .setColorSource(VALUE_PRESET)
-                .setSystemPalette(testColor)
+                .setSeedColors(testColor)
                 .build();
         mInternal.updateThemeSettings(mUserId, storedSettings);
 
@@ -333,6 +351,6 @@ public class ThemeBinderServiceTests {
         assertThat(returnedPreset.timeStamp().toEpochMilli()).isEqualTo(
                 storedSettings.timeStamp().toEpochMilli());
         assertThat(returnedPreset.themeStyle()).isEqualTo(storedSettings.themeStyle());
-        assertThat(returnedPreset.systemPalette()).isEqualTo(storedSettings.systemPalette());
+        assertThat(returnedPreset.seedColors()).isEqualTo(storedSettings.seedColors());
     }
 }

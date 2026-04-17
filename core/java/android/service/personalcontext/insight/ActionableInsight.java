@@ -21,18 +21,23 @@ import static java.util.Objects.requireNonNull;
 import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.SystemApi;
 import android.content.Intent;
 import android.os.Bundle;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.Token;
 import android.service.personalcontext.hint.ContextHint;
-import android.service.personalcontext.hint.ContextHintWithSignature;
+import android.service.personalcontext.hint.PublishedContextHint;
 import android.service.personalcontext.insight.interaction.AttributionDetails;
 import android.service.personalcontext.insight.interaction.ReturnHintReport;
 
 import java.util.Objects;
 
-/** An insight that contains information about an action and how to invoke it. */
+/**
+ * An insight that contains information about an action and how to invoke it.
+ * @hide
+ */
+@SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
 public final class ActionableInsight extends ContextInsight {
     private static final String KEY_ACTION_DETAILS = "key_action_details";
@@ -124,8 +129,8 @@ public final class ActionableInsight extends ContextInsight {
 
     /** @hide */
     @Override
-    public void accept(@NonNull InsightVisitor visitor) {
-        visitor.visit(this);
+    public void accept(@NonNull InsightVisitor visitor, int index) {
+        visitor.visit(this, index);
     }
 
     /**
@@ -171,7 +176,7 @@ public final class ActionableInsight extends ContextInsight {
          * @param hint the origin {@link ContextHint} to add
          */
         @NonNull
-        public Builder addOriginHint(@NonNull ContextHintWithSignature hint) {
+        public Builder addOriginHint(@NonNull PublishedContextHint hint) {
             mBaseBuilder.addOriginHint(requireNonNull(hint));
             return this;
         }

@@ -47,6 +47,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.DragInteraction
@@ -61,7 +62,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -124,6 +124,7 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.node.Ref
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -164,7 +165,6 @@ import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.common.ui.compose.byLayoutId
 import com.android.systemui.common.ui.compose.load
 import com.android.systemui.common.ui.compose.singleton
-import com.android.systemui.communal.ui.compose.extensions.detectLongPressGesture
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.media.remedia.shared.model.MediaCardActionButtonLayout
@@ -314,14 +314,19 @@ private fun CardCarouselContent(
 
     Box(
         modifier =
-            modifier.pointerInput(behavior) {
-                if (behavior.isCarouselScrollFalseTouch != null) {
-                    awaitEachGesture {
-                        awaitFirstDown(false, PointerEventPass.Initial)
-                        isFalseTouchDetected = behavior.isCarouselScrollFalseTouch.invoke()
+            modifier
+                .pointerInput(behavior) {
+                    if (behavior.isCarouselScrollFalseTouch != null) {
+                        awaitEachGesture {
+                            awaitFirstDown(false, PointerEventPass.Initial)
+                            isFalseTouchDetected = behavior.isCarouselScrollFalseTouch.invoke()
+                        }
                     }
                 }
-            }
+                .graphicsLayer {
+                    shape = roundedCornerShape
+                    clip = true
+                }
     ) {
         @Composable
         fun PagerContent() {
@@ -627,9 +632,9 @@ private fun ContentScope.CardForeground(
             )
 
         layout(contentPlaceable.measuredWidth, contentPlaceable.measuredHeight) {
-            if (!viewModel.guts.isVisible || gutsAlphaAnimatable.isRunning) {
-                contentPlaceable.place(0, 0)
-            }
+            // Place content so its modifiers stay active and don't wait for previous pointer events
+            // after the switch from guts to content.
+            contentPlaceable.place(0, 0)
             if (viewModel.guts.isVisible || gutsAlphaAnimatable.isRunning) {
                 gutsPlaceable.place(0, 0)
             }
@@ -696,8 +701,7 @@ private fun ContentScope.CardForegroundContent(
                                 layout(placeable.measuredWidth, placeable.measuredHeight) {
                                     placeable.place(0, 0)
                                 }
-                            }
-                            .animateContentSize(),
+                            },
                 ) {
                     AnimatedVisibility(
                         visible = viewModel.deviceSuggestionChip != null,
@@ -1364,7 +1368,9 @@ private fun CardGuts(
 ) {
     Box(
         modifier =
-            modifier.pointerInput(Unit) { detectLongPressGesture { viewModel.onLongClick() } }
+            modifier.pointerInput(Unit) {
+                detectTapGestures(onTap = {}, onLongPress = { viewModel.onLongClick() })
+            }
     ) {
         // Settings button.
         Icon(
@@ -1500,23 +1506,28 @@ private fun DeviceChip(
     // The inner composable consumes the user events from the InteractionSource and feeds them into
     // its indication.
     val clickInteractionSource = remember { MutableInteractionSource() }
-    Expandable(
-        controller =
-            rememberExpandableController(
-                color = Color.Transparent,
-                shape = RoundedCornerShape(12.dp),
-            ),
-        modifier = modifier.padding(top = 16.dp, bottom = 0.dp),
-        useModifierBasedImplementation = true,
+    val expandable = remember { Expandable() }
+    Box(
+        modifier =
+            modifier.padding(top = 16.dp, bottom = 0.dp).heightIn(min = 48.dp).clickable(
+                interactionSource = clickInteractionSource,
+                indication = null,
+            ) {
+                viewModel.onClick(expandable)
+            }
+            .clearAndSetSemantics {
+                contentDescription = viewModel.text ?: viewModel.defaultDescription
+            }
     ) {
-        Box(
-            modifier =
-                Modifier.heightIn(min = 48.dp).clickable(
-                    interactionSource = clickInteractionSource,
-                    indication = null,
-                ) {
-                    viewModel.onClick(it)
-                }
+        Expandable(
+            expandable = expandable,
+            controller =
+                rememberExpandableController(
+                    color = style.fillColor,
+                    shape = RoundedCornerShape(12.dp),
+                ),
+            useModifierBasedImplementation = true,
+            defaultMinSize = false,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1531,7 +1542,6 @@ private fun DeviceChip(
                             )
                         }
                         .indication(clickInteractionSource, ripple())
-                        .animateContentSize()
                         .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 if (viewModel.isConnecting) {
@@ -1915,7 +1925,7 @@ object Media {
         val NextButton = ElementKey("next")
         val SeekBarSlider = ElementKey("seek_bar_slider")
         val OutputSwitcherButton = ElementKey("output_switcher")
-        val mediaCarousel = ElementKey("media_carousel")
+        val MediaCarousel = ElementKey("media_carousel")
 
         fun additionalActionButton(index: Int): ElementKey {
             val name = "additional_action_$index"

@@ -88,15 +88,6 @@ public abstract class DevicePolicyManagerInternal {
     public abstract void notifyCrossProfileProvidersChanged(int userId, List<String> packages);
 
     /**
-     * @param userHandle the handle of the user whose profile owner is being fetched.
-     * @return the configured supervision app if it exists and is the device owner or policy owner.
-     * @deprecated Use {@link android.app.supervision.SupervisionManagerInternal} methods instead.
-     */
-    @Deprecated
-    public abstract @Nullable ComponentName getProfileOwnerOrDeviceOwnerSupervisionComponent(
-            @NonNull UserHandle userHandle);
-
-    /**
      * Checks if an app with given uid is an active device owner of its user.
      *
      * <p>This takes the DPMS lock.  DO NOT call from PM/UM/AM with their lock held.
@@ -117,18 +108,6 @@ public abstract class DevicePolicyManagerInternal {
     public abstract boolean isActiveProfileOwner(int uid);
 
     /**
-     * Checks if an app with given uid is the active supervision admin.
-     *
-     * <p>This takes the DPMS lock. DO NOT call from PM/UM/AM with their lock held.
-     *
-     * @param uid App uid.
-     * @return true if the uid is the active supervision app.
-     * @deprecated Use {@link android.app.supervision.SupervisionManagerInternal} methods instead.
-     */
-    @Deprecated
-    public abstract boolean isActiveSupervisionApp(int uid);
-
-    /**
      * Creates an intent to show the admin support dialog to say that an action is disallowed by
      * the device/profile owner.
      *
@@ -139,18 +118,6 @@ public abstract class DevicePolicyManagerInternal {
      * @return The intent to trigger the admin support dialog.
      */
     public abstract Intent createShowAdminSupportIntent(int userId, boolean useDefaultIfNoAdmin);
-
-    /**
-     * Creates an intent to show that an action is disallowed by admin.
-     *
-     * @param policyIdentifier a constant from {@link DevicePolicyIdentifiers}. Use {@link
-     * DevicePolicyIdentifiers#getIdentifierForUserRestriction(String)} for user restrictions.
-     * @return The intent to trigger the admin support dialog with {@link EnforcingAdmin}
-     * information. Returns null if the policy is not enforced by any admin.
-     */
-    @Nullable
-    public abstract Intent createShowAdminSupportIntentForPolicy(@UserIdInt int userId,
-            String policyIdentifier);
 
     /**
      * Creates an intent to show the admin support dialog showing the admin who has set a user

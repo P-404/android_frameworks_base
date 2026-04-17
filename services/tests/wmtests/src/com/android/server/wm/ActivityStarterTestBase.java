@@ -19,7 +19,6 @@ import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.content.pm.ActivityInfo.LAUNCH_MULTIPLE;
 
-import static com.android.dx.mockito.inline.extended.ExtendedMockito.clearInvocations;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doNothing;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.mock;
@@ -139,7 +138,7 @@ abstract class ActivityStarterTestBase extends WindowTestsBase {
             doReturn(stack).when(mRootWindowContainer)
                     .getOrCreateRootTask(any(), any(), any(), anyBoolean());
             doReturn(stack).when(mRootWindowContainer).getOrCreateRootTask(any(), any(), any(),
-                    any(), anyBoolean(), any(), anyInt());
+                    any(), anyBoolean(), any(), anyInt(), anyInt());
         }
 
         // Set up mock package manager internal and make sure no unmocked methods are called
@@ -149,6 +148,7 @@ abstract class ActivityStarterTestBase extends WindowTestsBase {
                 });
         doReturn(null).when(mMockPackageManager).getDefaultHomeActivity(anyInt());
         doReturn(mMockPackageManager).when(mAtm).getPackageManagerInternalLocked();
+        doReturn(true).when(mMockPackageManager).isSameApp(anyString(), anyInt(), anyInt());
         doReturn("packageName").when(mMockPackageManager).getNameForUid(anyInt());
         doReturn(false).when(mMockPackageManager).isInstantAppInstallerComponent(any());
         doReturn(null).when(mMockPackageManager).resolveIntent(any(), any(), anyLong(), anyLong(),

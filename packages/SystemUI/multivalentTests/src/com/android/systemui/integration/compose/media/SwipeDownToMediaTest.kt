@@ -37,12 +37,9 @@ import com.android.systemui.integration.SystemUiIntegrationTest
 import com.android.systemui.jank.interactionJankMonitor
 import com.android.systemui.kosmos.runCurrent
 import com.android.systemui.kosmos.runTest
-import com.android.systemui.media.remedia.data.repository.fakeActiveMedia
-import com.android.systemui.media.remedia.data.repository.setFakeCurrentMedia
-import com.android.systemui.media.remedia.data.repository.setHasMedia
-import com.android.systemui.notifications.intelligence.rules.ui.composable.notificationRulesScreen
-import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.notificationRulesScreenViewModelFactory
-import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.notificationRulesShadeStateViewModelFactory
+import com.android.systemui.media.remedia.data.repository.fakeActiveMediaData
+import com.android.systemui.media.remedia.data.repository.setFakeCurrentMediaData
+import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.notificationRulesParentViewModelFactory
 import com.android.systemui.qs.composefragment.dagger.usingMediaInComposeFragment
 import com.android.systemui.scene.session.shared.SessionStorage
 import com.android.systemui.scene.session.ui.composable.SaveableSession
@@ -92,17 +89,14 @@ class SwipeDownToMediaTest : SysuiTestCase() {
             contentViewModelFactory = kosmos.shadeSceneContentViewModelFactory,
             notificationsPlaceholderViewModelFactory =
                 kosmos.notificationsPlaceholderViewModelFactory,
-            notificationRulesShadeStateViewModelFactory =
-                kosmos.notificationRulesShadeStateViewModelFactory,
-            notificationRulesScreenViewModelFactory =
-                kosmos.notificationRulesScreenViewModelFactory,
-            notificationRulesScreen = kosmos.notificationRulesScreen,
+            notificationRulesParentViewModelFactory =
+                kosmos.notificationRulesParentViewModelFactory,
             jankMonitor = kosmos.interactionJankMonitor,
         )
 
     @Before
     fun setup() {
-        kosmos.setFakeCurrentMedia(listOf(kosmos.fakeActiveMedia))
+        kosmos.setFakeCurrentMediaData(listOf(kosmos.fakeActiveMediaData))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -111,7 +105,6 @@ class SwipeDownToMediaTest : SysuiTestCase() {
         kosmos.runTest {
             usingMediaInComposeFragment = true
             enableSingleShade()
-            setHasMedia(true)
 
             // Start with the shade closed to properly test the swipe gesture.
             composeTestRule.setContent {
@@ -127,7 +120,7 @@ class SwipeDownToMediaTest : SysuiTestCase() {
             composeTestRule.waitForIdle()
 
             // Perform a realistic swipe from the top-center edge of the screen.
-            composeTestRule.swipeDownToOpenShade()
+            composeTestRule.swipeDownFromTopCenter()
             runCurrent()
 
             // Verify that the QQS panel exists.
@@ -144,7 +137,6 @@ class SwipeDownToMediaTest : SysuiTestCase() {
         kosmos.runTest {
             usingMediaInComposeFragment = true
             enableSplitShade()
-            setHasMedia(true)
 
             // Start with the shade closed to properly test the swipe gesture.
             composeTestRule.setContent {
@@ -160,7 +152,7 @@ class SwipeDownToMediaTest : SysuiTestCase() {
             composeTestRule.waitForIdle()
 
             // Perform a realistic swipe from the top-center edge of the screen.
-            composeTestRule.swipeDownToOpenShade()
+            composeTestRule.swipeDownFromTopCenter()
             runCurrent()
 
             // Verify that the split shade qs exists.

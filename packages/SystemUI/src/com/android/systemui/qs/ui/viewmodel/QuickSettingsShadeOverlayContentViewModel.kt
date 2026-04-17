@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.settingslib.volume.shared.model.AudioStream
+import com.android.systemui.Flags
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.desktop.domain.interactor.DesktopInteractor
 import com.android.systemui.development.ui.viewmodel.BuildNumberViewModel
@@ -56,6 +57,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -83,7 +85,7 @@ constructor(
     @Assisted private val volumeSliderCoroutineScope: CoroutineScope?,
     val toolbarViewModelFactory: ToolbarViewModel.Factory,
     private val blurConfig: BlurConfig,
-    windowRootViewBlurInteractor: WindowRootViewBlurInteractor,
+    private val windowRootViewBlurInteractor: WindowRootViewBlurInteractor,
     private val qsPanelAppearanceInteractor: QSPanelAppearanceInteractor,
 ) : ExclusiveActivatable() {
 
@@ -111,8 +113,15 @@ constructor(
     val isTransparencyEnabled: Boolean by
         hydrator.hydratedStateOf(
             traceName = "transparencyEnabled",
-            initialValue = windowRootViewBlurInteractor.isBlurCurrentlySupported.value,
-            source = windowRootViewBlurInteractor.isBlurCurrentlySupported,
+            initialValue =
+                Flags.notificationShadeBlur() &&
+                    windowRootViewBlurInteractor.isBlurCurrentlySupported.value,
+            source =
+                if (Flags.notificationShadeBlur()) {
+                    windowRootViewBlurInteractor.isBlurCurrentlySupported
+                } else {
+                    flowOf(false)
+                },
         )
 
     /**
@@ -123,7 +132,7 @@ constructor(
      */
     fun calculateTargetBlurRadius(transitionState: TransitionState): Float {
         return when {
-            !isTransparencyEnabled -> 0f
+            !windowRootViewBlurInteractor.isBlurCurrentlySupported.value -> 0f
             Overlays.QuickSettingsShade !in transitionState.currentOverlays -> 0f
             Overlays.Bouncer in transitionState.currentOverlays -> blurConfig.maxBlurRadiusPx
             else -> 0f

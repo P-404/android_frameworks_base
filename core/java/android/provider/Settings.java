@@ -2699,6 +2699,21 @@ public final class Settings {
             "android.settings.SHOW_ADMIN_SUPPORT_DETAILS";
 
     /**
+     * Activity Action: Show a dialog with disabled by policy message.
+     * <p> If a package is suspended by policy, this dialog can be triggered to let
+     * the user know about this.
+     * <p>
+     * Input: {@link Intent#EXTRA_USER_ID}: The user that the package is suspended for.
+     * <p>
+     * Output: Nothing.
+     *
+     * @hide
+     */
+    @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
+    public static final String ACTION_SHOW_SUSPENDED_PACKAGE_ADMIN_SUPPORT_DETAILS =
+            "android.settings.SHOW_SUSPENDED_PACKAGE_ADMIN_SUPPORT_DETAILS";
+
+    /**
      * Intent extra: The id of a setting restricted by supervisors.
      * <p>
      * Type: Integer with a value from the one of the SUPERVISOR_VERIFICATION_* constants below.
@@ -3134,6 +3149,20 @@ public final class Settings {
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
     public static final String ACTION_PERSONAL_CONTEXT_SETTINGS =
             "android.settings.PERSONAL_CONTEXT_SETTINGS";
+
+    /**
+     * Activity Action: Show a dialog with a restricted content message.
+     * <p>
+     * Input: Nothing.
+     * <p>
+     * Output: Nothing.
+     *
+     * @hide
+     */
+    @FlaggedApi("android.app.contentrestriction.flags.enable_content_restriction_api")
+    @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
+    public static final String ACTION_SHOW_RESTRICTED_CONTENT =
+            "android.settings.SHOW_RESTRICTED_CONTENT";
 
     // End of Intent actions for Settings
 
@@ -5697,6 +5726,24 @@ public final class Settings {
          */
         public static final String HARDWARE_HAPTIC_FEEDBACK_INTENSITY =
                 "hardware_haptic_feedback_intensity";
+
+        /**
+         * The intensity of keyboard vibrations, if configurable.
+         *
+         * Not all devices are capable of changing their feedback intensity; on these devices
+         * there will likely be no difference between the various vibration intensities except for
+         * intensity 0 (off) and the rest.
+         *
+         * <b>Values:</b><br/>
+         * 0 - Vibration is disabled<br/>
+         * 1 - Weak vibrations<br/>
+         * 2 - Medium vibrations<br/>
+         * 3 - Strong vibrations
+         * @hide
+         */
+        @Readable
+        public static final String KEYBOARD_VIBRATION_INTENSITY =
+                "keyboard_vibration_intensity";
 
         /**
          * The intensity of gesture input vibrations if configurable. See {@link
@@ -14255,6 +14302,7 @@ public final class Settings {
          * (0 disabled, 1 - enabled)
          * @hide
          */
+        @Readable
         public static final String AIRPLANE_MODE_SYNC = "airplane_mode_sync";
 
         /**
@@ -14480,6 +14528,22 @@ public final class Settings {
          */
         public static final String TIME_ZONE_OFFSET_CHANGE_NOTIFICATIONS =
                 "time_zone_offset_change_notifications";
+
+        /**
+         * The user's home time zone ID.
+         *
+         * <p>This value can be used to display a specific "home" time zone in UI elements when the
+         * user's current time zone differs from this value.
+         *
+         * <p>This setting is independent of the system time zone; it does not affect the
+         * device's system clock or the behavior of {@link #AUTO_TIME_ZONE}.
+         *
+         * <p>The value is a standard time zone ID string (e.g. "America/Los_Angeles").
+         * It may be {@code null} if no preference is set.
+         *
+         * @hide
+         */
+        public static final String USER_HOME_TIME_ZONE_ID = "user_home_time_zone_id";
 
         /**
          * URI for the car dock "in" event sound.
@@ -20658,12 +20722,22 @@ public final class Settings {
         public static final String MINMODE_ACTIVE = "minmode_active";
 
         /**
-          * Indicates if watch ranging is available for the device.
+         * Indicates if watch ranging is available for the device.
          *
          * @hide
          */
         public static final String WATCH_RANGING_AVAILABLE =
                 "watch_ranging_available";
+
+        /**
+         * Indicates if scene container flag is enabled. This is only a temporary addition that will
+         * be removed for Android 17.1 release.
+         *
+         * TODO (b/427071498): Remove this once SLD is integrated with Flexiglass
+         *
+         * @hide
+         */
+        public static final String SCENE_CONTAINER_ENABLED = "scene_container_enabled";
 
         /**
          * Settings migrated from Wear OS settings provider.

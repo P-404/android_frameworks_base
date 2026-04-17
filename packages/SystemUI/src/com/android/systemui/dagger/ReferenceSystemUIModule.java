@@ -33,6 +33,7 @@ import com.android.systemui.actioncorner.ActionCornerModule;
 import com.android.systemui.battery.BatterySaverModule;
 import com.android.systemui.clipboardoverlay.dagger.ClipboardOverlayOverrideModule;
 import com.android.systemui.communal.posturing.dagger.PosturingModule;
+import com.android.systemui.cursorposition.CursorPositionModule;
 import com.android.systemui.display.dagger.ReferenceSysUIDisplaySubcomponent;
 import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent;
 import com.android.systemui.display.data.repository.DisplayPhoneModule;
@@ -96,6 +97,7 @@ import com.android.systemui.statusbar.policy.IndividualSensorPrivacyController;
 import com.android.systemui.statusbar.policy.IndividualSensorPrivacyControllerImpl;
 import com.android.systemui.statusbar.policy.SensorPrivacyController;
 import com.android.systemui.statusbar.policy.SensorPrivacyControllerImpl;
+import com.android.systemui.statusbar.policy.dagger.SmartRepliesInflationModule;
 import com.android.systemui.toast.ToastModule;
 import com.android.systemui.topwindoweffects.dagger.TopLevelWindowEffectsModule;
 import com.android.systemui.touchpad.tutorial.TouchpadTutorialModule;
@@ -182,8 +184,10 @@ import javax.inject.Provider;
         VolumeModule.class,
         WallpaperModule.class,
         ShortcutHelperModule.class,
+        SmartRepliesInflationModule.class,
         ContextualEducationModule.class,
         ActionCornerModule.class,
+        CursorPositionModule.class,
 }, subcomponents = {
         ReferenceSysUIDisplaySubcomponent.class
 })

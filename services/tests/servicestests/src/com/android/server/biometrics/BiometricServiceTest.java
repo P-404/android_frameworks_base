@@ -129,6 +129,7 @@ import com.android.internal.statusbar.IStatusBarService;
 import com.android.server.biometrics.log.BiometricContextProvider;
 import com.android.server.biometrics.sensors.AuthSessionCoordinator;
 import com.android.server.biometrics.sensors.LockoutTracker;
+import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -240,6 +241,8 @@ public class BiometricServiceTest {
     private IDisplayManager mDisplayManager;
     @Mock
     private IAuthenticationPolicyService mAuthenticationPolicyService;
+    @Mock
+    private VirtualDeviceManagerInternal mVirtualDeviceManagerInternal;
 
     private AuthenticationPolicyManager mAuthenticationPolicyManager;
 
@@ -275,6 +278,8 @@ public class BiometricServiceTest {
         when(mInjector.getRequestGenerator()).thenReturn(() -> TEST_REQUEST_ID);
         when(mInjector.getUserManager(any())).thenReturn(mUserManager);
         when(mInjector.getBiometricCameraManager(any())).thenReturn(mBiometricCameraManager);
+        when(mInjector.getVirtualDeviceManagerInternal()).thenReturn(mVirtualDeviceManagerInternal);
+        when(mVirtualDeviceManagerInternal.isComputerControlDisplay(anyInt())).thenReturn(false);
 
         when(mResources.getString(R.string.biometric_error_hw_unavailable))
                 .thenReturn(ERROR_HW_UNAVAILABLE);
@@ -2469,12 +2474,78 @@ public class BiometricServiceTest {
         assertFalse(mBiometricService.mAuthSession.mPromptInfo.isSystemCaller());
     }
 
+    @Test
+    @RequiresFlagsEnabled(com.android.server.biometrics.Flags.FLAG_BP_COMPUTER_CONTROLLED)
+    public void testAuthenticate_triggerVdmCallback_whenComputerControlledAndBiometricsAvailable()
+            throws Exception {
+        when(mVirtualDeviceManagerInternal.isComputerControlDisplay(anyInt())).thenReturn(true);
+
+        setupAuthForOnly(TYPE_FINGERPRINT, Authenticators.BIOMETRIC_STRONG);
+
+        mBiometricService.mImpl.authenticate(
+                new Binder(),
+                0 /* operationId */,
+                0 /* userId */,
+                mReceiver1,
+                "com.random.app",
+                createTestPromptInfo(false, Authenticators.BIOMETRIC_STRONG, false, false, false)
+        );
+        waitForIdle();
+
+        verify(mVirtualDeviceManagerInternal).onAuthenticationPrompt(anyInt(), anyString());
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.server.biometrics.Flags.FLAG_BP_COMPUTER_CONTROLLED)
+    public void testAuthenticate_doesNotTriggerVdmCallback_whenNoBiometricsAvailable()
+            throws Exception {
+        when(mVirtualDeviceManagerInternal.isComputerControlDisplay(anyInt())).thenReturn(true);
+
+        mBiometricService = new BiometricService(mContext, mInjector, mBiometricHandlerProvider);
+        mBiometricService.onStart();
+
+        when(mBiometricService.mSettingObserver.getEnabledForApps(anyInt(), anyInt()))
+                .thenReturn(true);
+
+        mBiometricService.mImpl.authenticate(
+                new Binder(),
+                0 /* operationId */,
+                0 /* userId */,
+                mReceiver1,
+                "com.random.app",
+                createTestPromptInfo(false, Authenticators.BIOMETRIC_STRONG, false, false, false)
+        );
+        waitForIdle();
+
+        verify(mVirtualDeviceManagerInternal, never()).onAuthenticationPrompt(anyInt(),
+                anyString());
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.server.biometrics.Flags.FLAG_BP_COMPUTER_CONTROLLED)
+    public void testAuthenticate_triggerVdmCallback_whenDisplayNotComputerControlledAndBiometricsAvailable()
+            throws Exception {
+        setupAuthForOnly(TYPE_FINGERPRINT, Authenticators.BIOMETRIC_STRONG);
+
+        mBiometricService.mImpl.authenticate(
+                new Binder(),
+                0 /* operationId */,
+                0 /* userId */,
+                mReceiver1,
+                "com.random.app",
+                createTestPromptInfo(false, Authenticators.BIOMETRIC_STRONG, false, false, false)
+        );
+        waitForIdle();
+
+        verify(mVirtualDeviceManagerInternal).onAuthenticationPrompt(anyInt(), anyString());
+    }
+
     // Helper methods
 
     private int invokeCanAuthenticate(BiometricService service, int authenticators)
             throws Exception {
-        return service.mImpl.canAuthenticate(
-                TEST_PACKAGE_NAME, 0 /* userId */, 0 /* callingUserId */, authenticators);
+        return service.mImpl.canAuthenticate(TEST_PACKAGE_NAME, 0 /* userId */,
+                0 /* callingUserId */, authenticators, Display.DEFAULT_DISPLAY);
     }
 
     private void setupAuthForOnly(int modality, int strength) throws Exception {

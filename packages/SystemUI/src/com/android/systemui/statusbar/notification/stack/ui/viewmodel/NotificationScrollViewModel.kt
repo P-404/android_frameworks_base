@@ -20,6 +20,8 @@
 package com.android.systemui.statusbar.notification.stack.ui.viewmodel
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.Configuration
 import com.android.compose.animation.scene.ContentKey
 import com.android.compose.animation.scene.ObservableTransitionState
 import com.android.compose.animation.scene.ObservableTransitionState.Idle
@@ -28,25 +30,28 @@ import com.android.compose.animation.scene.ObservableTransitionState.Transition.
 import com.android.compose.animation.scene.ObservableTransitionState.Transition.OverlayTransition
 import com.android.compose.animation.scene.OverlayKey
 import com.android.compose.animation.scene.SceneKey
-import com.android.systemui.bouncer.domain.interactor.BouncerInteractor
 import com.android.systemui.brightness.domain.interactor.BrightnessMirrorShowingInteractor
+import com.android.systemui.common.ui.ConfigurationState
+import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractor
 import com.android.systemui.dump.DumpManager
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.notifications.ui.NotificationPlaceholderStateStorage
 import com.android.systemui.notifications.ui.YSpace
+import com.android.systemui.res.R
 import com.android.systemui.scene.domain.interactor.SceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.shared.model.TransitionKeys.ToAlwaysOnDisplay
+import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
 import com.android.systemui.shade.shared.model.ShadeMode
 import com.android.systemui.statusbar.domain.interactor.RemoteInputInteractor
 import com.android.systemui.statusbar.notification.domain.interactor.HeadsUpNotificationInteractor
 import com.android.systemui.statusbar.notification.stack.domain.interactor.LockscreenDisplayConfig
-import com.android.systemui.statusbar.notification.stack.domain.interactor.LockscreenNotificationDisplayConfigInteractor
+import com.android.systemui.statusbar.notification.stack.domain.interactor.LockscreenNotificationsInteractor
 import com.android.systemui.statusbar.notification.stack.domain.interactor.NotificationStackAppearanceInteractor
 import com.android.systemui.statusbar.notification.stack.shared.model.AccessibilityScrollEvent
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrimClipping
@@ -79,19 +84,21 @@ class NotificationScrollViewModel
 @AssistedInject
 constructor(
     dumpManager: DumpManager,
+    @ShadeDisplayAware private val configuration: ConfigurationState,
     placeholderStateStorage: NotificationPlaceholderStateStorage,
     private val stackAppearanceInteractor: NotificationStackAppearanceInteractor,
-    private val lockscreenAppearanceInteractor: LockscreenNotificationDisplayConfigInteractor,
+    private val lockscreenNotificationsInteractor: LockscreenNotificationsInteractor,
     brightnessMirrorShowingInteractorLazy: Lazy<BrightnessMirrorShowingInteractor>,
     private val shadeInteractor: ShadeInteractor,
     shadeModeInteractor: ShadeModeInteractor,
-    bouncerInteractor: BouncerInteractor,
     private val remoteInputInteractor: RemoteInputInteractor,
     headsUpNotificationInteractor: HeadsUpNotificationInteractor,
     sceneInteractor: SceneInteractor,
     // TODO(b/336364825) Remove Lazy when SceneContainerFlag is released. While the flag is off,
     //  creating this object too early results in a crash.
     keyguardInteractor: Lazy<KeyguardInteractor>,
+    @ShadeDisplayAware configurationInteractor: ConfigurationInteractor,
+    @ShadeDisplayAware private val context: Context,
 ) :
     ActivatableFlowDumper by ActivatableFlowDumperImpl(dumpManager, "NotificationScrollViewModel"),
     ExclusiveActivatable() {
@@ -254,23 +261,50 @@ constructor(
     val animationsEnabled
         get() = shadeInteractor.isShadeTouchable.dumpWhileCollecting("animationsEnabled")
 
-    /** Blur radius to be applied to Notifications. */
-    fun blurRadius(maxBlurRadius: Flow<Int>) =
-        combine(blurFraction, maxBlurRadius) { fraction, maxRadius -> fraction * maxRadius }
-
     /** Whether or not Split Shade is enabled. */
     val isSplitShade: Flow<Boolean> =
         shadeModeInteractor.shadeMode
             .map { shadeMode -> shadeMode is ShadeMode.Split }
             .distinctUntilChanged()
-    /**
-     * Whether to align the horizontal side-padding of notifications to the QS tiles showing above.
-     */
-    val useLargeSidePaddings: Flow<Boolean> =
-        shadeModeInteractor.shadeMode
-            .map { shadeMode -> shadeMode is ShadeMode.Single }
+
+    data class SidePaddingConfig(
+        /** The base side paddings without aligning to the QQS tiles. */
+        val basePadding: Int,
+
+        /**
+         * Controls whether the notification panel should inset its left and right paddings to
+         * visually align with the second tile from each edge in the QQS above notifications.
+         *
+         * Currently only effective for SingleShade since that's the only place QQS tiles are shown
+         * above notifications.
+         */
+        val alignToInnerQqsTiles: Boolean,
+    )
+
+    val sidePaddingConfig: Flow<SidePaddingConfig> =
+        combine(shadeModeInteractor.shadeMode, configurationInteractor.onAnyConfigurationChange) {
+                shadeMode,
+                _ ->
+                with(context.resources) {
+                    val orientation = configuration.orientation
+                    val baseSidePaddings =
+                        getDimensionPixelSize(
+                            when (shadeMode) {
+                                ShadeMode.Single -> R.dimen.notification_side_paddings_single
+                                ShadeMode.Dual -> R.dimen.notification_side_paddings_dual
+                                ShadeMode.Split -> R.dimen.notification_side_paddings_split
+                            }
+                        )
+                    SidePaddingConfig(
+                        basePadding = baseSidePaddings,
+                        alignToInnerQqsTiles =
+                            shadeMode is ShadeMode.Single &&
+                                orientation == Configuration.ORIENTATION_LANDSCAPE,
+                    )
+                }
+            }
             .distinctUntilChanged()
-            .dumpWhileCollecting("useLargeSidePaddings")
+            .dumpWhileCollecting("sidePaddingsConfig")
 
     /**
      * Scale of the blur effect that should be applied to Notifications.
@@ -291,6 +325,15 @@ constructor(
                 .dumpWhileCollecting("blurFraction")
         } else {
             flowOf(0f)
+        }
+
+    /** Blur radius to be applied to Notifications. */
+    val blurRadius: Flow<Float> =
+        combine(
+            blurFraction,
+            configuration.getDimensionPixelSize(R.dimen.max_shade_content_blur_radius),
+        ) { fraction, maxRadius ->
+            fraction * maxRadius
         }
 
     private val brightnessMirrorShowing: Flow<Boolean> =
@@ -328,7 +371,7 @@ constructor(
     fun getLockscreenDisplayConfig(
         calculateMaxNotifications: (Int, Boolean) -> Int
     ): Flow<LockscreenDisplayConfig> {
-        return lockscreenAppearanceInteractor.getLockscreenDisplayConfig {
+        return lockscreenNotificationsInteractor.getLockscreenDisplayConfig {
             availableSpace,
             useExtraShelfSpace ->
             calculateMaxNotifications(availableSpace, useExtraShelfSpace)
@@ -346,6 +389,10 @@ constructor(
 
     /** The alpha of the Notification Stack for lockscreen fade-in */
     val alphaForLockscreenFadeIn = stackAppearanceInteractor.alphaForLockscreenFadeIn
+
+    /** Whether the current scene is lockscreen */
+    val isCurrentSceneLockscreen =
+        sceneInteractor.currentScene.map { it == Scenes.Lockscreen }.distinctUntilChanged()
 
     val allowScrimClipping: Flow<Boolean> =
         shadeModeInteractor.shadeMode
@@ -405,6 +452,20 @@ constructor(
         combine(stackAppearanceInteractor.qsPanelShapeInWindow, viewLeft) { shapeInWindow, left ->
             shapeInWindow?.copy(bounds = shapeInWindow.bounds.minus(leftOffset = left))
         }
+
+    /** Flow of the scrim clipping radius. */
+    val scrimClippingRadius: Flow<Int> =
+        shadeModeInteractor.shadeMode
+            .flatMapLatest { shadeMode ->
+                configuration.getDimensionPixelOffset(
+                    if (shadeMode is ShadeMode.Dual) {
+                        R.dimen.overlay_shade_panel_shape_radius
+                    } else {
+                        R.dimen.notification_scrim_corner_radius
+                    }
+                )
+            }
+            .distinctUntilChanged()
 
     /** Y coordinate for the top of the notification stack, including the scroll offset. */
     val stackScrollTop: ObservableState<Float> = placeholderStateStorage.stackScrollTop

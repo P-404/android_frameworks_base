@@ -53,14 +53,13 @@ class HierarchyUpdateRequesterImpl(
             throw IllegalArgumentException("Root task must have an associated name")
         }
         val appearedInfo = shellTaskOrganizer.createTask(params, null)
-        val snapshot = HierarchySnapshot(hierarchy.toContainerList())
 
-        // Create task will synchronously call the updater's handleCreatedTask(), so we just need
-        // to update the mode after the container is created
         val task = hierarchy.getTask(appearedInfo!!.taskInfo.taskId)!!
-        task.mode = mode
-
-        updater.notifyModes(Mode.UpdateContext(), snapshot)
+        if (mode != null) {
+            // Create task will synchronously call the updater's handleCreatedTask(), so we just
+            // need to update the mode after the container is created
+            task.mode = mode
+        }
         return task
     }
 

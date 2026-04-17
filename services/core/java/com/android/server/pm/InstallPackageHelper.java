@@ -19,7 +19,6 @@ package com.android.server.pm;
 import static android.app.privatecompute.flags.Flags.enablePccFrameworkSupport;
 import static android.content.pm.Flags.allowUpdatedVersionBetterThanApkInApex;
 import static android.content.pm.Flags.disallowSdkLibsToBeApps;
-import static android.content.pm.Flags.trustSystemApkSignatures;
 import static android.content.pm.PackageManager.APP_METADATA_SOURCE_APK;
 import static android.content.pm.PackageManager.APP_METADATA_SOURCE_INSTALLER;
 import static android.content.pm.PackageManager.APP_METADATA_SOURCE_UNKNOWN;
@@ -1840,24 +1839,30 @@ final class InstallPackageHelper {
                 }
             }
 
-            // Static shared libs have same package with different versions where
-            // we internally use a synthetic package name to allow multiple versions
-            // of the same package, therefore we need to compare signatures against
-            // the package setting for the latest library version.
-            if (parsedPackage.isStaticSharedLibrary()) {
-                SharedLibraryInfo libraryInfo =
-                        mSharedLibraries.getLatestStaticSharedLibraVersion(parsedPackage);
-                if (libraryInfo != null) {
-                    signatureCheckPs = mPm.mSettings.getPackageLPr(libraryInfo.getPackageName());
-                }
-            } else {
-                // To prevent a new package from being installed if its package name is
-                // already in use by an existing static library on the system.
-                WatchedLongSparseArray<SharedLibraryInfo> libraryInfos =
-                        mSharedLibraries.getStaticLibraryInfos(parsedPackage.getPackageName());
-                if (libraryInfos != null && libraryInfos.size() > 0) {
+            // To prevent a new package from being installed if its package name is
+            // already in use by an existing static library on the system.
+            final WatchedLongSparseArray<SharedLibraryInfo> staticLibInfos =
+                    mSharedLibraries.getStaticLibraryInfos(parsedPackage.getPackageName());
+            if (staticLibInfos != null && staticLibInfos.size() > 0) {
+                SharedLibraryInfo anyStaticLib = staticLibInfos.valueAt(0);
+                if (!parsedPackage.isStaticSharedLibrary()) {
                     throw new PrepareFailure(INSTALL_FAILED_DUPLICATE_PACKAGE,
-                            "The package name is same as an existing shared libs");
+                            "The package name is same as an existing static library");
+                }
+                if (!anyStaticLib.getName().equals(
+                        parsedPackage.getStaticSharedLibraryName())) {
+                    throw new PrepareFailure(INSTALL_FAILED_DUPLICATE_PACKAGE,
+                            "The static library being installed has a different name than existing"
+                                    + " static library with the same package name");
+                }
+
+                // Static shared libs have same package with different versions where
+                // we internally use a synthetic package name to allow multiple versions
+                // of the same package, therefore we need to compare signatures against
+                // the package setting for the latest library version.
+                if (signatureCheckPs == null) {
+                    signatureCheckPs = mSharedLibraries.getStaticSharedLibLatestVersionSetting(
+                            request);
                 }
             }
 
@@ -1910,8 +1915,9 @@ final class InstallPackageHelper {
                 if (DEBUG_INSTALL) Slog.d(TAG, "Existing package: " + ps);
 
                 systemApp = ps.isSystem();
-                request.setOriginUsers(ps.queryUsersInstalledOrHasData(
-                        allUsers));
+                // The list of users that would get "update" broadcasts instead of
+                // "first time install" broadcasts if the package ends up being updated on them.
+                request.setOriginUsers(ps.queryUsersInstalledOrHasData(allUsers));
             }
 
             final int numGroups = ArrayUtils.size(parsedPackage.getPermissionGroups());
@@ -2692,7 +2698,10 @@ final class InstallPackageHelper {
             // so we enable the package.
             final PackageSetting ps = mPm.mSettings.getPackageLPr(pkgName);
             if (ps != null) {
-                final int[] installedForUsers = ps.queryUsersInstalledOrHasData(allUsers);
+                // Retrieve the users that already have the package installed. This might include
+                // users that have just been created at the same time of this installation because
+                // of the default installed=true state for new users.
+                final int[] installedForUsers = ps.queryInstalledUsers(allUsers, true);
                 if (ps.isSystem()) {
                     if (DEBUG_INSTALL) {
                         Slog.d(TAG, "Implicitly enabling system package on upgrade: " + pkgName);
@@ -2780,10 +2789,16 @@ final class InstallPackageHelper {
                         // DISALLOW_INSTALL_APPS or DISALLOW_DEBUGGING_FEATURES device policy.
                         // Install / update the app if the user isn't restricted. Skip otherwise.
 
-                        // The result of ps.queryUsersInstalledOrHasData() will contains users
-                        // that is restricted by device policy if the package is first time
-                        // installed. In the case, the originUsers will be null since there is
-                        // no package setting when scanning package.
+                        // The result of ps.queryUsersInstalled() might mistakenly contain users
+                        // that did not have the package installed, if the package is installed for
+                        // the first time and there were new users created at the same time, with
+                        // whom the package is by default set as installed=true, which is
+                        // unreliable and should not be used to bypass the policy check.
+                        // However, in this case, the originUsers will be null since there is
+                        // no existing package setting when the package was first scanned, so we use
+                        // that to determine if the package is installed for the first time.
+                        // Only when the package is not installed for the first time,
+                        // then the result of ps.queryUsersInstalled() is reliable.
                         final boolean installedForCurrentUser = isPackageExisted
                                 && ArrayUtils.contains(installedForUsers, currentUserId);
                         final boolean restrictedByPolicy =
@@ -4087,7 +4102,7 @@ final class InstallPackageHelper {
         if ((scanParams.scanFlags & SCAN_AS_SYSTEM) == 0
                 && errorCode != PackageManager.INSTALL_SUCCEEDED) {
             logCriticalInfo(Log.WARN,
-                    "Deleting invalid package at " + result.scanFile);
+                    "Deleting invalid package at " + result.scanFile + " (" + errorMsg + ")");
             mRemovePackageHelper.removeCodePath(result.scanFile);
         }
     }
@@ -4682,7 +4697,8 @@ final class InstallPackageHelper {
                             null /* request */)) {
                         mDeletePackageHelper.deletePackageLIF(
                                 parsedPackage.getPackageName(), null, true,
-                                mPm.mUserManager.getUserIds(), 0, new PackageRemovedInfo(), false);
+                                mPm.mUserManager.getUserIds(), 0, new PackageRemovedInfo(), false,
+                                Process.SYSTEM_UID);
                     }
                 } else if (newPkgVersionGreater || newSharedUserSetting) {
                     // The application on /system is newer than the application on /data.

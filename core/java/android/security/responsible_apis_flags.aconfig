@@ -28,6 +28,13 @@ flag {
 }
 
 flag {
+    name: "aapm_feature_disable_insecure_wifi_autojoin_v2"
+    namespace: "responsible_apis"
+    description: "Android Advanced Protection Mode Feature: Disable Insecure Wifi Autojoin V2"
+    bug: "424512082"
+}
+
+flag {
     name: "aapm_feature_usb_data_protection"
     namespace: "preload_safety"
     description: "Android Advanced Protection Mode Feature: Usb Data Protection"
@@ -56,6 +63,16 @@ flag {
     namespace: "preload_safety"
     description: "Disable USB data upon lock if existing connection is power brick"
     bug: "444044714"
+}
+
+flag {
+    name: "aapm_feature_usb_data_protection_error_reporting"
+    namespace: "preload_safety"
+    description: "Enable error reporting for USB data protection"
+    bug: "466329221"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -128,6 +145,16 @@ flag {
 }
 
 flag {
+    name: "dynamic_instrumentation_app_classloader"
+    namespace: "responsible_apis"
+    description: "Use the app's classloader for dynamic instrumentation offset lookups in ActivityThread"
+    bug: "489140321"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "enable_intent_firewall_component_class_filter"
     namespace: "responsible_apis"
     description: "Flag for enabling component-class-filter in IntentFirewall"
@@ -178,6 +205,16 @@ flag {
     namespace: "responsible_apis"
     description: "Flag for failing instead of logging in case of parcel size mismatches"
     bug: "416031865"
+}
+
+flag {
+    name: "implicit_share_launching_identity_for_result"
+    namespace: "responsible_apis"
+    description: "Implicitly shares launching app identity with startActivityForResult"
+    bug: "452941408"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {

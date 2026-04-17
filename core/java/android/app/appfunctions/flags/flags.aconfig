@@ -40,3 +40,30 @@ flag {
     description: "This flag enables logging of app function requests and responses for debugging."
     bug: "465699882"
 }
+
+flag {
+    name: "enable_multi_service"
+    namespace: "app_function"
+    description: "Enables indexing and serving app functions from multiple services."
+    bug: "468288106"
+}
+
+flag {
+    name: "enable_app_function_search_optimization"
+    namespace: "app_function"
+    description: "Enable optimization for app function search."
+    bug: "473468720"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_multi_service_bugfix"
+    namespace: "app_function"
+    description: "Enables indexing and serving app functions from multiple services."
+    bug: "468288106"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}

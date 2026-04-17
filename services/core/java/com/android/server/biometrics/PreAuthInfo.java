@@ -40,6 +40,7 @@ import android.util.Slog;
 import android.view.Display;
 
 import com.android.server.biometrics.sensors.LockoutTracker;
+import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -65,6 +66,7 @@ class PreAuthInfo {
     static final int BIOMETRIC_LOCKOUT_PERMANENT = 11;
     static final int BIOMETRIC_SENSOR_PRIVACY_ENABLED = 12;
     static final int MANDATORY_BIOMETRIC_UNAVAILABLE_ERROR = 13;
+    static final int BIOMETRIC_COMPUTER_CONTROLLED = 14;
 
     private static final String TAG = "BiometricService/PreAuthInfo";
     final boolean credentialRequested;
@@ -115,7 +117,25 @@ class PreAuthInfo {
             int userId, PromptInfo promptInfo, String opPackageName,
             boolean checkDevicePolicyManager, Context context,
             BiometricCameraManager biometricCameraManager,
-            UserManager userManager)
+            UserManager userManager,
+            VirtualDeviceManagerInternal virtualDeviceManagerInternal)
+            throws RemoteException {
+        return create(trustManager, devicePolicyManager, settingObserver, sensors, userId,
+                promptInfo, opPackageName, checkDevicePolicyManager, context,
+                biometricCameraManager, userManager, virtualDeviceManagerInternal,
+                false /* authenticationRequested */);
+    }
+
+    static PreAuthInfo create(ITrustManager trustManager,
+            DevicePolicyManager devicePolicyManager,
+            BiometricService.SettingObserver settingObserver,
+            List<BiometricSensor> sensors,
+            int userId, PromptInfo promptInfo, String opPackageName,
+            boolean checkDevicePolicyManager, Context context,
+            BiometricCameraManager biometricCameraManager,
+            UserManager userManager,
+            VirtualDeviceManagerInternal virtualDeviceManagerInternal,
+            boolean authenticationRequested)
             throws RemoteException {
 
         final boolean isOnlyMandatoryBiometricsRequested = promptInfo.getAuthenticators()
@@ -135,7 +155,7 @@ class PreAuthInfo {
 
         final boolean biometricRequested = Utils.isBiometricRequested(promptInfo);
         final int requestedStrength = Utils.getPublicBiometricStrength(promptInfo);
-        final boolean credentialRequested = Utils.isCredentialRequested(promptInfo);
+        boolean credentialRequested = Utils.isCredentialRequested(promptInfo);
 
         final boolean credentialAvailable = trustManager.isDeviceSecure(userId,
                 context.getDeviceId());
@@ -147,7 +167,9 @@ class PreAuthInfo {
         // priority-order.
 
         final List<BiometricSensor> eligibleSensors = new ArrayList<>();
-        final List<Pair<BiometricSensor, Integer>> ineligibleSensors = new ArrayList<>();
+        List<Pair<BiometricSensor, Integer>> ineligibleSensors = new ArrayList<>();
+        final boolean isComputerControlledDisplay = virtualDeviceManagerInternal != null
+                && virtualDeviceManagerInternal.isComputerControlDisplay(promptInfo.getDisplayId());
 
         if (biometricRequested) {
             for (BiometricSensor sensor : sensors) {
@@ -176,6 +198,35 @@ class PreAuthInfo {
                 } else {
                     ineligibleSensors.add(new Pair<>(sensor, status));
                 }
+            }
+        }
+
+        if (authenticationRequested && (!eligibleSensors.isEmpty()
+                || (credentialAvailable && credentialRequested))) {
+            promptInfo.notifyVdmAuthenticationRequested();
+        }
+
+        if (com.android.server.biometrics.Flags.bpComputerControlled()
+                && isComputerControlledDisplay) {
+            Slog.d(TAG, "Disabling auth since display is computer controlled.");
+
+            List<Pair<BiometricSensor, Integer>> updatedIneligibleSensors = new ArrayList<>();
+            for (BiometricSensor biometricSensor : eligibleSensors) {
+                ineligibleSensors.add(new Pair<>(biometricSensor, BIOMETRIC_COMPUTER_CONTROLLED));
+            }
+            for (Pair<BiometricSensor, Integer> ineligibleSensor : ineligibleSensors) {
+                if (ineligibleSensor.second == BIOMETRIC_LOCKOUT_TIMED
+                        || ineligibleSensor.second == BIOMETRIC_LOCKOUT_PERMANENT) {
+                    updatedIneligibleSensors.add(new Pair<>(ineligibleSensor.first,
+                            BIOMETRIC_COMPUTER_CONTROLLED));
+                } else {
+                    updatedIneligibleSensors.add(ineligibleSensor);
+                }
+            }
+            ineligibleSensors = updatedIneligibleSensors;
+            eligibleSensors.clear();
+            if (credentialAvailable) {
+                credentialRequested = false;
             }
         }
 
@@ -344,6 +395,7 @@ class PreAuthInfo {
         Pair<BiometricSensor, Integer> sensorLockout = null;
         Pair<BiometricSensor, Integer> hardwareNotDetected = null;
         Pair<BiometricSensor, Integer> biometricAppNotAllowed = null;
+        Pair<BiometricSensor, Integer> biometricComputerControlled = null;
         for (Pair<BiometricSensor, Integer> pair : ineligibleSensors) {
             final int status = pair.second;
             if (status == BIOMETRIC_LOCKOUT_TIMED || status == BIOMETRIC_LOCKOUT_PERMANENT) {
@@ -358,6 +410,14 @@ class PreAuthInfo {
             if (status == BIOMETRIC_NOT_ENABLED_FOR_APPS) {
                 biometricAppNotAllowed = pair;
             }
+            if (status == BIOMETRIC_COMPUTER_CONTROLLED) {
+                biometricComputerControlled = pair;
+            }
+        }
+
+        if (com.android.server.biometrics.Flags.bpComputerControlled()
+                && biometricComputerControlled != null) {
+            return biometricComputerControlled;
         }
 
         // If there is a sensor locked out, prioritize lockout over other sensor's error.

@@ -51,6 +51,7 @@ import android.os.vibrator.PrimitiveSegment;
 import android.os.vibrator.PwleSegment;
 import android.os.vibrator.StepSegment;
 import android.os.vibrator.VibrationConfig;
+import android.os.vibrator.VibrationEffectSegment;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.SparseArray;
@@ -67,6 +68,7 @@ import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
 
 import java.util.Arrays;
+import java.util.List;
 
 public class DeviceAdapterTest {
     private static final int EMPTY_VIBRATOR_ID = 1;
@@ -205,9 +207,9 @@ public class DeviceAdapterTest {
     public void testPwleSegment_withoutPwleV2Capability_returnsNull() {
         VibrationEffect.Composed effect = new VibrationEffect.Composed(Arrays.asList(
                 new PrimitiveSegment(PRIMITIVE_SPIN, 0.5f, 100),
-                new PwleSegment(1, 0.2f, 30, 60, 20, true),
-                new PwleSegment(0.8f, 0.2f, 60, 100, 100, false),
-                new PwleSegment(0.65f, 0.65f, 100, 50, 50, false)),
+                new PwleSegment(1, 0.2f, 30, 60, 20),
+                new PwleSegment(0.8f, 0.2f, 60, 100, 100),
+                new PwleSegment(0.65f, 0.65f, 100, 50, 50)),
                 /* repeatIndex= */ 1);
 
         VibrationEffect.Composed adaptedEffect =
@@ -219,15 +221,15 @@ public class DeviceAdapterTest {
     @EnableFlags(Flags.FLAG_NORMALIZED_PWLE_EFFECTS)
     public void testPwleSegment_withPwleV2Capability_returnsAdaptedSegments() {
         VibrationEffect.Composed effect = new VibrationEffect.Composed(Arrays.asList(
-                new PwleSegment(1, 0.2f, 30, 60, 20, true),
-                new PwleSegment(0.8f, 0.2f, 60, 100, 100, false),
-                new PwleSegment(0.65f, 0.65f, 100, 50, 50, false)),
+                new PwleSegment(1, 0.2f, 30, 60, 20),
+                new PwleSegment(0.8f, 0.2f, 60, 100, 100),
+                new PwleSegment(0.65f, 0.65f, 100, 50, 50)),
                 /* repeatIndex= */ 1);
 
         VibrationEffect.Composed expected = new VibrationEffect.Composed(Arrays.asList(
-                new PwleSegment(1, 0.2f, 30, 60, 20, true),
-                new PwleSegment(0.8f, 0.2f, 60, 100, 100, false),
-                new PwleSegment(0.65f, 0.65f, 100, 50, 50, false)),
+                new PwleSegment(1, 0.2f, 30, 60, 20),
+                new PwleSegment(0.8f, 0.2f, 60, 100, 100),
+                new PwleSegment(0.65f, 0.65f, 100, 50, 50)),
                 /* repeatIndex= */ 1);
 
         assertThat(mAdapter.adaptToVibrator(PWLE_V2_VIBRATOR_ID, effect)).isEqualTo(expected);
@@ -238,9 +240,9 @@ public class DeviceAdapterTest {
     public void testPwleSegment_withFrequenciesBelowSupportedRange_returnsNull() {
         float frequencyBelowSupportedRange = PWLE_V2_MIN_FREQUENCY - 1f;
         VibrationEffect.Composed effect = new VibrationEffect.Composed(Arrays.asList(
-                new PwleSegment(0, 0.2f, 30, 60, 20, true),
-                new PwleSegment(0.8f, 0.2f, 60, frequencyBelowSupportedRange, 100, false),
-                new PwleSegment(0.65f, 0.65f, frequencyBelowSupportedRange, 50, 50, false)),
+                new PwleSegment(0, 0.2f, 30, 60, 20),
+                new PwleSegment(0.8f, 0.2f, 60, frequencyBelowSupportedRange, 100),
+                new PwleSegment(0.65f, 0.65f, frequencyBelowSupportedRange, 50, 50)),
                 /* repeatIndex= */ 1);
 
         assertThat(mAdapter.adaptToVibrator(PWLE_V2_VIBRATOR_ID, effect)).isNull();
@@ -251,9 +253,9 @@ public class DeviceAdapterTest {
     public void testPwleSegment_withFrequenciesAboveSupportedRange_returnsNull() {
         float frequencyAboveSupportedRange = PWLE_V2_MAX_FREQUENCY + 1f;
         VibrationEffect.Composed effect = new VibrationEffect.Composed(Arrays.asList(
-                new PwleSegment(0, 0.2f, 30, frequencyAboveSupportedRange, 20, true),
-                new PwleSegment(0.8f, 0.2f, frequencyAboveSupportedRange, 100, 100, false),
-                new PwleSegment(0.65f, 0.65f, 100, 50, 50, false)),
+                new PwleSegment(0, 0.2f, 30, frequencyAboveSupportedRange, 20),
+                new PwleSegment(0.8f, 0.2f, frequencyAboveSupportedRange, 100, 100),
+                new PwleSegment(0.65f, 0.65f, 100, 50, 50)),
                 /* repeatIndex= */ 1);
 
         assertThat(mAdapter.adaptToVibrator(PWLE_V2_VIBRATOR_ID, effect)).isNull();
@@ -263,9 +265,9 @@ public class DeviceAdapterTest {
     @EnableFlags(Flags.FLAG_NORMALIZED_PWLE_EFFECTS)
     public void testPwleSegment_withEmptyProfile_returnsNull() {
         VibrationEffect.Composed effect = new VibrationEffect.Composed(Arrays.asList(
-                new PwleSegment(1, 0.2f, 30, 60, 20, true),
-                new PwleSegment(0.8f, 0.2f, 60, 100, 100, false),
-                new PwleSegment(0.65f, 0.65f, 100, 50, 50, false)),
+                new PwleSegment(1, 0.2f, 30, 60, 20),
+                new PwleSegment(0.8f, 0.2f, 60, 100, 100),
+                new PwleSegment(0.65f, 0.65f, 100, 50, 50)),
                 /* repeatIndex= */ 1);
 
         assertThat(mAdapter.adaptToVibrator(PWLE_V2_EMPTY_PROFILE_VIBRATOR_ID, effect)).isNull();
@@ -276,9 +278,9 @@ public class DeviceAdapterTest {
     public void testBasicPwleSegment_withoutPwleV2Capability_returnsNull() {
         VibrationEffect.Composed effect = new VibrationEffect.Composed(Arrays.asList(
                 new PrimitiveSegment(PRIMITIVE_SPIN, 0.5f, 100),
-                new BasicPwleSegment(0.2f, 0.8f, 0.2f, 0.4f, 20, true),
-                new BasicPwleSegment(0.8f, 0.2f, 0.4f, 0.5f, 100, false),
-                new BasicPwleSegment(0.2f, 0.0f, 0.5f, 0.5f, 50, false)),
+                new BasicPwleSegment(0.2f, 0.8f, 0.2f, 0.4f, 20),
+                new BasicPwleSegment(0.8f, 0.2f, 0.4f, 0.5f, 100),
+                new BasicPwleSegment(0.2f, 0.65f, 0.5f, 0.5f, 50)),
                 /* repeatIndex= */ 1);
 
         VibrationEffect.Composed adaptedEffect =
@@ -290,15 +292,15 @@ public class DeviceAdapterTest {
     @EnableFlags(Flags.FLAG_NORMALIZED_PWLE_EFFECTS)
     public void testBasicPwleSegment_withPwleV2Capability_returnsAdaptedSegments() {
         VibrationEffect.Composed effect = new VibrationEffect.Composed(Arrays.asList(
-                new BasicPwleSegment(0.0f, 0.5f, 0.0f, 0.5f, 20, true),
-                new BasicPwleSegment(0.5f, 1.0f, 0.5f, 1.0f, 100, false),
-                new BasicPwleSegment(1.0f, 0.0f, 1.0f, 0.5f, 100, false)),
+                new BasicPwleSegment(0.0f, 0.5f, 0.0f, 0.5f, 20),
+                new BasicPwleSegment(0.5f, 1.0f, 0.5f, 1.0f, 100),
+                new BasicPwleSegment(1.0f, 0.0f, 1.0f, 0.5f, 100)),
                 /* repeatIndex= */ 1);
 
         VibrationEffect.Composed expected = new VibrationEffect.Composed(Arrays.asList(
-                new PwleSegment(0.0f, 0.16522837f, 63.52442f, 281.7622f, 20, true),
-                new PwleSegment(0.16522837f, 1.0f, 281.7622f, 500f, 100, false),
-                new PwleSegment(1.0f, 0.0f, 500, 281.7622f, 100, false)),
+                new PwleSegment(0.0f, 0.16522837f, 63.52442f, 281.7622f, 20),
+                new PwleSegment(0.16522837f, 1.0f, 281.7622f, 500f, 100),
+                new PwleSegment(1.0f, 0.0f, 500, 281.7622f, 100)),
                 /* repeatIndex= */ 1);
 
         assertThat(mAdapter.adaptToVibrator(PWLE_V2_BASIC_VIBRATOR_ID, effect)).isEqualTo(expected);
@@ -308,9 +310,9 @@ public class DeviceAdapterTest {
     @EnableFlags(Flags.FLAG_NORMALIZED_PWLE_EFFECTS)
     public void testBasicPwleSegment_withEmptyProfile_returnsNull() {
         VibrationEffect.Composed effect = new VibrationEffect.Composed(Arrays.asList(
-                new BasicPwleSegment(0.0f, 0.5f, 0.0f, 0.5f, 20, true),
-                new BasicPwleSegment(0.5f, 1.0f, 0.5f, 1.0f, 100, false),
-                new BasicPwleSegment(1.0f, 0.0f, 1.0f, 0.5f, 100, false)),
+                new BasicPwleSegment(0.0f, 0.5f, 0.0f, 0.5f, 20),
+                new BasicPwleSegment(0.5f, 1.0f, 0.5f, 1.0f, 100),
+                new BasicPwleSegment(1.0f, 0.0f, 1.0f, 0.5f, 100)),
                 /* repeatIndex= */ 1);
 
         assertThat(mAdapter.adaptToVibrator(PWLE_V2_EMPTY_PROFILE_VIBRATOR_ID, effect)).isNull();
@@ -406,6 +408,47 @@ public class DeviceAdapterTest {
 
         assertThat(mAdapter.adaptToVibrator(BASIC_VIBRATOR_ID, effect1)).isNull();
         assertThat(mAdapter.adaptToVibrator(BASIC_VIBRATOR_ID, effect2)).isNull();
+    }
+
+    @Test
+    @EnableFlags({Flags.FLAG_REMOVE_HIDL_SUPPORT, Flags.FLAG_NORMALIZED_PWLE_EFFECTS})
+    public void testAdaptToVibrator_propagatesStartTimeThroughMultipleAdapters() {
+        // Config to enable RampDownAdapter
+        Context context = ApplicationProvider.getApplicationContext();
+        VibrationConfig.Builder configBuilder = new VibrationConfig.Builder(context.getResources());
+        configBuilder.setRampDownDurationMs(20);
+        VibrationSettings settings = new VibrationSettings(context,
+                new Handler(mTestLooper.getLooper()),
+                configBuilder.build(), mFallbackEffects);
+        SparseArray<HalVibrator> vibrators = new SparseArray<>();
+        vibrators.put(BASIC_VIBRATOR_ID, createBasicVibrator(BASIC_VIBRATOR_ID));
+        DeviceAdapter adapter = new DeviceAdapter(settings, vibrators);
+
+        // This test case exercises:
+        // 1. PrebakedFallbackAdapter: EFFECT_THUD -> Waveform (StepSegment)
+        // 2. RampDownAdapter: StepSegment (amplitude 0) -> Ramp down Steps
+        mFallbackEffects.put(EFFECT_THUD, VibrationEffect.createWaveform(
+                new long[] { 10 }, -1));
+        long startTime = 1234L;
+        VibrationEffect effect = new VibrationEffect.Composed(Arrays.asList(
+                new StepSegment(1f, 10),
+                new PrebakedSegment(EFFECT_THUD, true, VibrationEffect.EFFECT_STRENGTH_MEDIUM,
+                        startTime)),
+                -1);
+
+        VibrationEffect adapted = adapter.adaptToVibrator(BASIC_VIBRATOR_ID, effect);
+
+        assertThat(adapted).isInstanceOf(VibrationEffect.Composed.class);
+        List<VibrationEffectSegment> segments = ((VibrationEffect.Composed) adapted).getSegments();
+
+        // 1f/10ms step -> ramp down steps (1 step of 0.5f/5ms + 1 step of 0f/5ms)
+        // The replaced THUD (Step(0f, 10ms)) is consumed by the ramp down.
+        // So we have:
+        // [0] Step(1f, 10ms), start -1
+        // [1] Step(0.5f, 5ms), start startTime (propagated)
+        // [2] Step(0f, 5ms), start -1
+        assertThat(segments.size()).isEqualTo(3);
+        assertThat(segments.get(1).getStartTimeMillis()).isEqualTo(startTime);
     }
 
     private HalVibrator createEmptyVibrator(int vibratorId) {

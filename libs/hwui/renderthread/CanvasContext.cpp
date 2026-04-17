@@ -252,6 +252,8 @@ sp<SurfaceControl> CanvasContext::getSurfaceControl() const {
 
 void CanvasContext::setSurfaceControl(sp<SurfaceControl> surfaceControl) {
 #ifdef __ANDROID__
+    startHintSession();
+
     if (surfaceControl == mSurfaceControl) return;
 
     if (surfaceControl == nullptr) {
@@ -288,6 +290,15 @@ void CanvasContext::setBLASTBufferQueue(const sp<BLASTBufferQueue>& bbq) {
 }
 
 #ifdef __ANDROID__
+void CanvasContext::setCornerRadiiCallback(
+        std::function<void(const gui::CornerRadii&)> cornerRadiiCallback) {
+    mRenderPipeline->setCornerRadiiCallback(std::move(cornerRadiiCallback));
+}
+
+void CanvasContext::setWaitForBufferReleaseCallback(std::function<void(int64_t)> callback) {
+    mRenderPipeline->setWaitForBufferReleaseCallback(std::move(callback));
+}
+
 bool CanvasContext::syncNextTransaction(std::function<void(SurfaceComposerClient::Transaction*)> t,
                                         bool acquireSingleBuffer) {
     return mRenderPipeline->syncNextTransaction(t, acquireSingleBuffer);
@@ -326,17 +337,20 @@ void CanvasContext::setupPipelineSurface() {
 
     mFrameNumber = 0;
 
-    if (mNativeSurface != nullptr && hasSurface) {
+    if (hasSurface) {
         mHaveNewSurface = true;
         mSwapHistory.clear();
-        // Enable frame stats after the surface has been bound to the appropriate graphics API.
-        // Order is important when new and old surfaces are the same, because old surface has
-        // its frame stats disabled automatically.
-        native_window_enable_frame_timestamps(mNativeSurface->getNativeWindow(), true);
-        native_window_set_scaling_mode(mNativeSurface->getNativeWindow(),
-                                       NATIVE_WINDOW_SCALING_MODE_FREEZE);
-        native_window_set_producer_throttling_enabled(mNativeSurface->getNativeWindow(), false);
-    } else {
+
+        if (mNativeSurface != nullptr) {
+            // Enable frame stats after the surface has been bound to the appropriate graphics API.
+            // Order is important when new and old surfaces are the same, because old surface has
+            // its frame stats disabled automatically.
+            native_window_enable_frame_timestamps(mNativeSurface->getNativeWindow(), true);
+            native_window_set_scaling_mode(mNativeSurface->getNativeWindow(),
+                                        NATIVE_WINDOW_SCALING_MODE_FREEZE);
+            native_window_set_producer_throttling_enabled(mNativeSurface->getNativeWindow(), false);
+        }
+    } else if (mNativeSurface == nullptr) {
         mRenderThread.removeFrameCallback(this);
         mGenerationID++;
     }
@@ -732,7 +746,7 @@ void CanvasContext::draw(bool solelyTextureViewUpdates) {
 
     waitOnFences();
 
-    if (mNativeSurface) {
+    if (mRenderPipeline->hasRenderTarget()) {
         // TODO(b/165985262): measure performance impact
         const auto vsyncId = mCurrentFrameInfo->get(FrameInfoIndex::FrameTimelineVsyncId);
         if (vsyncId != UiFrameInfoBuilder::INVALID_VSYNC_ID) {
@@ -743,7 +757,7 @@ void CanvasContext::draw(bool solelyTextureViewUpdates) {
                 frameCompleteNr, vsyncId, inputEventId);
             const auto lastDequeueDuration =
                     syncDelayDuration +
-                    ANativeWindow_getLastDequeueDuration(mNativeSurface->getNativeWindow());
+                    mRenderPipeline->getLastDequeueDuration();
             const ANativeWindowFrameTimelineInfo ftl = {
                     .frameNumber = frameCompleteNr,
                     .frameTimelineVsyncId = vsyncId,
@@ -758,8 +772,9 @@ void CanvasContext::draw(bool solelyTextureViewUpdates) {
                             mCurrentFrameInfo->get(FrameInfoIndex::Vsync) -
                             mCurrentFrameInfo->get(FrameInfoIndex::IntendedVsync),
                     .dequeueBufferDurationNanos = lastDequeueDuration,
+                    .animationTime = mCurrentFrameInfo->get(FrameInfoIndex::AnimationTime),
             };
-            native_window_set_frame_timeline_info(mNativeSurface->getNativeWindow(), ftl);
+            mRenderPipeline->setFrameTimelineInfo(ftl);
         }
     }
 
@@ -813,7 +828,7 @@ void CanvasContext::draw(bool solelyTextureViewUpdates) {
                 swap.dequeueDuration = 0;
             } else {
                 swap.dequeueDuration =
-                        ANativeWindow_getLastDequeueDuration(mNativeSurface->getNativeWindow());
+                        mRenderPipeline->getLastDequeueDuration();
             }
             swap.queueDuration =
                     ANativeWindow_getLastQueueDuration(mNativeSurface->getNativeWindow());
@@ -903,7 +918,7 @@ void CanvasContext::reportMetricsWithPresentTime() {
             return;
         }
     }  // release lock
-    if (mNativeSurface == nullptr) {
+    if (!mRenderPipeline->hasRenderTarget()) {
         return;
     }
     ATRACE_CALL();
@@ -924,12 +939,11 @@ void CanvasContext::reportMetricsWithPresentTime() {
     }  // release lock
 
     nsecs_t presentTime = 0;
-    native_window_get_frame_timestamps(
-            mNativeSurface->getNativeWindow(), frameNumber, nullptr /*outRequestedPresentTime*/,
-            nullptr /*outAcquireTime*/, nullptr /*outLatchTime*/,
-            nullptr /*outFirstRefreshStartTime*/, nullptr /*outLastRefreshStartTime*/,
-            nullptr /*outGpuCompositionDoneTime*/, &presentTime, nullptr /*outDequeueReadyTime*/,
-            nullptr /*outReleaseTime*/);
+    mRenderPipeline->getFrameTimestamps(
+            frameNumber, nullptr /*outRequestedPresentTime*/, nullptr /*outAcquireTime*/,
+            nullptr /*outLatchTime*/, nullptr /*outFirstRefreshStartTime*/,
+            nullptr /*outLastRefreshStartTime*/, nullptr /*outGpuCompositionDoneTime*/,
+            &presentTime, nullptr /*outDequeueReadyTime*/, nullptr /*outReleaseTime*/);
 
     forthBehind->set(FrameInfoIndex::DisplayPresentTime) = presentTime;
     {  // acquire lock

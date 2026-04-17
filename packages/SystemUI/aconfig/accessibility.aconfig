@@ -3,10 +3,30 @@ container: "system"
 
 # go/keep-sorted start block=yes newline_separated=yes by_regex=name:\s*"([^"]+)"
 flag {
+    name: "accessibility_menu_inputs_for_hiding"
+    namespace: "accessibility"
+    bug: "470300647"
+    description: "allows escape key and Back system action to close A11y menu."
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "bouncer_accessibility_button_for_desktop"
     namespace: "accessibility"
     description: "Adds an accessibility button on the bouncer screen for desktop for accessing accessibility services."
     bug: "446014706"
+}
+
+flag {
+    name: "edt_not_allowed_on_status_bar"
+    namespace: "accessibility"
+    description: "Prevents EDT from applying to the status bar and incorrectly inverting icons"
+    bug: "482405546"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -48,16 +68,6 @@ flag {
 }
 
 flag {
-    name: "floating_menu_tuck_skips_tooltip"
-    namespace: "accessibility"
-    description: "If the user performs a tuck, the tucking tooltip is skipped."
-    bug: "396466246"
-    metadata {
-      purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "floating_menu_uniform_padding"
     namespace: "accessibility"
     description: "Normalizes padding across all FAB buttons to ensure a minimum touch target size"
@@ -72,26 +82,6 @@ flag {
     namespace: "accessibility"
     description: "Display a notification to show the status of a hearing device when it's connected"
     bug: "467224908"
-}
-
-flag {
-    name: "hearing_devices_dialog_related_tools"
-    namespace: "accessibility"
-    description: "Shows the related tools for hearing devices dialog."
-    bug: "341648471"
-    metadata {
-      purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "keyguard_interactor_for_floating_button"
-    namespace: "accessibility"
-    description: "Switches to using KeyguardInteractor for faster response time to changes"
-    bug: "353629777"
-    metadata {
-      purpose: PURPOSE_BUGFIX
-    }
 }
 
 flag {

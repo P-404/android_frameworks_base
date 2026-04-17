@@ -62,8 +62,8 @@ import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_SYSTEM_INIT;
 import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_UID_IDLE;
 import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_UI_VISIBILITY;
 import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_UNBIND_SERVICE;
-// TODO(b/475548318): Use PerfettoCategories from com.android.internal.dev.perfetto.sdk
-import static android.os.PerfettoTrace.PROC_STATE_CATEGORY;
+import static android.os.PerfettoCategories.PROC_STATE_CATEGORY;
+import static android.os.PerfettoCategories.PROC_STATE_COUNTER_CATEGORY;
 import static android.os.Process.THREAD_GROUP_BACKGROUND;
 import static android.os.Process.THREAD_GROUP_DEFAULT;
 import static android.os.Process.THREAD_GROUP_FOREGROUND_WINDOW;
@@ -71,6 +71,19 @@ import static android.os.Process.THREAD_GROUP_RESTRICTED;
 import static android.os.Process.THREAD_GROUP_TOP_APP;
 import static android.os.Process.THREAD_PRIORITY_DISPLAY;
 import static android.os.Process.THREAD_PRIORITY_TOP_APP_BOOST;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidTrackEvent.PROCESS_STATE_CHANGED_EVENT;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidProcessStateChangedEvent.UID;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidProcessStateChangedEvent.PID;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidProcessStateChangedEvent.PREV_PROC_STATE;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidProcessStateChangedEvent.CUR_PROC_STATE;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidProcessStateChangedEvent.PREV_OOM_SCORE;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidProcessStateChangedEvent.CUR_OOM_SCORE;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidProcessStateChangedEvent.PREV_CAPABILITY_FLAGS;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidProcessStateChangedEvent.CUR_CAPABILITY_FLAGS;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidProcessStateChangedEvent.REASON;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidProcessStateChangedEvent.SEQ_ID;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidProcessStateChangedEvent.CPU_TIME_REASONS;
+import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidProcessStateChangedEvent.IMPLICIT_CPU_TIME_REASONS;
 
 import static com.android.internal.app.procstats.DumpUtils.STATE_PERFETTO_TRACK_NAMES;
 import static com.android.internal.app.procstats.ProcessState.PROCESS_STATE_TO_STATE;
@@ -85,6 +98,14 @@ import static com.android.server.am.ActivityManagerService.TAG_LRU;
 import static com.android.server.am.ActivityManagerService.TAG_OOM_ADJ;
 import static com.android.server.am.ActivityManagerService.TAG_UID_OBSERVERS;
 import static com.android.server.am.AppProfiler.TAG_PSS;
+import static com.android.server.am.HostingRecord.HOSTING_TYPE_ADDED_APPLICATION;
+import static com.android.server.am.HostingRecord.HOSTING_TYPE_BACKUP;
+import static com.android.server.am.HostingRecord.HOSTING_TYPE_BROADCAST;
+import static com.android.server.am.HostingRecord.HOSTING_TYPE_LINK_FAIL;
+import static com.android.server.am.HostingRecord.HOSTING_TYPE_ON_HOLD;
+import static com.android.server.am.HostingRecord.HOSTING_TYPE_RESTART;
+import static com.android.server.am.HostingRecord.HOSTING_TYPE_SYSTEM;
+import static com.android.server.am.psc.Constants.BACKUP_APP_ADJ;
 import static com.android.server.am.psc.Constants.CACHED_APP_IMPORTANCE_LEVELS;
 import static com.android.server.am.psc.Constants.CACHED_APP_MAX_ADJ;
 import static com.android.server.am.psc.Constants.CACHED_APP_MIN_ADJ;
@@ -122,6 +143,7 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 import android.app.ActivityManager;
+import android.app.ActivityManager.ProcessState;
 import android.app.ActivityManagerInternal.OomAdjReason;
 import android.app.ApplicationExitInfo;
 import android.content.Context;
@@ -330,10 +352,10 @@ public abstract class OomAdjuster {
     final Object mProcLock;
 
     final Callback mCallback;
-    final StateGetter mStateGetter;
+    final HostingTypeProvider mHostingTypeProvider;
     final Injector mInjector;
     protected final Constants mOomConstants;
-    final GlobalState mGlobalState;
+    final @NonNull GlobalState mGlobalState;
     final ProcessListInternal mProcessList;
 
     private final int mNumSlots;
@@ -396,7 +418,7 @@ public abstract class OomAdjuster {
     @VisibleForTesting
     public static final long PERCEPTIBLE_TASK_TIMEOUT_MILLIS = 5 * 60 * 1000;
 
-    @VisibleForTesting
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     public static final int ALL_CPU_TIME_CAPABILITIES =
             PROCESS_CAPABILITY_CPU_TIME | PROCESS_CAPABILITY_IMPLICIT_CPU_TIME;
 
@@ -421,8 +443,21 @@ public abstract class OomAdjuster {
         void onProcessFreezabilityChanged(ProcessRecordInternal app, boolean freezePolicy,
                 @OomAdjReason int oomAdjReason, boolean immediate, @OomAdjust int oldOomAdj);
 
-        /** Notifies the client component when a process's process state is updated. */
-        void onProcStateUpdated(ProcessRecordInternal app, long now, long nowElapsed,
+        /**
+         * Notifies the client component when a process's process state is updated.
+         *
+         * @param app The process that was updated.
+         * @param oldProcState The process's state before the update.
+         * @param newProcState The process's state after the update.
+         * @param newOomAdj The process's OOM adjustment after the update.
+         * @param now Current uptime.
+         * @param nowElapsed Current elapsed time.
+         * @param forceUpdatePssTime Whether to force a PSS update.
+         * @param doingAll Whether this is part of a full update.
+         * @param reportDebugMsgs Whether to report debug messages.
+         */
+        void onProcStateUpdated(ProcessRecordInternal app, @ProcessState int oldProcState,
+                @ProcessState int newProcState, @OomAdjust int newOomAdj, long now, long nowElapsed,
                 boolean forceUpdatePssTime, boolean doingAll, boolean reportDebugMsgs);
 
         /** Notifies when the process group for an application process has been updated. */
@@ -514,18 +549,11 @@ public abstract class OomAdjuster {
     }
 
     /**
-     * An interface for providing global state information required by the OomAdjuster.
-     * TODO: b/302575389 - Remove it after the pushGlobalStateToOomadjuster flag is migrated.
+     * An interface for providing hosting type information for a given process.
      */
-    public interface StateGetter {
-        /** Checks if the device is fully awake (not sleeping or dozing). */
-        boolean isDeviceFullyAwake();
-        /** Checks if the given application process is the current target for backup operations. */
-        boolean isBackupProcess(ProcessRecordInternal app);
-        /** Checks if the last reported memory pressure level was normal. */
-        boolean isLastMemoryLevelNormal();
-        /** Returns the number of frozen processes. */
-        int getFrozenProcessCount();
+    public interface HostingTypeProvider {
+        /** Returns the hosting type for the given process. */
+        String getHostingType(ProcessRecordInternal app);
     }
 
     /**
@@ -574,6 +602,7 @@ public abstract class OomAdjuster {
      * Holds various constant values used by the OomAdjuster, which are duplicated from
      * {@link com.android.server.am.ActivityManagerConstants}.
      */
+    @android.ravenwood.annotation.RavenwoodKeepWholeClass
     public static final class Constants {
         /**
          * The timeout duration (in milliseconds) for a service binding to be considered
@@ -706,7 +735,7 @@ public abstract class OomAdjuster {
         boolean isLastMemoryLevelNormal();
 
         /** The ProcessState to assign to the Top process. */
-        @ActivityManager.ProcessState int getTopProcessState();
+        @ProcessState int getTopProcessState();
 
         /** Keyguard is in the process of unlocking. */
         boolean isUnlocking();
@@ -763,11 +792,10 @@ public abstract class OomAdjuster {
 
     OomAdjuster(Object serviceLock, Object procLock, ProcessListInternal processList,
             ActiveUidsInternal activeUids, ServiceThread adjusterThread, Constants oomConstants,
-            GlobalState globalState, Injector injector, Callback callback,
-            StateGetter stateGetter, Handler updateHandler) {
+            @NonNull GlobalState globalState, Injector injector, Callback callback,
+            Handler updateHandler, HostingTypeProvider hostingTypeProvider) {
         mServiceLock = serviceLock;
         mProcLock = procLock;
-
         mUpdateHandler = updateHandler;
         mCallback = callback;
         mOomConstants = oomConstants;
@@ -775,7 +803,7 @@ public abstract class OomAdjuster {
         mInjector = injector;
         mProcessList = processList;
         mActiveUids = activeUids;
-        mStateGetter = stateGetter;
+        mHostingTypeProvider = hostingTypeProvider;
 
         mLogger = new OomAdjusterDebugLogger(this, mOomConstants);
 
@@ -1267,7 +1295,7 @@ public abstract class OomAdjuster {
                         final int rawAdj = curCachedAdj + curCachedImpAdj;
                         app.setCurRawAdj(rawAdj);
                         app.setCurAdj(
-                                applyBindAboveClientToAdj(psr.isHasAboveClient(), rawAdj));
+                                applyBindAboveClientToAdj(psr.hasBindAboveClient(), rawAdj));
                         if (DEBUG_LRU) {
                             Slog.d(TAG_LRU, "Assigning activity LRU #" + i
                                     + " adj: " + app.getCurAdj()
@@ -1294,7 +1322,7 @@ public abstract class OomAdjuster {
                         // cached level will be treated as empty (since their process
                         // state is still as a service), which is what we want.
                         app.setCurRawAdj(curEmptyAdj);
-                        app.setCurAdj(applyBindAboveClientToAdj(psr.isHasAboveClient(),
+                        app.setCurAdj(applyBindAboveClientToAdj(psr.hasBindAboveClient(),
                                 curEmptyAdj));
                         if (DEBUG_LRU) {
                             Slog.d(TAG_LRU, "Assigning empty LRU #" + i
@@ -1477,24 +1505,21 @@ public abstract class OomAdjuster {
             }
         }
 
-        if (android.os.Flags.perfettoSdkTracingV3() && PROC_STATE_CATEGORY != null
-                && PROC_STATE_CATEGORY.isEnabled()) {
+        if (android.os.Flags.perfettoSdkTracingV3()
+                && PROC_STATE_COUNTER_CATEGORY != null
+                && PROC_STATE_COUNTER_CATEGORY.isEnabled()) {
             for (int i = 0; i < STATE_COUNT; i++) {
                 try {
                     int count;
                     if (i == STATE_FROZEN) {
-                        if (Flags.pushGlobalStateToOomadjuster()) {
-                            count = mGlobalState != null ? mGlobalState.getFrozenProcessCount() : 0;
-                        } else {
-                            count = mStateGetter != null ? mStateGetter.getFrozenProcessCount() : 0;
-                        }
+                        count = mGlobalState.getFrozenProcessCount();
                     } else {
                         count = mProcessCountsByState[i];
                     }
 
                     final String trackName = STATE_PERFETTO_TRACK_NAMES[i];
                     if (trackName != null) {
-                        PerfettoTrace.counter(PROC_STATE_CATEGORY, count)
+                        PerfettoTrace.counter(PROC_STATE_COUNTER_CATEGORY, count)
                                 .usingProcessCounterTrack(trackName)
                                 .emit();
                     }
@@ -1907,11 +1932,7 @@ public abstract class OomAdjuster {
     }
 
     protected boolean isDeviceFullyAwake() {
-        if (Flags.pushGlobalStateToOomadjuster()) {
-            return mGlobalState.isAwake();
-        } else {
-            return mStateGetter.isDeviceFullyAwake();
-        }
+        return mGlobalState.isAwake();
     }
 
     protected boolean isScreenOnOrAnimatingLocked(ProcessRecordInternal state) {
@@ -1919,19 +1940,11 @@ public abstract class OomAdjuster {
     }
 
     protected boolean isBackupProcess(ProcessRecordInternal app) {
-        if (Flags.pushGlobalStateToOomadjuster()) {
-            return app == mGlobalState.getBackupTarget(app.userId);
-        } else {
-            return mStateGetter.isBackupProcess(app);
-        }
+        return app == mGlobalState.getBackupTarget(app.userId);
     }
 
     protected boolean isLastMemoryLevelNormal() {
-        if (Flags.pushGlobalStateToOomadjuster()) {
-            return mGlobalState.isLastMemoryLevelNormal();
-        } else {
-            return mStateGetter.isLastMemoryLevelNormal();
-        }
+        return mGlobalState.isLastMemoryLevelNormal();
     }
 
     protected boolean isReceivingBroadcast(ProcessRecordInternal app) {
@@ -1982,7 +1995,7 @@ public abstract class OomAdjuster {
             @SchedGroup int schedGroup) {
         app.setCurRawAdj(adj);
 
-        adj = applyBindAboveClientToAdj(app.getServices().isHasAboveClient(), adj);
+        adj = applyBindAboveClientToAdj(app.getServices().hasBindAboveClient(), adj);
         if (adj > app.getMaxAdj()) {
             adj = app.getMaxAdj();
             if (adj <= PERCEPTIBLE_LOW_APP_ADJ) {
@@ -2150,7 +2163,7 @@ public abstract class OomAdjuster {
                 || app.getMaxAdj() < mOomConstants.mFreezerCutoffAdj) {
             app.addCurImplicitCpuTimeReasons(IMPLICIT_CPU_TIME_REASON_OTHER);
             if (Flags.enableCapabilityControllerComputation()) {
-                app.getGraphNode().setHasIntrinsicImplicitCpuTime(true);
+                app.getProcessNode().setHasIntrinsicImplicitCpuTime(true);
             }
             return PROCESS_CAPABILITY_IMPLICIT_CPU_TIME;
         }
@@ -2209,11 +2222,8 @@ public abstract class OomAdjuster {
      */
     protected static int getCpuCapabilitiesFromClient(ProcessRecordInternal app,
             ProcessRecordInternal client, OomAdjusterImpl.Connection conn) {
+        // LINT.IfChange(getCpuCapabilitiesFromTransmissionType)
         final int clientCpuCaps = client.getCurCapability() & ALL_CPU_TIME_CAPABILITIES;
-        final @CpuTimeReasons int clientCpuReasons = client.getCurCpuTimeReasons();
-        final @ImplicitCpuTimeReasons int clientImplicitCpuReasons =
-                client.getCurImplicitCpuTimeReasons();
-
         final @OomAdjusterImpl.Connection.CpuTimeTransmissionType int transmissionType =
                 (conn != null) ? conn.cpuTimeTransmissionType() : CPU_TIME_TRANSMISSION_NONE;
 
@@ -2221,7 +2231,11 @@ public abstract class OomAdjuster {
             // The binding does not transmit CPU_TIME capabilities in any way.
             return 0;
         }
+        // LINT.ThenChange(CapabilityController.java:getCpuTimeFilterFromTransmissionType)
 
+        final @CpuTimeReasons int clientCpuReasons = client.getCurCpuTimeReasons();
+        final @ImplicitCpuTimeReasons int clientImplicitCpuReasons =
+                client.getCurImplicitCpuTimeReasons();
         @CpuTimeReasons int cpuReasons = CPU_TIME_REASON_NONE;
         @ImplicitCpuTimeReasons int implicitCpuReasons = IMPLICIT_CPU_TIME_REASON_NONE;
 
@@ -2284,9 +2298,6 @@ public abstract class OomAdjuster {
 
         if (state.getCurAdj() != state.getSetAdj()) {
             mCallback.onOomAdjustChanged(state.getSetAdj(), state.getCurAdj(), state);
-        }
-
-        if (state.getCurAdj() != state.getSetAdj()) {
             if (isBatchingOomAdj && mOomConstants.mEnableBatchingOomAdj) {
                 mProcsToOomAdj.add(state);
             } else {
@@ -2306,7 +2317,6 @@ public abstract class OomAdjuster {
             if (uidRec != null) {
                 uidRec.setProcAdjChanged(true);
             }
-            state.setVerifiedAdj(INVALID_ADJ);
         }
     }
 
@@ -2425,8 +2435,8 @@ public abstract class OomAdjuster {
                         + (state.getNextPssTime() - now) + ": " + state);
             }
         }
-        mCallback.onProcStateUpdated(state, now, nowElapsed, forceUpdatePssTime, doingAll,
-                reportDebugMsgs);
+        mCallback.onProcStateUpdated(state, state.getSetProcState(), state.getCurProcState(),
+                state.getCurAdj(), now, nowElapsed, forceUpdatePssTime, doingAll, reportDebugMsgs);
 
         int oldProcState = state.getSetProcState();
         if (state.getSetProcState() != state.getCurProcState()) {
@@ -2434,10 +2444,37 @@ public abstract class OomAdjuster {
             state.setSetProcState(state.getCurProcState());
         }
 
-        if (state.getCurCapability() != state.getSetCapability()) {
+        int oldCapability = state.getSetCapability();
+        if (state.getCurCapability() != oldCapability) {
             state.setSetCapability(state.getCurCapability());
             state.setSetCpuTimeReasons(state.getCurCpuTimeReasons());
             state.setSetImplicitCpuTimeReasons(state.getCurImplicitCpuTimeReasons());
+        }
+
+        if (oldOomAdj != state.getCurAdj() || oldProcState != state.getCurProcState()
+                || oldCapability != state.getCurCapability()) {
+            if (android.os.Flags.perfettoSdkTracingV3()) {
+                PerfettoTrace.instant(PROC_STATE_CATEGORY, "process_state_changed")
+                        .beginProto()
+                        .beginNested(PROCESS_STATE_CHANGED_EVENT)
+                        .addField(UID, state.uid)
+                        .addField(PID, state.getPid())
+                        .addField(PREV_PROC_STATE,
+                                  ActivityManager.processStateAmToProto(oldProcState))
+                        .addField(CUR_PROC_STATE,
+                                  ActivityManager.processStateAmToProto(state.getCurProcState()))
+                        .addField(PREV_OOM_SCORE, oldOomAdj)
+                        .addField(CUR_OOM_SCORE, state.getCurAdj())
+                        .addField(PREV_CAPABILITY_FLAGS, oldCapability)
+                        .addField(CUR_CAPABILITY_FLAGS, state.getCurCapability())
+                        .addField(REASON, oomAdjReason)
+                        .addField(SEQ_ID, mAdjSeq)
+                        .addField(CPU_TIME_REASONS, state.getCurCpuTimeReasons())
+                        .addField(IMPLICIT_CPU_TIME_REASONS, state.getCurImplicitCpuTimeReasons())
+                        .endNested()
+                        .endProto()
+                        .emit();
+            }
         }
 
         final boolean curBoundByNonBgRestrictedApp = state.isCurBoundByNonBgRestrictedApp();
@@ -2510,16 +2547,57 @@ public abstract class OomAdjuster {
         app.addCurCpuTimeReasons(CPU_TIME_REASON_OTHER);
         app.addCurImplicitCpuTimeReasons(IMPLICIT_CPU_TIME_REASON_OTHER);
         if (Flags.enableCapabilityControllerComputation()) {
-            app.getGraphNode().setHasIntrinsicImplicitCpuTime(true);
+            app.getProcessNode().setHasIntrinsicImplicitCpuTime(true);
         }
 
-        app.setCurAdj(FOREGROUND_APP_ADJ);
-        app.setCurRawAdj(FOREGROUND_APP_ADJ);
+        if (!Flags.setInitialOomScoreAdj()) {
+            // Original behavior (flag disabled)
+            app.setCurRawAdj(FOREGROUND_APP_ADJ);
+            app.setCurAdj(FOREGROUND_APP_ADJ);
+        } else {
+            String hostingType = mHostingTypeProvider.getHostingType(app);
+            int prevSetRawAdj = app.getPrevSetRawAdj();
+            int targetOomScore = getInitialRawAdjForHostingRecord(hostingType, prevSetRawAdj);
+            app.setCurRawAdj(targetOomScore);
+            app.setCurAdj(targetOomScore);
+        }
+
         app.setForcingToImportant(null);
         app.setHasShownUi(false);
 
         onProcessStateChanged(app, prevProcState);
         onProcessOomAdjChanged(app, prevAdj);
+    }
+
+    private int getInitialRawAdjForHostingRecord(String hostingType, int prevAdj) {
+        return switch (hostingType) {
+            // Broadcast receiver: Time-sensitive, should run with reasonable priority.
+            case HOSTING_TYPE_BROADCAST -> !Flags.setInitialOomScoreAdjForTypeBroadcast()
+                    ? FOREGROUND_APP_ADJ : PERCEPTIBLE_APP_ADJ; // 200
+
+            // Backup process.
+            case HOSTING_TYPE_BACKUP -> BACKUP_APP_ADJ; // 300
+
+            // Restarting process: Use its previous score to avoid thrashing.
+            case HOSTING_TYPE_RESTART -> prevAdj == INVALID_ADJ ? FOREGROUND_APP_ADJ : prevAdj;
+
+            // Process started for package management (added app).
+            case HOSTING_TYPE_ADDED_APPLICATION ->
+                    !Flags.setInitialOomScoreAdjForTypeAddedApplication()
+                            ? FOREGROUND_APP_ADJ : PREVIOUS_APP_ADJ; // 700
+
+            // Low priority types.
+            case HOSTING_TYPE_LINK_FAIL -> !Flags.setInitialOomScoreAdjForTypeLinkFailed()
+                    ? FOREGROUND_APP_ADJ : CACHED_APP_MIN_ADJ; // 900
+            case HOSTING_TYPE_ON_HOLD -> !Flags.setInitialOomScoreAdjForTypeOnHold()
+                    ? FOREGROUND_APP_ADJ : CACHED_APP_MIN_ADJ; // 900
+
+            // System process: Should use the defined system adjustment.
+            case HOSTING_TYPE_SYSTEM -> SYSTEM_ADJ; // -900
+
+            // Other cases: Default to FOREGROUND_APP_ADJ, matching the original behavior.
+            default -> FOREGROUND_APP_ADJ; // 0
+        };
     }
 
     private void maybeUpdateLastTopTime(ProcessRecordInternal state, long nowUptime) {

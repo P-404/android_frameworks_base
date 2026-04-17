@@ -106,15 +106,15 @@ public class AutofillInlineRequestHintTest {
         final FillEventHistory fillEventHistory = getFillEventHistory(focusedId, sessionId);
 
         final AutofillInlineRequestHint hint =
-                new AutofillInlineRequestHint.Builder()
-                        .setSessionId(sessionId)
-                        .setTaskId(taskId)
-                        .setRequestTimestamp(requestTimestamp)
-                        .setActivityComponent(activityComponent)
-                        .setFocusedId(focusedId)
-                        .setAutofillValue(autofillValue)
-                        .setInlineSuggestionsRequest(inlineSuggestionsRequest)
-                        .setAugmentedAutofillManagerClient(mFakeBinder)
+                new AutofillInlineRequestHint.Builder(
+                                sessionId,
+                                taskId,
+                                requestTimestamp,
+                                activityComponent,
+                                focusedId,
+                                autofillValue,
+                                inlineSuggestionsRequest,
+                                mFakeBinder)
                         .setFillEventHistory(fillEventHistory)
                         .build();
 
@@ -132,9 +132,7 @@ public class AutofillInlineRequestHintTest {
                 .isEqualTo(inlineSuggestionsRequest);
         assertThat(outputAutofillHint.getAugmentedAutofillProxy().asBinder())
                 .isEqualTo(mFakeBinder);
-        // FillEventHistory.Event does not implement equals, compare strings instead.
-        assertThat(outputAutofillHint.getFillEventHistory().getEvents().getFirst().toString())
-                .isEqualTo(fillEventHistory.getEvents().getFirst().toString());
+        assertThat(outputAutofillHint.getFillEventHistory()).isEqualTo(fillEventHistory);
 
         assertThat(outputAutofillHint).isEqualTo(hint);
         assertThat(outputAutofillHint.hashCode()).isEqualTo(hint.hashCode());
@@ -153,15 +151,15 @@ public class AutofillInlineRequestHintTest {
         final FillEventHistory fillEventHistory = getFillEventHistory(focusedId, sessionId);
 
         final AutofillInlineRequestHint hint =
-                new AutofillInlineRequestHint.Builder()
-                        .setSessionId(sessionId)
-                        .setTaskId(taskId)
-                        .setRequestTimestamp(requestTimestamp)
-                        .setActivityComponent(activityComponent)
-                        .setFocusedId(focusedId)
-                        .setAutofillValue(autofillValue)
-                        .setInlineSuggestionsRequest(inlineSuggestionsRequest)
-                        .setAugmentedAutofillManagerClient(mFakeBinder)
+                new AutofillInlineRequestHint.Builder(
+                                sessionId,
+                                taskId,
+                                requestTimestamp,
+                                activityComponent,
+                                focusedId,
+                                autofillValue,
+                                inlineSuggestionsRequest,
+                                mFakeBinder)
                         .setFillEventHistory(fillEventHistory)
                         .build();
 
@@ -176,9 +174,15 @@ public class AutofillInlineRequestHintTest {
         assertThat(viewNode).isEqualTo(mViewNode);
         verify(mAugmentedAutofillManagerClient).getViewNodeParcelable(eq(focusedId));
 
-        Rect rect = outputAutofillHint.getAugmentedAutofillProxy().fetchViewCoordinates(focusedId);
+        final Rect rect =
+                outputAutofillHint.getAugmentedAutofillProxy().fetchViewCoordinates(focusedId);
         assertThat(rect).isEqualTo(VIEW_RECT);
         verify(mAugmentedAutofillManagerClient).getViewCoordinates(eq(focusedId));
+
+        // Verify null values are handled properly.
+        when(mAugmentedAutofillManagerClient.getViewNodeParcelable(any())).thenReturn(null);
+        viewNode = outputAutofillHint.getAugmentedAutofillProxy().fetchFocusedViewNode(focusedId);
+        assertThat(viewNode).isNull();
     }
 
     private static FillEventHistory getFillEventHistory(AutofillId focusedId, int sessionId) {

@@ -554,7 +554,6 @@ class SupervisionServiceTest {
             UserHandle.of(USER_ID),
             listOf("com.example.supervisionapp1"),
         )
-        injector.awaitServiceThreadIdle()
         clearInvocations(mockDpmInternal)
         setSupervisionEnabledForUser(USER_ID, true)
         setSupervisionRecoveryInfo(state = STATE_VERIFIED)
@@ -636,7 +635,6 @@ class SupervisionServiceTest {
             UserHandle.of(USER_ID),
             listOf(),
         )
-        injector.awaitServiceThreadIdle()
         assertThat(service.mInternal.isEscrowTokenRequired(USER_ID)).isFalse()
 
         injector.setRoleHoldersAsUser(
@@ -644,7 +642,6 @@ class SupervisionServiceTest {
             UserHandle.of(USER_ID),
             listOf("com.example.supervisionapp1"),
         )
-        injector.awaitServiceThreadIdle()
         assertThat(service.mInternal.isEscrowTokenRequired(USER_ID)).isTrue()
     }
 
@@ -799,7 +796,6 @@ class SupervisionServiceTest {
             UserHandle.of(USER_ID),
             listOf("com.example.supervisionapp1"),
         )
-        injector.awaitServiceThreadIdle()
         clearInvocations(mockDpmInternal)
         setSupervisionEnabledForUser(USER_ID, true)
         setSupervisionRecoveryInfo(state = STATE_VERIFIED)
@@ -852,14 +848,12 @@ class SupervisionServiceTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_SUPERVISION_APP_SERVICE)
     fun registerAndUnregisteSupervisionListener() {
         val (listener, binder) = registerSupervisionListenerForUser(USER_ID)
         unregisterSupervisionListener(listener, binder)
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_SUPERVISION_APP_SERVICE)
     fun setSupervisionEnabledForUser_notifiesSupervisionListeners_multipleUsers() {
         val listeners = buildMap {
             userData.keys.forEach { userId ->
@@ -893,10 +887,8 @@ class SupervisionServiceTest {
             UserHandle.of(USER_ID),
             listOf(packageName, "com.example.supervisionapp2", "com.example.supervisionapp3"),
         )
-        injector.awaitServiceThreadIdle()
 
         injector.setRoleHoldersAsUser(roleName, UserHandle.of(USER_ID), emptyList())
-        injector.awaitServiceThreadIdle()
 
         verify(mockPackageManagerInternal)
             .unsuspendForSuspendingPackage(eq(packageName), eq(USER_ID), eq(USER_ID))
@@ -1733,7 +1725,7 @@ class SupervisionServiceTest {
     fun onBootCompleted_sameVersion_doesNotUpgrade() {
         val settings =
             loadSupervisionSettings(
-                ServicestestsR.xml.supervision_settings_v_current,
+                ServicestestsR.xml.supervision_settings_current_version,
                 SupervisionSettings.VERSION,
             )
 
@@ -1880,6 +1872,7 @@ private class TestInjector(val context: Context, private val serviceThread: Serv
     fun setRoleHoldersAsUser(roleName: String, user: UserHandle, packages: List<String>) {
         roleHolders[Pair(roleName, user)] = packages
         roleHoldersChangedListener?.onRoleHoldersChanged(roleName, user)
+        awaitServiceThreadIdle()
     }
 
     override fun getServiceThread(): ServiceThread {

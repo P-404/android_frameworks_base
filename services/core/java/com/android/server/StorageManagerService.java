@@ -51,6 +51,7 @@ import static org.xmlpull.v1.XmlPullParser.START_TAG;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RequiresPermission;
 import android.annotation.UserIdInt;
 import android.app.ActivityManager;
 import android.app.ActivityManagerInternal;
@@ -497,6 +498,11 @@ class StorageManagerService extends IStorageManager.Stub
 
     private volatile boolean mRemountCurrentUserVolumesOnUnlock = false;
 
+    @GuardedBy("mLock")
+    private boolean mCheckpointReady = false;
+    @GuardedBy("mLock")
+    private List<Runnable> mOnCheckpointSyncCallbacks = null;
+
     private final Installer mInstaller;
 
     /** Holding lock for AppFuse business */
@@ -582,6 +588,11 @@ class StorageManagerService extends IStorageManager.Stub
         }
     }
 
+    @VisibleForTesting
+    IVold getVold() {
+        return mVold;
+    }
+
     private final Context mContext;
 
     private volatile IVold mVold;
@@ -626,6 +637,14 @@ class StorageManagerService extends IStorageManager.Stub
     private final Set<Integer> mUidsWithLegacyExternalStorage = new ArraySet<>();
     // Not guarded by lock, always used on the ActivityManager thread
     private final SparseArray<PackageMonitor> mPackageMonitorsForUser = new SparseArray<>();
+
+    private int getAppId(int uid) {
+        int appUid = mContext.getPackageManager().getAppUidForPrivateComputeCoreUid(uid);
+        if (appUid != Process.INVALID_UID) {
+            return UserHandle.getAppId(appUid);
+        }
+        return UserHandle.getAppId(uid);
+    }
 
     class ObbState implements IBinder.DeathRecipient {
         public ObbState(String rawPath, String canonicalPath, int callingUid,
@@ -981,7 +1000,7 @@ class StorageManagerService extends IStorageManager.Stub
         configureTranscoding();
 
         // Guard the new feature call with the aflag
-        if (Flags.enableFilesystemConfiguration()) {
+        if (Flags.enableFilesystemConfigurationV2()) {
             Slog.i(TAG, "Filesystem configuration feature is enabled");
             configureFilesystem();
         } else {
@@ -2187,19 +2206,19 @@ class StorageManagerService extends IStorageManager.Stub
 
         ProviderInfo provider = getProviderInfo(MediaStore.AUTHORITY);
         if (provider != null) {
-            mMediaStoreAuthorityAppId = UserHandle.getAppId(provider.getUid());
+            mMediaStoreAuthorityAppId = getAppId(provider.getUid());
             mMediaStorePackageName = provider.packageName;
             sMediaStoreAuthorityProcessName = provider.applicationInfo.processName;
         }
 
         provider = getProviderInfo(Downloads.Impl.AUTHORITY);
         if (provider != null) {
-            mDownloadsAuthorityAppId = UserHandle.getAppId(provider.getUid());
+            mDownloadsAuthorityAppId = getAppId(provider.getUid());
         }
 
         provider = getProviderInfo(DocumentsContract.EXTERNAL_STORAGE_PROVIDER_AUTHORITY);
         if (provider != null) {
-            mExternalStorageAuthorityAppId = UserHandle.getAppId(provider.getUid());
+            mExternalStorageAuthorityAppId = getAppId(provider.getUid());
         }
     }
 
@@ -3666,7 +3685,7 @@ class StorageManagerService extends IStorageManager.Stub
      */
     private void enforceExternalStorageService() {
         enforcePermission(android.Manifest.permission.WRITE_MEDIA_STORAGE);
-        int callingAppId = UserHandle.getAppId(Binder.getCallingUid());
+        int callingAppId = getAppId(Binder.getCallingUid());
         if (callingAppId != mMediaStoreAuthorityAppId) {
             throw new SecurityException("Only the ExternalStorageService is permitted");
         }
@@ -4592,8 +4611,9 @@ class StorageManagerService extends IStorageManager.Stub
                 return StorageManager.MOUNT_MODE_EXTERNAL_PASS_THROUGH;
             }
 
-            if ((mDownloadsAuthorityAppId == UserHandle.getAppId(uid)
-                    || mExternalStorageAuthorityAppId == UserHandle.getAppId(uid))) {
+            int pccAwareAppId = getAppId(uid);
+            if ((mDownloadsAuthorityAppId == pccAwareAppId
+                    || mExternalStorageAuthorityAppId == pccAwareAppId)) {
                 // DownloadManager can write in app-private directories on behalf of apps;
                 // give it write access to Android/
                 // ExternalStorageProvider can access Android/{data,obb} dirs in managed mode
@@ -4992,7 +5012,7 @@ class StorageManagerService extends IStorageManager.Stub
 
         @Override
         public boolean isExternalStorageService(int uid) {
-            return mMediaStoreAuthorityAppId == UserHandle.getAppId(uid);
+            return mMediaStoreAuthorityAppId == getAppId(uid);
         }
 
         @Override
@@ -5018,7 +5038,7 @@ class StorageManagerService extends IStorageManager.Stub
         private void killAppForOpChange(int code, int uid) {
             final IActivityManager am = ActivityManager.getService();
             try {
-                am.killUid(UserHandle.getAppId(uid), UserHandle.USER_ALL,
+                am.killUid(getAppId(uid), UserHandle.USER_ALL,
                         AppOpsManager.opToName(code) + " changed.");
             } catch (RemoteException e) {
             }
@@ -5193,5 +5213,77 @@ class StorageManagerService extends IStorageManager.Stub
                 throw new IOException(e);
             }
         }
+
+        @RequiresPermission(android.Manifest.permission.MOUNT_FORMAT_FILESYSTEMS)
+        @Override
+        public boolean waitForCheckpointReady(Runnable onSyncReady) {
+            return StorageManagerService.this.waitForCheckpointReady(onSyncReady);
+        }
+    }
+
+    @RequiresPermission(android.Manifest.permission.MOUNT_FORMAT_FILESYSTEMS)
+    boolean waitForCheckpointReady(Runnable onSyncReady) {
+        synchronized (mLock) {
+            if (mCheckpointReady) {
+                return false;
+            }
+        }
+
+        try {
+            String cpCommitted = SystemProperties.get("vold.checkpoint_committed", "0");
+            if (!needsCheckpoint() || "1".equals(cpCommitted)) {
+                synchronized (mLock) {
+                    mCheckpointReady = true;
+                }
+                return false;
+            }
+        } catch (RemoteException e) {
+            synchronized (mLock) {
+                mCheckpointReady = true;
+            }
+            return false;
+        }
+
+        synchronized (mLock) {
+            if (mOnCheckpointSyncCallbacks != null) {
+                if (onSyncReady != null) {
+                    mOnCheckpointSyncCallbacks.add(onSyncReady);
+                }
+                return true;
+            }
+
+            mOnCheckpointSyncCallbacks = new ArrayList<>();
+            if (onSyncReady != null) {
+                mOnCheckpointSyncCallbacks.add(onSyncReady);
+            }
+        }
+
+        BackgroundThread.getHandler().post(() -> {
+            try {
+                Slog.i(TAG, "Start syncing storage via vold");
+                getVold().syncStorage();
+            } catch (Exception e) {
+                Slog.w(TAG, "Failed to sync storage", e);
+            }
+            final List<Runnable> callbacks;
+            synchronized (mLock) {
+                mCheckpointReady = true;
+                callbacks = getAndClearCheckpointCallbacksLocked();
+            }
+            if (callbacks != null) {
+                for (Runnable callback : callbacks) {
+                    BackgroundThread.getHandler().post(callback);
+                }
+            }
+        });
+
+        return true;
+    }
+
+    @GuardedBy("mLock")
+    private List<Runnable> getAndClearCheckpointCallbacksLocked() {
+        final List<Runnable> callbacks = mOnCheckpointSyncCallbacks;
+        mOnCheckpointSyncCallbacks = null;
+        return callbacks;
     }
 }

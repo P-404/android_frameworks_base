@@ -18,7 +18,10 @@ package com.android.settingslib.metadata.preferencesapi.types
 
 import android.content.Context
 import androidx.annotation.StringRes
+import com.android.settingslib.metadata.KeyParametersSchema
 import com.android.settingslib.metadata.preferencesapi.resolveString
+import com.android.settingslib.metadata.preferencesapi.safe
+import com.android.settingslib.metadata.preferencesapi.SafetyAnnotated
 
 /**
  * The context for a GeneratedType, providing access to the [Context] and any necessary
@@ -42,36 +45,69 @@ class GeneratedTypeContext(val context: Context)
  * @property description A human-readable description of this specific value.
  */
 data class GeneratedValue<T>(
-    val value: T,
-    val description: String,
+    val value: SafetyAnnotated<T>,
+    val description: SafetyAnnotated<String>,
 )
 
-class GeneratedType<T : Any> private constructor(
+inline fun <reified T : Any> GeneratedType(
+    @StringRes description: Int,
+    unit: String? = null,
+    noinline lambda: GeneratedTypeContext.() -> Collection<GeneratedValue<T>>
+): GeneratedType<T> = GeneratedType(T::class.java, descriptionRes = description, description = null, unit = unit, lambda = lambda)
+
+inline fun <reified T : Any> GeneratedType(
+        description: String,
+        unit: String? = null,
+    noinline lambda: GeneratedTypeContext.() -> Collection<GeneratedValue<T>>
+): GeneratedType<T> = GeneratedType(T::class.java, descriptionRes = null, description = description, unit = unit, lambda = lambda)
+
+inline fun GeneratedParameterType(
+    @StringRes description: Int,
+    unit: String? = null,
+    noinline lambda: GeneratedTypeContext.() -> Collection<GeneratedValue<String>>
+): GeneratedType<String> = GeneratedType(String::class.java, descriptionRes = description, description = null, unit = unit, lambda = lambda)
+
+inline fun GeneratedParameterType(
+        description: String,
+        unit: String? = null,
+    noinline lambda: GeneratedTypeContext.() -> Collection<GeneratedValue<String>>
+): GeneratedType<String> = GeneratedType(String::class.java, descriptionRes = null, description = description, unit = unit, lambda = lambda)
+
+
+/**
+ * DO NOT CONSTRUCT THIS CLASS DIRECTLY.
+ *
+ * Instead, use the inline functions [GeneratedType] which provide a more convenient syntax and
+ * automatically infer the type.
+ */
+class GeneratedType<ExternalType : Any> constructor(
+    private val keyType: Class<ExternalType>,
     @field:StringRes val descriptionRes: Int?,
     val description: String?,
-    private val lambda: GeneratedTypeContext.() -> Collection<GeneratedValue<T>>
-) : FiniteOptionsType<T> {
+    private val lambda: GeneratedTypeContext.() -> Collection<GeneratedValue<ExternalType>>,
+    private val unit: String? = null,
+) : DirectFiniteOptionsType<ExternalType> {
     init {
         require(descriptionRes != null || description != null)
     }
 
-    constructor(
-        @StringRes description: Int,
-        lambda: GeneratedTypeContext.() -> Collection<GeneratedValue<T>>
-    ) : this(descriptionRes = description, description = null, lambda = lambda)
+    override fun getParametersSchema() = KeyParametersSchema.Builder()
+        .parameter("unit", "The unit of measurement (if any) such as dB or milliseconds.", type = AnyString)
+        .build()
 
-    constructor(
-        description: String,
-        lambda: GeneratedTypeContext.() -> Collection<GeneratedValue<T>>
-    ) : this(descriptionRes = null, description = description, lambda = lambda)
+    override fun getParameters() = getParametersSchema().prepare(buildMap {
+        unit?.let { put("unit", it) }
+    })
+
+    override fun getType(): Class<ExternalType> = keyType
 
     /** Get the description as a string using the provided context. */
     override fun getDescription(context: Context): String =
         resolveString(context, descriptionRes, description)
 
-    override fun getOptions(context: Context) = lambda(GeneratedTypeContext(context)).map{
+    override suspend fun getOptions(context: Context) = lambda(GeneratedTypeContext(context)).map{
         it.value to it.description
     }
-}
 
-typealias GeneratedParameterType = GeneratedType<String>
+    override fun getKey(): String = "GeneratedType:${System.identityHashCode(lambda)}"
+}

@@ -94,7 +94,6 @@ import com.android.systemui.navigationbar.TaskbarDelegate;
 import com.android.systemui.plugins.ActivityStarter;
 import com.android.systemui.plugins.ActivityStarter.OnDismissAction;
 import com.android.systemui.scene.domain.interactor.SceneInteractor;
-import com.android.systemui.scene.shared.model.Overlays;
 import com.android.systemui.securelockdevice.domain.interactor.SecureLockDeviceInteractor;
 import com.android.systemui.shade.NotificationShadeWindowView;
 import com.android.systemui.shade.ShadeController;
@@ -763,7 +762,7 @@ public class StatusBarKeyguardViewManagerTest extends SysuiTestCase {
                 };
 
         // the following call before registering centralSurfaces should NOT throw a NPE:
-        mStatusBarKeyguardViewManager.hideAlternateBouncer(true);
+        mStatusBarKeyguardViewManager.hideAlternateBouncer(true, true);
     }
 
     @Test
@@ -936,7 +935,7 @@ public class StatusBarKeyguardViewManagerTest extends SysuiTestCase {
     @EnableSceneContainer
     public void showPrimaryBouncer() {
         mStatusBarKeyguardViewManager.showPrimaryBouncer(false, TEST_REASON);
-        verify(mSceneInteractor).showOverlay(eq(Overlays.Bouncer), anyString());
+        verify(mDeviceEntryInteractor).attemptDeviceEntry(anyString(), eq(null), eq(true));
     }
 
     @Test
@@ -978,7 +977,7 @@ public class StatusBarKeyguardViewManagerTest extends SysuiTestCase {
     public void hideAlternateBouncer_clearsDismissActionByDefault() {
         clearInvocations(mKeyguardDismissActionInteractor);
 
-        mStatusBarKeyguardViewManager.hideAlternateBouncer(/* updateScrim= */ true);
+        mStatusBarKeyguardViewManager.hideAlternateBouncer(/* updateScrim= */ true, true);
 
         verify(mKeyguardDismissActionInteractor).clearDismissAction();
     }

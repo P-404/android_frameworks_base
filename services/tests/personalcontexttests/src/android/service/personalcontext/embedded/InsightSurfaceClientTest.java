@@ -16,12 +16,15 @@
 
 package android.service.personalcontext.embedded;
 
+import static android.service.personalcontext.embedded.InsightSurfaceSessionException.ERROR_FAILED_TO_CREATE_SESSION;
+
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import android.content.Context;
@@ -33,6 +36,7 @@ import android.service.personalcontext.PersonalContextManager;
 import android.service.personalcontext.hint.ContextHint;
 import android.service.personalcontext.insight.ContextInsightWrapper;
 import android.view.Display;
+import android.view.SurfaceControl;
 import android.view.SurfaceControlViewHost.SurfacePackage;
 import android.view.View;
 
@@ -46,6 +50,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executor;
 
@@ -60,6 +66,7 @@ public class InsightSurfaceClientTest {
     @Mock private PersonalContextManager mPersonalContextManager;
     @Mock private InsightSurfaceClient.ClientCallback mClientCallbacks;
     @Mock private IInsightSurfaceSession mSession;
+    @Mock private SurfaceControl mSurfaceControl;
     private final Executor mExecutor = Runnable::run;
     private InsightSurfaceClient mClient;
 
@@ -70,6 +77,8 @@ public class InsightSurfaceClientTest {
         when(mContext.getDisplay()).thenReturn(mDisplay);
         when(mContext.getResources()).thenReturn(mResources);
         when(mResources.getConfiguration()).thenReturn(mConfiguration);
+        when(mSurfacePackage.getSurfaceControl()).thenReturn(mSurfaceControl);
+        when(mSurfaceControl.isSameSurface(mSurfaceControl)).thenReturn(true);
 
         when(mContext.getSystemService(PersonalContextManager.class))
                 .thenReturn(mPersonalContextManager);
@@ -247,14 +256,53 @@ public class InsightSurfaceClientTest {
     }
 
     @Test
+    public void testCallbackNotInvokedAfterUnregister_raceCondition() throws RemoteException {
+        // Use a custom executor that captures the runnable instead of executing it immediately.
+        // This allows us to simulate a race condition where unregister() is called after a
+        // callback has been scheduled but before it has been executed.
+        final List<Runnable> capturedRunnables = new ArrayList<>();
+        final Executor delayedExecutor = capturedRunnables::add;
+
+        // Register the client with the delayed executor.
+        mClient.register(delayedExecutor, mClientCallbacks);
+
+        // Trigger a callback. This will schedule a runnable on our delayedExecutor.
+        mClient.getClientInfo().getClient().onSizeChanged(100, 200);
+
+        // At this point, the callback has been scheduled but not executed.
+        assertThat(capturedRunnables).hasSize(1);
+        verifyNoInteractions(mClientCallbacks);
+
+        // Now, unregister the client. This should nullify the internal callbacks object.
+        mClient.unregister();
+
+        // Finally, execute the captured runnable.
+        capturedRunnables.get(0).run();
+
+        // Verify that the callback was NOT invoked because the client was unregistered before
+        // the callback runnable was executed. This tests the null-check inside the executor's
+        // runnable.
+        verifyNoInteractions(mClientCallbacks);
+    }
+
+    @Test
     public void testPublishHints() {
         final InsightSurfaceClient client = new InsightSurfaceClient.Builder(mContext).build();
         final Set<ContextHint> hints = Set.of(mock(ContextHint.class));
 
-        client.register(null, mClientCallbacks);
         client.publishHints(hints);
+        client.register(null, mClientCallbacks);
+        client.getClientInfo().onRegistered();
 
         verify(mPersonalContextManager).publishInsightSurfaceHints(
                 eq(hints), any(InsightSurfaceClientInfo.class));
+    }
+
+    @Test
+    public void testVisualizationErrorCallsOnError() {
+        mClient.register(Runnable::run, mClientCallbacks);
+        mClient.publishHints(Set.of(mock(ContextHint.class)));
+        mClient.getClientInfo().onVisualizationError(ERROR_FAILED_TO_CREATE_SESSION);
+        verify(mClientCallbacks).onError(any());
     }
 }

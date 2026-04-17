@@ -16,6 +16,7 @@
 package com.android.wm.shell.hierarchy.updates
 
 import com.android.wm.shell.hierarchy.containers.Container
+import com.android.wm.shell.hierarchy.updates.HierarchySnapshot.Companion.CHANGED_CHILDREN
 import java.util.BitSet
 
 val EMPTY_SNAPSHOT = HierarchySnapshot()
@@ -38,6 +39,13 @@ class HierarchyChangeFlags(vararg flags: Int) : BitSet() {
         if (value != other) {
             set(flag)
         }
+    }
+
+    /**
+     * Returns whether the only change is the children.
+     */
+    fun isOnlyChildrenChange(): Boolean {
+        return cardinality() == 1 && this[CHANGED_CHILDREN]
     }
 }
 
@@ -81,21 +89,43 @@ class HierarchySnapshot {
     }
 
     /**
-     * Returns whether the given container, or any of its ancestors have changed.
+     * Returns whether the given container specifically has changed.
      */
-    fun hasChangesIncludingAncestors(container: Container): Boolean {
-        var c: Container? = container
+    fun hasChanges(container: Container): Boolean {
+        return !getChanges(container).isEmpty
+    }
+
+    /**
+     * Returns a list of any ancestors that have changed in a way that interesting for descendants.
+     * The returned list is in no specific order.
+     */
+    fun getChangedAncestors(modeContainer: Container): List<Container> {
+        val ancestors = mutableListOf<Container>()
+        var c: Container? = modeContainer.parent
         while (c != null) {
-            if (!getChanges(c).isEmpty) {
-                return true
+            if (areInterestingChangesToChildren(getChanges(c))) {
+                ancestors.add(c)
             }
             c = c.parent
         }
-        return false
+        return ancestors
+    }
+
+    /**
+     * Returns whether specific changes are interesting to descendant container's modes.
+     *
+     * ie. When a display container changes display state, generally all modes with containers under
+     *     that display will be interested in being notified.
+     */
+    private fun areInterestingChangesToChildren(changeFlags: HierarchyChangeFlags): Boolean {
+        // Descendants should only care about changes to their direct ancestors, so ignore
+        // children-only changes
+        return changeFlags.cardinality() >= 1 && !changeFlags[CHANGED_CHILDREN]
     }
 
     companion object {
-        // Flags describing changes to a generic container
+        // Flags describing changes to a generic container.
+        // Changes to the below should also be reflected in `HierarchyDebugUtils.flagsToStr()`.
         const val CHANGED_PARENT = 1
         const val CHANGED_MODE = 2
         const val CHANGED_CHILDREN = 3
@@ -106,8 +136,20 @@ class HierarchySnapshot {
 
         // Changes to a root container
         const val ROOT_CONTAINER_OFFSET = 200
-        const val CHANGED_ROOT_EXAMPLE_SHELL_PROPERTY = ROOT_CONTAINER_OFFSET + 1
-        const val CHANGED_FOCUS = ROOT_CONTAINER_OFFSET + 2
+        const val CHANGED_FOCUS = ROOT_CONTAINER_OFFSET + 1
+        const val CHANGED_USER = ROOT_CONTAINER_OFFSET + 2
+        const val CHANGED_USER_PROFILES = ROOT_CONTAINER_OFFSET + 3
+        const val CHANGED_KEYGUARD = ROOT_CONTAINER_OFFSET + 4
+        const val CHANGED_IS_FOLDED = ROOT_CONTAINER_OFFSET + 5
+
+        // Changes to a display container
+        const val DISPLAY_CONTAINER_OFFSET = 300
+        const val CHANGED_INSETS = DISPLAY_CONTAINER_OFFSET + 1
+
+        // Changes to a task container
+        const val TASK_CONTAINER_OFFSET = 400
+        const val CHANGED_TASK_DESCRIPTION = TASK_CONTAINER_OFFSET + 1
+        const val CHANGED_PIP_PARAMS = TASK_CONTAINER_OFFSET + 2
 
         // Can be used by form factors to extend and provide their own set of change flags
         const val CUSTOM_CHANGE_OFFSET = 1000

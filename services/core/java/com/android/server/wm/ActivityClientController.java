@@ -106,7 +106,6 @@ import android.os.UserHandle;
 import android.service.voice.VoiceInteractionManagerInternal;
 import android.util.Slog;
 import android.view.RemoteAnimationDefinition;
-import android.window.DesktopModeFlags;
 import android.window.SizeConfigurationBuckets;
 import android.window.TransitionInfo;
 import android.window.TransitionRequestInfo;
@@ -531,8 +530,7 @@ class ActivityClientController extends IActivityClientController.Stub {
             if (rootR == null) {
                 Slog.w(TAG, "Finishing task with all activities already finished");
             }
-            // Do not allow task to finish if last task in lockTask mode. Launchable priv-apps can
-            // finish.
+            // Do not allow task to finish if last task in lockTask mode.
             if (mService.getLockTaskController().activityBlockedFromFinish(r)) {
                 return false;
             }
@@ -619,16 +617,10 @@ class ActivityClientController extends IActivityClientController.Stub {
                     return false;
                 }
 
-                // Do not allow task to finish if last task in lockTask mode. Launchable priv-apps
-                // can finish.
-                if (mService.getLockTaskController().activityBlockedFromFinish(r)) {
-                    return false;
-                }
-
                 r.getTask().forAllActivities(activity -> r.finishIfSameAffinity(activity),
                         r /* boundary */, true /* includeBoundary */,
                         true /* traverseTopToBottom */);
-                return true;
+                return r.finishing;
             }
         } finally {
             Binder.restoreCallingIdentity(origId);
@@ -883,10 +875,18 @@ class ActivityClientController extends IActivityClientController.Stub {
     private static boolean canGetLaunchedFromLocked(int uid, ActivityRecord r,
             IBinder callerToken, boolean isActivityCallerCall) {
         if (CompatChanges.isChangeEnabled(ACCESS_SHARED_IDENTITY, uid)) {
+            // Implicitly share the launching app's identity if the activity was directly started
+            // for a result. If the UIDs do not match, it indicates an intermediate app forwarded
+            // the request, so fall back to checking if the intermediate app explicitly opted in.
+            boolean isDirectStartForResult = false;
+            if (android.security.Flags.implicitShareLaunchingIdentityForResult()) {
+                isDirectStartForResult =
+                        r.resultTo != null && r.resultTo.getUid() == r.launchedFromUid;
+            }
             boolean isShareIdentityEnabled = isActivityCallerCall
                     ? r.isCallerShareIdentityEnabled(callerToken) : r.mShareIdentity;
             int callerUid = isActivityCallerCall ? r.getCallerUid(callerToken) : r.launchedFromUid;
-            return isShareIdentityEnabled || callerUid == uid;
+            return isDirectStartForResult || isShareIdentityEnabled || callerUid == uid;
         }
         return false;
     }
@@ -1363,10 +1363,8 @@ class ActivityClientController extends IActivityClientController.Stub {
             }
             return RESULT_APPROVED;
         }
-        if (DesktopModeFlags.ENABLE_REQUEST_FULLSCREEN_BUGFIX.isTrue()) {
-            if (taskWindowingMode == WINDOWING_MODE_MULTI_WINDOW) {
-                return RESULT_FAILED_NOT_SUPPORTED;
-            }
+        if (taskWindowingMode == WINDOWING_MODE_MULTI_WINDOW) {
+            return RESULT_FAILED_NOT_SUPPORTED;
         }
         return RESULT_APPROVED;
     }
@@ -1486,8 +1484,7 @@ class ActivityClientController extends IActivityClientController.Stub {
                     requester.getParent().mRemoteToken.toWindowContainerToken();
         } else {
             targetWindowingMode = requester.mMultiWindowRestoreWindowingMode;
-            if (DesktopModeFlags.ENABLE_REQUEST_FULLSCREEN_BUGFIX.isTrue()
-                    && targetWindowingMode == WINDOWING_MODE_PINNED) {
+            if (targetWindowingMode == WINDOWING_MODE_PINNED) {
                 final ActivityRecord r = requester.topRunningActivity();
                 enterPictureInPictureMode(r.token, r.pictureInPictureArgs);
             } else {

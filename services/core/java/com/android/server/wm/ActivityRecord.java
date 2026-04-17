@@ -25,8 +25,6 @@ import static android.app.ActivityOptions.ANIM_OPEN_CROSS_PROFILE_APPS;
 import static android.app.ActivityOptions.ANIM_REMOTE_ANIMATION;
 import static android.app.ActivityOptions.ANIM_SCALE_UP;
 import static android.app.ActivityOptions.ANIM_SCENE_TRANSITION;
-import static android.app.ActivityOptions.ANIM_THUMBNAIL_ASPECT_SCALE_DOWN;
-import static android.app.ActivityOptions.ANIM_THUMBNAIL_ASPECT_SCALE_UP;
 import static android.app.ActivityOptions.ANIM_THUMBNAIL_SCALE_DOWN;
 import static android.app.ActivityOptions.ANIM_THUMBNAIL_SCALE_UP;
 import static android.app.ActivityOptions.ANIM_UNDEFINED;
@@ -304,6 +302,7 @@ import android.view.DisplayInfo;
 import android.view.InputApplicationHandle;
 import android.view.RemoteAnimationAdapter;
 import android.view.RemoteAnimationDefinition;
+import android.view.Surface;
 import android.view.SurfaceControl;
 import android.view.SurfaceControl.Transaction;
 import android.view.WindowInsets;
@@ -642,7 +641,8 @@ final class ActivityRecord extends WindowToken {
 
     boolean firstWindowDrawn;
     /** Whether the visible window(s) of this activity is drawn. */
-    private boolean mReportedDrawn;
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PRIVATE)
+    boolean mReportedDrawn;
     private final WindowState.UpdateReportedVisibilityResults mReportedVisibilityResults =
             new WindowState.UpdateReportedVisibilityResults();
 
@@ -901,9 +901,16 @@ final class ActivityRecord extends WindowToken {
             Slog.w(TAG, "Activity pause timeout for " + ActivityRecord.this);
             synchronized (mAtmService.mGlobalLock) {
                 if (!hasProcess()) {
+                    Slog.w(TAG, "Pause timeout: " + ActivityRecord.this
+                            + " no longer has a process, aborting.");
                     return;
                 }
-                activityPaused(true);
+                if (!isAttached()) {
+                    Slog.w(TAG, "Pause timeout: " + ActivityRecord.this
+                            + " is no longer attached, aborting.");
+                    return;
+                }
+                activityPaused(true /* timeout */);
             }
         }
     };
@@ -1199,6 +1206,8 @@ final class ActivityRecord extends WindowToken {
         }
 
         mAppCompatController.dump(pw, prefix);
+
+        AppCompatCameraPolicy.dump(this, pw, prefix);
     }
 
     static boolean dumpActivity(FileDescriptor fd, PrintWriter pw, int index, ActivityRecord r,
@@ -2729,6 +2738,20 @@ final class ActivityRecord extends WindowToken {
     }
 
     void removeStartingWindow() {
+        if (com.android.window.flags.Flags.consolidateRemoveStartingWindowFromTask()) {
+            // Remove starting window directly if is in a pure task. Otherwise if it is associated
+            // with a task (e.g. nested task fragment), then remove only if all visible windows in
+            // the task are drawn.
+            final Task associatedTask = task.mSharedStartingData != null ? task : null;
+            if (associatedTask != null) {
+                final ActivityRecord r = getSharedStartingWindowOwnerIfTaskDrawn();
+                if (r != null && r != this) {
+                    r.removeStartingWindow();
+                    return;
+                }
+            }
+        }
+
         final AppCompatLetterboxPolicy letterboxPolicy = mAppCompatController.getLetterboxPolicy();
         boolean prevEligibleForLetterboxEducation =
                 letterboxPolicy.isEligibleForLetterboxEducation();
@@ -3165,7 +3188,7 @@ final class ActivityRecord extends WindowToken {
         if (appInfo.category == ApplicationInfo.CATEGORY_GAME) {
             return false;
         }
-        final boolean compatEnabled = isLargeScreen && Flags.universalResizableByDefault()
+        final boolean compatEnabled = isLargeScreen
                 && appInfo.isChangeEnabled(ActivityInfo.UNIVERSAL_RESIZABLE_BY_DEFAULT);
         final boolean configEnabled = (isLargeScreen
                 ? wms.mConstants.mIgnoreActivityOrientationRequestLargeScreen
@@ -3484,6 +3507,11 @@ final class ActivityRecord extends WindowToken {
         // End search once we get to the activity that doesn't have the same affinity.
         if (!Objects.equals(r.taskAffinity, taskAffinity)) return true;
 
+        // Do not allow task to finish if last task in lockTask mode.
+        if (mAtmService.getLockTaskController().activityBlockedFromFinish(r)) {
+            return false;
+        }
+
         r.finishIfPossible("request-affinity", true /* oomAdj */);
         return false;
     }
@@ -3689,10 +3717,6 @@ final class ActivityRecord extends WindowToken {
                     }
                     getTaskFragment().startPausing(false /* userLeaving */, false /* uiSleeping */,
                             null /* resuming */, "finish");
-                }
-
-                if (endTask && !Flags.clearLockTaskWhenTaskEnd()) {
-                    mAtmService.getLockTaskController().clearLockedTask(task);
                 }
             } else if (!isState(PAUSING)) {
                 if (wasVisibleRequested) {
@@ -4068,12 +4092,10 @@ final class ActivityRecord extends WindowToken {
         }
         finishing = true;
 
-        if (Flags.clearLockTaskWhenTaskEnd()) {
-            // Clear the lock task if needed when the task ends.
-            if (task != null && task.getTopNonFinishingActivity() == null
-                    && !task.isClearingToReuseTask()) {
-                mAtmService.getLockTaskController().clearLockedTask(task);
-            }
+        // Clear the lock task if needed when the task ends.
+        if (task != null && task.getTopNonFinishingActivity() == null
+                && !task.isClearingToReuseTask()) {
+            mAtmService.getLockTaskController().clearLockedTask(task);
         }
 
         // Transfer the launch cookie to the next running activity above this in the same task.
@@ -4541,7 +4563,7 @@ final class ActivityRecord extends WindowToken {
             // starting window.
             if (fromActivity.hasFixedRotationTransform()) {
                 mDisplayContent.handleTopActivityLaunchingInDifferentOrientation(this,
-                        false /* checkOpening */);
+                        false /* checkOpening */, ROTATION_UNDEFINED);
             }
             // Do not transfer if the orientation doesn't match, redraw starting window while it is
             // on top will cause flicker.
@@ -5165,10 +5187,6 @@ final class ActivityRecord extends WindowToken {
                             pendingOptions.getStartY() + buffer.getHeight()));
                 }
                 break;
-            case ANIM_THUMBNAIL_ASPECT_SCALE_UP:
-            case ANIM_THUMBNAIL_ASPECT_SCALE_DOWN:
-                // TODO(b/397847511): remove the related types from ActivityOptions.
-                break;
             case ANIM_OPEN_CROSS_PROFILE_APPS:
                 options = AnimationOptions.makeCrossProfileAnimOptions();
                 break;
@@ -5373,9 +5391,13 @@ final class ActivityRecord extends WindowToken {
                     && mDisplayContent.getImeWindow().isVisible();
             finishOrAbortReplacingWindow();
             if (!firstWindowDrawn && task != null && task.mSharedStartingData != null) {
-                final ActivityRecord r = getSharedStartingWindowOwnerIfTaskDrawn();
-                if (r != null) {
-                    r.removeStartingWindow();
+                if (com.android.window.flags.Flags.consolidateRemoveStartingWindowFromTask()) {
+                    removeStartingWindow();
+                } else {
+                    final ActivityRecord r = getSharedStartingWindowOwnerIfTaskDrawn();
+                    if (r != null) {
+                        r.removeStartingWindow();
+                    }
                 }
             }
         }
@@ -5566,6 +5588,10 @@ final class ActivityRecord extends WindowToken {
                 mStartingWindow.clearPolicyVisibilityFlag(LEGACY_POLICY_VISIBILITY);
                 mStartingWindow.mLegacyPolicyVisibilityAfterAnim = false;
             }
+        } else if (com.android.window.flags.Flags.removeStartingWindowWhenCommitInvisible()
+                && mStartingData != null) {
+            // Clean up invisible starting window if any.
+            removeStartingWindowAnimation(false /* prepareAnimation */);
         }
         // dispatchTaskInfoChangedIfNeeded() right after ActivityRecord#setVisibility() can report
         // the stale visible state, because the state will be updated after the app transition.
@@ -6000,31 +6026,28 @@ final class ActivityRecord extends WindowToken {
 
             switch (mState) {
                 case RESUMED:
-                    if (com.android.window.flags.Flags.pauseInvisibleActivity()) {
-                        // Do nothing if currently in the process of resuming the activity.
-                        if (task.mInResumeTopActivity
-                                && task.topRunningActivity(true /* focusableOnly */) == this) {
-                            break;
-                        }
-
-                        // Checks if the activity can enter pip
-                        boolean inPip = false;
-                        final Transition finishingTransition =
-                                mTransitionController.mFinishingTransition;
-                        if (finishingTransition != null
-                                && finishingTransition.isInTransientHide(task)) {
-                            inPip = finishingTransition.checkEnterPipOnFinish(this);
-                        }
-
-                        // If the activity is not entering pip and is still in RESUMED state,
-                        // starting to pause it since it is no longer visible.
-                        if (!inPip && mState == RESUMED) {
-                            getTaskFragment().startPausing(mTaskSupervisor.mUserLeaving,
-                                    false /* uiSleeping */, null /* resuming */, "makeInvisible");
-                        }
+                    // Do nothing if currently in the process of resuming the activity.
+                    if (task.mInResumeTopActivity
+                            && task.topRunningActivity(true /* focusableOnly */) == this) {
                         break;
                     }
-                    // fall through
+
+                    // Checks if the activity can enter pip
+                    boolean inPip = false;
+                    final Transition finishingTransition =
+                            mTransitionController.mFinishingTransition;
+                    if (finishingTransition != null
+                            && finishingTransition.isInTransientHide(task)) {
+                        inPip = finishingTransition.checkEnterPipOnFinish(this);
+                    }
+
+                    // If the activity is not entering pip and is still in RESUMED state,
+                    // starting to pause it since it is no longer visible.
+                    if (!inPip && mState == RESUMED) {
+                        getTaskFragment().startPausing(mTaskSupervisor.mUserLeaving,
+                                false /* uiSleeping */, null /* resuming */, "makeInvisible");
+                    }
+                    break;
                 case INITIALIZING:
                 case PAUSING:
                 case PAUSED:
@@ -6056,15 +6079,20 @@ final class ActivityRecord extends WindowToken {
             if (DEBUG_VISIBILITY) {
                 Slog.v(TAG_VISIBILITY, "Pause visible activity, " + this);
             }
-            // An activity must be in the {@link PAUSING} state for the system to validate
-            // the move to {@link PAUSED}.
-            setState(PAUSING, "makeActiveIfNeeded");
-            EventLogTags.writeWmPauseActivity(mUserId, System.identityHashCode(this),
-                    shortComponentName, "userLeaving=false", "make-active");
-            final PauseActivityItem item = new PauseActivityItem(token, finishing,
-                    false /* userLeaving */, false /* dontReport */, mAutoEnteringPip);
-            mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(), item);
-            mAutoEnteringPip = false;
+            if (com.android.window.flags.Flags.pauseActivityByTf()) {
+                getTaskFragment().startPausing(false /* userLeaving */, false /* uiSleeping */,
+                        this /* pausing */, null /* resuming */, "make-active");
+            } else {
+                // An activity must be in the {@link PAUSING} state for the system to validate
+                // the move to {@link PAUSED}.
+                setState(PAUSING, "makeActiveIfNeeded");
+                EventLogTags.writeWmPauseActivity(mUserId, System.identityHashCode(this),
+                        shortComponentName, "userLeaving=false", "make-active");
+                final PauseActivityItem item = new PauseActivityItem(token, finishing,
+                        false /* userLeaving */, false /* dontReport */, mAutoEnteringPip);
+                mAtmService.getLifecycleManager().scheduleTransactionItem(app.getThread(), item);
+                mAutoEnteringPip = false;
+            }
         } else if (shouldStartActivity()) {
             if (DEBUG_VISIBILITY) {
                 Slog.v(TAG_VISIBILITY, "Start visible activity, " + this);
@@ -6211,6 +6239,29 @@ final class ActivityRecord extends WindowToken {
 
         r.mDisplayContent.handleActivitySizeCompatModeIfNeeded(r);
         r.mDisplayContent.mUnknownAppVisibilityController.notifyAppResumedFinished(r);
+        if (com.android.window.flags.Flags.reportMissedEnterAnimOnResume()) {
+            r.scheduleEnterAnimationCompleteIfNeeded();
+        }
+    }
+
+    void scheduleEnterAnimationCompleteIfNeeded() {
+        if (!mEnteringAnimation) {
+            // Note that mEnteringAnimation is only set to true when an app transition finishes
+            // or when the activity becomes visible without a transition. This ensures that
+            // calling this from activityResumedLocked won't notify completion prematurely while
+            // the transition for this activity is still active.
+            return;
+        }
+        final IApplicationThread client = app == null ? null : app.getThread();
+        if (client == null) {
+            return;
+        }
+        mEnteringAnimation = false;
+        try {
+            client.scheduleEnterAnimationComplete(token);
+        } catch (RemoteException e) {
+            Slog.i(TAG, "scheduleEnterAnimationComplete failed for " + this + " e=" + e);
+        }
     }
 
     static void activityRefreshedLocked(IBinder token) {
@@ -6492,6 +6543,7 @@ final class ActivityRecord extends WindowToken {
         // stop tracking
         mSplashScreenStyleSolidColor = true;
 
+        mAtmService.mBackNavigationController.removePredictiveSurfaceIfNeeded(this);
         if (mStartingWindow != null) {
             ProtoLog.v(WM_DEBUG_STARTING_WINDOW, "Finish starting %s"
                     + ": first real window is shown, no animation", win.mToken);
@@ -6504,15 +6556,20 @@ final class ActivityRecord extends WindowToken {
         // Remove starting window directly if is in a pure task. Otherwise if it is associated with
         // a task (e.g. nested task fragment), then remove only if all visible windows in the task
         // are drawn.
-        final Task associatedTask = task.mSharedStartingData != null ? task : null;
-        if (associatedTask == null) {
+        if (com.android.window.flags.Flags.consolidateRemoveStartingWindowFromTask()) {
             removeStartingWindow();
         } else {
-            final ActivityRecord r = getSharedStartingWindowOwnerIfTaskDrawn();
-            if (r != null) {
-                r.removeStartingWindow();
+            final Task associatedTask = task.mSharedStartingData != null ? task : null;
+            if (associatedTask == null) {
+                removeStartingWindow();
+            } else {
+                final ActivityRecord r = getSharedStartingWindowOwnerIfTaskDrawn();
+                if (r != null) {
+                    r.removeStartingWindow();
+                }
             }
         }
+
         updateReportedVisibilityLocked();
     }
 
@@ -7129,7 +7186,10 @@ final class ActivityRecord extends WindowToken {
         if (mStartingData != null) {
             // Remove orphaned starting window.
             if (DEBUG_VISIBILITY) Slog.w(TAG_VISIBILITY, "Found orphaned starting window " + this);
-            removeStartingWindowAnimation(false /* prepareAnimation */);
+            if (!com.android.window.flags.Flags.removeStartingWindowWhenCommitInvisible()
+                    || !isVisible()) {
+                removeStartingWindowAnimation(false /* prepareAnimation */);
+            }
         }
         if (!mDisplayContent.mUnknownAppVisibilityController.allResolved()) {
             // Remove the unknown visibility record because an invisible activity shouldn't block
@@ -7399,26 +7459,6 @@ final class ActivityRecord extends WindowToken {
                 task.mTaskId, requestedOrientation);
 
         mDisplayContent.getDisplayRotation().onSetRequestedOrientation();
-    }
-
-    /*
-     * Called from {@link RootWindowContainer#ensureVisibilityAndConfig} to make sure the
-     * orientation is updated before the app becomes visible.
-     */
-    void reportDescendantOrientationChangeIfNeeded() {
-        if (com.android.window.flags.Flags.removeLegacyOrientationReport()) {
-            return;
-        }
-        // Orientation request is exposed only when we're visible. Therefore visibility change
-        // will change requested orientation. Notify upward the hierarchy ladder to adjust
-        // configuration. This is important to cases where activities with incompatible
-        // orientations launch, or user goes back from an activity of bi-orientation to an
-        // activity with specified orientation.
-        if (onDescendantOrientationChanged(this)) {
-            // WM Shell can show additional UI elements, e.g. a restart button for size compat mode
-            // so ensure that WM Shell is called when an activity becomes visible.
-            task.dispatchTaskInfoChangedIfNeeded(/* force= */ true);
-        }
     }
 
     /**
@@ -8286,6 +8326,7 @@ final class ActivityRecord extends WindowToken {
 
         final boolean wasInPictureInPicture = inPinnedWindowingMode();
         final DisplayContent display = mDisplayContent;
+        final int oldDisplayRotation = getWindowConfiguration().getDisplayRotation();
         final int activityType = getActivityType();
         if (wasInPictureInPicture && attachedToProcess() && display != null) {
             // If the PIP activity is changing to fullscreen with display orientation change, the
@@ -8333,6 +8374,10 @@ final class ActivityRecord extends WindowToken {
         if (display == null) {
             return;
         }
+
+        notifyCameraCompatPolicyRotationChangedIfNeeded(oldDisplayRotation, newParentConfig
+                .windowConfiguration.getDisplayRotation());
+
         if (mVisibleRequested) {
             // It may toggle the UI for user to restart the size compatibility mode activity.
             display.handleActivitySizeCompatModeIfNeeded(this);
@@ -8409,12 +8454,23 @@ final class ActivityRecord extends WindowToken {
                 ws.updateSurfacePositionNonOrganized();
             }
         }
-        updateReportedConfigurationAndSend();
+        ensureActivityConfiguration();
         return true;
     }
 
     boolean isConfigurationDispatchPaused() {
         return mPauseConfigurationDispatchCount > 0;
+    }
+
+    private void notifyCameraCompatPolicyRotationChangedIfNeeded(
+            @Surface.Rotation int oldDisplayRotation,
+            @Surface.Rotation int newDisplayRotation) {
+        if (Flags.cameraCompatUpdateTreatmentOnRotation()
+                && oldDisplayRotation != ROTATION_UNDEFINED
+                && newDisplayRotation != ROTATION_UNDEFINED
+                && oldDisplayRotation != newDisplayRotation) {
+            AppCompatCameraPolicy.onDisplayRotationChanged(this, newDisplayRotation);
+        }
     }
 
     /**
@@ -8902,6 +8958,13 @@ final class ActivityRecord extends WindowToken {
         mTaskSupervisor.mStoppingActivities.remove(this);
     }
 
+    void resetCompatConfiguration() {
+        // Reset the existing override configuration so it can be updated according to the latest
+        // configuration.
+        mAppCompatController.getSizeCompatModePolicy().clearSizeCompatMode();
+        mAppCompatController.getDisplayCompatPolicy().onProcessRestarted();
+    }
+
     /**
      * Request the process of the activity to restart with its saved state (from
      * {@link android.app.Activity#onSaveInstanceState}) if possible. It also forces to recompute
@@ -8912,10 +8975,7 @@ final class ActivityRecord extends WindowToken {
         if (finishing) return;
         Slog.i(TAG, "Request to restart process of " + this);
 
-        // Reset the existing override configuration so it can be updated according to the latest
-        // configuration.
-        mAppCompatController.getSizeCompatModePolicy().clearSizeCompatMode();
-        mAppCompatController.getDisplayCompatPolicy().onProcessRestarted();
+        resetCompatConfiguration();
 
         if (!attachedToProcess()) {
             return;

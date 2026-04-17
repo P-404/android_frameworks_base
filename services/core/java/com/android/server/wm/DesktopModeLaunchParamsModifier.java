@@ -25,7 +25,6 @@ import static android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK;
 import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_INSTANCE;
 import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_INSTANCE_PER_TASK;
 import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TASK;
-import static android.window.DesktopExperienceFlags.ENABLE_MULTIPLE_DESKTOPS_BACKEND;
 
 import static com.android.server.wm.DesktopModeHelper.canEnterDesktopMode;
 import static com.android.server.wm.LaunchParamsUtil.getPreferredLaunchTaskDisplayArea;
@@ -153,8 +152,7 @@ class DesktopModeLaunchParamsModifier extends DefaultLaunchParamsModifier {
                 // overwriting the params.
                 return RESULT_DONE;
             }
-            if (Flags.enableDesktopFirstPolicyFullscreenDecisionBugfix()
-                    && outParams.mWindowingMode == WINDOWING_MODE_FULLSCREEN) {
+            if (outParams.mWindowingMode == WINDOWING_MODE_FULLSCREEN) {
                 // The desktop-first policy decides to use WINDOWING_MODE_FULLSCREEN with intention,
                 // return RESULT_DONE to prevent other modifiers from overwriting the params.
                 return RESULT_DONE;
@@ -169,8 +167,7 @@ class DesktopModeLaunchParamsModifier extends DefaultLaunchParamsModifier {
 
         if (!isEnteringDesktopMode(task, source, options, suggestedDisplayArea)) {
             appendLog("not entering desktop mode, skipping");
-            if (Flags.enableDesktopFirstPersistedLaunchParamsBugfix()
-                    && currentParams.mWindowingMode == WINDOWING_MODE_FREEFORM) {
+            if (currentParams.mWindowingMode == WINDOWING_MODE_FREEFORM) {
                 appendLog("clearing freeform windowing mode from current params");
                 outParams.mWindowingMode = WINDOWING_MODE_UNDEFINED;
                 return RESULT_CONTINUE;
@@ -211,7 +208,7 @@ class DesktopModeLaunchParamsModifier extends DefaultLaunchParamsModifier {
         // If task is already launched, check if organizer task matches the target display.
         final boolean inDesktopFirstContainer =
                 suggestedDisplayArea.inFreeformWindowingMode() || (
-                        ENABLE_MULTIPLE_DESKTOPS_BACKEND.isTrue() && organizerTask != null
+                        organizerTask != null
                                 && organizerTask.inFreeformWindowingMode()
                                 && organizerTask.getDisplayId() == display.getDisplayId());
         // In multiple desks, freeform tasks are always children of a root task controlled
@@ -429,7 +426,8 @@ class DesktopModeLaunchParamsModifier extends DefaultLaunchParamsModifier {
                 if (rootActivity != null
                         && mDesktopModeCompatPolicy.isPartOfDefaultHomePackageOrNoHomeAvailable(
                                 rootActivity.mActivityComponent.getPackageName(),
-                                rootActivity.mUserId)) {
+                                rootActivity.mUserId,
+                                rootActivity.mActivityComponent.getClassName())) {
                     appendLog("desktop-first-but-fullscreen-relaunch-from-home");
                     return WINDOWING_MODE_FULLSCREEN;
                 }

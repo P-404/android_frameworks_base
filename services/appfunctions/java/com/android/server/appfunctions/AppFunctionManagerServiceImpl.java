@@ -16,6 +16,7 @@
 
 package com.android.server.appfunctions;
 
+import static android.app.appfunctions.AppFunctionException.ERROR_FUNCTION_NOT_FOUND;
 import static android.app.appfunctions.AppFunctionException.ERROR_SYSTEM_ERROR;
 import static android.app.appfunctions.AppFunctionManager.ACCESS_REQUEST_STATE_UNREQUESTABLE;
 import static android.app.appfunctions.AppFunctionManager.ACTION_REQUEST_APP_FUNCTION_ACCESS;
@@ -23,11 +24,8 @@ import static android.app.appfunctions.AppFunctionManager.APP_FUNCTION_STATE_DEF
 import static android.app.appfunctions.AppFunctionManager.APP_FUNCTION_STATE_ENABLED;
 import static android.app.appfunctions.AppFunctionRuntimeMetadata.APP_FUNCTION_RUNTIME_METADATA_DB;
 import static android.app.appfunctions.AppFunctionRuntimeMetadata.APP_FUNCTION_RUNTIME_NAMESPACE;
-import static android.app.appfunctions.AppFunctionStaticMetadataHelper.APP_FUNCTION_STATIC_METADATA_DB;
-import static android.app.appfunctions.AppFunctionStaticMetadataHelper.APP_FUNCTION_STATIC_NAMESPACE;
 
 import static com.android.server.appfunctions.AppFunctionExecutors.THREAD_POOL_EXECUTOR;
-import static com.android.server.appfunctions.CallerValidator.CAN_EXECUTE_APP_FUNCTIONS_ALLOWED_HAS_PERMISSION;
 import static com.android.server.appfunctions.CallerValidator.CAN_EXECUTE_APP_FUNCTIONS_DENIED;
 
 import android.annotation.NonNull;
@@ -43,14 +41,15 @@ import android.app.appfunctions.AppFunctionException;
 import android.app.appfunctions.AppFunctionManager;
 import android.app.appfunctions.AppFunctionManagerHelper;
 import android.app.appfunctions.AppFunctionManagerHelper.AppFunctionNotFoundException;
+import android.app.appfunctions.AppFunctionMetadata;
 import android.app.appfunctions.AppFunctionName;
 import android.app.appfunctions.AppFunctionRuntimeMetadata;
 import android.app.appfunctions.AppFunctionSearchSpec;
 import android.app.appfunctions.AppFunctionStateList;
 import android.app.appfunctions.AppFunctionStaticMetadataHelper;
 import android.app.appfunctions.AppFunctionUriGrant;
-import android.app.appfunctions.ExecuteAppFunctionRequest;
 import android.app.appfunctions.ExecuteAppFunctionAidlRequest;
+import android.app.appfunctions.ExecuteAppFunctionRequest;
 import android.app.appfunctions.ExecuteAppFunctionResponse;
 import android.app.appfunctions.IAppFunctionExecutor;
 import android.app.appfunctions.IAppFunctionManager;
@@ -109,12 +108,12 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.content.PackageMonitor;
 import com.android.internal.infra.AndroidFuture;
-import com.android.internal.os.BackgroundThread;
 import com.android.internal.util.DumpUtils;
 import com.android.server.IoThread;
 import com.android.server.SystemService.TargetUser;
-import com.android.server.appfunctions.MultiUserDynamicAppFunctionRegistry.RegistrationScopeId;
 import com.android.server.appfunctions.allowlist.AppFunctionAllowlistReader;
+import com.android.server.appfunctions.dynamic.MultiUserDynamicAppFunctionRegistry;
+import com.android.server.appfunctions.dynamic.RegistrationScopeId;
 import com.android.server.appinteraction.AppInteractionService;
 import com.android.server.uri.UriGrantsManagerInternal;
 import com.android.server.wm.ActivityTaskManagerInternal;
@@ -132,6 +131,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 
 /** Implementation of the AppFunctionManagerService. */
@@ -149,7 +149,7 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
     // Not Guarded by lock since this is only accessed in main thread.
     private final SparseArray<PackageMonitor> mPackageMonitors = new SparseArray<>();
 
-    private final AppFunctionAccessServiceInterface mAppFunctionAccessService;
+    @Nullable private final AppFunctionAccessServiceInterface mAppFunctionAccessService;
 
     private final IUriGrantsManager mUriGrantsManager;
 
@@ -177,7 +177,7 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
     public AppFunctionManagerServiceImpl(
             @NonNull Context context,
             @NonNull PackageManagerInternal packageManagerInternal,
-            @NonNull AppFunctionAccessServiceInterface appFunctionAccessServiceInterface,
+            @Nullable AppFunctionAccessServiceInterface appFunctionAccessServiceInterface,
             @NonNull IUriGrantsManager uriGrantsManager,
             @NonNull UriGrantsManagerInternal uriGrantsManagerInternal,
             @NonNull AppFunctionsLoggerWrapper loggerWrapper,
@@ -185,7 +185,7 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
             @Nullable AppInteractionService appInteractionService,
             @NonNull AppFunctionMetadataReader appFunctionMetadataReader,
             @NonNull ActivityTaskManagerInternal activityTaskManagerInternal,
-            @NonNull AppFunctionAllowlistReader allowlistReader) {
+            @Nullable AppFunctionAllowlistReader allowlistReader) {
         this(
                 context,
                 new RemoteServiceCallerImpl<>(
@@ -231,7 +231,7 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
         mServiceConfig = Objects.requireNonNull(serviceConfig);
         mLoggerWrapper = Objects.requireNonNull(loggerWrapper);
         mPackageManagerInternal = Objects.requireNonNull(packageManagerInternal);
-        mAppFunctionAccessService = Objects.requireNonNull(appFunctionAccessServiceInterface);
+        mAppFunctionAccessService = appFunctionAccessServiceInterface;
         mUriGrantsManager = Objects.requireNonNull(uriGrantsManager);
         mUriGrantsManagerInternal = Objects.requireNonNull(uriGrantsManagerInternal);
         mPermissionOwner =
@@ -240,7 +240,8 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
         mDynamicAppFunctionRegistry = Objects.requireNonNull(dynamicAppFunctionRegistry);
         mAppFunctionMetadataReader = Objects.requireNonNull(appFunctionMetadataReader);
         mAppFunctionMetadataObserver =
-                new AppFunctionMetadataObserver(context, appFunctionMetadataReader, serviceConfig);
+                new AppFunctionMetadataObserver(
+                        context, appFunctionMetadataReader, serviceConfig, visibilityHelper);
         mAppInteractionService = appInteractionService;
         mVisibilityHelper = Objects.requireNonNull(visibilityHelper);
         mActivityTaskManagerInternal = Objects.requireNonNull(activityTaskManagerInternal);
@@ -262,7 +263,8 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
                 /* shouldSetRuntimeMetadataSchemaUnconditionally= */ android.app.appfunctions.flags
                         .Flags.enableAppFunctionPermissionV2());
         PackageMonitor pkgMonitorForUser =
-                AppFunctionPackageMonitor.registerPackageMonitorForUser(mContext, user);
+                AppFunctionPackageMonitor.registerPackageMonitorForUser(
+                        mContext, user, mAppFunctionMetadataObserver);
         mPackageMonitors.append(user.getUserIdentifier(), pkgMonitorForUser);
 
         File appFunctionsLogDir =
@@ -278,13 +280,16 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
         } catch (IOException e) {
             Slog.e(
                     TAG,
-                    "Failed to create request/response logger for user "
-                            + user.getUserIdentifier(),
+                    "Failed to create request/response logger for user " + user.getUserIdentifier(),
                     e);
         }
 
         if (android.app.appfunctions.flags.Flags.enableDynamicAppFunctions()) {
-            mDynamicAppFunctionRegistry.onUserUnlocked(mAppFunctionMetadataObserver, user);
+            mDynamicAppFunctionRegistry.onUserUnlocked(
+                    changedFunctionNames ->
+                            mAppFunctionMetadataObserver.onEnabledStatesChanged(
+                                    user.getUserHandle(), changedFunctionNames),
+                    user);
         }
 
         if (android.app.appfunctions.flags.Flags.enableAppInteractionApi()) {
@@ -296,7 +301,10 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
 
     /** Called when a the user is starting. */
     public void onUserStarting(@NonNull TargetUser user) {
-        mAppFunctionAccessService.onUserStarting(user.getUserIdentifier());
+        if (accessCheckFlagsEnabled()) {
+            Objects.requireNonNull(mAppFunctionAccessService)
+                    .onUserStarting(user.getUserIdentifier());
+        }
     }
 
     /** Called when the user is stopping. */
@@ -455,15 +463,10 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
                             }
 
                             if (android.app.appfunctions.flags.Flags.enableDynamicAppFunctions()) {
-                                try {
-                                    validateExecuteAppFunctionRequestTargetScope(
-                                            requestInternal.getClientRequest(),
-                                            targetPackageName,
-                                            targetUser
-                                    );
-                                } catch (AppFunctionNotFoundException e) {
-                                    return AndroidFuture.failedFuture(e);
-                                }
+                                validateExecuteAppFunctionRequestTargetScope(
+                                        requestInternal.getClientRequest(),
+                                        targetPackageName,
+                                        targetUser);
                             }
 
                             return isAppFunctionEnabledInternal(
@@ -505,14 +508,26 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
                                         safeExecuteAppFunctionCallback,
                                         localCancelTransport);
                             } else {
-                                executeServiceAppFunctionInternal(
-                                        requestInternal,
-                                        callingUid,
-                                        localCancelTransport,
-                                        safeExecuteAppFunctionCallback,
-                                        callerBinder,
-                                        canExecuteResult,
-                                        targetPackageName);
+                                if (android.app.appfunctions.flags.Flags
+                                        .enableMultiServiceBugfix()) {
+                                    executeMultiServiceAppFunctionInternal(
+                                            requestInternal,
+                                            callingUid,
+                                            localCancelTransport,
+                                            safeExecuteAppFunctionCallback,
+                                            callerBinder,
+                                            canExecuteResult,
+                                            targetPackageName);
+                                } else {
+                                    executeServiceAppFunctionInternal(
+                                            requestInternal,
+                                            callingUid,
+                                            localCancelTransport,
+                                            safeExecuteAppFunctionCallback,
+                                            callerBinder,
+                                            canExecuteResult,
+                                            targetPackageName);
+                                }
                             }
                         })
                 .exceptionally(
@@ -525,9 +540,9 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
 
     /**
      * Validates the target scope of the execute app function request. If the function is a
-     * SCOPE_GLOBAL function, the request must not have an AppFunctionActivityId. If the function
-     * is a SCOPE_ACTIVITY function, the request must have an AppFunctionActivityId and the
-     * function must be registered for the given AppFunctionActivityId.
+     * SCOPE_GLOBAL function, the request must not have an AppFunctionActivityId. If the function is
+     * a SCOPE_ACTIVITY function, the request must have an AppFunctionActivityId and the function
+     * must be registered for the given AppFunctionActivityId.
      *
      * @param executeRequest The execute app function request.
      * @param targetPackageName The target package name of the app function.
@@ -541,21 +556,20 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
             throws AppFunctionNotFoundException {
         final String functionIdentifier = executeRequest.getFunctionIdentifier();
         final AppFunctionActivityId activityId = executeRequest.getActivityId();
-        final boolean isDynamic =
-                mAppFunctionMetadataReader.isDynamicFunction(
+
+        final @AppFunctionMetadata.AppFunctionType int appFunctionType =
+                mAppFunctionMetadataReader.getAppFunctionType(
                         targetPackageName, functionIdentifier, targetUser);
 
-        if (!isDynamic) {
-            if (activityId != null) {
-                throw new AppFunctionNotFoundException(
-                        "SCOPE_GLOBAL functions cannot have an AppFunctionActivityId.");
-            }
-        } else {
-            final boolean isActivityScoped =
-                    mAppFunctionMetadataReader.isActivityScopedDynamicFunction(
-                            targetPackageName, functionIdentifier, targetUser);
-
-            if (isActivityScoped) {
+        switch (appFunctionType) {
+            case AppFunctionMetadata.APP_FUNCTION_TYPE_STATIC:
+            case AppFunctionMetadata.APP_FUNCTION_TYPE_DYNAMIC_GLOBAL:
+                if (activityId != null) {
+                    throw new AppFunctionNotFoundException(
+                            "SCOPE_GLOBAL functions cannot have an AppFunctionActivityId.");
+                }
+                break;
+            case AppFunctionMetadata.APP_FUNCTION_TYPE_DYNAMIC_ACTIVITY:
                 if (activityId == null) {
                     throw new AppFunctionNotFoundException(
                             "SCOPE_ACTIVITY functions must be targeted with an"
@@ -567,12 +581,10 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
                     throw new AppFunctionNotFoundException(
                             "Function is not registered for the given AppFunctionActivityId.");
                 }
-            } else { // Global-scoped dynamic function
-                if (activityId != null) {
-                    throw new AppFunctionNotFoundException(
-                            "SCOPE_GLOBAL functions cannot have an AppFunctionActivityId.");
-                }
-            }
+                break;
+            default:
+                Slog.w(TAG, "Unknown AppFunctionType: " + appFunctionType);
+                break;
         }
     }
 
@@ -586,12 +598,13 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
             String targetPackageName) {
         int bindFlags = Context.BIND_AUTO_CREATE;
         UserHandle targetUser = requestInternal.getUserHandle();
-        if (canExecuteResult == CAN_EXECUTE_APP_FUNCTIONS_ALLOWED_HAS_PERMISSION) {
+        if (canExecuteResult == CallerValidator.CAN_EXECUTE_APP_FUNCTIONS_ALLOWED_HAS_PERMISSION) {
             // If the caller doesn't have the permission, do not use
             // BIND_FOREGROUND_SERVICE to avoid it raising its process state
             // by calling its own AppFunctions.
             bindFlags |= Context.BIND_FOREGROUND_SERVICE;
         }
+
         Intent serviceIntent =
                 mInternalServiceHelper.resolveAppFunctionService(
                         targetPackageName, requestInternal.getUserHandle());
@@ -615,6 +628,99 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
                 bindFlags,
                 callerBinder,
                 callingUid);
+    }
+
+    private void executeMultiServiceAppFunctionInternal(
+            @NonNull ExecuteAppFunctionAidlRequest requestInternal,
+            int callingUid,
+            @NonNull ICancellationSignal localCancelTransport,
+            @NonNull SafeOneTimeExecuteAppFunctionCallback safeExecuteAppFunctionCallback,
+            @NonNull IBinder callerBinder,
+            Integer canExecuteResult,
+            String targetPackageName) {
+        int bindFlags = Context.BIND_AUTO_CREATE;
+        UserHandle targetUser = requestInternal.getUserHandle();
+        if (canExecuteResult == CallerValidator.CAN_EXECUTE_APP_FUNCTIONS_ALLOWED_HAS_PERMISSION) {
+            // If the caller doesn't have the permission, do not use
+            // BIND_FOREGROUND_SERVICE to avoid it raising its process state
+            // by calling its own AppFunctions.
+            bindFlags |= Context.BIND_FOREGROUND_SERVICE;
+        }
+        final int finalBindFlags = bindFlags;
+
+        AppSearchManager perUserAppSearchManager = getAppSearchManagerAsUser(targetUser);
+        if (perUserAppSearchManager == null) {
+            safeExecuteAppFunctionCallback.onError(
+                    new AppFunctionException(ERROR_SYSTEM_ERROR, "AppSearchManager not found."));
+            return;
+        }
+
+        SearchContext staticMetadataSearchContext =
+                new SearchContext.Builder(
+                                AppFunctionStaticMetadataHelper.APP_FUNCTION_STATIC_METADATA_DB)
+                        .build();
+        FutureAppSearchSession futureSession =
+                new FutureAppSearchSessionImpl(
+                        perUserAppSearchManager, THREAD_POOL_EXECUTOR, staticMetadataSearchContext);
+        var unused =
+                mAppFunctionMetadataReader
+                        .getAppFunctionServiceClassName(
+                                futureSession,
+                                new AppFunctionName(
+                                        targetPackageName,
+                                        requestInternal.getClientRequest().getFunctionIdentifier()))
+                        .whenComplete(
+                                (serviceClassName, exception) -> {
+                                    futureSession.close();
+                                    if (exception != null) {
+                                        safeExecuteAppFunctionCallback.onError(
+                                                new AppFunctionException(
+                                                        ERROR_SYSTEM_ERROR,
+                                                        "Failed to get AppFunction service class"
+                                                                + " name."));
+                                        Slog.e(
+                                                TAG,
+                                                "Failed to get AppFunction service class name.",
+                                                exception);
+                                        return;
+                                    }
+                                    if (serviceClassName == null) {
+                                        safeExecuteAppFunctionCallback.onError(
+                                                new AppFunctionException(
+                                                        ERROR_FUNCTION_NOT_FOUND,
+                                                        "Cannot find the target function"
+                                                                + " metadata."));
+                                        return;
+                                    }
+                                    Intent serviceIntent =
+                                            mInternalServiceHelper.resolveAppFunctionService(
+                                                    targetPackageName,
+                                                    serviceClassName,
+                                                    requestInternal.getUserHandle());
+                                    if (serviceIntent == null) {
+                                        safeExecuteAppFunctionCallback.onError(
+                                                new AppFunctionException(
+                                                        ERROR_SYSTEM_ERROR,
+                                                        "Cannot find the target service."));
+                                        return;
+                                    }
+                                    maybeGrantImplicitAccess(
+                                            callingUid,
+                                            serviceIntent,
+                                            targetUser,
+                                            requestInternal
+                                                    .getClientRequest()
+                                                    .getTargetPackageName());
+                                    bindAppFunctionServiceUnchecked(
+                                            requestInternal,
+                                            serviceIntent,
+                                            targetUser,
+                                            localCancelTransport,
+                                            safeExecuteAppFunctionCallback,
+                                            finalBindFlags,
+                                            callerBinder,
+                                            callingUid);
+                                });
     }
 
     private void maybeGrantImplicitAccess(
@@ -682,9 +788,11 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
                     Set<AppFunctionName> visibleAppFunctionNames =
                             mVisibilityHelper.filterVisibleAppFunctions(
                                     Set.copyOf(appFunctionNames),
-                                    callingPackageName,
-                                    callingUid,
-                                    callingPid);
+                                    new CallerIdentity(
+                                            callingPackageName,
+                                            targetUser,
+                                            callingUid,
+                                            callingPid));
 
                     FutureGlobalSearchSession futureGlobalSearchSession =
                             new FutureGlobalSearchSession(
@@ -893,18 +1001,11 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
                 /* callingPackageName= */ aidlSearchSpec.getCallingPackageName());
 
         UserHandle targetUser = UserHandle.of(aidlSearchSpec.getTargetUserId());
-
-        // TODO(b/438413081): Instead of applying visibility filter before observing,
-        //  apply changes to observed packages/functions at runtime.
-        AppFunctionSearchSpec filteredSearchSpec =
-                mVisibilityHelper.applyVisiblePackageFilter(aidlSearchSpec, callingUid, callingPid);
-
-        if (filteredSearchSpec == null) {
-            return;
-        }
-
+        CallerIdentity callerIdentity =
+                new CallerIdentity(
+                        aidlSearchSpec.getCallingPackageName(), targetUser, callingUid, callingPid);
         mAppFunctionMetadataObserver.registerClientAppCallback(
-                targetUser, filteredSearchSpec, observeAppFunctionsCallback);
+                callerIdentity, observeAppFunctionsCallback);
     }
 
     @Override
@@ -927,8 +1028,10 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
                 /* callingPid= */ callingPid,
                 /* callingPackageName= */ callingPackage);
 
+        CallerIdentity callerIdentity =
+                new CallerIdentity(callingPackage, userHandle, callingUid, callingPid);
         mAppFunctionMetadataObserver.unregisterClientAppCallback(
-                userHandle, observeAppFunctionsCallback);
+                callerIdentity, observeAppFunctionsCallback);
     }
 
     @Override
@@ -965,11 +1068,8 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
             return;
         }
 
-        if (!mVisibilityHelper.isAppFunctionVisible(
-                new AppFunctionName(targetPackage, functionIdentifier),
-                callingPackage,
-                callingUid,
-                callingPid)) {
+        if (!mVisibilityHelper.isPackageVisible(
+                targetPackage, callingPackage, callingUid, callingPid)) {
             try {
                 callback.onError(
                         new ParcelableException(
@@ -1048,7 +1148,7 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
         return future;
     }
 
-    // TODO(b/438413081): Consider caching runtime enabled states for all app functions
+    // TODO(b/478850386): Consider caching runtime enabled states for all app functions
     //  for quick lookup
     private CompletableFuture<Boolean> isAppFunctionEnabledInternal2(
             @NonNull String functionIdentifier,
@@ -1058,10 +1158,11 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
         FutureGlobalSearchSession futureSession =
                 new FutureGlobalSearchSession(appSearchManager, Runnable::run);
         return mAppFunctionMetadataReader
-                .isAppFunctionEnabled(
+                .getAppFunctionEnabledState(
                         futureSession,
                         new AppFunctionName(targetPackage, functionIdentifier),
                         userId)
+                .thenApply(AppFunctionMetadataReader.AppFunctionEnabledState::isEffectivelyEnabled)
                 .whenComplete(
                         (isEnabled, exception) -> {
                             futureSession.close();
@@ -1106,8 +1207,8 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
         if (!accessCheckFlagsEnabled()) {
             return 0;
         }
-        return mAppFunctionAccessService.getAccessFlags(
-                agentPackageName, agentUserId, targetPackageName, targetUserId);
+        return Objects.requireNonNull(mAppFunctionAccessService)
+                .getAccessFlags(agentPackageName, agentUserId, targetPackageName, targetUserId);
     }
 
     @Override
@@ -1122,8 +1223,14 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
         if (!accessCheckFlagsEnabled()) {
             return false;
         }
-        return mAppFunctionAccessService.updateAccessFlags(
-                agentPackageName, agentUserId, targetPackageName, targetUserId, flagMask, flags);
+        return Objects.requireNonNull(mAppFunctionAccessService)
+                .updateAccessFlags(
+                        agentPackageName,
+                        agentUserId,
+                        targetPackageName,
+                        targetUserId,
+                        flagMask,
+                        flags);
     }
 
     @Override
@@ -1138,68 +1245,27 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
 
         UserHandle callingUserHandle = Binder.getCallingUserHandle();
         mCallerValidator.validateCallingPackage(packageName);
-        // TODO(b/343261179): Remove this reference when the activity is destroyed to avoid leaking
-        // the activity token.
-        List<RegistrationScopeId> scopeIds =
-                verifyDynamicRegistrationRequestsAndCollectScopeIds(
-                        packageName,
-                        functionIdentifiers,
-                        callingUserHandle,
-                        activityToken,
-                        /* operationName= */ "register");
 
-        mDynamicAppFunctionRegistry.registerAppFunctions(
-                packageName, functionIdentifiers, executor, callingUserHandle, scopeIds);
-
-        onDynamicFunctionRegistrationChanged(callingUserHandle, packageName, functionIdentifiers);
-    }
-
-    @Override
-    public void unregisterAppFunctions(
-            @NonNull String packageName,
-            @NonNull List<String> functionIdentifiers,
-            @NonNull IAppFunctionExecutor session,
-            @Nullable IBinder activityToken) {
-        UserHandle callingUserHandle = Binder.getCallingUserHandle();
-        mCallerValidator.validateCallingPackage(packageName);
-        List<RegistrationScopeId> activityTokens =
-                verifyDynamicRegistrationRequestsAndCollectScopeIds(
-                        packageName,
-                        functionIdentifiers,
-                        callingUserHandle,
-                        activityToken,
-                        /* operationName= */ "unregister");
-        mDynamicAppFunctionRegistry.unregisterAppFunctions(
-                packageName, functionIdentifiers, session, callingUserHandle, activityTokens);
-
-        onDynamicFunctionRegistrationChanged(callingUserHandle, packageName, functionIdentifiers);
-    }
-
-    private List<RegistrationScopeId> verifyDynamicRegistrationRequestsAndCollectScopeIds(
-            @NonNull String packageName,
-            @NonNull List<String> functionIdentifiers,
-            @NonNull UserHandle callingUserHandle,
-            @Nullable IBinder activityToken,
-            @NonNull String operationName) {
-        ArrayList<RegistrationScopeId> scopeIds = new ArrayList<>(functionIdentifiers.size());
+        List<RegistrationScopeId> scopeIds = new ArrayList<>();
         RegistrationScopeId passedScopeId =
                 (activityToken != null)
                         ? new RegistrationScopeId(getAppFunctionActivityId(activityToken))
                         : RegistrationScopeId.GLOBAL_SCOPE;
         for (String functionIdentifier : functionIdentifiers) {
-            if (!mAppFunctionMetadataReader.isDynamicFunction(
-                    packageName, functionIdentifier, callingUserHandle)) {
+            @AppFunctionMetadata.AppFunctionType
+            int functionType =
+                    mAppFunctionMetadataReader.getAppFunctionType(
+                            packageName, functionIdentifier, callingUserHandle);
+            if (functionType != AppFunctionMetadata.APP_FUNCTION_TYPE_DYNAMIC_ACTIVITY
+                    && functionType != AppFunctionMetadata.APP_FUNCTION_TYPE_DYNAMIC_GLOBAL) {
                 throw new IllegalArgumentException(
-                        "Unable to "
-                                + operationName
-                                + " AppFunction "
+                        "Unable to register AppFunction "
                                 + functionIdentifier
                                 + ". Ensure this function is declared in the XML resource"
                                 + " referenced by the property within the <application> tag of your"
                                 + " AndroidManifest.xml.");
             }
-            if (mAppFunctionMetadataReader.isActivityScopedDynamicFunction(
-                    packageName, functionIdentifier, callingUserHandle)) {
+            if (functionType == AppFunctionMetadata.APP_FUNCTION_TYPE_DYNAMIC_ACTIVITY) {
                 if (activityToken == null) {
                     throw new IllegalArgumentException(
                             "Activity scoped function "
@@ -1211,7 +1277,20 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
                 scopeIds.add(RegistrationScopeId.GLOBAL_SCOPE);
             }
         }
-        return scopeIds;
+
+        mDynamicAppFunctionRegistry.registerAppFunctions(
+                packageName, functionIdentifiers, executor, callingUserHandle, scopeIds);
+    }
+
+    @Override
+    public void unregisterAppFunctions(
+            @NonNull String packageName,
+            @NonNull List<String> functionIdentifiers,
+            @NonNull IAppFunctionExecutor session) {
+        UserHandle callingUserHandle = Binder.getCallingUserHandle();
+        mCallerValidator.validateCallingPackage(packageName);
+        mDynamicAppFunctionRegistry.unregisterAppFunctions(
+                packageName, functionIdentifiers, session, callingUserHandle);
     }
 
     @Nullable
@@ -1228,27 +1307,12 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
         return new AppFunctionActivityId(assistToken);
     }
 
-    private void onDynamicFunctionRegistrationChanged(
-            UserHandle callingUserHandle, String packageName, List<String> functionIdentifiers) {
-        Set<AppFunctionName> functionNames = new ArraySet<>();
-        for (String functionId : functionIdentifiers) {
-            functionNames.add(new AppFunctionName(packageName, functionId));
-        }
-        // TODO(b/438413081): Verify that the function is runtime enabled before notifying after
-        //   registration/unregistration to avoid redundant calls when the effective state hasn't
-        //   changed.
-        THREAD_POOL_EXECUTOR.execute(
-                () ->
-                        mAppFunctionMetadataObserver.onEnabledStatesChanged(
-                                callingUserHandle, functionNames));
-    }
-
     @Override
     public void revokeSelfAccess(String targetPackageName) {
         if (!accessCheckFlagsEnabled()) {
             return;
         }
-        mAppFunctionAccessService.revokeSelfAccess(targetPackageName);
+        Objects.requireNonNull(mAppFunctionAccessService).revokeSelfAccess(targetPackageName);
     }
 
     @Override
@@ -1258,8 +1322,9 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
         if (!accessCheckFlagsEnabled()) {
             return ACCESS_REQUEST_STATE_UNREQUESTABLE;
         }
-        return mAppFunctionAccessService.getAccessRequestState(
-                agentPackageName, agentUserId, targetPackageName, targetUserId);
+        return Objects.requireNonNull(mAppFunctionAccessService)
+                .getAccessRequestState(
+                        agentPackageName, agentUserId, targetPackageName, targetUserId);
     }
 
     @Override
@@ -1267,7 +1332,7 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
         if (!accessCheckFlagsEnabled()) {
             return List.of();
         }
-        return mAppFunctionAccessService.getValidAgents(userId);
+        return Objects.requireNonNull(mAppFunctionAccessService).getValidAgents(userId);
     }
 
     @Override
@@ -1275,7 +1340,8 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
         if (!accessCheckFlagsEnabled()) {
             return List.of();
         }
-        final List<String> validTargets = mAppFunctionAccessService.getValidTargets(userId);
+        final List<String> validTargets =
+                Objects.requireNonNull(mAppFunctionAccessService).getValidTargets(userId);
         final ArraySet<String> validPermissionOwnerTargets = new ArraySet<>();
 
         final int validTargetSize = validTargets.size();
@@ -1290,13 +1356,21 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
     @Override
     public void addOnAccessChangedListener(
             @NonNull IOnAppFunctionAccessChangeListener listener, int userId) {
-        mAppFunctionAccessService.addOnAccessChangedListener(listener, userId);
+        if (!accessCheckFlagsEnabled()) {
+            return;
+        }
+        Objects.requireNonNull(mAppFunctionAccessService)
+                .addOnAccessChangedListener(listener, userId);
     }
 
     @Override
     public void removeOnAccessChangedListener(
             @NonNull IOnAppFunctionAccessChangeListener listener, int userId) {
-        mAppFunctionAccessService.removeOnAccessChangedListener(listener, userId);
+        if (!accessCheckFlagsEnabled()) {
+            return;
+        }
+        Objects.requireNonNull(mAppFunctionAccessService)
+                .removeOnAccessChangedListener(listener, userId);
     }
 
     @Override
@@ -1438,6 +1512,15 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
             @NonNull UserHandle userHandle,
             @AppFunctionManager.EnabledState int requestedRuntimeState)
             throws Exception {
+        boolean isDynamicFunction =
+                mAppFunctionMetadataReader.isDynamicFunction(
+                        callingPackage, functionIdentifier, userHandle);
+        if (isDynamicFunction) {
+            throw new IllegalArgumentException(
+                    "setAppFunctionEnabled is not supported for runtime-registered functions. Use"
+                            + " AppFunctionManager.registerAppFunction and"
+                            + " AppFunctionRegistration.unregister instead.");
+        }
         AppSearchManager perUserAppSearchManager = getAppSearchManagerAsUser(userHandle);
 
         if (perUserAppSearchManager == null) {
@@ -1452,30 +1535,31 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
                         perUserAppSearchManager,
                         THREAD_POOL_EXECUTOR,
                         runtimeMetadataSearchContext)) {
-            AppFunctionRuntimeMetadata existingMetadata =
-                    new AppFunctionRuntimeMetadata(
-                            getRuntimeMetadataGenericDocument(
-                                    callingPackage,
-                                    functionIdentifier,
-                                    runtimeMetadataSearchSession));
+
+            AppFunctionMetadataReader.AppFunctionEnabledState existingEnabledState =
+                    getAppFunctionEnabledState(
+                            new AppFunctionName(callingPackage, functionIdentifier),
+                            perUserAppSearchManager,
+                            userHandle.getIdentifier());
+
+            boolean requestedEffectiveEnabledState =
+                    requestedRuntimeState == APP_FUNCTION_STATE_DEFAULT
+                            ? existingEnabledState.isEnabledByDefault()
+                            : requestedRuntimeState == APP_FUNCTION_STATE_ENABLED;
 
             // No need to overwrite metadata if the runtime enabled state value isn't changing.
-            if (requestedRuntimeState == existingMetadata.getEnabled()) {
+            if (existingEnabledState.isEffectivelyEnabled() == requestedEffectiveEnabledState) {
                 return;
             }
 
-            // TODO(b/438413081): Optimize this function to call app search only once to retrieve
-            //  both the runtime metadata and the effective enabled state.
-            final boolean isExistingMetadataEffectivelyEnabled =
-                    isAppFunctionEnabledInternal2(
-                                    existingMetadata,
-                                    perUserAppSearchManager,
-                                    userHandle.getIdentifier())
-                            .get();
+            int runtimeStateToWrite = requestedRuntimeState;
+            if (requestedEffectiveEnabledState == existingEnabledState.isEnabledByDefault()) {
+                runtimeStateToWrite = APP_FUNCTION_STATE_DEFAULT;
+            }
 
             AppFunctionRuntimeMetadata newMetadata =
-                    new AppFunctionRuntimeMetadata.Builder(existingMetadata)
-                            .setEnabled(requestedRuntimeState)
+                    new AppFunctionRuntimeMetadata.Builder(callingPackage, functionIdentifier)
+                            .setEnabled(runtimeStateToWrite)
                             .build();
             AppSearchBatchResult<String, Void> putDocumentBatchResult =
                     runtimeMetadataSearchSession
@@ -1489,46 +1573,40 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
                         "Failed writing updated doc to AppSearch due to " + putDocumentBatchResult);
             }
 
-            boolean isNewMetadataEffectivelyEnabled =
-                    isAppFunctionEnabledInternal2(
-                                    newMetadata,
-                                    perUserAppSearchManager,
-                                    userHandle.getIdentifier())
-                            .get();
-
             try {
-                if (isExistingMetadataEffectivelyEnabled != isNewMetadataEffectivelyEnabled) {
-                    mAppFunctionMetadataObserver.onEnabledStatesChanged(
-                            userHandle,
-                            Set.of(new AppFunctionName(callingPackage, functionIdentifier)));
-                }
+                mAppFunctionMetadataObserver.onEnabledStatesChanged(
+                        userHandle,
+                        Set.of(new AppFunctionName(callingPackage, functionIdentifier)));
             } catch (Exception e) {
                 Slog.w(TAG, "Failed to report enabled state change.", e);
             }
         }
     }
 
-    /**
-     * Returns true if the given {@link AppFunctionRuntimeMetadata} is enabled.
-     *
-     * <p>This function makes use of an already obtained {@link AppFunctionRuntimeMetadata} to
-     * optimize {@link #isAppFunctionEnabledInternal2}. If the runtimeMetadata has a non-default
-     * enabled state, it returns it. Otherwise, it routes to {@link #isAppFunctionEnabledInternal2}.
-     */
-    private CompletableFuture<Boolean> isAppFunctionEnabledInternal2(
-            @NonNull AppFunctionRuntimeMetadata runtimeMetadata,
+    @NonNull
+    private AppFunctionMetadataReader.AppFunctionEnabledState getAppFunctionEnabledState(
+            @NonNull AppFunctionName appFunctionName,
             @NonNull AppSearchManager appSearchManager,
-            int userId)
-            throws Exception {
-        if (runtimeMetadata.getEnabled() == APP_FUNCTION_STATE_DEFAULT) {
-            return isAppFunctionEnabledInternal2(
-                    runtimeMetadata.getFunctionId(),
-                    runtimeMetadata.getPackageName(),
-                    appSearchManager,
-                    userId);
-        } else {
-            return AndroidFuture.completedFuture(
-                    runtimeMetadata.getEnabled() == APP_FUNCTION_STATE_ENABLED);
+            int userId) {
+        FutureGlobalSearchSession futureSession =
+                new FutureGlobalSearchSession(appSearchManager, Runnable::run);
+
+        CompletableFuture<AppFunctionMetadataReader.AppFunctionEnabledState> futureState =
+                mAppFunctionMetadataReader
+                        .getAppFunctionEnabledState(futureSession, appFunctionName, userId)
+                        .whenComplete(
+                                (isEnabled, exception) -> {
+                                    futureSession.close();
+                                });
+
+        try {
+            return futureState.get();
+        } catch (ExecutionException | InterruptedException e) {
+            if (e.getCause() instanceof AppFunctionNotFoundException) {
+                throw new IllegalArgumentException(
+                        "Function " + appFunctionName.getFunctionIdentifier() + " does not exist");
+            }
+            throw new RuntimeException(e);
         }
     }
 
@@ -1629,7 +1707,7 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
         }
         int resultCode = ERROR_SYSTEM_ERROR;
         if (e instanceof AppFunctionNotFoundException) {
-            resultCode = AppFunctionException.ERROR_FUNCTION_NOT_FOUND;
+            resultCode = ERROR_FUNCTION_NOT_FOUND;
         } else if (e instanceof AppSearchException appSearchException) {
             resultCode =
                     mapAppSearchResultFailureCodeToExecuteAppFunctionResponse(
@@ -1742,12 +1820,13 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
             @NonNull ExecuteAppFunctionAidlRequest requestInternal,
             @NonNull IExecuteAppFunctionCallback executeAppFunctionCallback,
             int callingUid) {
-        final boolean isDynamicAppFunction =
+        final @AppFunctionMetadata.AppFunctionType int appFunctionType =
                 android.app.appfunctions.flags.Flags.enableDynamicAppFunctions()
-                        && mAppFunctionMetadataReader.isDynamicFunction(
+                        ? mAppFunctionMetadataReader.getAppFunctionType(
                                 requestInternal.getClientRequest().getTargetPackageName(),
                                 requestInternal.getClientRequest().getFunctionIdentifier(),
-                                requestInternal.getUserHandle());
+                                requestInternal.getUserHandle())
+                        : AppFunctionMetadata.APP_FUNCTION_TYPE_STATIC;
 
         return new SafeOneTimeExecuteAppFunctionCallback(
                 executeAppFunctionCallback,
@@ -1768,7 +1847,7 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
                                 result,
                                 callingUid,
                                 executionStartTimeMillis,
-                                isDynamicAppFunction);
+                                appFunctionType);
                         recordAppFunctionInteraction(requestInternal);
                     }
 
@@ -1781,7 +1860,7 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
                                 error.getErrorCode(),
                                 callingUid,
                                 executionStartTimeMillis,
-                                isDynamicAppFunction);
+                                appFunctionType);
                         recordAppFunctionInteraction(requestInternal);
                     }
                 });
@@ -1827,13 +1906,10 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
     private static class AppFunctionMetadataObserverCallback implements ObserverCallback {
         @Nullable private final MetadataSyncAdapter mPerUserMetadataSyncAdapter;
 
-        @NonNull UserHandle mUserHandle;
-
         AppFunctionMetadataObserverCallback(
                 @NonNull UserHandle userHandle, @NonNull Context userContext) {
             mPerUserMetadataSyncAdapter =
                     MetadataSyncPerUser.getPerUserMetadataSyncAdapter(userHandle, userContext);
-            mUserHandle = userHandle;
         }
 
         @Override
@@ -1841,8 +1917,14 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
             if (mPerUserMetadataSyncAdapter == null) {
                 return;
             }
-            if (documentChangeInfo.getDatabaseName().equals(APP_FUNCTION_STATIC_METADATA_DB)
-                    && documentChangeInfo.getNamespace().equals(APP_FUNCTION_STATIC_NAMESPACE)) {
+            if (documentChangeInfo
+                            .getDatabaseName()
+                            .equals(AppFunctionStaticMetadataHelper.APP_FUNCTION_STATIC_METADATA_DB)
+                    && documentChangeInfo
+                            .getNamespace()
+                            .equals(
+                                    AppFunctionStaticMetadataHelper
+                                            .APP_FUNCTION_STATIC_NAMESPACE)) {
                 var unused =
                         mPerUserMetadataSyncAdapter.submitSyncRequest(
                                 /* shouldSetRuntimeMetadataSchemaUnconditionally= */ false);
@@ -1854,7 +1936,9 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
             if (mPerUserMetadataSyncAdapter == null) {
                 return;
             }
-            if (schemaChangeInfo.getDatabaseName().equals(APP_FUNCTION_STATIC_METADATA_DB)) {
+            if (schemaChangeInfo
+                    .getDatabaseName()
+                    .equals(AppFunctionStaticMetadataHelper.APP_FUNCTION_STATIC_METADATA_DB)) {
                 boolean shouldInitiateSync = false;
                 for (String schemaName : schemaChangeInfo.getChangedSchemaNames()) {
                     if (schemaName.startsWith(AppFunctionStaticMetadataHelper.STATIC_SCHEMA_TYPE)) {

@@ -246,6 +246,7 @@ import android.os.image.DynamicSystemManager;
 import android.os.image.IDynamicSystemService;
 import android.os.incremental.IIncrementalService;
 import android.os.incremental.IncrementalManager;
+import android.os.multisensory.MultisensoryManager;
 import android.os.profiling.anomaly.AnomalyDetectorFrameworkInitializer;
 import android.os.storage.FileManager;
 import android.os.storage.IFileService;
@@ -868,9 +869,9 @@ public final class SystemServiceRegistry {
                     return new TelephonyRegistryManager(ctx);
                 }});
 
-        if (!android.telecom.flags.Flags.telecomMainlineApi()) {
+        if (!TelecomDependencies.isMainlineBuildFlagEnabled()) {
             registerService(Context.TELECOM_SERVICE, TelecomManager.class,
-                new CachedServiceFetcher<TelecomManager>() {
+                new CachedServiceFetcher<>() {
                     @Override
                     public TelecomManager createService(ContextImpl ctx) {
                         return TelecomDependencies.createTelecomManager(ctx);
@@ -943,6 +944,18 @@ public final class SystemServiceRegistry {
                     public VibratorManager createService(ContextImpl ctx) {
                         return new SystemVibratorManager(ctx);
                     }});
+
+        if (android.os.multisensory.Flags.enableMultisensoryFeedback()) {
+            registerService(
+                    Context.MULTISENSORY_MANAGER_SERVICE,
+                    MultisensoryManager.class,
+                    new CachedServiceFetcher<>() {
+                        @Override
+                        public MultisensoryManager createService(ContextImpl ctx) {
+                            return new MultisensoryManager();
+                        }
+                    });
+        }
 
         registerService(Context.VIBRATOR_SERVICE, Vibrator.class,
                 new CachedServiceFetcher<Vibrator>() {
@@ -2057,6 +2070,24 @@ public final class SystemServiceRegistry {
                     }
                 });
 
+        registerService(Context.UI_LATENCY_STATS_SERVICE,
+                android.uilatencystats.UiLatencyStatsManager.class,
+                new CachedServiceFetcher<android.uilatencystats.UiLatencyStatsManager>() {
+                    @Override
+                    public android.uilatencystats.UiLatencyStatsManager createService(
+                            ContextImpl ctx) throws ServiceNotFoundException {
+                        if (!com.android.server.ui_latency_stats.Flags.uiLatencyStatsService()) {
+                            throw new ServiceNotFoundException(
+                                    "UiLatencyStatsManager is not supported");
+                        }
+                        android.uilatencystats.IUiLatencyStats service =
+                                android.uilatencystats.IUiLatencyStats.Stub.asInterface(
+                                        ServiceManager.getServiceOrThrow(
+                                                Context.UI_LATENCY_STATS_SERVICE));
+                        return new android.uilatencystats.UiLatencyStatsManager(ctx, service);
+                    }
+                });
+
         if (interactiveChooser()) {
             registerService(
                     Context.CHOOSER_SERVICE,
@@ -2166,7 +2197,7 @@ public final class SystemServiceRegistry {
             VirtualizationFrameworkInitializer.registerServiceWrappers();
             ConnectivityFrameworkInitializerBaklava.registerServiceWrappers();
 
-            if (android.telecom.flags.Flags.telecomMainlineApi()) {
+            if (TelecomDependencies.isMainlineBuildFlagEnabled()) {
                 TelecomDependencies.registerServiceWrapper();
             }
 

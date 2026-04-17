@@ -48,21 +48,49 @@ public final class SignalConstant {
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface FrontendSignalInfoKeys {}
-    /** Tuner signal quality percentage, 0 - 100 (Percentage) */
+    /**
+     * Tuner signal quality percentage, 0 - 100 (Percentage), returns the same value as
+     * {@link android.media.tv.tuner.frontend.FrontendStatus#getSignalQuality()}
+     */
     public static final String KEY_TUNER_SIGNAL_QUALITY_IN_PERCENT = "SIGNAL_QUALITY_IN_PERCENT";
-    /** Tuner signal strength percentage, 0 - 100 (Percentage) */
+    /**
+     * Tuner signal strength percentage, 0 - 100 (Percentage), returns the same value as
+     * {@link android.media.tv.tuner.frontend.FrontendStatus#getSignalStrength()}
+     */
     public static final String KEY_TUNER_SIGNAL_STRENGTH_IN_PERCENT = "SIGNAL_STRENGTH_IN_PERCENT";
-    /** Bit Error Rate, int */
+    /**
+     * Bit Error Rate, int, returns the same value as
+     * {@link android.media.tv.tuner.frontend.FrontendStatus#getBer()}
+     */
     public static final String KEY_TUNER_SIGNAL_BER = "BER";
-    /** Uncorrected Error Count, int */
+    /**
+     * Uncorrected Error Count, int, returns the same value as
+     * {@link android.media.tv.tuner.frontend.FrontendStatus#getUec()}
+     */
     public static final String KEY_TUNER_SIGNAL_UEC = "UEC";
-    /** Signal-to-Noise Ratio, db measures in int */
+    /**
+     * Signal-to-Noise Ratio, db measures in int, returns the same value as
+     * {@link android.media.tv.tuner.frontend.FrontendStatus#getSnr()}
+     */
     public static final String KEY_TUNER_SIGNAL_SNR = "SNR";
-    /** Automatic Gain Control, hardware specific gain level in int */
+    /**
+     * Automatic Gain Control, hardware specific gain level in int, returns the same value as
+     * {@link android.media.tv.tuner.frontend.FrontendStatus#getAgc()}
+     */
     public static final String KEY_TUNER_SIGNAL_AGC = "AGC";
-    /** Frequency, int */
+    /**
+     * Bandwidth, please refer to
+     * {@link android.media.tv.tuner.frontend.FrontendStatus.FrontendBandwidth} for available
+     * values. This key should return the same value as
+     * {@link android.media.tv.tuner.frontend.FrontendStatus#getBandwidth()}
+     */
     public static final String KEY_TUNER_SIGNAL_BANDWIDTH = "BANDWIDTH";
-    /** Modulation type, int */
+    /**
+     * Modulation type, please refer to
+     * {@link android.media.tv.tuner.frontend.FrontendStatus.FrontendModulation} for available
+     * values. This key should return the same value as
+     * {@link android.media.tv.tuner.frontend.FrontendStatus#getModulation()}
+     */
     public static final String KEY_TUNER_SIGNAL_MODULATION = "MODULATION";
 
     @StringDef({
@@ -76,7 +104,20 @@ public final class SignalConstant {
     public static final String KEY_AUDIO_FRONT_CH_NUM = "FRONT_CH_NUM";
     /** The number of rear audio channel, int */
     public static final String KEY_AUDIO_REAR_CH_NUM = "REAR_CH_NUM";
-    /** The dolby icon to display, int value based on {@link android.media.AudioFormat} */
+    /** The Dolby icon to display, int value based on {@link DolbyAudioIcon} */
     public static final String KEY_AUDIO_DOLBY_ICON = "DOLBY_ICON";
+
+    @IntDef({
+            DOLBY_AUDIO_ICON_NONE,
+            DOLBY_AUDIO_ICON_AUDIO,
+            DOLBY_AUDIO_ICON_ATMOS
+    })
+    public @interface DolbyAudioIcon{}
+    /** No Dolby icon. */
+    public static final int DOLBY_AUDIO_ICON_NONE = 0;
+    /** Dolby Audio icon. */
+    public static final int DOLBY_AUDIO_ICON_AUDIO = 1;
+    /** Dolby Atmos icon. */
+    public static final int DOLBY_AUDIO_ICON_ATMOS = 2;
 
 }

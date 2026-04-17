@@ -22,10 +22,8 @@ import android.view.SurfaceControl
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.snapshotFlow
 import com.android.compose.animation.scene.ObservableTransitionState
-import com.android.compose.animation.scene.OverlayKey
 import com.android.compose.animation.scene.SceneKey
 import com.android.compose.animation.scene.TransitionKey
-import com.android.internal.logging.UiEventLogger
 import com.android.keyguard.AuthInteractionProperties
 import com.android.systemui.CoreStartable
 import com.android.systemui.Flags
@@ -35,7 +33,6 @@ import com.android.systemui.authentication.shared.model.AuthenticationMethodMode
 import com.android.systemui.bouncer.domain.interactor.AlternateBouncerInteractor
 import com.android.systemui.bouncer.domain.interactor.BouncerInteractor
 import com.android.systemui.bouncer.domain.interactor.SimBouncerInteractor
-import com.android.systemui.bouncer.shared.logging.BouncerUiEvent
 import com.android.systemui.classifier.FalsingCollector
 import com.android.systemui.classifier.FalsingCollectorActual
 import com.android.systemui.common.domain.interactor.SysUIStateDisplaysInteractor
@@ -45,11 +42,8 @@ import com.android.systemui.deviceentry.domain.interactor.DeviceEntryFaceAuthInt
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryHapticsInteractor
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryInteractor
 import com.android.systemui.deviceentry.domain.interactor.DeviceUnlockedInteractor
-import com.android.systemui.deviceentry.shared.model.DeviceUnlockSource
-import com.android.systemui.kairos.internal.util.fastForEach
 import com.android.systemui.keyguard.DismissCallbackRegistry
 import com.android.systemui.keyguard.WindowManagerLockscreenVisibilityManager
-import com.android.systemui.keyguard.domain.interactor.KeyguardDismissActionInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardEnabledInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardOcclusionInteractor
@@ -58,10 +52,7 @@ import com.android.systemui.keyguard.domain.interactor.KeyguardSurfaceBehindInte
 import com.android.systemui.keyguard.domain.interactor.KeyguardWakeDirectlyToGoneInteractor
 import com.android.systemui.keyguard.domain.interactor.ShowWhileAwakeReason
 import com.android.systemui.keyguard.domain.interactor.TrustInteractor
-import com.android.systemui.keyguard.shared.model.BiometricUnlockMode
 import com.android.systemui.keyguard.shared.model.KeyguardState
-import com.android.systemui.keyguard.shared.model.KeyguardTransitionKeys.AodToGoneTransition
-import com.android.systemui.keyguard.shared.model.KeyguardTransitionKeys.WithAnimationOverLockscreen
 import com.android.systemui.log.table.TableLogBuffer
 import com.android.systemui.model.SceneContainerPlugin
 import com.android.systemui.model.SceneContainerPluginImpl
@@ -78,7 +69,7 @@ import com.android.systemui.scene.domain.interactor.DisabledContentInteractor
 import com.android.systemui.scene.domain.interactor.OnBootTransitionInteractor
 import com.android.systemui.scene.domain.interactor.SceneBackInteractor
 import com.android.systemui.scene.domain.interactor.SceneInteractor
-import com.android.systemui.scene.domain.startable.SceneContainerStartable.HideOverlayCommand.HideSome
+import com.android.systemui.scene.domain.interactor.SceneInteractor.HideOverlayCommand
 import com.android.systemui.scene.session.shared.SessionStorage
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.logger.SceneLogger
@@ -86,7 +77,6 @@ import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.SceneFamilies
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.shared.model.TransitionKeys.ToAlwaysOnDisplay
-import com.android.systemui.scene.shared.model.isKeyguardScene
 import com.android.systemui.shade.domain.interactor.ShadeDisplaysInteractor
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
@@ -115,7 +105,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -127,7 +116,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -156,7 +144,6 @@ constructor(
     @FalsingCollectorActual private val falsingCollector: FalsingCollector,
     private val falsingManager: FalsingManager,
     private val headsUpInteractor: HeadsUpNotificationInteractor,
-    private val keyguardDismissActionInteractor: KeyguardDismissActionInteractor,
     private val keyguardEnabledInteractor: KeyguardEnabledInteractor,
     private val keyguardInteractor: KeyguardInteractor,
     private val keyguardShowWhileAwakeInteractor: KeyguardShowWhileAwakeInteractor,
@@ -177,7 +164,6 @@ constructor(
     private val sysuiStateInteractor: SysUIStateDisplaysInteractor,
     @SceneFrameworkTableLog private val tableLogBuffer: TableLogBuffer,
     private val trustInteractor: TrustInteractor,
-    private val uiEventLogger: UiEventLogger,
     private val vibratorHelper: VibratorHelper,
     private val wakeDirectlyToGoneInteractor: KeyguardWakeDirectlyToGoneInteractor,
     private val windowController: NotificationShadeWindowController,
@@ -193,6 +179,7 @@ constructor(
 
     override fun start() {
         if (SceneContainerFlag.isEnabled) {
+            applicationScope.launch { sceneLogger.activate() }
             sceneLogger.logFrameworkEnabled(isEnabled = true)
             applicationScope.launch { hydrateTableLogBuffer() }
             maybeShowLockscreenOnStart()
@@ -210,7 +197,6 @@ constructor(
             resetShadeSessions()
             handleKeyguardEnabledness()
             notifyKeyguardDismissCancelledCallbacks()
-            refreshLockscreenEnabled()
             hydrateActivityTransitionAnimationState()
             lockWhenDeviceBecomesUntrusted()
             lockWhenKeyguardShowWhenAwake()
@@ -255,9 +241,13 @@ constructor(
                 }
 
                 printSection("Power state") {
-                    println("detailedWakefulness", powerInteractor.detailedWakefulness.value)
+                    println(
+                        "detailedWakefulness",
+                        powerInteractor.detailedWakefulness.value.internalWakefulnessState,
+                    )
                     println("isDozing", keyguardInteractor.isDozing.value)
                     println("isAodAvailable", keyguardInteractor.isAodAvailable.value)
+                    println("isInteractive", powerInteractor.isInteractive.value)
                 }
             }
         }
@@ -339,7 +329,7 @@ constructor(
         handleBouncerImeVisibility()
         handleBouncerHiding()
         handleSimUnlock()
-        handleDeviceUnlockStatus()
+        handleDeviceEntry()
         handlePowerState()
         handleDisableFlags()
     }
@@ -384,7 +374,7 @@ constructor(
                             targetSceneKey = Scenes.Lockscreen,
                             loggingReason = "SIM unlock required",
                             hideOverlays =
-                                HideSome(
+                                HideOverlayCommand.HideSome(
                                     overlays =
                                         listOf(
                                             Overlays.NotificationsShade,
@@ -418,283 +408,10 @@ constructor(
         }
     }
 
-    private fun handleDeviceUnlockStatus() {
-        applicationScope.launch {
-            // Track the previous scene, so that we know where to go when the device is unlocked
-            // whilst on the bouncer.
-            val previousScene =
-                sceneBackInteractor.backScene.stateIn(
-                    this,
-                    SharingStarted.Eagerly,
-                    initialValue = null,
-                )
-            deviceUnlockedInteractor.deviceUnlockStatus
-                .map { deviceUnlockStatus ->
-                    val (renderedScenes: List<SceneKey>, renderedOverlays: Set<OverlayKey>) =
-                        when (val transitionState = sceneInteractor.transitionStateFlow.value) {
-                            is ObservableTransitionState.Idle ->
-                                listOf(transitionState.currentScene) to
-                                    transitionState.currentOverlays
-                            is ObservableTransitionState.Transition.ChangeScene ->
-                                listOf(transitionState.fromScene, transitionState.toScene) to
-                                    transitionState.currentOverlays
-                            is ObservableTransitionState.Transition.OverlayTransition ->
-                                listOf(transitionState.currentScene) to
-                                    setOfNotNull(
-                                        transitionState.toContent as? OverlayKey,
-                                        transitionState.fromContent as? OverlayKey,
-                                    )
-                        }
-                    val isOnLockscreen = renderedScenes.contains(Scenes.Lockscreen)
-                    val isOnShade = renderedScenes.contains(Scenes.Shade)
-                    val isOnCommunal = renderedScenes.contains(Scenes.Communal)
-                    val isAlternateBouncerVisible = alternateBouncerInteractor.isVisibleState()
-                    val isOnPrimaryBouncer = Overlays.Bouncer in renderedOverlays
-                    if (!deviceUnlockStatus.isUnlocked) {
-                        return@map if (
-                            renderedScenes.any { it.isKeyguardScene() } ||
-                                Overlays.Bouncer in renderedOverlays
-                        ) {
-                            // The device locked while already on a keyguard scene or bouncer, no
-                            // need to change scenes. But make sure to replace the Gone scene in
-                            // the back stack with Lockscreen.
-                            sceneBackInteractor.replaceGoneSceneOnBackStack(
-                                reason = "device locked while on a keyguard scene or bouncer"
-                            )
-                            SwitchSceneCommand.NoOp
-                        } else {
-                            // The device locked while on a scene that's not a keyguard scene, go
-                            // to Lockscreen.
-                            SwitchSceneCommand.SwitchToScene(
-                                targetSceneKey = Scenes.Lockscreen,
-                                loggingReason = "device locked in a non-keyguard scene",
-                            )
-                        }
-                    }
-
-                    if (
-                        isOnPrimaryBouncer &&
-                            deviceUnlockStatus.deviceUnlockSource == DeviceUnlockSource.TrustAgent
-                    ) {
-                        uiEventLogger.log(BouncerUiEvent.BOUNCER_DISMISS_EXTENDED_ACCESS)
-                    }
-
-                    val leaveShadeOpen = statusBarStateController.leaveOpenOnKeyguardHide()
-                    val willAnimateDismissAction =
-                        keyguardDismissActionInteractor.willAnimateDismissActionOnLockscreen.value
-
-                    when {
-                        isAlternateBouncerVisible -> {
-                            // When the device becomes unlocked when the alternate bouncer is
-                            // showing, always hide the alternate bouncer
-                            alternateBouncerInteractor.hide()
-
-                            // ... and go to Gone or stay on the current scene
-                            if (isOnCommunal || isOnLockscreen || !leaveShadeOpen) {
-                                SwitchSceneCommand.SwitchToScene(
-                                    targetSceneKey = Scenes.Gone,
-                                    transitionKey =
-                                        WithAnimationOverLockscreen.takeIf {
-                                            willAnimateDismissAction
-                                        },
-                                    loggingReason =
-                                        "device was unlocked while alternate bouncer" +
-                                            " was showing and shade didn't need to be left open",
-                                )
-                            } else {
-                                sceneBackInteractor.replaceLockscreenSceneOnBackStack(
-                                    reason = "unlocked while alternate bouncer is showing"
-                                )
-                                SwitchSceneCommand.NoOp
-                            }
-                        }
-                        isOnPrimaryBouncer -> {
-                            // When the device becomes unlocked in primary bouncer, transition to
-                            // Gone or remain in the current scene. If transition is a scene change,
-                            // take the destination scene.
-                            val targetScene = renderedScenes.last()
-                            if (
-                                targetScene == Scenes.Lockscreen ||
-                                    targetScene == Scenes.Communal ||
-                                    !leaveShadeOpen
-                            ) {
-                                val loggingReason = buildString {
-                                    append(
-                                        "device was unlocked while the primary bouncer was showing"
-                                    )
-                                    if (leaveShadeOpen) {
-                                        append(" and shade needed to be left open")
-                                    } else {
-                                        append(" and shade didn't need to be left open")
-
-                                        if (willAnimateDismissAction) {
-                                            append(" and will animate dismiss action")
-                                        } else {
-                                            append(" and will not animate dismiss action")
-                                        }
-                                    }
-                                }
-                                if (leaveShadeOpen) {
-                                    SwitchSceneCommand.SwitchToScene(
-                                        targetSceneKey = Scenes.Gone,
-                                        hideOverlays =
-                                            // Only hide the bouncer overlay, leaving any other
-                                            // overlay (right now the only other overlays are
-                                            // shades) visible.
-                                            HideSome(Overlays.Bouncer),
-                                        loggingReason = loggingReason,
-                                        instantlySnapScenes = true,
-                                    )
-                                } else if (
-                                    willAnimateDismissAction ||
-                                        // If we're switching to Gone mid-transition from Ls ->
-                                        // Bouncer, we'll want to animate the scene change to
-                                        // avoid a jump-cut from partially visible LS/Bouncer to
-                                        // Gone.
-                                        sceneInteractor.transitionStateFlow.value.isTransitioning(
-                                            from = Scenes.Lockscreen,
-                                            to = Overlays.Bouncer,
-                                        )
-                                ) {
-                                    // Do not snap to scene here or this will break the notification
-                                    // animation, but instantly hide the bouncer to prevent any
-                                    // unwanted overlap
-                                    sceneInteractor.instantlyHideOverlay(
-                                        Overlays.Bouncer,
-                                        "Instant hide bouncer for animation",
-                                    )
-                                    SwitchSceneCommand.SwitchToScene(
-                                        targetSceneKey = Scenes.Gone,
-                                        hideOverlays = HideOverlayCommand.HideAll,
-                                        transitionKey =
-                                            WithAnimationOverLockscreen.takeIf {
-                                                willAnimateDismissAction
-                                            },
-                                        loggingReason = loggingReason,
-                                        instantlySnapScenes = false,
-                                    )
-                                } else {
-                                    // Snap to scene to avoid any flicker of the current scene
-                                    // This is intentionally not using [SwitchToScene] as the
-                                    // scene transition needs to happen before the overlay is
-                                    // hidden.
-                                    sceneInteractor.snapToScene(
-                                        toScene = Scenes.Gone,
-                                        loggingReason = loggingReason,
-                                        hideAllOverlays = false,
-                                    )
-                                    sceneInteractor.hideOverlay(Overlays.Bouncer, loggingReason)
-                                    SwitchSceneCommand.NoOp
-                                }
-                            } else if (targetScene == Scenes.Shade && willAnimateDismissAction) {
-                                SwitchSceneCommand.SwitchToScene(
-                                    targetSceneKey = Scenes.Gone,
-                                    loggingReason =
-                                        "device was unlocked with primary bouncer" +
-                                            " showing, from shade, and we're animating the" +
-                                            " dismiss (from Shade -> Gone)",
-                                    instantlySnapScenes = false,
-                                )
-                            } else {
-                                if (previousScene.value != Scenes.Gone) {
-                                    sceneBackInteractor.replaceLockscreenSceneOnBackStack(
-                                        reason = "previous scene is not gone"
-                                    )
-                                }
-                                SwitchSceneCommand.SwitchToScene(
-                                    targetSceneKey = targetScene,
-                                    loggingReason =
-                                        "device was unlocked with primary bouncer" +
-                                            " showing, from sceneKey=${targetScene.debugName}",
-                                    instantlySnapScenes = true,
-                                )
-                            }
-                        }
-                        isOnLockscreen || isOnCommunal ->
-                            // The lockscreen should be dismissed automatically in 2 scenarios:
-                            // 1. When face auth bypass is enabled and authentication happens while
-                            //    the user is on the lockscreen.
-                            // 2. Whenever the user authenticates using an active authentication
-                            //    mechanism like fingerprint auth. Since canSwipeToEnter is true
-                            //    when the user is passively authenticated, the false value here
-                            //    when the unlock state changes indicates this is an active
-                            //    authentication attempt.
-                            when {
-                                deviceUnlockStatus.deviceUnlockSource?.dismissesLockscreen ==
-                                    true ->
-                                    SwitchSceneCommand.SwitchToScene(
-                                        targetSceneKey = Scenes.Gone,
-                                        transitionKey =
-                                            when {
-                                                willAnimateDismissAction ->
-                                                    WithAnimationOverLockscreen
-                                                BiometricUnlockMode.isWakeAndDismiss(
-                                                    keyguardInteractor.biometricUnlockState.value
-                                                        .mode
-                                                ) -> AodToGoneTransition
-                                                else -> null
-                                            },
-                                        loggingReason =
-                                            "device was unlocked while lockscreen" +
-                                                " with bypass enabled or using an active" +
-                                                " authentication mechanism:" +
-                                                " ${deviceUnlockStatus.deviceUnlockSource}",
-                                    )
-                                else -> SwitchSceneCommand.NoOp
-                            }
-                        isOnShade -> {
-                            val unlockSourceDismissesLockscreen =
-                                deviceUnlockStatus.deviceUnlockSource?.dismissesLockscreen == true
-                            val unlockSourceIsFingerPrint =
-                                deviceUnlockStatus.deviceUnlockSource is
-                                    DeviceUnlockSource.Fingerprint
-                            when {
-                                // This represents the case when the fingerprint will cause the
-                                // device to enter while the shade is expanded.
-                                unlockSourceDismissesLockscreen && unlockSourceIsFingerPrint ->
-                                    SwitchSceneCommand.SwitchToScene(
-                                        targetSceneKey = Scenes.Gone,
-                                        loggingReason =
-                                            "device was entered while in shade by using the" +
-                                                " Fingerprint",
-                                    )
-                                else -> {
-                                    // Remain in the shade but replace the Lockscreen scene from
-                                    // the bottom of the navigation with the Gone scene since the
-                                    // device is unlocked.
-                                    sceneBackInteractor.replaceLockscreenSceneOnBackStack(
-                                        reason = "unlocked while shade is open"
-                                    )
-                                    SwitchSceneCommand.NoOp
-                                }
-                            }
-                        }
-                        // Not on lockscreen or bouncer, so remain in the current scene but since
-                        // unlocked, replace the Lockscreen scene from the bottom of the navigation
-                        // back stack with the Gone scene.
-                        else -> {
-                            sceneBackInteractor.replaceLockscreenSceneOnBackStack(
-                                reason = "unlocked on a scene other than lockscreen or bouncer"
-                            )
-                            SwitchSceneCommand.NoOp
-                        }
-                    }
-                }
-                .collect { command: SwitchSceneCommand ->
-                    when (command) {
-                        is SwitchSceneCommand.SwitchToScene -> {
-                            switchToScene(
-                                targetSceneKey = command.targetSceneKey,
-                                hideOverlays = command.hideOverlays,
-                                loggingReason = command.loggingReason,
-                                instantlySnapScenes = command.instantlySnapScenes,
-                                transitionKey = command.transitionKey,
-                            )
-                        }
-                        is SwitchSceneCommand.NoOp -> Unit
-                    }
-                }
-        }
+    private fun handleDeviceEntry() {
+        deviceEntryInteractor.handleDeviceUnlockStatusChange()
+        deviceEntryInteractor.handleDeviceEntryFromBiometricWhenAlreadyUnlocked()
+        deviceEntryInteractor.handleDeviceEntryMetricsLogging()
     }
 
     private fun handlePowerState() {
@@ -737,7 +454,7 @@ constructor(
                         loggingReason = "device is starting to sleep",
                         transitionKey = ToAlwaysOnDisplay.takeIf { isAodAvailable },
                         keyguardState = getKeyguardStateForWakefulness(isAwake = false),
-                        freezeAndAnimateToCurrentState = !isAodAvailable,
+                        freezeAndAnimateToCurrentState = true,
                     )
                 } else {
                     if (wakeDirectlyToGoneInteractor.canWakeDirectlyToGone.value) {
@@ -1151,12 +868,6 @@ constructor(
         instantlySnapScenes: Boolean = false,
         forDoubleTapPowerGesture: Boolean = false,
     ) {
-        if (hideOverlays is HideSome) {
-            hideOverlays.overlays.fastForEach { overlay ->
-                sceneInteractor.hideOverlay(overlay, loggingReason)
-            }
-        }
-
         if (instantlySnapScenes) {
             if (forDoubleTapPowerGesture) {
                 // Special case to skip validation, since unlock flows may not emit by the time the
@@ -1164,14 +875,14 @@ constructor(
                 sceneInteractor.snapToGoneForUnlockedPowerLaunchGesture(
                     keyguardState = keyguardState,
                     loggingReason = loggingReason,
-                    hideAllOverlays = hideOverlays == HideOverlayCommand.HideAll,
+                    hideOverlays = hideOverlays,
                 )
             } else {
                 sceneInteractor.snapToScene(
                     toScene = targetSceneKey,
                     keyguardState = keyguardState,
                     loggingReason = loggingReason,
-                    hideAllOverlays = hideOverlays == HideOverlayCommand.HideAll,
+                    hideOverlays = hideOverlays,
                 )
             }
         } else {
@@ -1181,7 +892,7 @@ constructor(
                 transitionKey = transitionKey,
                 keyguardState = keyguardState,
                 forceSettleToTargetScene = freezeAndAnimateToCurrentState,
-                hideAllOverlays = hideOverlays == HideOverlayCommand.HideAll,
+                hideOverlays = hideOverlays,
             )
         }
     }
@@ -1190,6 +901,17 @@ constructor(
         applicationScope.launch {
             sceneInteractor.currentScene.pairwise().collect { (from, to) ->
                 sceneBackInteractor.onSceneChange(from = from, to = to)
+                if (
+                    to == Scenes.Shade &&
+                        statusBarStateController.leaveOpenOnKeyguardHide() &&
+                        !deviceEntryInteractor.isAuthenticationRequired()
+                ) {
+                    sceneBackInteractor.replaceLockscreenSceneOnBackStack(
+                        reason =
+                            "onSceneChange to Shade in an unlocked state with a pending request" +
+                                " to show shade on keyguard hide (leaveOpenOnKeyguardHide=true)"
+                    )
+                }
             }
         }
     }
@@ -1209,24 +931,6 @@ constructor(
                         dismissCallbackRegistry.notifyDismissCancelled()
                     }
                 }
-        }
-    }
-
-    /**
-     * Keeps the value of [DeviceEntryInteractor.isLockscreenEnabled] fresh.
-     *
-     * This is needed because that value is sourced from a non-observable data source
-     * (`LockPatternUtils`, which doesn't expose a listener or callback for this value). Therefore,
-     * every time a transition to the `Lockscreen` scene is started, the value is re-fetched and
-     * cached.
-     */
-    private fun refreshLockscreenEnabled() {
-        applicationScope.launch {
-            sceneInteractor.transitionStateFlow
-                .map { it.isTransitioning(to = Scenes.Lockscreen) }
-                .distinctUntilChanged()
-                .filter { it }
-                .collectLatest { deviceEntryInteractor.refreshLockscreenEnabled() }
         }
     }
 
@@ -1407,16 +1111,6 @@ constructor(
             val instantlySnapScenes: Boolean = false,
             val transitionKey: TransitionKey? = null,
         ) : SwitchSceneCommand
-    }
-
-    sealed interface HideOverlayCommand {
-        data object HideAll : HideOverlayCommand
-
-        data object HideNone : HideOverlayCommand
-
-        class HideSome(val overlays: List<OverlayKey>) : HideOverlayCommand {
-            constructor(overlay: OverlayKey) : this(listOf(overlay))
-        }
     }
 
     companion object {

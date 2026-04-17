@@ -2056,6 +2056,9 @@
     <!-- True if live wallpapers can be supported in the deskop experience -->
     <bool name="config_isLiveWallpaperSupportedInDesktopExperience">false</bool>
 
+     <!-- Whether to create scaled versions of the default wallpaper image to match the display size -->
+    <bool name="config_optimizeDefaultWallpaper">false</bool>
+
     <!-- Specifies priority of automatic time sources. Suggestions from higher entries in the list
          take precedence over lower ones.
          See com.android.server.timedetector.TimeDetectorStrategy for available sources. -->
@@ -2722,11 +2725,11 @@
          overridden device-specific resources. A wildcard (fallback) must be supplied.
          Name   - Read from `ro.boot.hardware.color` sysprop. Fallback (*) required.
          Styles - frameworks/libs/systemui/monet/src/com/android/systemui/monet/Style.java
-         Color  - `home_wallpaper` (for color extraction) or a hexadecimal int (#FFcc99) -->
+         Color  - `home_wallpaper` (for color extraction) or a comma-separated list of
+                  hexadecimal int (#FFcc99,#aabbcc). -->
     <string-array name="theming_defaults">
         <item>*|TONAL_SPOT|home_wallpaper</item>
     </string-array>
-
     <!-- A list of legacy theme overlays that ThemeManagerService removes during the boot process.
          Previously, these overlays were managed SystemUI but, because their ownership has moved to
          the Android System, cleaning previous overlays up is necessary to prevent duplicate or
@@ -2864,6 +2867,9 @@
          doze component is specified below since dreaming will supercede dozing and
          will prevent the system from entering a low power state until the dream ends. -->
     <bool name="config_dreamsSupported">true</bool>
+
+    <!-- Specifies whether the dream switcher should be enabled. -->
+    <bool name="config_dreamSwitcherEnabled">false</bool>
 
     <!-- If supported, are dreams enabled? (by default) -->
     <bool name="config_dreamsEnabledByDefault">true</bool>
@@ -3313,6 +3319,14 @@
     <!-- Whether the bouncer screen during initial user sign-in on desktop platforms should indicate
          a neutral space (e.g. system instead of user's lockscreen wallpaper). -->
     <bool name="config_multiuserNeutralSpace">false</bool>
+
+     <!-- Whether the UserSwitchingDialog should use the system wallpaper as the background during
+          the user switching animation. -->
+    <bool name="config_useSystemWallpaperDuringUserSwitch">false</bool>
+
+     <!-- Whether the UserSwitchingDialog should render the user avatar as a 12-sided cookie instead
+          of a circle, and animate it by rotating its border.  -->
+    <bool name="config_animateUserAvatarDuringUserSwitch">false</bool>
 
     <!-- Whether to automatically switch to the designated Dock User (the user chosen for
          displaying dreams, etc.) after a timeout when the device is docked.  -->
@@ -4557,6 +4571,9 @@
 
     <!-- Indicating if keyboard vibration settings supported or not. -->
     <bool name="config_keyboardVibrationSettingsSupported">false</bool>
+
+    <!-- Indicating if keyboard vibration intensity settings are supported or not. Only valid if config_keyboardVibrationSettingsSupported is true. -->
+    <bool name="config_keyboardVibrationSettingsIntensitySupported">false</bool>
 
     <!-- Indicating if ringtone vibration settings supported or not. -->
     <bool name="config_ringtoneVibrationSettingsSupported">false</bool>
@@ -7557,6 +7574,14 @@
     <string-array name="config_computerControlKnownSuperAgents" translatable="false">
     </string-array>
 
+    <!-- Physical address of the display that will be used as reference for display size for running
+         computer control automations.
+         Primarily to be used for devices with multiple displays (like foldables) where you would
+         want to configure the size of the virtual display where the automation will be executed.
+         In absence of this config, we will default to the current active display for the user when
+         the session is created -->
+    <string name="config_computerControlReferenceDisplayPhysicalAddress" translatable="false"></string>
+
     <!-- Certificate digests for trusted apps that will be allowed to obtain the knownSigner
          permission for staging HealthConnect's remote data. The digest should be computed over the
          DER encoding of the trusted certificate using the SHA-256 digest algorithm. -->
@@ -7745,6 +7770,11 @@
     <!-- List of packages which should be excluded from transparency based desktop exemptions. -->
     <string-array name="config_desktopTransparentExemptionIgnoreList" translatable="false"/>
 
+    <!-- List of activities in the home package which should be allowed in desktop mode. -->
+    <string-array name="config_desktopHomePackageFreeformActivities" translatable="false">
+        <item>com.android.launcher3.settings.SettingsActivity</item>
+    </string-array>
+
     <!-- Frame rate compatibility value for Wallpaper
          FRAME_RATE_COMPATIBILITY_MIN (102) is used by default for lower power consumption -->
     <integer name="config_wallpaperFrameRateCompatibility">102</integer>
@@ -7925,10 +7955,10 @@
     <!-- Whether to force color fade. -->
     <bool name="config_forceColorFade">false</bool>
 
-    <!-- The locale countries that force camera shutter sound-->
-    <string-array name="config_cameraSoundForcedCountry" translatable="false">
-        <item>JP</item>
-        <item>KR</item>
+    <!-- The locale languages that force camera shutter sound-->
+    <string-array name="config_cameraSoundForcedLanguage" translatable="false">
+        <item>ja</item>
+        <item>ko</item>
     </string-array>
 
     <!-- location button service components -->
@@ -7936,6 +7966,9 @@
 
      <!-- Whether user information setup is enabled in SuW. -->
     <bool name="config_enableUserInfoSetupInSuw">false</bool>
+
+     <!-- Whether inset focus rings are enabled in SuW. -->
+    <bool name="config_enableInsetFocusRingsInSuw">false</bool>
 
      <!-- Adapt the default WindowManager behavior onBackPressed so that root activities are
      not finished, regardless of the startup source or whether the intent was ACTION_MAIN.
@@ -7958,8 +7991,8 @@
     <integer name="config_tvWatchdogUidIoUsageSummaryTopCount">20</integer>
 
     <!-- The minimum number of total bytes written to disk by the system required to
-         report the stats on TV watchdog I/O usage summary atom pull. Currently 100 MiB. -->
-    <integer name="config_tvWatchdogIoUsageSummaryMinSystemTotalWrittenBytes">104857600</integer>
+         report the stats on TV watchdog I/O usage summary atom pull. Currently 1 GiB. -->
+    <integer name="config_tvWatchdogIoUsageSummaryMinSystemTotalWrittenBytes">1073741824</integer>
 
     <!-- The number of days past until the current day considered by TV watchdog to
          reset the killable state of a package back to KILLABLE_STATE_YES if the package
@@ -7971,17 +8004,20 @@
     <integer name="config_tvWatchdogRecurringOverusePeriodInDays">30</integer>
 
     <!-- The number of overuses a package has to exceed for TV watchdog to attribute
-         recurring overuse. -->
-    <integer name="config_tvWatchdogRecurringOveruseTimes">3</integer>
+         recurring overuse. Allow many recurring overuses (effectively disabling kill logic). -->
+    <integer name="config_tvWatchdogRecurringOveruseTimes">100</integer>
 
      <!-- Whether to enable app launch blur -->
     <bool name="config_enableAppLaunchBlur">true</bool>
+
+     <!-- Whether to enable blur expansion (surface blurs) -->
+    <bool name="config_enableBlurExpansion">true</bool>
 
     <!-- Whether the native_serial service is supported by this device. -->
     <bool name="config_supportNativeSerialService">false</bool>
 
     <!-- Whether Airplane Mode sync is supported by this device. -->
-    <bool name="config_supportAirplaneModeSync">true</bool>
+    <bool name="config_supportAirplaneModeSync">false</bool>
 
     <!-- Enable wallpaper local color extraction by default -->
     <bool name="config_enableWallpaperLocalColorExtraction">true</bool>
@@ -7991,4 +8027,42 @@
 
     <!-- The package name of the allowlist provider service -->
     <string name="config_allowlistProviderServicePackage" />
+
+    <!-- Packages allowed to publish hints to PersonalContextManagerService -->
+    <string-array translatable="false" name="config_allowlistPersonalContextHintPublishing">
+    </string-array>
+
+    <!-- Packages allowed to receive hints to PersonalContextManagerService -->
+    <string-array translatable="false" name="config_allowlistPersonalContextHintReceiving">
+    </string-array>
+
+    <!-- Packages allowed to publish insights to PersonalContextManagerService -->
+    <string-array translatable="false" name="config_allowlistPersonalContextInsightPublishing">
+    </string-array>
+
+    <!-- Packages allowed to publish insights to PersonalContextManagerService -->
+    <string-array translatable="false" name="config_allowlistPersonalContextInsightReceiving">
+    </string-array>
+
+    <!-- Timeout for waiting on text classification suggestions from PersonalContextService (milliseconds).
+         This default is derived from config_smartSelectionInitializedTimeoutMillis. -->
+    <integer name="config_textClassifierPersonalContextTimeoutMillis">180</integer>
+
+    <!-- The merge strategy for default text classifier and personal context results.
+         These three strategies are accepted:
+         * 0 (DEFAULT_PRIORITY): Default text classifier results are prioritized. Personal context
+            results are appended to the end.
+         * 1 (PERSONAL_CONTEXT_PRIORITY): Personal context results are prioritized. Default text
+            classifier results are appended to the end.
+         * 2 (PERSONAL_CONTEXT_OVERRIDE): When present, personal context results are taken and the
+            default text classifier result is dropped. -->
+    <integer name="config_textClassifierPersonalContextMergeStrategy">0</integer>
+
+    <!-- Whether the Wear-specific charging experience is enabled -->
+    <bool name="config_wearChargingExperienceEnabled">false</bool>
+
+    <!-- List of package names to be forced to be dexopted in the synchronous phase of pre-reboot
+         dexopt. -->
+    <string-array translatable="false" name="config_pr_dexopt_sync_forced_packages">
+    </string-array>
 </resources>

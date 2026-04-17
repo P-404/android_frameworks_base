@@ -37,12 +37,6 @@
       ]
     },
     {
-      "name": "FunctionalTestsDesktopMode-appcompat-ShowQuickShareDialogFromQuickSettingsTest",
-      "keywords": [
-        "desktop"
-      ]
-    },
-    {
       "name": "FunctionalTestsDesktopMode-apptoweb-AppToWebFirstRunDialogTest",
       "keywords": [
         "desktop"
@@ -116,6 +110,12 @@
     },
     {
       "name": "FunctionalTestsDesktopMode-externaldisplay-SettingsUpdateRotationTest",
+      "keywords": [
+        "desktop"
+      ]
+    },
+    {
+      "name": "FunctionalTestsDesktopMode-externaldisplay-SettingsUpdateResolutionRefreshRateTest",
       "keywords": [
         "desktop"
       ]
@@ -404,6 +404,12 @@
     },
     {
       "name": "FunctionalTestsDesktopMode-keyboardshortcuts-ToggleFullscreenViaFullscreenKeyTest",
+      "keywords": [
+        "desktop"
+      ]
+    },
+    {
+      "name": "FunctionalTestsDesktopMode-launchbounds-RememberedBoundsTest",
       "keywords": [
         "desktop"
       ]

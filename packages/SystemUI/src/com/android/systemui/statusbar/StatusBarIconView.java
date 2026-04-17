@@ -95,8 +95,6 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
     public static final int STATE_DOT = 1;
     public static final int STATE_HIDDEN = 2;
 
-    public static final float APP_ICON_SCALE = .75f;
-
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({STATE_ICON, STATE_DOT, STATE_HIDDEN})
     public @interface VisibleState { }
@@ -295,7 +293,7 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
     private float getIconHeight() {
         Drawable d = getDrawable();
         if (d != null) {
-            return (float) getDrawable().getIntrinsicHeight();
+            return (float) d.getIntrinsicHeight();
         } else {
             return mSystemIconIntrinsicHeight;
         }
@@ -497,11 +495,9 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
             // We downscale the loaded drawable to reasonable size to protect against applications
             // using too much memory. The size can be tweaked in config.xml. Drawables that are
             // already sized properly won't be touched.
-            boolean isLowRamDevice = ActivityManager.isLowRamDeviceStatic();
             Resources res = sysuiContext.getResources();
-            int maxIconSize = res.getDimensionPixelSize(isLowRamDevice
-                    ? com.android.internal.R.dimen.notification_small_icon_size_low_ram
-                    : com.android.internal.R.dimen.notification_small_icon_size);
+            int maxIconSize = res.getDimensionPixelSize(
+                    com.android.internal.R.dimen.notification_small_icon_size);
             icon = DrawableSize.downscaleToSize(res, icon, maxIconSize, maxIconSize);
         }
 
@@ -920,12 +916,6 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
         mDozeAmount = dozeAmount;
         updateDecorColor();
         updateIconColor();
-    }
-
-    private void updateAllowAnimation() {
-        if (mDozeAmount == 0 || mDozeAmount == 1) {
-            setAllowAnimation(mDozeAmount == 0);
-        }
     }
 
     /**

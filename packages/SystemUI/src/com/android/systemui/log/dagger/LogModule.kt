@@ -549,10 +549,10 @@ abstract class LogModule {
         @SceneFrameworkLog
         fun provideSceneFrameworkLogBuffer(factory: LogBufferFactory): LogBuffer {
             return factory.create(
-                "SceneFramework",
-                100, /* systrace */
-                true, /* alwaysLogToLogcat */
-                true,
+                name = "SceneFramework",
+                maxSize = 100,
+                systrace = true,
+                alwaysLogToLogcat = true,
             )
         }
 
@@ -612,6 +612,14 @@ abstract class LogModule {
             return factory.create("NavbarOrientationTrackingLog", 50)
         }
 
+        /** Provides a [LogBuffer] for device entry related logs. */
+        @Provides
+        @SysUISingleton
+        @DeviceEntryLog
+        fun provideDeviceEntryBuffer(factory: LogBufferFactory): LogBuffer {
+            return factory.create("DeviceEntryLog", 30)
+        }
+
         /** Provides a [LogBuffer] for use by the DeviceEntryIcon and related classes. */
         @Provides
         @SysUISingleton
@@ -658,6 +666,14 @@ abstract class LogModule {
         @MultiDisplayStatusBarLog
         fun providesMultiDisplayStatusBarLog(factory: LogBufferFactory): LogBuffer {
             return factory.create(name = "MultiDisplayStatusBarLog", maxSize = 50)
+        }
+
+        /** Provides a [LogBuffer] for Camera related events. */
+        @Provides
+        @SysUISingleton
+        @CameraLog
+        fun providesCameraLog(factory: LogBufferFactory): LogBuffer {
+            return factory.create(name = "CameraLog", maxSize = 50)
         }
     }
 }

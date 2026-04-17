@@ -16,18 +16,30 @@
 
 package com.android.server.security.authenticationpolicy.agent;
 
+import static com.android.server.security.authenticationpolicy.agent.AgentSessionMap.Key;
+
 import android.annotation.IntRange;
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.annotation.SuppressLint;
+import android.annotation.UserIdInt;
 import android.app.ActivityManager;
+import android.app.KeyguardManager;
 import android.companion.CompanionDeviceManager;
+import android.companion.DeviceId;
+import android.companion.virtual.VirtualDevice;
+import android.companion.virtual.VirtualDeviceManager;
+import android.companion.virtual.VirtualDeviceManager.VirtualDeviceListener;
 import android.content.Context;
 import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.Flags;
+import android.os.Build;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.os.UserHandle;
 import android.util.Slog;
 
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.os.BackgroundThread;
 import com.android.server.LocalServices;
 import com.android.server.SystemService;
@@ -52,7 +64,6 @@ import java.util.concurrent.TimeUnit;
  */
 @SuppressLint("MissingPermission")
 public class AgentAuthService implements AgentAuthServiceInternal {
-
     private static final String TAG = "AgentAuthService";
 
     private final Context mContext;
@@ -61,7 +72,9 @@ public class AgentAuthService implements AgentAuthServiceInternal {
 
     private LockSettingsInternal mLockSettings;
     private BiometricManager mBiometricManager;
+    private KeyguardManager mKeyguardManager;
     private CompanionDeviceManager mCompanionDeviceManager;
+    private VirtualDeviceManager mVirtualDeviceManager;
 
     private final Clock mClock;
     private final long mLastAuthTimeIntervalMillis;
@@ -69,7 +82,7 @@ public class AgentAuthService implements AgentAuthServiceInternal {
     private int mCurrentUserId = UserHandle.USER_NULL;
 
     // session list, writes must be done on the Handler
-    private AgentSessionMap<Integer> mAgentSessionList;
+    private AgentSessionMap mAgentSessionList;
 
     AgentAuthService(@NonNull Context context, @NonNull Handler handler,
             @NonNull Clock clock, @IntRange(from = 0) long lastAuthTimeIntervalMillis) {
@@ -77,36 +90,129 @@ public class AgentAuthService implements AgentAuthServiceInternal {
         mHandler = handler;
         mClock = clock;
         mLastAuthTimeIntervalMillis = lastAuthTimeIntervalMillis;
-        mAgentSessionList = new AgentSessionMap<>(mContext, ActivityManager.getCurrentUser());
+        mAgentSessionList = new AgentSessionMap(mContext, mCurrentUserId);
         mStrongAuthListener = new StrongAuthListener(mHandler, this::onStrongAuthForUser);
     }
 
     @Override
-    public boolean isAgentAuthorized(int userId, int associationId) {
-        final var info = mAgentSessionList.get(associationId);
+    public boolean isAgentAuthorized(@UserIdInt int userId, int deviceId,
+            @Nullable DeviceId companionDeviceId) {
+        if (companionDeviceId == null) {
+            // check for valid VDM managed local agents first
+            if (mVirtualDeviceManager != null
+                    && mVirtualDeviceManager.isValidVirtualDeviceId(deviceId)) {
+                // TODO: delete this block when AAP flag is removed
+                if (isAutomotiveProjection(mVirtualDeviceManager.getVirtualDevice(deviceId))
+                        && !Flags.agentAuthAllowAap()) {
+                    Slog.w(TAG, "Skip AutomotiveProjection");
+                    return !mKeyguardManager.isDeviceLocked(userId, Context.DEVICE_ID_DEFAULT);
+                }
+                return isAgentAuthorizedByDeviceId(userId, deviceId);
+            }
+
+            // otherwise, the device must be unlocked
+            return !mKeyguardManager.isDeviceLocked(userId, Context.DEVICE_ID_DEFAULT);
+        }
+
+        // check for a valid association with the given remote agent
+        final var association = mCompanionDeviceManager != null ?
+                mCompanionDeviceManager.getAssociationByDeviceId(userId, companionDeviceId) : null;
+        if (association == null) {
+            Slog.w(TAG, "No association found for companionDeviceId: " + companionDeviceId);
+            return false;
+        }
+
+        return isAgentAuthorizedByAssociationId(userId, association.getId());
+    }
+
+    @Override
+    public boolean isAgentAuthorizedByDeviceId(@UserIdInt int userId, int deviceId) {
+        final var info = mAgentSessionList.get(Key.ofLocal(deviceId));
+        return info != null && (info.getUserId() == userId) && info.isAllowed()
+                && !mKeyguardManager.isDeviceLocked(userId, deviceId);
+    }
+
+    @Override
+    public boolean isAgentAuthorizedByAssociationId(@UserIdInt int userId, int associationId) {
+        final var info = mAgentSessionList.get(Key.ofRemote(associationId));
         return info != null && (info.getUserId() == userId) && info.isAllowed();
     }
 
+    @Override
+    public boolean setOverrideForDeviceId(@UserIdInt int userId,
+            int deviceId, boolean authorized) {
+        if (Build.IS_DEBUGGABLE) {
+            final AgentSession result = authorized
+                    ? mAgentSessionList.authorizeIfPresent(userId, Key.ofLocal(deviceId))
+                    : mAgentSessionList.revokeIfPresent(userId, Key.ofLocal(deviceId));
+            return result != null && result.isAllowed();
+        }
+
+        return false;
+    }
+
+    @Override
+    public boolean setOverrideForAssociationId(@UserIdInt int userId,
+            int associationId, boolean authorized) {
+        if (Build.IS_DEBUGGABLE) {
+            final AgentSession result = authorized
+                    ? mAgentSessionList.authorizeIfPresent(userId, Key.ofRemote(associationId))
+                    : mAgentSessionList.revokeIfPresent(userId, Key.ofRemote(associationId));
+            return result != null && result.isAllowed();
+        }
+
+        return false;
+    }
+
     /** Start the service start monitoring for connected agents and init for current user. */
+    void start() {
+        mHandler.post(() -> {
+            start(Objects.requireNonNull(LocalServices.getService(LockSettingsInternal.class)),
+                    Objects.requireNonNull(mContext.getSystemService(BiometricManager.class)),
+                    Objects.requireNonNull(mContext.getSystemService(KeyguardManager.class)),
+                    Objects.requireNonNull(mContext.getSystemService(CompanionDeviceManager.class)),
+                    mContext.getSystemService(VirtualDeviceManager.class),
+                    ActivityManager.getCurrentUser());
+        });
+    }
+
+    @VisibleForTesting
     void start(@NonNull LockSettingsInternal lockSettings,
             @NonNull BiometricManager biometricManager,
-            @NonNull CompanionDeviceManager companionDeviceManager) {
+            @NonNull KeyguardManager keyguardManager,
+            @NonNull CompanionDeviceManager companionDeviceManager,
+            @Nullable VirtualDeviceManager virtualDeviceManager,
+            @UserIdInt int initialUserId) {
         mLockSettings = lockSettings;
         mBiometricManager = biometricManager;
+        mKeyguardManager = keyguardManager;
         mCompanionDeviceManager = companionDeviceManager;
+        mVirtualDeviceManager = virtualDeviceManager;
 
-        mHandler.post(() -> {
-            mLockSettings.registerLockSettingsStateListener(
-                    mStrongAuthListener.asLockSettingsStateListener());
-            mBiometricManager.registerAuthenticationStateListener(
-                    mStrongAuthListener.asAuthenticationStateListener());
-        });
+        mLockSettings.registerLockSettingsStateListener(
+                mStrongAuthListener.asLockSettingsStateListener());
+        mBiometricManager.registerAuthenticationStateListener(
+                mStrongAuthListener.asAuthenticationStateListener());
+        if (mVirtualDeviceManager != null) {
+            mVirtualDeviceManager.registerVirtualDeviceListener(mHandler::post,
+                    new VirtualDeviceListener() {
+                        @Override
+                        public void onVirtualDeviceCreated(int deviceId) {
+                            handleVirtualDeviceCreated(deviceId);
+                        }
 
-        initInBackgroundForUser(ActivityManager.getCurrentUser());
+                        @Override
+                        public void onVirtualDeviceClosed(int deviceId) {
+                            handleVirtualDeviceClosed(deviceId);
+                        }
+                    });
+        }
+
+        initInBackgroundForUser(initialUserId);
     }
 
     /** Refresh data for the given user (call when the foreground user changes). */
-    void initInBackgroundForUser(int userId) {
+    void initInBackgroundForUser(@UserIdInt int userId) {
         mHandler.post(() -> {
             Slog.i(TAG, "Refreshing data for user: " + userId);
 
@@ -114,7 +220,7 @@ public class AgentAuthService implements AgentAuthServiceInternal {
         });
     }
 
-    private void onUserSwitched(int userId) {
+    private void onUserSwitched(@UserIdInt int userId) {
         if (mCurrentUserId == userId) {
             Slog.i(TAG, "user did not change - ignore");
             return;
@@ -131,7 +237,7 @@ public class AgentAuthService implements AgentAuthServiceInternal {
         // reset list to an initial state
         mCurrentUserId = userId;
         mAgentSessionList.clear();
-        mAgentSessionList = new AgentSessionMap<>(mContext, mCurrentUserId);
+        mAgentSessionList = new AgentSessionMap(mContext, mCurrentUserId);
         mHandler.removeCallbacksAndMessages(null);
         Slog.d(TAG, "Reset sessions / dropped all pending updates");
 
@@ -142,35 +248,90 @@ public class AgentAuthService implements AgentAuthServiceInternal {
             mAgentMonitor = new CDMAgentMonitor(mHandler, userId,
                     mCompanionDeviceManager, new CDMAgentMonitor.Listener() {
                 @Override
-                public void onAgentConnectionStarted(int id) {
-                    // no custom interval yet, but this may need to become dynamic
-                    // instead of relying only on the overlay config
-                    final boolean authorized = hasRecentStrongAuth(0);
+                public void onAgentConnectionStarted(int associationId) {
+                    final boolean authorized = isAuthorizedAtConnection();
                     if (authorized) {
-                        Slog.d(TAG, "Start session (authorized): " + id);
-                        mAgentSessionList.put(id, AgentSession.authorized(userId, id));
+                        Slog.d(TAG, "Start remote session (authorized): " + associationId);
+                        mAgentSessionList.put(Key.ofRemote(associationId),
+                                AgentSession.authorized(userId));
                     } else {
-                        Slog.d(TAG, "Start session (not authorized): " + id);
-                        mAgentSessionList.put(id, AgentSession.notAuthorized(userId, id));
+                        Slog.d(TAG, "Start remote session (not authorized): " + associationId);
+                        mAgentSessionList.put(Key.ofRemote(associationId),
+                                AgentSession.notAuthorized(userId));
                     }
                 }
 
                 @Override
-                public void onAgentConnectionStopped(int id) {
-                    Slog.d(TAG, "End session: " + id);
-                    mAgentSessionList.remove(id);
+                public void onAgentConnectionStopped(int associationId) {
+                    Slog.d(TAG, "End remote session (if any) for associationId: " + associationId);
+                    mAgentSessionList.remove(Key.ofRemote(associationId));
                 }
             });
             mAgentMonitor.start();
         }
     }
 
-    private void onStrongAuthForUser(int userId) {
+    private void handleVirtualDeviceCreated(int deviceId) {
+        Slog.d(TAG, "Virtual device created: " + deviceId);
+
+        final VirtualDevice virtualDevice = mVirtualDeviceManager != null
+                ? mVirtualDeviceManager.getVirtualDevice(deviceId) : null;
+        if (virtualDevice == null) {
+            Slog.w(TAG, "Could not find virtual device for id: " + deviceId);
+            return;
+        }
+
+        final boolean requireHostUnlock = requiresRecentUnlockOnHost(virtualDevice);
+        final boolean authorized = !requireHostUnlock || isAuthorizedAtConnection();
+        if (authorized) {
+            Slog.d(TAG, "Start local session (authorized): " + deviceId);
+            mAgentSessionList.put(Key.ofLocal(deviceId),
+                    AgentSession.authorized(mCurrentUserId));
+        } else {
+            Slog.d(TAG, "Start local session (not authorized): " + deviceId);
+            mAgentSessionList.put(Key.ofLocal(deviceId),
+                    AgentSession.notAuthorized(mCurrentUserId));
+        }
+    }
+
+    private void handleVirtualDeviceClosed(int deviceId) {
+        Slog.d(TAG, "End local session (if any) for deviceId: " + deviceId);
+        mAgentSessionList.remove(Key.ofLocal(deviceId));
+    }
+
+    private boolean requiresRecentUnlockOnHost(@Nullable VirtualDevice virtualDevice) {
+        if (virtualDevice != null) {
+            // only auto projected supports this, others use only the virtual device lock state
+            if (Flags.agentAuthAllowAap() && isAutomotiveProjection(virtualDevice)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isAutomotiveProjection(@Nullable VirtualDevice virtualDevice) {
+        if(virtualDevice != null) {
+            final int profile = virtualDevice.getDeviceProfile();
+            return profile == VirtualDevice.DEVICE_PROFILE_AUTOMOTIVE_PROJECTION;
+        }
+        return false;
+    }
+
+    private void onStrongAuthForUser(@UserIdInt int userId) {
         if (mCurrentUserId != userId) {
             return;
         }
 
-        mAgentSessionList.authorizeAll();
+        mAgentSessionList.authorizeAll(userId);
+    }
+
+    private boolean isAuthorizedAtConnection() {
+        if (!mKeyguardManager.isDeviceLocked(mCurrentUserId)) {
+            return true;
+        }
+
+        // no custom interval for the normal case
+        return hasRecentStrongAuth(0);
     }
 
     private boolean hasRecentStrongAuth(@IntRange(from = 0) int intervalMillis) {
@@ -178,7 +339,7 @@ public class AgentAuthService implements AgentAuthServiceInternal {
             final long now = mClock.millis();
             final long interval = intervalMillis > 0 ? Math.min(intervalMillis,
                     mLastAuthTimeIntervalMillis) : mLastAuthTimeIntervalMillis;
-            final long lastAuthTime = mBiometricManager.getLastAuthenticationTime(
+            final long lastAuthTime = mBiometricManager.getLastAuthenticationTime(mCurrentUserId,
                     BiometricManager.Authenticators.DEVICE_CREDENTIAL
                             | BiometricManager.Authenticators.BIOMETRIC_STRONG);
             return lastAuthTime > 0 && (now - lastAuthTime) < interval;
@@ -199,20 +360,13 @@ public class AgentAuthService implements AgentAuthServiceInternal {
             mService = new AgentAuthService(context,
                     new Handler(BackgroundThread.getHandler().getLooper()),
                     SystemClock.elapsedRealtimeClock(),
-                    TimeUnit.MINUTES.toMillis(30));
+                    TimeUnit.MINUTES.toMillis(10));
         }
 
         @Override
         public void onStart() {
             LocalServices.addService(AgentAuthServiceInternal.class, mService);
-
-            mService.start(
-                    Objects.requireNonNull(
-                            LocalServices.getService(LockSettingsInternal.class)),
-                    Objects.requireNonNull(
-                            mService.mContext.getSystemService(BiometricManager.class)),
-                    (CompanionDeviceManager) mService.mContext.getSystemService(
-                            Context.COMPANION_DEVICE_SERVICE));
+            mService.start();
         }
 
         @Override

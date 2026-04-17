@@ -120,6 +120,31 @@ class PreCaptureViewModelTest : SysuiTestCase() {
         }
 
     @Test
+    fun onActivated_initializesRegionBoxWithSavedBounds() =
+        kosmos.runTest {
+            setupViewModel()
+
+            viewModel.updateRegionBoxBounds(Rect(10, 10, 70, 70))
+
+            setupViewModel()
+            assertThat(viewModel.regionBox).isEqualTo(Rect(10, 10, 70, 70))
+        }
+
+    @Test
+    fun onActivated_initializesRegionBoxWithInvalidSavedBounds() =
+        kosmos.runTest {
+            setupViewModel()
+
+            viewModel.updateRegionBoxBounds(Rect(0, 0, 200, 200))
+
+            setupViewModel()
+            val bounds = Rect(0, 0, 100, 100)
+            val expectedRegionBox = Rect(bounds)
+            expectedRegionBox.inset(bounds.width() / 4, bounds.height() / 4)
+            assertThat(viewModel.regionBox).isEqualTo(expectedRegionBox)
+        }
+
+    @Test
     fun captureType_defaultsToScreenshot() =
         kosmos.runTest {
             setupViewModel()
@@ -420,6 +445,18 @@ class PreCaptureViewModelTest : SysuiTestCase() {
         }
 
     @Test
+    fun updateRegionBoxBounds_updateSavedBounds() =
+        kosmos.runTest {
+            setupViewModel()
+
+            val regionBox = Rect(0, 0, 100, 100)
+            viewModel.updateRegionBoxBounds(regionBox)
+
+            assertThat(largeScreenCaptureParametersInteractor.getSelectedCaptureRegionBox())
+                .isEqualTo(regionBox)
+        }
+
+    @Test
     fun beginCapture_forFullscreenScreenshot_makesCorrectRequest() =
         kosmos.runTest {
             setupViewModel()
@@ -430,7 +467,7 @@ class PreCaptureViewModelTest : SysuiTestCase() {
             viewModel.beginCapture()
 
             // Account for the delay (temporary fix b/435225255)
-            advanceTimeBy(100)
+            advanceTimeBy(200)
             runCurrent()
 
             val screenshotRequestCaptor = argumentCaptor<ScreenshotRequest>()
@@ -454,7 +491,7 @@ class PreCaptureViewModelTest : SysuiTestCase() {
             viewModel.beginCapture()
 
             // Account for the delay (temporary fix b/435225255)
-            advanceTimeBy(100)
+            advanceTimeBy(200)
             runCurrent()
 
             assertUiClosed()
@@ -477,7 +514,7 @@ class PreCaptureViewModelTest : SysuiTestCase() {
             viewModel.beginCapture()
 
             // Account for the delay (temporary fix b/435225255)
-            advanceTimeBy(100)
+            advanceTimeBy(200)
             runCurrent()
 
             val screenshotRequestCaptor = argumentCaptor<ScreenshotRequest>()
@@ -509,7 +546,7 @@ class PreCaptureViewModelTest : SysuiTestCase() {
             viewModel.beginCapture()
 
             // Account for the delay (temporary fix b/435225255)
-            advanceTimeBy(100)
+            advanceTimeBy(200)
             runCurrent()
 
             assertUiClosed()
@@ -980,6 +1017,7 @@ class PreCaptureViewModelTest : SysuiTestCase() {
         bounds: Rect,
         displayId: Int = this.displayId,
         isVisible: Boolean = true,
+        numActivities: Int = 1,
     ): ActivityManager.RunningTaskInfo {
         return ActivityManager.RunningTaskInfo().apply {
             this.taskId = taskId
@@ -990,6 +1028,7 @@ class PreCaptureViewModelTest : SysuiTestCase() {
                 setBounds(bounds)
                 activityType = WindowConfiguration.ACTIVITY_TYPE_STANDARD
             }
+            this.numActivities = numActivities
         }
     }
 }

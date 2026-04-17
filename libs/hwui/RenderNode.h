@@ -289,7 +289,15 @@ private:
 
     UsageHint mUsageHint = UsageHint::Unknown;
 
+    struct BackdropFilterRegion {
+        sk_sp<SkImageFilter> filter;
+        Rect bounds;
+        SkPath path;
+    };
+
     bool mHasHolePunches;
+    bool mHasBackdropFilters;
+    std::vector<BackdropFilterRegion> mActiveBackdropRegions;
     StretchMask mStretchMask;
 
     bool mIsTextureView = false;
@@ -297,7 +305,7 @@ private:
     // METHODS & FIELDS ONLY USED BY THE SKIA RENDERER
 public:
 #ifdef __ANDROID__
-    std::unique_ptr<oopr::NodeResources>& getOoprResources() { return mOoprResources; }
+    std::unique_ptr<OoprNode>& getOoprResources() { return mOoprResources; }
 #endif
     /**
      * Detach and transfer ownership of an already allocated displayList for use
@@ -308,6 +316,12 @@ public:
     }
 
     bool hasHolePunches() { return mHasHolePunches; }
+
+    bool hasBackdropFilters() const { return mHasBackdropFilters; }
+
+    const std::vector<BackdropFilterRegion>& getActiveBackdropRegions() const {
+        return mActiveBackdropRegions;
+    }
 
     /**
      * Attach unused displayList to this node for potential future reuse.
@@ -393,7 +407,7 @@ private:
     std::unique_ptr<skiapipeline::SkiaDisplayList> mAvailableDisplayList;
 
 #ifdef __ANDROID__
-    std::unique_ptr<oopr::NodeResources> mOoprResources;
+    std::unique_ptr<OoprNode> mOoprResources;
 #endif
 
     /**

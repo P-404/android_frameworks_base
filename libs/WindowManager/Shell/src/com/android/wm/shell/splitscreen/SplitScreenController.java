@@ -103,6 +103,7 @@ import com.android.wm.shell.desktopmode.DesktopTasksController;
 import com.android.wm.shell.desktopmode.DesktopUserRepositories;
 import com.android.wm.shell.draganddrop.DragAndDropController;
 import com.android.wm.shell.draganddrop.SplitDragPolicy;
+import com.android.wm.shell.packageupdate.PackageUpdateController;
 import com.android.wm.shell.protolog.ShellProtoLogGroup;
 import com.android.wm.shell.recents.RecentTasksController;
 import com.android.wm.shell.shared.TransactionPool;
@@ -221,6 +222,7 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
     private final MSDLPlayer mMSDLPlayer;
     private final Optional<BubbleController> mBubbleController;
     private final Optional<ClientFullscreenRequestController> mClientFullscreenRequestController;
+    private final Optional<PackageUpdateController> mPackageUpdateController;
 
     @VisibleForTesting
     StageCoordinator mStageCoordinator;
@@ -261,7 +263,8 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
             IActivityTaskManager activityTaskManager,
             MSDLPlayer msdlPlayer,
             Optional<BubbleController> bubbleController,
-            Optional<ClientFullscreenRequestController> clientFullscreenRequestController) {
+            Optional<ClientFullscreenRequestController> clientFullscreenRequestController,
+            Optional<PackageUpdateController> packageUpdateController) {
         mShellCommandHandler = shellCommandHandler;
         mShellController = shellController;
         mTaskOrganizer = shellTaskOrganizer;
@@ -293,6 +296,7 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
         mMSDLPlayer = msdlPlayer;
         mBubbleController = bubbleController;
         mClientFullscreenRequestController = clientFullscreenRequestController;
+        mPackageUpdateController = packageUpdateController;
         // TODO(b/238217847): Temporarily add this check here until we can remove the dynamic
         //                    override for this controller from the base module
         if (ActivityTaskManager.supportsSplitScreenMultiWindow(context)) {
@@ -345,7 +349,8 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
                 mMainExecutor, mMainHandler, mRecentTasksOptional, mLaunchAdjacentController,
                 mWindowDecorViewModel, mSplitState, mDesktopTasksController,
                 mDesktopUserRepositories, mRootTDAOrganizer, mRootDisplayAreaOrganizer,
-                mDesktopState, mActivityTaskManager, mMSDLPlayer, mBubbleController);
+                mDesktopState, mActivityTaskManager, mMSDLPlayer, mBubbleController,
+                mPackageUpdateController);
     }
 
     @Override
@@ -406,12 +411,12 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
 
     /** Check task is under split or not by taskId. */
     public boolean isTaskInSplitScreen(int taskId) {
-        return mStageCoordinator.getStageOfTask(taskId) != STAGE_TYPE_UNDEFINED;
+        return mStageCoordinator.getCurrentStageTypeOfTask(taskId) != STAGE_TYPE_UNDEFINED;
     }
 
     /** Get the split stage of task is under it. */
     public @StageType int getStageOfTask(int taskId) {
-        return mStageCoordinator.getStageOfTask(taskId);
+        return mStageCoordinator.getCurrentStageTypeOfTask(taskId);
     }
 
     /**
@@ -1344,8 +1349,12 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
                             Rect taskBounds, boolean startRecents,
                             @Nullable WindowContainerTransaction withRecentsWct) {
                         AtomicBoolean result = new AtomicBoolean(false);
-                        mSelectListener.call(l -> result.set(l.onRequestSplitSelect(taskInfo,
-                                splitPosition, taskBounds, startRecents, withRecentsWct)));
+                        mSelectListener.call(l -> {
+                            l.onRequestSplitSelect(taskInfo, splitPosition, taskBounds,
+                                    startRecents, withRecentsWct);
+                            // Set to true only if the request got executed
+                            result.set(true);
+                        });
                         return result.get();
                     }
                 };

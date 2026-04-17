@@ -171,6 +171,8 @@ public class AppWidgetServiceImplTest {
         LocalServices.addService(AppOpsManagerInternal.class, mMockAppOpsManagerInternal);
         when(mMockPackageManager.filterAppAccess(anyString(), anyInt(), anyInt()))
                 .thenReturn(false);
+        when(mMockPackageManager.isSameApp(anyString(), anyInt(), anyInt()))
+                .thenReturn(true);
         mService.onStart();
         mService.systemServicesReady();
 
@@ -705,7 +707,6 @@ public class AppWidgetServiceImplTest {
         });
     }
 
-    @EnableFlags(Flags.FLAG_LIMIT_ICON_MEMORY)
     @Test
     public void testWidgetViewsMemoryLimit_post38_icon() {
         RemoteViews viewsWithIconOverLimit = new RemoteViews(mTestContext.getPackageName(),

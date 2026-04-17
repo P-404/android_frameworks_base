@@ -15,14 +15,13 @@
  */
 
 #define ATRACE_TAG ATRACE_TAG_VIEW
-#ifdef __linux__
-#include <com_android_graphics_hwui_flags.h>
-#endif
+
 #include <Animator.h>
 #include <DamageAccumulator.h>
 #include <Matrix.h>
 #include <RenderNode.h>
 #include <TreeInfo.h>
+#include <com_android_graphics_hwui_flags.h>
 #include <effects/StretchEffect.h>
 #include <gui/TraceUtils.h>
 #include <hwui/Paint.h>
@@ -41,11 +40,7 @@ using namespace uirenderer;
         : false)
 
 bool surfaceview_stretch_alignment() {
-#ifdef __linux__
     return com::android::graphics::hwui::flags::surfaceview_stretch_alignment();
-#else
-    return true;
-#endif
 }
 
 // ----------------------------------------------------------------------------
@@ -148,33 +143,41 @@ static jboolean android_view_RenderNode_setProjectionReceiver(CRITICAL_JNI_PARAM
 static jboolean android_view_RenderNode_setOutlineRoundRect(CRITICAL_JNI_PARAMS_COMMA jlong renderNodePtr,
         jint left, jint top, jint right, jint bottom, jfloat radius, jfloat alpha) {
     RenderNode* renderNode = reinterpret_cast<RenderNode*>(renderNodePtr);
-    renderNode->mutateStagingProperties().mutableOutline().setRoundRect(left, top, right, bottom,
-            radius, alpha);
-    renderNode->setPropertyFieldsDirty(RenderNode::GENERIC);
-    return true;
+    if (renderNode->mutateStagingProperties().mutableOutline().setRoundRect(
+                left, top, right, bottom, radius, alpha)) {
+        renderNode->setPropertyFieldsDirty(RenderNode::GENERIC);
+        return true;
+    }
+    return false;
 }
 
 static jboolean android_view_RenderNode_setOutlinePath(CRITICAL_JNI_PARAMS_COMMA jlong renderNodePtr,
         jlong outlinePathPtr, jfloat alpha) {
     RenderNode* renderNode = reinterpret_cast<RenderNode*>(renderNodePtr);
     SkPath* outlinePath = AsSkPath(outlinePathPtr);
-    renderNode->mutateStagingProperties().mutableOutline().setPath(outlinePath, alpha);
-    renderNode->setPropertyFieldsDirty(RenderNode::GENERIC);
-    return true;
+    if (renderNode->mutateStagingProperties().mutableOutline().setPath(outlinePath, alpha)) {
+        renderNode->setPropertyFieldsDirty(RenderNode::GENERIC);
+        return true;
+    }
+    return false;
 }
 
 static jboolean android_view_RenderNode_setOutlineEmpty(CRITICAL_JNI_PARAMS_COMMA jlong renderNodePtr) {
     RenderNode* renderNode = reinterpret_cast<RenderNode*>(renderNodePtr);
-    renderNode->mutateStagingProperties().mutableOutline().setEmpty();
-    renderNode->setPropertyFieldsDirty(RenderNode::GENERIC);
-    return true;
+    if (renderNode->mutateStagingProperties().mutableOutline().setEmpty()) {
+        renderNode->setPropertyFieldsDirty(RenderNode::GENERIC);
+        return true;
+    }
+    return false;
 }
 
 static jboolean android_view_RenderNode_setOutlineNone(CRITICAL_JNI_PARAMS_COMMA jlong renderNodePtr) {
     RenderNode* renderNode = reinterpret_cast<RenderNode*>(renderNodePtr);
-    renderNode->mutateStagingProperties().mutableOutline().setNone();
-    renderNode->setPropertyFieldsDirty(RenderNode::GENERIC);
-    return true;
+    if (renderNode->mutateStagingProperties().mutableOutline().setNone()) {
+        renderNode->setPropertyFieldsDirty(RenderNode::GENERIC);
+        return true;
+    }
+    return false;
 }
 
 static jboolean android_view_RenderNode_clearStretch(CRITICAL_JNI_PARAMS_COMMA jlong renderNodePtr) {
@@ -229,9 +232,12 @@ static jint android_view_RenderNode_getAmbientShadowColor(CRITICAL_JNI_PARAMS_CO
 static jboolean android_view_RenderNode_setClipToOutline(CRITICAL_JNI_PARAMS_COMMA jlong renderNodePtr,
         jboolean clipToOutline) {
     RenderNode* renderNode = reinterpret_cast<RenderNode*>(renderNodePtr);
-    renderNode->mutateStagingProperties().mutableOutline().setShouldClip(clipToOutline);
-    renderNode->setPropertyFieldsDirty(RenderNode::GENERIC);
-    return true;
+    if (renderNode->mutateStagingProperties().mutableOutline().getShouldClip() != clipToOutline) {
+        renderNode->mutateStagingProperties().mutableOutline().setShouldClip(clipToOutline);
+        renderNode->setPropertyFieldsDirty(RenderNode::GENERIC);
+        return true;
+    }
+    return false;
 }
 
 static jboolean android_view_RenderNode_setRevealClip(CRITICAL_JNI_PARAMS_COMMA jlong renderNodePtr, jboolean shouldClip,

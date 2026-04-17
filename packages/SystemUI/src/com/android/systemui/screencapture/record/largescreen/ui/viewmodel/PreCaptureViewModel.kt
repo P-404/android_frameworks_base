@@ -234,6 +234,9 @@ constructor(
 
     fun updateRegionBoxBounds(bounds: Rect) {
         regionBoxSource.value = bounds
+        backgroundScope.launch {
+            largeScreenCaptureParametersInteractor.setSelectedCaptureRegionBox(bounds)
+        }
     }
 
     /** Initiates capture of the screen depending on the currently chosen capture type. */
@@ -257,9 +260,8 @@ constructor(
         hideUi()
         backgroundScope.launch {
             // Temporary fix to allow enough time for the pre-capture UI to dismiss.
-            // TODO(b/435225255) Implement a more reliable way to ensure the UI is hidden prior to
-            // taking the screenshot.
-            delay(100)
+            // TODO(b/435225255) Exclude the screen capture UI window type from the captured image.
+            delay(200)
             screenshotInteractor.requestFullscreenScreenshot(
                 displayId = displayId,
                 customSaveUri = toolbarViewModel.currentSaveLocationUri,
@@ -275,9 +277,8 @@ constructor(
         hideUi()
         backgroundScope.launch {
             // Temporary fix to allow enough time for the pre-capture UI to dismiss.
-            // TODO(b/435225255) Implement a more reliable way to ensure the UI is hidden prior to
-            // taking the screenshot.
-            delay(100)
+            // TODO(b/435225255) Exclude the screen capture UI window type from the captured image.
+            delay(200)
             screenshotInteractor.requestPartialScreenshot(
                 regionBounds = regionBoxRect,
                 displayId = displayId,
@@ -399,7 +400,7 @@ constructor(
         }
     }
 
-    private fun initializeRegionBox() {
+    private suspend fun initializeRegionBox() {
         if (regionBoxSource.value != null) {
             return
         }
@@ -407,8 +408,14 @@ constructor(
         val displayMetrics = DisplayMetrics()
         display.getRealMetrics(displayMetrics)
         val bounds = Rect(0, 0, displayMetrics.widthPixels, displayMetrics.heightPixels)
-        regionBoxSource.value =
-            Rect(bounds).apply { inset(bounds.width() / 4, bounds.height() / 4) }
+
+        val selectedRegionBox = largeScreenCaptureParametersInteractor.getSelectedCaptureRegionBox()
+        if (selectedRegionBox != null && bounds.contains(selectedRegionBox)) {
+            regionBoxSource.value = selectedRegionBox
+        } else {
+            regionBoxSource.value =
+                Rect(bounds).apply { inset(bounds.width() / 4, bounds.height() / 4) }
+        }
     }
 
     @AssistedFactory

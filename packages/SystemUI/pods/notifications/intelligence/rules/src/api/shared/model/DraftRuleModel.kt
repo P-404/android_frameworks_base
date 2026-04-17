@@ -31,6 +31,11 @@ package com.android.systemui.notifications.intelligence.rules.shared.model
  * See also: [RuleModel] for rules that are already saved.
  */
 public data class DraftRuleModel(
+    /**
+     * True if the rule being edited is completely new, and false if the rule already existed
+     * previously.
+     */
+    val isNew: Boolean,
     /** The action to apply to the notification. See [android.app.NotificationRule.getAction]. */
     val action: ActionModel,
     /**
@@ -43,14 +48,35 @@ public data class DraftRuleModel(
      * [android.app.NotificationRule.Filter.getIncludedPackageUids].
      */
     val includedApps: RuleValue<IncludedAppsModel>?,
-)
+) {
+    public companion object {
+        /** Converts a rule to a draft version so it can be edited. */
+        public fun RuleModel.toDraft(): DraftRuleModel {
+            return DraftRuleModel(
+                isNew = false,
+                action = action,
+                contacts = filter.contacts.toDraft(),
+                includedApps = filter.includedApps.toDraft(),
+            )
+        }
+
+        /** Converts a given type to a [RuleValue.Specified] version of that type. */
+        private fun <T> T?.toDraft(): RuleValue<T>? {
+            return if (this == null) {
+                null
+            } else {
+                RuleValue.Specified(this)
+            }
+        }
+    }
+}
 
 /** Represents various actions that a rule can apply to a notification. */
-public enum class ActionModel {
+enum class ActionModel {
+    /** See [android.app.NotificationRule.Action.PRIMARY_ACTION_HIGHLIGHT_AND_ALERT]. */
+    HighlightAndAlert,
     /** See [android.app.NotificationRule.Action.PRIMARY_ACTION_HIGHLIGHT]. */
     Highlight,
-    /** See [android.app.NotificationRule.Action.PRIMARY_ACTION_DEFAULT]. */
-    Default,
     /** See [android.app.NotificationRule.Action.PRIMARY_ACTION_LOW]. */
     Silence,
     /** See [android.app.NotificationRule.Action.PRIMARY_ACTION_BUNDLE]. */

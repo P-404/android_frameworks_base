@@ -35,6 +35,7 @@ import static com.android.server.wm.LaunchParamsController.LaunchParamsModifier.
 import static com.android.server.wm.LaunchParamsController.LaunchParamsModifier.RESULT_SKIP;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -679,6 +680,7 @@ public class TaskLaunchParamsModifierTests extends
 
         assertEquivalentWindowingMode(WINDOWING_MODE_FREEFORM, mResult.mWindowingMode,
                 WINDOWING_MODE_FULLSCREEN);
+        assertFalse(mResult.mIsTaskMoveDisallowed);
     }
 
     @Test
@@ -827,6 +829,7 @@ public class TaskLaunchParamsModifierTests extends
 
         assertEquivalentWindowingMode(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode,
                 WINDOWING_MODE_FREEFORM);
+        assertTrue(mResult.mIsTaskMoveDisallowed);
     }
 
     @Test
@@ -1032,8 +1035,13 @@ public class TaskLaunchParamsModifierTests extends
                 .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW)
                 .build();
         bubbleTask.getRootTask().mReparentLeafTaskIfRelaunchFromHome = true;
+        final int homeUid = 51121;
+        final Task homeTask = mRootWindowContainer.getDefaultTaskDisplayArea().getRootHomeTask();
+        final ActivityRecord homeActivity = new ActivityBuilder(mAtm).setTask(homeTask).build();
+        mAtm.mHomeProcess = mSystemServicesTestRule.addProcess(homeActivity.packageName,
+                homeActivity.processName, 114514 /* pid */, homeUid);
         final Request request = new Request();
-        request.mLaunchOriginatedFromHome = true;
+        request.mOriginalCallerUid = homeUid;
 
         assertEquals(RESULT_CONTINUE,
                 new CalculateRequestBuilder().setRequest(request)
@@ -1062,11 +1070,7 @@ public class TaskLaunchParamsModifierTests extends
         assertEquals(RESULT_CONTINUE,
                 new CalculateRequestBuilder().setSource(source).setTask(bubbleTask).calculate());
 
-        if (com.android.window.flags.Flags.enablePreserveLeafTaskIfRelaunch()) {
-            assertEquals(WINDOWING_MODE_MULTI_WINDOW, mResult.mWindowingMode);
-        } else {
-            assertEquals(WINDOWING_MODE_FREEFORM, mResult.mWindowingMode);
-        }
+        assertEquals(WINDOWING_MODE_MULTI_WINDOW, mResult.mWindowingMode);
     }
 
     // ================================

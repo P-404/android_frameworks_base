@@ -1124,16 +1124,11 @@ public class AccountManagerService
         intent.setPackage(packageName);
         intent.putExtra(AccountManager.KEY_ACCOUNT_NAME, account.name);
         intent.putExtra(AccountManager.KEY_ACCOUNT_TYPE, account.type);
-        final Bundle options;
-        if (Flags.coalesceAccountRemovedBroadcast()) {
-            options = BroadcastOptions.makeBasic()
-                    .setDeliveryGroupPolicy(BroadcastOptions.DELIVERY_GROUP_POLICY_MOST_RECENT)
-                    .setDeliveryGroupMatchingKey(AccountManager.ACTION_ACCOUNT_REMOVED,
-                            account.name + "/" + account.type)
-                    .toBundle();
-        } else {
-            options = null;
-        }
+        final Bundle options = BroadcastOptions.makeBasic()
+                .setDeliveryGroupPolicy(BroadcastOptions.DELIVERY_GROUP_POLICY_MOST_RECENT)
+                .setDeliveryGroupMatchingKey(AccountManager.ACTION_ACCOUNT_REMOVED,
+                        account.name + "/" + account.type)
+                .toBundle();
         mContext.sendBroadcastAsUser(intent, new UserHandle(userId),
                 null /* receiverPermission */, options);
     }
@@ -2022,9 +2017,7 @@ public class AccountManagerService
                     if (accounts.accountsDb.insertDeAccount(account, accountId) < 0) {
                         Log.w(TAG, "insertAccountIntoDatabase: " + account.toSafeString()
                                 + ", skipping the DB insert failed");
-                        if (Flags.detachDeCe()) {
-                            accounts.accountsDb.deleteCeAccount(accountId);
-                        }
+                        accounts.accountsDb.deleteCeAccount(accountId);
                         return false;
                     }
                     if (extras != null) {
@@ -2035,9 +2028,7 @@ public class AccountManagerService
                                         + account.toSafeString()
                                         + ", skipping since insertExtra failed for key "
                                         + key);
-                                if (Flags.detachDeCe()) {
                                     accounts.accountsDb.deleteCeAccount(accountId);
-                                }
                                 return false;
                             } else {
                                 AccountManager.invalidateLocalAccountUserDataCaches();

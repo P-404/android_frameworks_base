@@ -18,22 +18,21 @@ package com.android.systemui.screencapture.record.camera.ui.viewmodel
 
 import android.graphics.Region
 import android.media.projection.StopReason
-import android.os.SystemProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toAndroidRectF
 import androidx.core.graphics.toRect
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
+import com.android.internal.logging.uiEventLoggerFake
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.lifecycle.activateIn
 import com.android.systemui.screencapture.record.camera.data.repository.fakeScreenRecordCameraRepository
 import com.android.systemui.screencapture.record.camera.domain.interactor.screenCaptureCameraTransformationInteractor
-import com.android.systemui.screenrecord.ScreenRecordingAudioSource
+import com.android.systemui.screencapture.record.shared.model.ScreenRecordEvent
 import com.android.systemui.screenrecord.domain.interactor.screenRecordingServiceInteractor
-import com.android.systemui.screenrecord.shared.model.ScreenRecordingParameters
 import com.android.systemui.screenrecord.shared.model.ScreenRecordingParametersFactory.screenRecordingParameters
 import com.android.systemui.testKosmosNew
 import com.google.common.truth.Truth.assertThat
@@ -48,6 +47,9 @@ import org.junit.runner.RunWith
 class ScreenCaptureCameraTransformationViewModelTest : SysuiTestCase() {
 
     private val kosmos = testKosmosNew()
+    private val uiBounds = Rect(0f, 0f, 1080f, 1920f)
+    private val safeGestureBounds = uiBounds.deflate(10f)
+    private val surfaceScreenBounds = safeGestureBounds.deflate(10f)
 
     private val underTest by lazy {
         kosmos.screenCaptureCameraTransformationViewModel.apply { activateIn(kosmos.testScope) }
@@ -69,73 +71,80 @@ class ScreenCaptureCameraTransformationViewModelTest : SysuiTestCase() {
         kosmos.runTest {
             val transform = CompletableDeferred<Unit>()
 
-            testScope.launch { underTest.transform { transform.await() } }
+            testScope.launch { underTest.transformableState.transform { transform.await() } }
             assertThat(screenCaptureCameraTransformationInteractor.isTransforming).isTrue()
 
             transform.complete(Unit)
             assertThat(screenCaptureCameraTransformationInteractor.isTransforming).isFalse()
+            assertThat(uiEventLoggerFake.logs.map { it.eventId })
+                .containsExactly(uiEventLoggerFake.eventId(0))
+                .equals(ScreenRecordEvent.SCREEN_RECORD_SURFACE_ADJUSTED_PRE_RECORDING)
         }
 
     @Test
     fun recordingInProgress_useCameraBounds() =
         kosmos.runTest {
-            val uiBounds = Rect(0f, 0f, 1080f, 1920f)
-            underTest.onUiBoundsChanged(uiBounds)
-            underTest.onSurfaceScreenBoundsUpdated(uiBounds.deflate(10f))
-            screenRecordingServiceInteractor.startRecording(
-                ScreenRecordingParameters(
-                    captureTarget = null,
-                    audioSource = ScreenRecordingAudioSource.NONE,
-                    displayId = 0,
-                    shouldShowTaps = false,
-                )
-            )
+            underTest.onUiBoundsChanged(uiBounds = uiBounds, safeGestureBounds = safeGestureBounds)
+            underTest.onSurfaceScreenBoundsUpdated(surfaceScreenBounds)
+            screenRecordingServiceInteractor.startRecording(screenRecordingParameters())
             fakeScreenRecordCameraRepository.setCameraSubjectBounds(Region(20, 20, 100, 100))
 
-            underTest.transform {
-                transformByWithCentroid(
-                    centroid = uiBounds.center,
-                    zoomChange = 0.01f,
-                    panChange = Offset(10f, 10f),
-                    rotationChange = 10f,
-                )
-            }
+            underTest.transform()
 
             assertThat(underTest.transformableByTouchAnywhere).isFalse()
-            val touchableRegion = Region().also(underTest::fillCameraInteractableRegion)
-            assertThat(touchableRegion.bounds).isEqualTo(Region(546, 960, 547, 961).bounds)
+            assertThat(underTest.touchableRegion.bounds)
+                .isEqualTo(Region(434, 659, 461, 686).bounds)
         }
 
     @Test
     fun noRecordingInProgress_useGlobalBounds() =
         kosmos.runTest {
-            val uiBounds = Rect(0f, 0f, 1080f, 1920f)
-            underTest.onUiBoundsChanged(uiBounds)
-            underTest.onSurfaceScreenBoundsUpdated(uiBounds.deflate(10f))
+            underTest.onUiBoundsChanged(uiBounds = uiBounds, safeGestureBounds = safeGestureBounds)
+            underTest.onSurfaceScreenBoundsUpdated(surfaceScreenBounds)
 
             screenRecordingServiceInteractor.stopRecording(StopReason.STOP_HOST_APP)
-            underTest.transform {
-                transformByWithCentroid(
-                    centroid = uiBounds.center,
-                    zoomChange = 10f,
-                    panChange = Offset(10f, 10f),
-                    rotationChange = 10f,
-                )
-            }
+            underTest.transform()
 
             assertThat(underTest.transformableByTouchAnywhere).isTrue()
-            val touchableRegion = Region().also(underTest::fillCameraInteractableRegion)
-            assertThat(touchableRegion.bounds).isEqualTo(uiBounds.toAndroidRectF().toRect())
+            assertThat(underTest.touchableRegion.bounds)
+                .isEqualTo(uiBounds.toAndroidRectF().toRect())
         }
 
     @Test
-    fun notDebuggable_debugTouchBounds_isNull() =
+    fun transformation_isCoercedInSafeGestureBounds() =
         kosmos.runTest {
-            SystemProperties.set(
-                ScreenCaptureCameraTransformationViewModel.SHOW_SELFIE_TOUCH_BOUNDS_PROPERTY,
-                "false",
-            )
+            underTest.onUiBoundsChanged(uiBounds = uiBounds, safeGestureBounds = safeGestureBounds)
+            underTest.onSurfaceScreenBoundsUpdated(surfaceScreenBounds)
 
-            assertThat(underTest.debugTouchBounds).isNull()
+            // Pan by a large amount to move it outside safeGestureBounds
+            underTest.transformableState.transform { transformBy(panChange = Offset(1000f, 1000f)) }
+
+            assertThat(underTest.offsetX).isEqualTo(530f)
+            assertThat(underTest.offsetY).isEqualTo(950f)
         }
+
+    @Test
+    fun isTransforming_midRecording_uiEventTracked() =
+        kosmos.runTest {
+            screenRecordingServiceInteractor.startRecording(screenRecordingParameters())
+            val transform = CompletableDeferred<Unit>()
+
+            testScope.launch { underTest.transformableState.transform { transform.await() } }
+            transform.complete(Unit)
+
+            assertThat(uiEventLoggerFake.logs.map { it.eventId })
+                .containsExactly(uiEventLoggerFake.eventId(0))
+                .equals(ScreenRecordEvent.SCREEN_RECORD_SURFACE_ADJUSTED_MID_RECORDING)
+        }
+
+    private suspend fun ScreenCaptureCameraTransformationViewModel.transform() {
+        transformableState.transform {
+            transformByWithCentroid(
+                centroid = uiBounds.center,
+                zoomChange = 0.01f,
+                panChange = Offset(10f, 10f),
+                rotationChange = 10f,
+            )
+        }
+    }
 }

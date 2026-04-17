@@ -50,20 +50,6 @@ flag {
 }
 
 flag {
-    name: "reset_auth_flags_and_metrics_in_lock_user"
-    namespace: "security"
-    description: "Make LockSettingsService#lockUser() always handle resetting strong auth flags and removing user password metrics"
-    bug: "319142556"
-}
-
-flag {
-    name: "stop_recognizing_legacy_password_hashes"
-    namespace: "security"
-    description: "Make LockSettingsService stop recognizing legacy password hashes"
-    bug: "442877927"
-}
-
-flag {
     name: "enable_weaver_warmup"
     namespace: "security"
     description: "Enable warm-up of secure element before credential verification"
@@ -232,16 +218,6 @@ flag {
 }
 
 flag {
-    name: "enable_atomic_child_profile_lskf"
-    namespace: "security"
-    description: "Enable atomic cutover for child profile LSKF in LockSettingsService"
-    bug: "412331826"
-    metadata {
-      purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "apk_pqc_hybrid_signing"
     namespace: "hardware_backed_security"
     description: "Enable support for ML-DSA hybrid signing / verification of APKs"
@@ -256,5 +232,25 @@ flag {
     is_exported: true
     metadata {
       purpose: PURPOSE_FEATURE
+    }
+}
+
+flag {
+    name: "move_notify_lock_credential_calls"
+    namespace: "security"
+    description: "Move calls to consumers of new lock credentials to the proper helper in LockSettingsService"
+    bug: "481759344"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_auto_sim_pin_ui"
+    namespace: "security"
+    description: "Enables the user interface for automatic management of SIM PIN"
+    bug: "481248675"
+    metadata {
+      purpose: PURPOSE_BUGFIX
     }
 }

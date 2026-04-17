@@ -36,8 +36,8 @@ import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 import static android.content.pm.PackageManager.USER_MIN_ASPECT_RATIO_UNSET;
 import static android.content.pm.PackageManager.VIRTUAL_GAMEPAD_USER_OPTION_UNSET;
 import static android.crashrecovery.flags.Flags.refactorCrashrecovery;
-import static android.os.PerfettoTrace.BIG_LOCKS_V3;
 import static android.os.Process.INVALID_UID;
+import static android.os.PerfettoCategories.BIG_LOCKS_CATEGORY;
 import static android.os.Trace.TRACE_TAG_PACKAGE_MANAGER;
 import static android.os.UserHandle.USER_ALL;
 import static android.os.storage.StorageManager.FLAG_STORAGE_CE;
@@ -192,7 +192,6 @@ import com.android.internal.app.ResolverActivity;
 import com.android.internal.content.F2fsUtils;
 import com.android.internal.content.InstallLocationUtils;
 import com.android.internal.content.om.OverlayConfig;
-import com.android.internal.dev.perfetto.sdk.PerfettoTrace;
 import com.android.internal.os.ApplicationSharedMemory;
 import com.android.internal.pm.parsing.PackageParser2;
 import com.android.internal.pm.parsing.pkg.AndroidPackageInternal;
@@ -1040,21 +1039,29 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
      * Emits a trace event indicating the start of an attempt to acquire the main PMS lock.
      */
     public static void traceBeforePmsLock() {
-        PerfettoTrace.instant(BIG_LOCKS_V3, "pms_lock_acquire").emit();
+        if (android.os.Flags.perfettoSdkTracingV3()) {
+            com.android.internal.dev.perfetto.sdk.PerfettoTrace.instant(BIG_LOCKS_CATEGORY,
+                    "pms_lock_acquire").emit();
+        }
     }
 
     /**
      * Emits a trace event indicating that the main PMS lock has been acquired and is now held.
      */
     public static void traceAfterPmsLock() {
-        PerfettoTrace.begin(BIG_LOCKS_V3, "pms_lock_held").emit();
+        if (android.os.Flags.perfettoSdkTracingV3()) {
+            com.android.internal.dev.perfetto.sdk.PerfettoTrace.begin(BIG_LOCKS_CATEGORY,
+                    "pms_lock_held").emit();
+        }
     }
 
     /**
      * Emits a trace event indicating the end of the critical section protected by the PMS lock.
      */
     public static void traceAfterPmsUnlock() {
-        PerfettoTrace.end(BIG_LOCKS_V3).emit();
+        if (android.os.Flags.perfettoSdkTracingV3()) {
+            com.android.internal.dev.perfetto.sdk.PerfettoTrace.end(BIG_LOCKS_CATEGORY).emit();
+        }
     }
 
     /**
@@ -3273,10 +3280,14 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
             return;
         }
 
-        final String ownerPackage =
-                mProtectedPackages.getDeviceOwnerOrProfileOwnerPackage(targetUserId);
-        if (ownerPackage != null) {
-            final int ownerUid = snapshot.getPackageUid(ownerPackage, 0, targetUserId);
+        String dpcPackage;
+        if (android.app.admin.flags.Flags.pushDpcPackagesToSystemServices()) {
+            dpcPackage = mProtectedPackages.getDevicePolicyControllerPackage(targetUserId);
+        } else {
+            dpcPackage = mProtectedPackages.getDeviceOwnerOrProfileOwnerPackage(targetUserId);
+        }
+        if (dpcPackage != null) {
+            final int ownerUid = snapshot.getPackageUid(dpcPackage, 0, targetUserId);
             if (ownerUid == callingUid) {
                 return;
             }
@@ -4725,7 +4736,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
         // after this method returns.
         mHandler.post(() -> mDeletePackageHelper.deletePackageX(
                 packageName, PackageManager.VERSION_CODE_HIGHEST,
-                0, PackageManager.DELETE_ALL_USERS, true /*removedBySystem*/));
+                0, PackageManager.DELETE_ALL_USERS, true /*removedBySystem*/, Process.SYSTEM_UID));
     }
 
     void deletePreloadsFileCache() {
@@ -7221,10 +7232,28 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
             if (deviceOwnerPackage != null) {
                 usersWithPoOrDo.add(deviceOwnerUserId);
             }
+            if (profileOwnerPackages == null) {
+                return;
+            }
             final int sz = profileOwnerPackages.size();
             for (int i = 0; i < sz; i++) {
                 if (profileOwnerPackages.valueAt(i) != null) {
                     removeAllNonSystemPackageSuspensions(profileOwnerPackages.keyAt(i));
+                }
+            }
+        }
+
+        @Override
+        public void setDevicePolicyControllerPackages(
+                @Nullable SparseArray<String> devicePolicyControllerPackages) {
+            mProtectedPackages.setDevicePolicyControllerPackages(devicePolicyControllerPackages);
+            if (devicePolicyControllerPackages == null) {
+                return;
+            }
+            final int sz = devicePolicyControllerPackages.size();
+            for (int i = 0; i < sz; i++) {
+                if (devicePolicyControllerPackages.valueAt(i) != null) {
+                    removeAllNonSystemPackageSuspensions(devicePolicyControllerPackages.keyAt(i));
                 }
             }
         }
@@ -7640,26 +7669,36 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
         }
 
         @Override
-        public void setPersonalContextMode(@NonNull String packageName, int callingUid, int userId,
+        public boolean setPersonalContextMode(
+                @NonNull String packageName,
+                int callingUid,
+                int userId,
                 @PackageManager.PersonalContextMode int mode) {
             final Computer snapshot = snapshotComputer();
-            snapshot.enforceCrossUserPermission(callingUid, userId,
-                    false /* requireFullPermission */, false /* checkShell */,
+            snapshot.enforceCrossUserPermission(
+                    callingUid,
+                    userId,
+                    false /* requireFullPermission */,
+                    false /* checkShell */,
                     "setPersonalContextMode");
 
-            final PackageStateInternal packageState = snapshot
-                    .getPackageStateForInstalledAndFiltered(packageName, callingUid, userId);
+            final PackageStateInternal packageState =
+                    snapshot.getPackageStateForInstalledAndFiltered(
+                            packageName, callingUid, userId);
             if (packageState == null) {
                 throw new ParcelableException(
                         new PackageManager.NameNotFoundException(packageName));
             }
 
             if (packageState.getUserStateOrDefault(userId).getPersonalContextMode() == mode) {
-                return;
+                return false;
             }
 
-            commitPackageStateMutation(null, packageName, state ->
-                    state.userState(userId).setPersonalContextMode(mode));
+            commitPackageStateMutation(
+                    null,
+                    packageName,
+                    state -> state.userState(userId).setPersonalContextMode(mode));
+            return true;
         }
 
         @Override
@@ -8671,7 +8710,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
                         boolean removedBySystem) {
         return mDeletePackageHelper.deletePackageX(packageName,
                 PackageManager.VERSION_CODE_HIGHEST, UserHandle.USER_SYSTEM,
-                PackageManager.DELETE_ALL_USERS, true /*removedBySystem*/);
+                PackageManager.DELETE_ALL_USERS, true /*removedBySystem*/, Process.SYSTEM_UID);
     }
 
     private static boolean isSystemOrPhone(int uid) {

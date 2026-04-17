@@ -28,6 +28,7 @@ import android.window.TransitionInfo
 import androidx.test.filters.SmallTest
 import com.android.testing.wm.util.MockToken
 import com.android.window.flags.Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK
+import com.android.window.flags.Flags.FLAG_QUICK_BUBBLE_SWITCH
 import com.android.window.flags.Flags.FLAG_VISIBILITY_MANAGEMENT_IN_BUBBLE_ROOT
 import com.android.wm.shell.Flags.FLAG_ENABLE_CREATE_ANY_BUBBLE
 import com.android.wm.shell.ShellTaskOrganizer
@@ -53,6 +54,7 @@ class BubbleHelperImplTest : ShellTestCase() {
     private val leash = mock<SurfaceControl>()
     private val shellInit = mock<ShellInit>()
     private val taskOrganizer = mock<ShellTaskOrganizer>()
+    val bubbleData = mock<BubbleData>()
 
     private lateinit var bubbleRootTask: BubbleRootTask
     private lateinit var bubbleHelper: BubbleHelper
@@ -60,7 +62,7 @@ class BubbleHelperImplTest : ShellTestCase() {
     @Before
     fun setUp() {
         bubbleRootTask = BubbleRootTask(mContext, shellInit, taskOrganizer)
-        bubbleHelper = BubbleHelperImpl(bubbleRootTask = bubbleRootTask)
+        bubbleHelper = BubbleHelperImpl(bubbleRootTask, bubbleData)
     }
 
     @Test
@@ -205,6 +207,50 @@ class BubbleHelperImplTest : ShellTestCase() {
         assertThat(bubbleHelper.getEnterBubbleTask(info)).isEqualTo(bubble2)
     }
 
+    @EnableFlags(FLAG_ENABLE_BUBBLE_ROOT_TASK, FLAG_QUICK_BUBBLE_SWITCH)
+    @Test
+    fun getEnterBubbleTask_filterForReparentToBubbleRootTask() {
+        bubbleRootTask.prepareRootTaskForTest(bubbleRootTaskId = 123)
+
+        // Changing of existing Bubble
+        val taskInfo0 =
+            ActivityManager.RunningTaskInfo().apply {
+                token = MockToken().token()
+                configuration.windowConfiguration.activityType = ACTIVITY_TYPE_STANDARD
+                parentTaskId = 123
+                isAppBubble = true
+            }
+        val bubble0 =
+            TransitionInfo.Change(taskInfo0.token, mock()).apply {
+                taskInfo = taskInfo0
+                mode = WindowManager.TRANSIT_CHANGE
+            }
+
+        // Changing to reparent to Bubble
+        val taskInfo1 =
+            ActivityManager.RunningTaskInfo().apply {
+                token = MockToken().token()
+                configuration.windowConfiguration.activityType = ACTIVITY_TYPE_STANDARD
+                parentTaskId = 123
+                isAppBubble = true
+            }
+        val bubble1 =
+            TransitionInfo.Change(taskInfo1.token, mock()).apply {
+                taskInfo = taskInfo1
+                lastParent = MockToken.token()
+                mode = WindowManager.TRANSIT_CHANGE
+            }
+
+        val info =
+            TransitionInfo(WindowManager.TRANSIT_CHANGE, 0).apply {
+                addChange(bubble0)
+                addChange(bubble1)
+                addRoot(TransitionInfo.Root(0, mock(), 0, 0))
+            }
+
+        assertThat(bubbleHelper.getEnterBubbleTask(info)).isEqualTo(bubble1)
+    }
+
     @Test
     fun getClosingBubbleTask_filterForCloseTask() {
         bubbleRootTask.prepareRootTaskForTest(bubbleRootTaskId = 123)
@@ -260,5 +306,36 @@ class BubbleHelperImplTest : ShellTestCase() {
             }
 
         assertThat(bubbleHelper.getClosingBubbleTask(info)).isEqualTo(bubble2)
+    }
+
+    @Test
+    fun isBubbleTask_appBubble() {
+        bubbleRootTask.prepareRootTaskForTest(bubbleRootTaskId = 666)
+        val taskInfo = ActivityManager.RunningTaskInfo().apply { parentTaskId = 666 }
+
+        assertThat(bubbleHelper.isBubbleTask(taskInfo)).isTrue()
+    }
+
+    @Test
+    fun isBubbleTask_chatBubble() {
+        bubbleData.stub { on { hasAnyBubbleWithTaskId(786) } doReturn true }
+        val taskInfo =
+            ActivityManager.RunningTaskInfo().apply {
+                parentTaskId = -1
+                taskId = 786
+            }
+
+        assertThat(bubbleHelper.isBubbleTask(taskInfo)).isTrue()
+    }
+
+    @Test
+    fun isBubbleTask_notBubble() {
+        val taskInfo =
+            ActivityManager.RunningTaskInfo().apply {
+                parentTaskId = -1
+                taskId = 786
+            }
+
+        assertThat(bubbleHelper.isBubbleTask(taskInfo)).isFalse()
     }
 }

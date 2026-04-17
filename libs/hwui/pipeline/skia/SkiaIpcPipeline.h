@@ -17,14 +17,17 @@
 #pragma once
 
 #include <android-base/thread_annotations.h>
+#include <android/gui/FrameTimelineInfo.h>
 #include <android/hardware_buffer.h>
 #include <android/ipcrenderbuffer/IPCRecordingCanvas.h>
 #include <android/ipcrenderbuffer/RenderBufferOps.h>
+#include <gui/FrameTimestamps.h>
 #include <gui/SurfaceComposerClient.h>
 #include <gui/SurfaceControl.h>
 
 #include <memory>
 #include <mutex>
+#include <queue>
 #include <tuple>
 #include <unordered_map>
 #include <vector>
@@ -35,6 +38,8 @@
 namespace android {
 
 namespace uirenderer {
+class OoprClient;
+
 namespace skiapipeline {
 
 class SkiaIpcPipeline : public SkiaPipeline {
@@ -65,10 +70,7 @@ public:
             std::mutex& profilerLock) override;
     bool swapBuffers(const renderthread::Frame& frame, IRenderPipeline::DrawResult& drawResult,
                      const SkRect& screenDirty, FrameInfo* currentFrameInfo,
-                     bool* requireSwap) override {
-        *requireSwap = true;
-        return true;
-    }
+                     bool* requireSwap) override;
     DeferredLayerUpdater* createTextureLayer() override { return nullptr; }
     bool setSurface(ANativeWindow* surface, renderthread::SwapBehavior swapBehavior) override;
 
@@ -96,10 +98,24 @@ public:
     bool syncNextTransaction(std::function<void(SurfaceComposerClient::Transaction*)> callback,
                              bool acquireSingleBuffer) override;
 
+    void setCornerRadiiCallback(
+        std::function<void(const gui::CornerRadii&)> cornerRadiiCallback) override;
+    void setWaitForBufferReleaseCallback(std::function<void(int64_t)> callback) override;
+
     ANativeWindow* getSurface() override { return nullptr; }
     uint64_t getFrameNumber() override;
+    int getFrameTimestamps(uint64_t frameNumber, nsecs_t* outRequestedPresentTime,
+                           nsecs_t* outAcquireTime, nsecs_t* outLatchTime,
+                           nsecs_t* outFirstRefreshStartTime, nsecs_t* outLastRefreshStartTime,
+                           nsecs_t* outGpuCompositionDoneTime, nsecs_t* outDisplayPresentTime,
+                           nsecs_t* outDequeueReadyTime, nsecs_t* outReleaseTime) override;
 
     void updateRenderTargetSize(uint64_t width, uint64_t height) override;
+
+    void setFrameTimelineInfo(const struct ANativeWindowFrameTimelineInfo& info) override;
+    int64_t getLastDequeueDuration() override;
+
+    bool hasRenderTarget() override;
 
 private:
     sp<IBinder> mApplyToken;
@@ -112,6 +128,7 @@ private:
     sp<SurfaceControl> mSurfaceControl;
     std::vector<std::tuple<uint64_t /* framenumber */, SurfaceComposerClient::Transaction>>
             mPendingTransactions GUARDED_BY(mLock);
+    std::queue<std::pair<uint64_t, FrameTimelineInfo>> mPendingFrameTimelines;
     SurfaceComposerClient::Transaction* mSyncTransaction GUARDED_BY(mLock) = nullptr;
     std::function<void(SurfaceComposerClient::Transaction*)> mTransactionReadyCallback
             GUARDED_BY(mLock);
@@ -120,6 +137,31 @@ private:
 
     uint64_t mWidth = 0;
     uint64_t mHeight = 0;
+
+    OoprClient* mOoprClient;
+
+    static constexpr size_t kFrameEventsSize = 10;
+    FrameEvents mFrameEvents[kFrameEventsSize] GUARDED_BY(mLock);
+    size_t mFrameEventIndex GUARDED_BY(mLock) = 0;
+    FrameEvents* getFrameEvents(uint64_t frameNumber) REQUIRES(mLock);
+
+    std::queue<sp<SurfaceControl>> mSurfaceControlsWithPendingCallback GUARDED_BY(mLock);
+
+    void transactionCallback(nsecs_t latchTime, const sp<Fence>& presentFence,
+                             const std::vector<SurfaceControlStats>& stats);
+
+    struct CallbackHandler {
+        std::mutex lock;
+        SkiaIpcPipeline* pipeline;
+        void onTransactionCompleted(nsecs_t latchTime, const sp<Fence>& presentFence,
+                                    const std::vector<SurfaceControlStats>& stats) {
+            std::lock_guard<std::mutex> lg(lock);
+            if (pipeline) {
+                pipeline->transactionCallback(latchTime, presentFence, stats);
+            }
+        }
+    };
+    std::shared_ptr<CallbackHandler> mCallbackHandler;
 };
 
 } /* namespace skiapipeline */

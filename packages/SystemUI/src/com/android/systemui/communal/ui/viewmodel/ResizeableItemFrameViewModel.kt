@@ -33,6 +33,7 @@ import dagger.assisted.AssistedInject
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
@@ -100,7 +101,7 @@ constructor(
     }
 
     /** Hides the accessibility resize handle. */
-    fun clearAccessibilityResizeHandle() {
+    private fun clearAccessibilityResizeHandle() {
         _visibleAccessibilityResizeHandle.value?.let {
             uiEventLogger.log(
                 CommunalUiEvent.COMMUNAL_HUB_WIDGET_HIDE_ACCESSIBILITY_RESIZE_BUTTONS,
@@ -109,6 +110,13 @@ constructor(
             )
         }
         _visibleAccessibilityResizeHandle.value = null
+    }
+
+    /** Resets the state of the view model, including the resize handle and drag state. */
+    suspend fun reset() {
+        clearAccessibilityResizeHandle()
+        topDragState.snapTo(0)
+        bottomDragState.snapTo(0)
     }
 
     data class GridLayoutInfo(
@@ -124,10 +132,13 @@ constructor(
         fun getPxOffsetForResize(spans: Int): Int =
             (spans * (heightPerSpanPx + verticalItemSpacingPx)).toInt()
 
-        private fun getSpansForPx(height: Int): Int =
-            ceil((height + verticalItemSpacingPx) / (heightPerSpanPx + verticalItemSpacingPx))
-                .toInt()
-                .coerceIn(resizeMultiple, totalSpans)
+        private fun getSpansForPx(height: Int): Int {
+            val spanHeightInt = heightPerSpanPx.roundToInt()
+            val spacingInt = verticalItemSpacingPx.roundToInt()
+            val exactSpans =
+                (height + spacingInt).toFloat() / (spanHeightInt + spacingInt).toFloat()
+            return ceil(exactSpans).toInt().coerceIn(resizeMultiple, totalSpans)
+        }
 
         private fun roundDownToMultiple(spans: Int): Int =
             floor(spans.toDouble() / resizeMultiple).toInt() * resizeMultiple

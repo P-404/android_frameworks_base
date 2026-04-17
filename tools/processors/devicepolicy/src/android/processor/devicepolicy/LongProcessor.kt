@@ -48,7 +48,7 @@ class LongProcessor(processingEnv: ProcessingEnvironment) :
         val longDefinition =
             element.getAnnotation(LongPolicyDefinition::class.java)
                 ?: throw IllegalStateException(
-                    "Processor should only be called on elements with @LongPolicyMetadata"
+                    "Processor should only be called on elements with @LongPolicyDefinition"
                 )
 
         val actualType = policyType(element)
@@ -59,8 +59,7 @@ class LongProcessor(processingEnv: ProcessingEnvironment) :
             )
         }
 
-        val longMetadataBuilder =
-            TypeSpecificPolicyMetadata.LongPolicyMetadata.newBuilder()
+        val longMetadataBuilder = TypeSpecificPolicyMetadata.LongPolicyMetadata.newBuilder()
         if (longDefinition.minValue != Long.MIN_VALUE) {
             longMetadataBuilder.setMinValue(longDefinition.minValue)
         }
@@ -69,9 +68,7 @@ class LongProcessor(processingEnv: ProcessingEnvironment) :
         }
 
         val typeSpecificMetadata =
-            TypeSpecificPolicyMetadata.newBuilder()
-                .setLongMetadata(longMetadataBuilder)
-                .build()
+            TypeSpecificPolicyMetadata.newBuilder().setLongMetadata(longMetadataBuilder).build()
 
         return Pair(typeSpecificMetadata, longDefinition.base)
     }

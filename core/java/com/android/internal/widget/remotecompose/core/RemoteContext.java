@@ -40,7 +40,6 @@ import java.util.ArrayList;
  * <p>We also contain a PaintContext, so that any operation can draw as needed.
  */
 public abstract class RemoteContext {
-    private static final int MAX_OP_COUNT = 20_000; // Maximum cmds per frame
     private @NonNull RemoteClock mClock;
     protected @NonNull CoreDocument mDocument;
     public @NonNull RemoteComposeState mRemoteComposeState =
@@ -58,6 +57,10 @@ public abstract class RemoteContext {
 
     public float mWidth = 0f;
     public float mHeight = 0f;
+
+    public float mViewportWidth = 0f;
+    public float mViewportHeight = 0f;
+
     private float mAnimationTime;
 
     private boolean mAnimate = true;
@@ -103,6 +106,7 @@ public abstract class RemoteContext {
     public void setDensity(float density) {
         if (!Float.isNaN(density) && density > 0) {
             mDensity = density;
+            loadFloat(ID_DENSITY, density);
         }
     }
 
@@ -441,6 +445,15 @@ public abstract class RemoteContext {
      */
     public int getTouchVersion() {
         return mTouchVersion;
+    }
+
+    /**
+     * Return true if the provided feature is enabled in the document
+     * @param feature feature id
+     * @return
+     */
+    public boolean useFeature(short feature) {
+        return mDocument.useFeature(feature);
     }
 
     /** The font information */
@@ -974,7 +987,7 @@ public abstract class RemoteContext {
     /** increments the count of operations executed in a pass */
     public void incrementOpCount() {
         mOpCount++;
-        if (mOpCount > MAX_OP_COUNT) {
+        if (mOpCount > Limits.MAX_OP_COUNT) {
             throw new RuntimeException("Too many operations executed");
         }
     }

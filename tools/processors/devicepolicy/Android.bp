@@ -32,6 +32,7 @@ java_library_host {
     static_libs: [
         "libprotobuf-java-full",
         "DevicePolicyAnnotationProcessorProto",
+        "framework-annotations-lib",
     ],
 }
 
@@ -51,14 +52,19 @@ java_library {
 java_test_host {
     name: "DevicePolicyAnnotationProcessorTests",
 
-    srcs: ["test/src/**/*.kt"],
+    srcs: [
+        "test/src/**/*.kt",
+        "test/src/**/*.java",
+    ],
 
     static_libs: [
+        "DevicePolicyAnnotationProcessorHostLibrary",
         "compile-testing-prebuilt",
         "junit",
-        "truth",
         "kotlin-reflect",
-        "DevicePolicyAnnotationProcessorHostLibrary",
+        "truth",
+        "truth-liteproto-extension",
+        "truth-proto-extension",
     ],
 
     java_resources: [":DevicePolicyAnnotationProcessorTestSource"],

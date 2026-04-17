@@ -18,9 +18,12 @@ package com.android.settingslib.metadata.preferencesapi
 
 import android.Manifest
 import android.content.Context
+import android.os.UserHandle
+import android.os.UserManager
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.settingslib.metadata.SensitivityLevel
 import com.android.settingslib.metadata.ValidatedKeyParameters
 import com.android.settingslib.metadata.preferencesapi.PreferencesApiScreen.Companion.PARTIALLY_MIGRATED_PREFIX
 import com.android.settingslib.metadata.preferencesapi.PreferencesApiScreenTest.Companion.ApiPreconditionsMapper.ALLOWED
@@ -30,10 +33,12 @@ import com.android.settingslib.metadata.preferencesapi.PreferencesApiScreenTest.
 import com.android.settingslib.metadata.preferencesapi.PreferencesApiScreenTest.Companion.ApiPreconditionsMapper.INVALID_PREFERENCE
 import com.android.settingslib.metadata.preferencesapi.PreferencesApiScreenTest.Companion.ApiPreconditionsMapper.MISSING_PERMISSION
 import com.android.settingslib.metadata.preferencesapi.Utils.EXCEPTION_MESSAGE_NO_PARAMETER_DEFINED
+import com.android.settingslib.metadata.preferencesapi.Utils.getExceptionMessageAlreadyDefined
 import com.android.settingslib.metadata.preferencesapi.Utils.getExceptionMessageMultipleDefines
 import com.android.settingslib.metadata.preferencesapi.Utils.getExceptionMessageMultipleParametersDefined
 import com.android.settingslib.metadata.preferencesapi.Utils.getExceptionMessageWrongOrder
 import com.android.settingslib.metadata.preferencesapi.category.Category
+import com.android.settingslib.metadata.preferencesapi.multiusers.PreferenceTarget.PROFILE_GROUP
 import com.android.settingslib.metadata.preferencesapi.preconditions.Allowed
 import com.android.settingslib.metadata.preferencesapi.preconditions.Custom
 import com.android.settingslib.metadata.preferencesapi.preconditions.EnterpriseRestriction
@@ -54,6 +59,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.shadows.ShadowBuild
+import com.android.settingslib.metadata.preferencesapi.safe
 
 @RunWith(AndroidJUnit4::class)
 class PreferencesApiScreenTest {
@@ -121,10 +127,10 @@ class PreferencesApiScreenTest {
         assertThat(preferenceScreen.preferences.size).isEqualTo(2)
 
         // Check preference order is correct
-        val firstPreference = preferenceScreen.preferences[0] as ApiPreference<Boolean>
+        val firstPreference = preferenceScreen.preferences[0] as ApiPreference<Boolean, Boolean>
         assertThat(firstPreference.key).isEqualTo(preferenceKey1)
 
-        val secondPreference = preferenceScreen.preferences[1] as ApiPreference<Int>
+        val secondPreference = preferenceScreen.preferences[1] as ApiPreference<Int, Int>
         assertThat(secondPreference.key).isEqualTo(preferenceKey2)
     }
 
@@ -173,7 +179,7 @@ class PreferencesApiScreenTest {
                         R.string.parameter_purpose1,
                         true,
                         GeneratedParameterType(R.string.parameter_type_description) {
-                            listOf(GeneratedValue("value", "type_description"))
+                            listOf(GeneratedValue("value".safe(), "type_description".safe()))
                         },
                     )
                 }
@@ -201,7 +207,7 @@ class PreferencesApiScreenTest {
                         R.string.parameter_purpose1,
                         true,
                         GeneratedParameterType(R.string.parameter_type_description) {
-                            listOf(GeneratedValue("value", "type_description"))
+                            listOf(GeneratedValue("value".safe(), "type_description".safe()))
                         },
                     )
                     prepareSpaRoute { params ->
@@ -217,6 +223,53 @@ class PreferencesApiScreenTest {
         val route = screen.getSpaRoute()
 
         assertThat(route).isEqualTo("$spaRoutePrefix/$packageName")
+    }
+
+    @Test
+    fun createPreferencesApiScreenWithGetter_preferencePreconditionCheckWithCurrentUserId_isDisallowed() {
+        val preferenceKey = "ApiPreference"
+
+        val preferenceScreen =
+            object :
+                PreferencesApiScreen(
+                    key = SCREEN_KEY,
+                    topLevelSettingsCategory = Category.SYSTEM,
+                    fragment = PreferenceFragment::class,
+                    purpose = R.string.preference_screen_purpose,
+                ) {
+                init {
+                    preference(
+                        key = preferenceKey,
+                        purpose = R.string.preference_purpose1,
+                        type = AnyInt,
+                        appliesTo = PROFILE_GROUP
+                    ) {
+                        preconditions("Preference is available only if the user has profiles.") {
+                            val userManager = context.getSystemService(UserManager::class.java)
+                            val numProfiles = userManager?.getProfiles(userId)?.size ?: 0
+
+                            if (numProfiles > 1) {
+                                Allowed
+                            } else {
+                                EnterpriseRestriction("No profiles on user $userId")
+                            }
+                        }
+                        get { execute { userHandle.hashCode() } }
+                    }
+                }
+            }
+
+        // Check we only have 1 preference in the list
+        assertThat(preferenceScreen.preferences.size).isEqualTo(1)
+
+        val apiOperationContext =
+            ApiOperationContext(context = context, parameters = ValidatedKeyParameters.EMPTY)
+
+        val preference = preferenceScreen.preferences[0] as ApiPreference<Int, Int>
+        assertThat(preference.key).isEqualTo("ApiPreference")
+        runBlocking {
+            assertThat(preference.preconditions?.check?.invoke(apiOperationContext) is EnterpriseRestriction).isTrue()
+        }
     }
 
     @Test
@@ -257,11 +310,11 @@ class PreferencesApiScreenTest {
         assertThat(preferenceScreen.preferences.size).isEqualTo(2)
 
         // Check that getters return the correct value
-        val firstPreference = preferenceScreen.preferences[0] as ApiPreference<Boolean>
+        val firstPreference = preferenceScreen.preferences[0] as ApiPreference<Boolean, Boolean>
         assertThat(firstPreference.storage(context).getValue(preferenceKey1, Boolean::class.java))
             .isEqualTo(preferenceValue1)
 
-        val secondPreference = preferenceScreen.preferences[1] as ApiPreference<Int>
+        val secondPreference = preferenceScreen.preferences[1] as ApiPreference<Int, Int>
         assertThat(secondPreference.key).isEqualTo("ApiPreference2")
         assertThat(secondPreference.storage(context).getValue(preferenceKey2, Int::class.java))
             .isEqualTo(preferenceValue2)
@@ -308,14 +361,14 @@ class PreferencesApiScreenTest {
         assertThat(preferenceScreen.preferences.size).isEqualTo(2)
 
         // First preference doesn't have a setter, so the getter should return the same value
-        val firstPreference = preferenceScreen.preferences[0] as ApiPreference<Boolean>
+        val firstPreference = preferenceScreen.preferences[0] as ApiPreference<Boolean, Boolean>
         assertThat(firstPreference.key).isEqualTo(preferenceKey1)
         firstPreference.storage(context).setValue(preferenceKey1, Boolean::class.java, true)
         assertThat(firstPreference.storage(context).getValue(preferenceKey1, Boolean::class.java))
             .isEqualTo(preferenceValue1)
 
         // Value of the second preference should be changed by setter
-        val secondPreference = preferenceScreen.preferences[1] as ApiPreference<Int>
+        val secondPreference = preferenceScreen.preferences[1] as ApiPreference<Int, Int>
         assertThat(secondPreference.key).isEqualTo(preferenceKey2)
         secondPreference
             .storage(context)
@@ -380,12 +433,12 @@ class PreferencesApiScreenTest {
         assertThat(preferenceScreen.preferences.size).isEqualTo(1)
 
         // Check get preconditions description message
-        val preference = preferenceScreen.preferences[0] as ApiPreference<Boolean>
+        val preference = preferenceScreen.preferences[0] as ApiPreference<Boolean, Boolean>
         assertThat(preference.get.preconditions?.getDescription(context))
             .isEqualTo(context.getString(R.string.preconditions_description1))
 
         // Create the API operation context to be used in ApiPreference calls
-        val apiOperationContext = ApiOperationContext(context, ValidatedKeyParameters.EMPTY)
+        val apiOperationContext = ApiOperationContext(context = context, parameters = ValidatedKeyParameters.EMPTY)
 
         // Evaluate each preconditions case
         for (case in ApiPreconditionsMapper.entries) {
@@ -512,12 +565,12 @@ class PreferencesApiScreenTest {
         assertThat(preferenceScreen.preferences.size).isEqualTo(1)
 
         // Check get preconditions description message
-        val preference = preferenceScreen.preferences[0] as ApiPreference<Boolean>
+        val preference = preferenceScreen.preferences[0] as ApiPreference<Boolean, Boolean>
         assertThat(preference.get.preconditions?.getDescription(context))
             .isEqualTo(preconditionDescription)
 
         // Create the API operation context to be used in ApiPreference calls
-        val apiOperationContext = ApiOperationContext(context, ValidatedKeyParameters.EMPTY)
+        val apiOperationContext = ApiOperationContext(context = context, parameters = ValidatedKeyParameters.EMPTY)
 
         // Evaluate each preconditions case
         for (case in ApiPreconditionsMapper.entries) {
@@ -622,7 +675,7 @@ class PreferencesApiScreenTest {
         assertThat(preferenceScreen.preferences.size).isEqualTo(1)
 
         // Trying to set a wrong value throws exception and value stays the same
-        val preference = preferenceScreen.preferences[0] as ApiPreference<Int>
+        val preference = preferenceScreen.preferences[0] as ApiPreference<Int, Int>
         assertThat(preference.key).isEqualTo(preferenceKey)
         val exception =
             assertThrows(IllegalStateException::class.java) {
@@ -704,7 +757,7 @@ class PreferencesApiScreenTest {
                                 R.string.parameter_purpose1,
                                 true,
                                 GeneratedParameterType(R.string.parameter_type_description) {
-                                    listOf(GeneratedValue("value", "type_description"))
+                                    listOf(GeneratedValue("value".safe(), "type_description".safe()))
                                 },
                             )
                         }
@@ -736,7 +789,7 @@ class PreferencesApiScreenTest {
                                 R.string.parameter_purpose1,
                                 true,
                                 GeneratedParameterType(R.string.parameter_type_description) {
-                                    listOf(GeneratedValue("value", "type_description"))
+                                    listOf(GeneratedValue("value".safe(), "type_description".safe()))
                                 },
                             )
                         }
@@ -814,7 +867,7 @@ class PreferencesApiScreenTest {
                                 R.string.parameter_purpose1,
                                 true,
                                 GeneratedParameterType(R.string.parameter_type_description) {
-                                    listOf(GeneratedValue("value", "type_description"))
+                                    listOf(GeneratedValue("value".safe(), "type_description".safe()))
                                 },
                             )
                         }
@@ -825,7 +878,7 @@ class PreferencesApiScreenTest {
                                 R.string.parameter_purpose2,
                                 true,
                                 GeneratedParameterType(R.string.parameter_type_description) {
-                                    listOf(GeneratedValue("value", "type_description"))
+                                    listOf(GeneratedValue("value".safe(), "type_description".safe()))
                                 },
                             )
                         }
@@ -882,7 +935,7 @@ class PreferencesApiScreenTest {
                                 R.string.parameter_purpose1,
                                 true,
                                 GeneratedParameterType(R.string.parameter_type_description) {
-                                    listOf(GeneratedValue("value", "type_description"))
+                                    listOf(GeneratedValue("value".safe(), "type_description".safe()))
                                 },
                             )
                             parameter(
@@ -890,7 +943,7 @@ class PreferencesApiScreenTest {
                                 R.string.parameter_purpose2,
                                 true,
                                 GeneratedParameterType(R.string.parameter_type_description) {
-                                    listOf(GeneratedValue("value", "type_description"))
+                                    listOf(GeneratedValue("value".safe(), "type_description".safe()))
                                 },
                             )
                         }
@@ -919,7 +972,7 @@ class PreferencesApiScreenTest {
                             R.string.parameter_purpose1,
                             true,
                             GeneratedParameterType(R.string.parameter_type_description) {
-                                listOf(GeneratedValue("value", "type_description"))
+                                listOf(GeneratedValue("value".safe(), "type_description".safe()))
                             },
                         )
                     }
@@ -1389,6 +1442,128 @@ class PreferencesApiScreenTest {
     }
 
     @Test
+    fun createPreferencesApiScreenPreferenceWithSetter_withNoPreconditionsInWarning_succeeds() {
+        var preferenceValue = false
+        val preferenceKey = "ApiPreference"
+
+        val preferenceScreen =
+            object :
+                PreferencesApiScreen(
+                    key = SCREEN_KEY,
+                    topLevelSettingsCategory = Category.SYSTEM,
+                    fragment = PreferenceFragment::class,
+                    purpose = R.string.preference_screen_purpose,
+                ) {
+                init {
+                    preference(
+                        key = preferenceKey,
+                        purpose = R.string.preference_purpose1,
+                        type = AnyBoolean,
+                    ) {
+                        get {
+                            execute { preferenceValue }
+                        }
+                        set {
+                            warning {
+                                warn(R.string.warning_message1)
+                            }
+
+                            execute { value -> preferenceValue = value }
+                        }
+                    }
+                }
+            }
+
+        // Check we only have 1 preference in the list
+        assertThat(preferenceScreen.preferences.size).isEqualTo(1)
+
+        // Check preference's set operation has the correct warning message
+        val preference = preferenceScreen.preferences[0] as ApiPreference<Boolean, Boolean>
+        assertThat(preference.set?.warning?.getWarning(context))
+            .isEqualTo(context.getString(R.string.warning_message1))
+    }
+
+    @Test
+    fun createPreferencesApiScreenPreferenceWithSetter_withNoWarnInWarning_fails() {
+        var preferenceValue = false
+        val preferenceKey = "ApiPreference"
+
+        val exception =
+            assertThrows(IllegalStateException::class.java) {
+                object :
+                    PreferencesApiScreen(
+                        key = SCREEN_KEY,
+                        topLevelSettingsCategory = Category.SYSTEM,
+                        fragment = PreferenceFragment::class,
+                        purpose = R.string.preference_screen_purpose,
+                    ) {
+                    init {
+                        preference(
+                            key = preferenceKey,
+                            purpose = R.string.preference_purpose1,
+                            type = AnyBoolean,
+                        ) {
+                            set {
+                                warning {
+                                    preconditions(R.string.warning_preconditions_description1) {
+                                        Custom(R.string.preconditions_custom_message)
+                                    }
+                                }
+
+                                execute { value -> preferenceValue = value }
+                            }
+                        }
+                    }
+                }
+            }
+
+        assertThat(exception.message)
+            .isEqualTo("warning 'warn' block is required")
+    }
+
+    @Test
+    fun createPreferencesApiScreenPreferenceWithSetter_withMultiplePreconditionsInWarning_fails() {
+        var preferenceValue = false
+        val preferenceKey = "ApiPreference"
+
+        val exception =
+            assertThrows(IllegalStateException::class.java) {
+                object :
+                    PreferencesApiScreen(
+                        key = SCREEN_KEY,
+                        topLevelSettingsCategory = Category.SYSTEM,
+                        fragment = PreferenceFragment::class,
+                        purpose = R.string.preference_screen_purpose,
+                    ) {
+                    init {
+                        preference(
+                            key = preferenceKey,
+                            purpose = R.string.preference_purpose1,
+                            type = AnyBoolean,
+                        ) {
+                            set {
+                                warning {
+                                    preconditions(R.string.warning_preconditions_description1) {
+                                        Custom(R.string.preconditions_custom_message)
+                                    }
+                                    valuePreconditions(R.string.warning_preconditions_description1) { value ->
+                                        Allowed
+                                    }
+                                    warn(R.string.warning_message1)
+                                }
+
+                                execute { value -> preferenceValue = value }
+                            }
+                        }
+                    }
+                }
+            }
+
+        assertThat(exception.message)
+            .isEqualTo(getExceptionMessageAlreadyDefined("preconditions or valuePreconditions"))
+    }
+
+    @Test
     fun createPreferencesApiScreenPreferenceWithSetter_wrongOrderExecuteBeforeValuePreconditions_fails() {
         var preferenceValue = false
         val preferenceKey = "ApiPreference"
@@ -1430,6 +1605,52 @@ class PreferencesApiScreenTest {
             }
 
         assertThat(exception.message).isEqualTo(getExceptionMessageWrongOrder("valuePreconditions"))
+    }
+
+    @Test
+    fun createPreferencesApiScreenPreferenceWithSetter_wrongOrderExecuteBeforeWarning_fails() {
+        var preferenceValue = false
+        val preferenceKey = "ApiPreference"
+
+        val exception =
+            assertThrows(IllegalStateException::class.java) {
+                object :
+                    PreferencesApiScreen(
+                        key = SCREEN_KEY,
+                        topLevelSettingsCategory = Category.SYSTEM,
+                        fragment = PreferenceFragment::class,
+                        purpose = R.string.preference_screen_purpose,
+                    ) {
+                    init {
+                        preference(
+                            key = preferenceKey,
+                            purpose = R.string.preference_purpose1,
+                            type = AnyBoolean,
+                        ) {
+                            set {
+                                permissions(Manifest.permission.ACCESS_FINE_LOCATION)
+
+                                preconditions(R.string.preconditions_description1) {
+                                    HardwareUnsupported(
+                                        R.string.preconditions_hardware_unsupported_message
+                                    )
+                                }
+
+                                execute { value -> preferenceValue = value }
+
+                                warning {
+                                    preconditions(R.string.warning_preconditions_description1) {
+                                        Custom(R.string.preconditions_custom_message)
+                                    }
+                                    warn(R.string.warning_message1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+        assertThat(exception.message).isEqualTo(getExceptionMessageWrongOrder("warning"))
     }
 
     @Test
@@ -1550,6 +1771,52 @@ class PreferencesApiScreenTest {
     }
 
     @Test
+    fun createPreferencesApiScreenPreferenceWithSetter_withMultipleWarnings_fails() {
+        var preferenceValue = false
+        val preferenceKey = "ApiPreference"
+
+        val exception =
+            assertThrows(IllegalStateException::class.java) {
+                object :
+                    PreferencesApiScreen(
+                        key = SCREEN_KEY,
+                        topLevelSettingsCategory = Category.SYSTEM,
+                        fragment = PreferenceFragment::class,
+                        purpose = R.string.preference_screen_purpose,
+                    ) {
+                    init {
+                        preference(
+                            key = preferenceKey,
+                            purpose = R.string.preference_purpose1,
+                            type = AnyBoolean,
+                        ) {
+                            set {
+                                warning {
+                                    preconditions(R.string.warning_preconditions_description1) {
+                                        Custom(R.string.preconditions_custom_message)
+                                    }
+                                    warn(R.string.warning_message1)
+                                }
+
+                                warning {
+                                    valuePreconditions(R.string.warning_preconditions_description1) { value ->
+                                        Allowed
+                                    }
+                                    warn(R.string.warning_message1)
+                                }
+
+                                execute { value -> preferenceValue = value }
+                            }
+                        }
+                    }
+                }
+            }
+
+        assertThat(exception.message)
+            .isEqualTo(getExceptionMessageMultipleDefines("warning"))
+    }
+
+    @Test
     fun createPreferencesApiScreenPreferenceWithSetter_withMultipleExecuteBlocks_fails() {
         var preferenceValue = false
         val preferenceKey = "ApiPreference"
@@ -1624,7 +1891,7 @@ class PreferencesApiScreenTest {
     }
 
     @Test
-    fun createPreferencesApiScreen_screenPreconditionsFail_launchIntentIsNull() {
+    fun createPreferencesApiScreen_screenPreconditionsFail_launchIntentIsNotNull() {
         val preferenceScreen =
             object :
                 PreferencesApiScreen(
@@ -1640,7 +1907,7 @@ class PreferencesApiScreenTest {
                 }
             }
 
-        assertThat(preferenceScreen.getLaunchIntent(context, null)).isNull()
+        assertThat(preferenceScreen.getLaunchIntent(context, null)).isNotNull()
     }
 
     @Test
@@ -1751,7 +2018,7 @@ class PreferencesApiScreenTest {
                             R.string.parameter_purpose1,
                             true,
                             GeneratedParameterType(R.string.parameter_type_description) {
-                                listOf(GeneratedValue("value", "type_description"))
+                                listOf(GeneratedValue("value".safe(), "type_description".safe()))
                             },
                         )
                         // Missing prepareSpaRoute
@@ -1810,6 +2077,39 @@ class PreferencesApiScreenTest {
             }
 
         assertThat(screen.tags(context)).asList().containsExactly("tag1", "tag2", PreferencesApiScreen.APP_FUNCTION_BATTERY, "api-first")
+    }
+
+    @Test
+    fun createPreferencesApiScreen_withoutSensitivity_hasDefaultNoSensitivity() {
+        val screen =
+            object :
+                PreferencesApiScreen(
+                    key = SCREEN_KEY,
+                    topLevelSettingsCategory = Category.SYSTEM,
+                    fragment = PreferenceFragment::class,
+                    purpose = R.string.preference_screen_purpose,
+                ) {
+            }
+
+        assertThat(screen.sensitivityLevel).isEqualTo(SensitivityLevel.NO_SENSITIVITY)
+    }
+
+    @Test
+    fun createPreferencesApiScreen_withSpecifiedSensitivity_hasSpecifiedSensitivity() {
+        val screen =
+            object :
+                PreferencesApiScreen(
+                    key = SCREEN_KEY,
+                    topLevelSettingsCategory = Category.SYSTEM,
+                    fragment = PreferenceFragment::class,
+                    purpose = R.string.preference_screen_purpose,
+                ) {
+                init {
+                    sensitivityLevel(SensitivityLevel.DO_NOT_EXPOSE)
+                }
+            }
+
+        assertThat(screen.sensitivityLevel).isEqualTo(SensitivityLevel.DO_NOT_EXPOSE)
     }
 
     @Test

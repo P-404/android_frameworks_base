@@ -19,9 +19,27 @@ package com.android.settingslib.metadata
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
+import android.provider.Settings
 import androidx.annotation.AnyThread
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import com.android.settingslib.metadata.preferencesapi.ApiPreference
+import com.android.settingslib.metadata.preferencesapi.PreferencesApiScreen
+import com.android.settingslib.utils.applications.AppUtils
+
+/** Indicates how sensitive of the data. */
+@Retention(AnnotationRetention.SOURCE)
+@Target(AnnotationTarget.TYPE)
+annotation class SensitivityLevel {
+    companion object {
+        const val DO_NOT_EXPOSE = 0
+        const val NO_SENSITIVITY = 1
+        const val MUST_PROVIDE_UNDO = 2
+        const val REQUIRES_CONFIRMATION = 3
+        const val DEEP_LINK_ONLY = 4
+    }
+}
 
 /**
  * Interface provides preference metadata (title, summary, icon, etc.).
@@ -65,8 +83,8 @@ interface PreferenceMetadata {
     /**
      * The purpose of the preference. This string should be understandable in English without
      * additional context beyond the rest of the preference definition. It should not just repeat
-     * the name of the preference. For example, if the preference name is "enable airplane mode"
-     * the purpose may be "Controls airplane mode. When enabled this will turn off all wireless
+     * the name of the preference. For example, if the preference name is "enable airplane mode" the
+     * purpose may be "Controls airplane mode. When enabled this will turn off all wireless
      * communications on the device.".
      *
      * When this preference is parameterised, the purpose must be understandable regardless of
@@ -87,6 +105,10 @@ interface PreferenceMetadata {
      */
     val title: Int
         @StringRes get() = 0
+
+    /** The sensitivity level of the preference. */
+    val sensitivityLevel: @SensitivityLevel Int
+        get() = SensitivityLevel.DO_NOT_EXPOSE
 
     /**
      * Preference summary resource id.
@@ -184,6 +206,54 @@ interface PreferenceMetadata {
     fun intent(context: Context): Intent? = null
 }
 
+/**
+ * If this metadata can be exposed to the user
+ */
+fun PreferenceMetadata.isExposable(context: Context) : Boolean {
+    val showUiOnlyPreferences=
+        AppUtils.isDebuggable() && (Settings.Global.getInt(
+            context.contentResolver,
+            "com.android.settings.EXCLUDE_UI_ONLY_PREFERENCES",
+            1,
+        ) == 0)
+    val showDoNotExposePreferences =
+        AppUtils.isDebuggable() && (Settings.Global.getInt(
+            context.contentResolver,
+            "com.android.settings.UNKNOWN_SENSITIVITY_IS_AVAILABLE",
+            0,
+        ) == 1)
+    return (this.isExposureAllowed() || showDoNotExposePreferences)
+            && (!this.isUiOnlyPreference(context) || showUiOnlyPreferences)
+}
+
+/**
+ * If this metadata object has a sensitivity which allows exposure
+ */
+fun PreferenceMetadata.isExposureAllowed() : Boolean = listOf(
+    SensitivityLevel.NO_SENSITIVITY,
+    SensitivityLevel.MUST_PROVIDE_UNDO,
+    SensitivityLevel.REQUIRES_CONFIRMATION,
+    SensitivityLevel.DEEP_LINK_ONLY
+).contains(sensitivityLevel)
+
+/**
+ * If this metadata is allowed to have a get value
+ */
+fun PreferenceMetadata.isGetAllowed() : Boolean = listOf(
+    SensitivityLevel.NO_SENSITIVITY,
+    SensitivityLevel.MUST_PROVIDE_UNDO,
+    SensitivityLevel.REQUIRES_CONFIRMATION,
+    SensitivityLevel.DEEP_LINK_ONLY
+).contains(sensitivityLevel)
+
+/**
+ * If this metadata is allowed to have a set value
+ */
+fun PreferenceMetadata.isSetAllowed() : Boolean = listOf(
+    SensitivityLevel.NO_SENSITIVITY,
+    SensitivityLevel.MUST_PROVIDE_UNDO
+).contains(sensitivityLevel)
+
 /** Metadata of preference group. */
 @AnyThread
 interface PreferenceGroup : PreferenceMetadata {
@@ -194,9 +264,106 @@ interface PreferenceGroup : PreferenceMetadata {
 
 /** Metadata of preference category. */
 @AnyThread
-open class PreferenceCategory(override val key: String, override val purpose: Int, override val title: Int) : PreferenceGroup {
+open class PreferenceCategory(
+    override val key: String,
+    override val purpose: Int,
+    override val title: Int,
+) : PreferenceGroup {
     override fun tags(context: Context) = arrayOf(UI_ONLY_PREFERENCE)
 }
 
-/** Tag representing a preference that is ui only*/
-const val UI_ONLY_PREFERENCE="ui_only_preference"
+/** Tag representing a preference that is ui only */
+const val UI_ONLY_PREFERENCE = "ui_only_preference"
+
+/**
+ * Tag representing a pure metadata object in a UI screen.
+ *
+ * Marking a preference with this tag will prevent it from being bound to a UI object, thus allowing
+ * for adding pure metadata objects in a fully migrated to the UI screen.
+ */
+const val METADATA_IN_UI="metadata_in_ui"
+
+/** Tag representing a preference that is considered `hero` and must be gettable*/
+const val HERO = "hero"
+
+/** Tag representing a preference that is considered `hero` and must be gettable and settable*/
+const val HERO_SET = "hero_set"
+
+/** Tag representing a preference that is considered `must pass` and must be gettable*/
+const val MUSTPASS = "mustpass"
+
+/** Tag representing a preference that is considered `must pass` and must be gettable and settable*/
+const val MUSTPASS_SET = "mustpass_set"
+
+/** Returns a string describing the preconditions for accessing the preference. */
+fun PreferenceMetadata.accessPreconditionsAsString(context: Context): String? {
+    val preconditions =
+        if (this is ApiPreference<*, *>) {
+            listOfNotNull(
+                    screenPreconditions?.getDescription(context),
+                    preconditions?.getDescription(context),
+                )
+                .joinToString(", ")
+        } else if (this is PreferencesApiScreen) {
+            screenPreconditions?.getDescription(context) ?: ""
+        } else {
+            ""
+        }
+
+    return if (preconditions.isEmpty()) null else "Preconditions to accessing: $preconditions."
+}
+
+/** Returns a string describing the preconditions for reading the preference. */
+fun PreferenceMetadata.getPreconditionsAsString(context: Context): String? {
+    return (this as? ApiPreference<*, *>)?.get?.preconditions?.getDescription(context)?.let {
+        "Preconditions to reading: $it."
+    }
+}
+
+/** Returns a string describing the preconditions for writing the preference. */
+fun PreferenceMetadata.setPreconditionsAsString(context: Context): String? {
+    return (this as? ApiPreference<*, *>)?.set?.preconditions?.getDescription(context)?.let {
+        "Preconditions to writing: $it."
+    }
+}
+
+/** Returns a string describing the warning for writing the preference. */
+fun PreferenceMetadata.setWarningAsString(context: Context): String? {
+    val warningInfo = when (this) {
+        is ApiPreference<*, *> -> {
+            this.set?.warning?.let { warningConfig ->
+                val warningMessage = warningConfig.getWarning(context)
+
+                val preconditionsDescription = when {
+                    warningConfig.preconditions != null ->
+                        warningConfig.preconditions.getDescription(context)
+
+                    warningConfig.valuePreconditions != null ->
+                        warningConfig.valuePreconditions.getDescription(context)
+
+                    else -> null
+                }
+
+                WarningInfo(preconditionsDescription, warningMessage)
+            }
+        }
+
+        is PreferenceSetWarningProvider -> {
+            this.setWarning
+        }
+
+        else -> {
+            null
+        }
+    }
+
+    return warningInfo?.let { warning ->
+        // Compute the set warning as a string message
+        val conditionalText =
+            warning.preconditionsDescription?.takeIf { it.isNotBlank() }?.let { description ->
+                " (if preconditions are met: $description)"
+            } ?: ""
+
+        "[Must show to user]: ${warning.warningMessage}$conditionalText."
+    }
+}

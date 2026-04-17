@@ -30,6 +30,7 @@ import static android.hardware.SyncFence.SIGNAL_TIME_PENDING;
 import static android.os.Trace.TRACE_TAG_WINDOW_MANAGER;
 import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.Display.INVALID_DISPLAY;
+import static android.view.DisplayAddress.INVALID_DISPLAY_ID;
 import static android.view.WindowManager.INPUT_CONSUMER_RECENTS_ANIMATION;
 import static android.view.WindowManager.KEYGUARD_VISIBILITY_TRANSIT_FLAGS;
 import static android.view.WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS;
@@ -53,6 +54,7 @@ import static android.window.TaskFragmentAnimationParams.DEFAULT_ANIMATION_BACKG
 import static android.window.TransitionInfo.AnimationOptions;
 import static android.window.TransitionInfo.FLAGS_IS_OCCLUDED_NO_ANIMATION;
 import static android.window.TransitionInfo.FLAG_ALWAYS_ON_TOP;
+import static android.window.TransitionInfo.FLAG_CHANGED_INTERACTIVE;
 import static android.window.TransitionInfo.FLAG_CONFIG_AT_END;
 import static android.window.TransitionInfo.FLAG_DISPLAY_HAS_ALERT_WINDOWS;
 import static android.window.TransitionInfo.FLAG_FILLS_TASK;
@@ -110,8 +112,10 @@ import android.os.SystemClock;
 import android.os.Trace;
 import android.util.ArrayMap;
 import android.util.ArraySet;
+import android.util.IntArray;
 import android.util.Slog;
 import android.util.SparseArray;
+import android.util.SparseIntArray;
 import android.view.Display;
 import android.view.SurfaceControl;
 import android.view.WindowManager;
@@ -210,6 +214,15 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
     private @Nullable TransitionRequestInfo.RequestedLocation mRequestedLocation;
 
     private final ArraySet<Integer> mDisconnectReparentDisplays = new ArraySet<>();
+
+    /**
+     * Contains displays that should be removed or cleared as part of this transition,
+     * and their target displays where their content should be moved to.
+     * Maps disconnectDisplayId -> destinationDisplayId:
+     *  - disconnectDisplayId Display ID that is going to be removed or stop hosting tasks
+     *  - destinationDisplayId Destination display where the content should be moved to
+     */
+    private final SparseIntArray mDisconnectDestinationDisplays = new SparseIntArray();
 
     /**
      * If this transition has a corresponding RemoteTransition, this tracks the process which will
@@ -703,18 +716,66 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
     }
 
     /**
-     * Set the target display to reparent to for a disconnect transition
-     * @param displayId Requested reparent display
+     * Set the target display to reparent to when display disconnects or becomes unable
+     * to host tasks
+     * @param disconnectDisplayId  Display ID that is going to be removed or stop hosting tasks
+     * @param destinationDisplayId Destination display where the content should be moved to
      */
-    void addDisconnectReparentDisplay(int displayId) {
-        mDisconnectReparentDisplays.add(displayId);
+    void addDisconnectReparentDisplay(int disconnectDisplayId, int destinationDisplayId) {
+        if (com.android.window.flags.Flags.syncedDisplayModeUpdates()) {
+            mDisconnectDestinationDisplays.put(disconnectDisplayId, destinationDisplayId);
+        } else {
+            mDisconnectReparentDisplays.add(destinationDisplayId);
+        }
     }
 
     /**
-     * @return requested reparent display if this is a disconnect transition.
+     * @return true, if a display with ID {@param displayId} is a destination for content from
+     * a display that is going to be disconnected or stop hosting tasks
      */
-    ArraySet<Integer> getDisconnectReparentDisplays() {
-        return mDisconnectReparentDisplays;
+    boolean isDestinationForDisconnectDisplay(int displayId) {
+        if (com.android.window.flags.Flags.syncedDisplayModeUpdates()) {
+            return mDisconnectDestinationDisplays.indexOfValue(displayId) >= 0;
+        } else {
+            return mDisconnectReparentDisplays.contains(displayId);
+        }
+    }
+
+    /**
+     * @return true, if a display with ID {@param displayId} is a source for content that should be
+     * moved to another display because it is going to be disconnected or stop hosting tasks
+     */
+    private boolean isDisconnectDisplaySource(int displayId) {
+        return mDisconnectDestinationDisplays.indexOfKey(displayId) >= 0;
+    }
+
+    /**
+     * Checks if the given display change is a display disconnect change that should lead to
+     * DisplayContent removal. This will return false for content mode changes when a display
+     * just becomes unable to host tasks and still kept in WindowManager.
+     */
+    private boolean isDisplayRemovalChange(@NonNull ChangeInfo displayChange) {
+        if (com.android.window.flags.Flags.syncedDisplayModeUpdates()) {
+            return displayChange.mExistenceChanged
+                    // Check if the display is a source for moving content to another display
+                    // to understand if this change is about removal of a DisplayContent.
+                    // We can't rely on the current visibility state of the container to distinguish
+                    // between adding vs removing, since display content removal is postponed
+                    // to applyDisplayContentClearIfNeeded()
+                    && mDisconnectDestinationDisplays.indexOfKey(displayChange.mDisplayId) >= 0;
+        }
+        return displayChange.mExistenceChanged;
+    }
+
+    /**
+     * @return true if there are display disconnect or display stopping to host tasks changes
+     */
+    boolean hasDisconnectReparentChanges() {
+        if (com.android.window.flags.Flags.syncedDisplayModeUpdates()) {
+            return mDisconnectDestinationDisplays.size() > 0;
+        } else {
+            return !mDisconnectReparentDisplays.isEmpty();
+        }
     }
 
     /**
@@ -1485,6 +1546,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             // The transient hide tasks could be occluded now, e.g. returning to home. So trigger
             // the update to make the activities in the tasks invisible-requested, then the next
             // step can continue to commit the visibility.
+            mWmService.mAtmService.mTaskSupervisor.rescheduleTopResumedStateIfNeeded();
             mController.mAtm.mRootWindowContainer.ensureActivitiesVisible();
             // Record all the now-hiding activities so that they are committed. Just use
             // mParticipants because we can avoid a new list this way.
@@ -2231,7 +2293,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
 
         if (mLogger.mInfo != null) {
             mLogger.logOnSendAsync(mController.mLoggerHandler);
-            mController.mTransitionTracer.logSentTransition(this, mTargets);
+            mController.mTransitionTracer.logSentTransition(this, mLogger.mInfo);
         }
         removeStartingWindowIfAny();
     }
@@ -2601,7 +2663,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                                 + "there's no ChangeInfo. Did you forget to snapshot it?"
                 );
             }
-            if (change.mIsInteractive != task.isInteractive()) {
+            if (change.mIsInteractive != change.isInteractive()) {
                 // We're past collecting stage, so add to participants manually.
                 mParticipants.add(task);
             }
@@ -3277,8 +3339,8 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             if (dc == null) continue;
             final int endDisplayId = dc.getDisplayId();
             final int startDisplayId = change.mDisplayId;
-
-            if (startDisplayId != endDisplayId && outInfo.findRootIndex(startDisplayId) < 0) {
+            if (startDisplayId != INVALID_DISPLAY_ID && startDisplayId != endDisplayId
+                    && outInfo.findRootIndex(startDisplayId) < 0) {
                 final DisplayContent startDc = wc.mTransitionController.mAtm.mRootWindowContainer
                         .getDisplayContent(startDisplayId);
                 if (startDc != null) {
@@ -3417,6 +3479,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             if (task != null) {
                 final ActivityManager.RunningTaskInfo tinfo = new ActivityManager.RunningTaskInfo();
                 task.fillTaskInfo(tinfo);
+                tinfo.isInteractive &= info.isInteractive();
                 change.setTaskInfo(tinfo);
                 change.setRotationAnimation(getTaskRotationAnimation(task));
                 final ActivityRecord topRunningActivity = task.topRunningActivity();
@@ -3680,7 +3743,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             final int startDisplayId = change.mDisplayId;
             final WindowContainer wc = change.mContainer;
             final int endDisplayId = getDisplayId(wc);
-            if (startDisplayId != endDisplayId) {
+            if (startDisplayId != INVALID_DISPLAY_ID && startDisplayId != endDisplayId) {
                 // There is a display change. If either start or end is on the current
                 // display, then we need to use the display as root.
                 if (startDisplayId == displayId || endDisplayId == displayId) {
@@ -3868,7 +3931,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             if (dc == null) continue;
             final ChangeInfo displayChange = mChanges.get(dc);
             if (ENABLE_DISPLAY_DISCONNECT_INTERACTION.isTrue()
-                    && displayChange.mExistenceChanged) {
+                    && isDisplayRemovalChange(displayChange)) {
                 // If this change is a display disconnection, we can skip it for now.
                 // It will be handled via applyDisplayContentClearIfNeeded below.
                 continue;
@@ -3904,23 +3967,43 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
     boolean applyDisplayContentClearIfNeeded() {
         if (!ENABLE_DISPLAY_DISCONNECT_INTERACTION.isTrue()) return false;
         boolean displayRemoved = false;
+        final IntArray processedDestinationDisplays = new IntArray();
         for (int i = mParticipants.size() - 1; i >= 0; --i) {
             final WindowContainer<?> wc = mParticipants.valueAt(i);
             final DisplayContent dc = wc.asDisplayContent();
             if (dc == null) continue;
             final ChangeInfo displayChange = mChanges.get(dc);
             final int displayId = dc.mDisplayId;
-            if (displayChange.mExistenceChanged) {
+            if (isDisplayRemovalChange(displayChange)) {
                 mController.mAtm.mRootWindowContainer.removeDisplayContent(dc);
                 displayRemoved = true;
             } else if (dc.getDisplay() != null
-                    && mDisconnectReparentDisplays.contains(displayId)) {
+                    && isDestinationForDisconnectDisplay(displayId)) {
                 dc.updateContentMode();
                 mWmService.mPossibleDisplayInfoMapper
                     .removePossibleDisplayInfos(displayId);
                 displayRemoved = true;
             }
-            mDisconnectReparentDisplays.remove(displayId);
+            if (com.android.window.flags.Flags.syncedDisplayModeUpdates()) {
+                if (dc.getDisplay() != null && isDisconnectDisplaySource(displayId)) {
+                    dc.updateContentMode();
+                }
+
+                // Remove the display from the map of unprocessed displays later, since we can have
+                // multiple displays removed with the same destination, so we need to keep those
+                // until we go through all changes
+                processedDestinationDisplays.add(displayId);
+            } else {
+                mDisconnectReparentDisplays.remove(displayId);
+            }
+        }
+        for (int i = 0; i < processedDestinationDisplays.size(); i++) {
+            final int processedDestination = processedDestinationDisplays.get(i);
+            for (int j = mDisconnectDestinationDisplays.size() - 1; j >= 0; j--) {
+                if (mDisconnectDestinationDisplays.valueAt(j) == processedDestination) {
+                    mDisconnectDestinationDisplays.removeAt(j);
+                }
+            }
         }
         return displayRemoved;
     }
@@ -4205,6 +4288,9 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 if (!mIsAlwaysOnTop && task.isAlwaysOnTop()) {
                     flags |= FLAG_ALWAYS_ON_TOP;
                 }
+                if (mIsInteractive != isInteractive()) {
+                    flags |= FLAG_CHANGED_INTERACTIVE;
+                }
             }
             Task parentTask = null;
             final ActivityRecord record = wc.asActivityRecord();
@@ -4291,10 +4377,13 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
         }
 
         /** @see Task#isInteractive */
-        private boolean isInteractive() {
+        public boolean isInteractive() {
             final Task task = mContainer.asTask();
             return Flags.allowDragAndDropWhenInteractiveBugfix()
-                    && task != null && task.isInteractive();
+                    && task != null && task.isInteractive()
+                    // Lie about interactivity when in transient hide, because the task is actually
+                    // not interactive, but it's reported so for the animation's duration.
+                    && (mFlags & ChangeInfo.FLAG_TRANSIENT_HIDE) == 0;
         }
     }
 

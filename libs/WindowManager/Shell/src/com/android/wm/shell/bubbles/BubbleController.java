@@ -16,6 +16,7 @@
 
 package com.android.wm.shell.bubbles;
 
+import static android.app.ActivityTaskManager.INVALID_TASK_ID;
 import static android.service.notification.NotificationListenerService.NOTIFICATION_CHANNEL_OR_GROUP_DELETED;
 import static android.service.notification.NotificationListenerService.NOTIFICATION_CHANNEL_OR_GROUP_UPDATED;
 import static android.service.notification.NotificationListenerService.REASON_CANCEL;
@@ -764,9 +765,7 @@ public class BubbleController implements ConfigurationChangeListener,
             }
             mIsPrevNavModeGestures = isCurrentNavModeGestures;
             BubbleBarUpdate update = mBubbleData.getInitialStateForBubbleBar();
-            if (Flags.sendBubbleRootTaskIdToLauncher()) {
-                update.bubbleRootTaskId = mBubbleHelper.getAppBubbleRootTaskId();
-            }
+            update.bubbleRootTaskId = mBubbleHelper.getAppBubbleRootTaskId();
             mBubbleStateListener.onBubbleStateChange(update);
         }
     }
@@ -849,10 +848,12 @@ public class BubbleController implements ConfigurationChangeListener,
     @VisibleForTesting
     public void onStatusBarStateChanged(boolean isShade) {
         boolean didChange = mIsStatusBarShade != isShade;
-        BubbleLog.d("BubbleController.onStatusBarStateChanged() "
-                        + "isShade=%b didChange=%b mNotifEntryToExpandOnShadeUnlock=%s",
-                isShade, didChange, (mNotifEntryToExpandOnShadeUnlock != null
-                        ? mNotifEntryToExpandOnShadeUnlock.getKey() : "null"));
+        if (hasBubbles()) {
+            BubbleLog.d("BubbleController.onStatusBarStateChanged() "
+                            + "isShade=%b didChange=%b mNotifEntryToExpandOnShadeUnlock=%s",
+                    isShade, didChange, (mNotifEntryToExpandOnShadeUnlock != null
+                            ? mNotifEntryToExpandOnShadeUnlock.getKey() : "null"));
+        }
         mIsStatusBarShade = isShade;
         if (!mIsStatusBarShade && didChange) {
             if (mBubbleData.isExpanded()) {
@@ -2175,8 +2176,9 @@ public class BubbleController implements ConfigurationChangeListener,
                 ? mBubbleBarViewCallback
                 : mBubbleStackViewCallback;
 
-        // reset the overflow so that it can be re-added later if needed.
         if (mStackView != null) {
+            mStackView.cancelClipAnimation();
+            // reset the overflow so that it can be re-added later if needed.
             mStackView.resetOverflowView();
             mStackView.removeAllViews();
         }
@@ -2356,6 +2358,28 @@ public class BubbleController implements ConfigurationChangeListener,
     public void removeBubble(String key, int reason) {
         if (mBubbleData.hasAnyBubbleWithKey(key)) {
             mBubbleData.dismissBubbleWithKey(key, reason);
+        }
+    }
+
+    /**
+     * Removes the bubble with the given key if it has the given taskId.
+     * <p>
+     * Task id check is ignored if the bubble with the given key is not associated with a task.
+     */
+    @MainThread
+    public void removeBubble(String key, int taskId, @Bubbles.DismissReason int reason) {
+        Bubble bubble = mBubbleData.getBubbleInStackWithKey(key);
+        if (bubble != null) {
+            int bubbleTaskId = bubble.getTaskId();
+            if (bubbleTaskId == taskId || bubbleTaskId == INVALID_TASK_ID) {
+                mBubbleData.dismissBubbleWithKey(key, reason);
+            } else {
+                BubbleLog.d("BubbleController.removeBubble() key=%s taskId=%d bubbleTaskId=%d "
+                        + "no bubble for given key and taskId", key, taskId, bubbleTaskId);
+            }
+        } else {
+            BubbleLog.d("BubbleController.removeBubble() key=%s taskId=%d no bubble for given key",
+                    key, taskId);
         }
     }
 
@@ -3199,8 +3223,11 @@ public class BubbleController implements ConfigurationChangeListener,
             if (getDisplayId() != mContext.getDisplayId()) {
                 return;
             }
-            BubbleLog.d("BubbleController.BubblesImeListener.onImeVisibilityChanged visible=%b"
-                    + " runnable=%s stackView=%s", imeVisible, mOnImeHidden, mStackView);
+            if (mOnImeHidden != null || mStackView != null) {
+                // Only log if there's something relevant to log
+                BubbleLog.d("BubbleController.BubblesImeListener.onImeVisibilityChanged visible=%b"
+                        + " runnable=%s stackView=%s", imeVisible, mOnImeHidden, mStackView);
+            }
             boolean heightChanged = imeHeight != mBubblePositioner.getImeHeight();
             // the imeHeight here is actually the ime inset; it only includes the part of the ime
             // that overlaps with the Bubbles window. adjust it to include the bottom screen inset,
@@ -3223,12 +3250,16 @@ public class BubbleController implements ConfigurationChangeListener,
                 return IME_ANIMATION_DEFAULT;
             }
 
-            int height = hiddenTop - shownTop;
+            // the ime height from the bottom of the screen
+            int imeHeight = hiddenTop - shownTop;
+            // the ime height in BubblePositioner excludes the screen bottom inset. to compare the
+            // previous height in BubblePositioner with the new height we have to add back the
+            // bottom inset.
             int previousImeHeight =
                     mBubblePositioner.getImeHeight() + mBubblePositioner.getInsets().bottom;
-            boolean heightChanged = height != previousImeHeight;
+            boolean heightChanged = imeHeight != previousImeHeight;
             if (showing) {
-                mBubblePositioner.setImeVisible(true, hiddenTop - shownTop);
+                mBubblePositioner.setImeVisible(true, imeHeight);
             } else {
                 mBubblePositioner.setImeVisible(false, 0);
             }

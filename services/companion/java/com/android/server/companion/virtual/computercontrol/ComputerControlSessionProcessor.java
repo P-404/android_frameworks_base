@@ -38,6 +38,7 @@ import android.app.KeyguardManager;
 import android.app.PendingIntent;
 import android.app.admin.DevicePolicyManager;
 import android.app.admin.DevicePolicyManagerInternal;
+import android.companion.virtual.CompanionDeviceId;
 import android.companion.virtual.VirtualDeviceManager;
 import android.companion.virtual.VirtualDeviceParams;
 import android.companion.virtual.computercontrol.ComputerControlSession;
@@ -58,17 +59,22 @@ import android.os.RemoteException;
 import android.os.ResultReceiver;
 import android.os.UserHandle;
 import android.os.UserManager;
+import android.security.authenticationpolicy.AuthenticationPolicyManager;
 import android.util.ArraySet;
 import android.util.Slog;
 
+import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.LocalServices;
 import com.android.server.ServiceThread;
 import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
+import com.android.server.wm.ActivityTaskManagerInternal;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -84,20 +90,28 @@ public final class ComputerControlSessionProcessor {
     // TODO(b/419548594): Make this configurable.
     @VisibleForTesting
     static final int MAXIMUM_CONCURRENT_SESSIONS = 1;
+    @VisibleForTesting
+    static final int MIN_COMPUTER_CONTROL_VERSION_FOR_ANDROID_17 = 5;
+
+    @Nullable
+    private final String mReferenceDisplayAddress;
 
     private final Context mContext;
     private final KeyguardManager mKeyguardManager;
+    private final AuthenticationPolicyManager mAuthenticationPolicyManager;
     private final AppOpsManager mAppOpsManager;
     private final PackageManager mPackageManager;
     private final UserManager mUserManager;
     private final DevicePolicyManager mDevicePolicyManager;
     private final DevicePolicyManagerInternal mDevicePolicyManagerInternal;
+    private final ActivityTaskManagerInternal mActivityTaskManagerInternal;
     private final VirtualDeviceManagerInternal mVirtualDeviceManagerInternal;
     private final VirtualDeviceFactory mVirtualDeviceFactory;
     private final PendingIntentFactory mPendingIntentFactory;
     private final ComputerControlAllowlistController mAllowlistController;
 
     /** The binders of all currently active sessions. */
+    @GuardedBy("mSessions")
     private final ArraySet<ComputerControlSessionImpl> mSessions = new ArraySet<>();
 
     private final Object mHandlerThreadLock = new Object();
@@ -126,17 +140,31 @@ public final class ComputerControlSessionProcessor {
         mVirtualDeviceFactory = virtualDeviceFactory;
         mPendingIntentFactory = pendingIntentFactory;
         mKeyguardManager = context.getSystemService(KeyguardManager.class);
+        mAuthenticationPolicyManager = context.getSystemService(AuthenticationPolicyManager.class);
         mAppOpsManager = context.getSystemService(AppOpsManager.class);
         mPackageManager = context.getPackageManager();
         mUserManager = context.getSystemService(UserManager.class);
         mDevicePolicyManager = context.getSystemService(DevicePolicyManager.class);
         mDevicePolicyManagerInternal = LocalServices.getService(DevicePolicyManagerInternal.class);
+        mActivityTaskManagerInternal = LocalServices.getService(ActivityTaskManagerInternal.class);
         mAllowlistController = allowlistController;
+        mReferenceDisplayAddress = context.getString(
+                R.string.config_computerControlReferenceDisplayPhysicalAddress);
     }
 
     /** Perform initialization tasks (if any). */
     public void initialize() {
         mAllowlistController.initialize();
+    }
+
+    @VisibleForTesting
+    void processNewSessionRequest(@NonNull IApplicationThread appThread,
+            @NonNull AttributionSource attributionSource,
+            @NonNull ComputerControlSessionParams params,
+            @NonNull IComputerControlSessionCallback callback) {
+        processNewSessionRequest(
+                ComputerControlSessionRequest.create(
+                        mContext, appThread, attributionSource, params, callback));
     }
 
     /**
@@ -146,101 +174,108 @@ public final class ComputerControlSessionProcessor {
      * {@link IComputerControlSessionCallback#onSessionCreationFailed} method on the provided
      * {@code callback} will be invoked.
      */
-    public void processNewSessionRequest(
-            @NonNull IApplicationThread appThread,
-            @NonNull AttributionSource attributionSource,
-            @NonNull ComputerControlSessionParams params,
-            @NonNull IComputerControlSessionCallback callback) {
-        validateParams(attributionSource, params);
+    public void processNewSessionRequest(@NonNull ComputerControlSessionRequest request) {
+        validateRequest(request);
         startHandlerThreadIfNeeded();
 
         final int opResult = mAppOpsManager.noteOpNoThrow(
-                AppOpsManager.OP_COMPUTER_CONTROL, attributionSource, "create session");
-        if (opResult == AppOpsManager.MODE_ALLOWED) {
-            mHandler.post(() -> createSession(appThread, attributionSource, params, callback));
+                AppOpsManager.OP_COMPUTER_CONTROL, request.attributionSource(),
+                "create session");
+        final List<String> targetPackagesForConsentRequest = new ArrayList<>();
+        if (opResult == AppOpsManager.MODE_IGNORED || opResult == AppOpsManager.MODE_ERRORED) {
+            Slog.w(TAG, "No permission to request computer control session: " + request.name());
+            dispatchSessionCreationFailed(request, ComputerControlSession.ERROR_PERMISSION_DENIED);
             return;
-        } else if (opResult == AppOpsManager.MODE_IGNORED
-                || opResult == AppOpsManager.MODE_ERRORED) {
-            Slog.w(TAG, "No permission to request computer control session: " + params.getName());
-            dispatchSessionCreationFailed(callback, attributionSource, params,
-                    ComputerControlSession.ERROR_PERMISSION_DENIED);
+        }
+        if (opResult == AppOpsManager.MODE_ALLOWED) {
+            if (android.companion.virtualdevice.flags.Flags.computerControlPerAppConsent()) {
+                for (int i = 0; i < request.params().getTargetPackageNames().size(); i++) {
+                    final String packageName = request.params().getTargetPackageNames().get(i);
+                    if (!mAllowlistController.doesAgentHaveConsentToAutomateTargetApp(
+                            request.ownerUid(), request.ownerPackageName(), packageName)) {
+                        targetPackagesForConsentRequest.add(packageName);
+                    }
+                }
+            }
+        } else {
+            targetPackagesForConsentRequest.addAll(request.params().getTargetPackageNames());
+        }
+        if (targetPackagesForConsentRequest.isEmpty()) {
+            // Start session if no additional consent required
+            mHandler.post(() -> createSession(request));
             return;
         }
 
         synchronized (mSessions) {
-            if (!checkSessionCreationPreconditionsLocked(attributionSource, params, callback)) {
+            if (!checkSessionCreationPreconditionsLocked(request)) {
                 return;
             }
         }
 
-        final ResultReceiver resultReceiver =
-                new ConsentResultReceiver(appThread, attributionSource, params, callback)
-                        .prepareForIpc();
+        final ResultReceiver resultReceiver = new ConsentResultReceiver(request).prepareForIpc();
         final Intent intent = new Intent(ComputerControlSession.ACTION_REQUEST_ACCESS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra(Intent.EXTRA_PACKAGE_NAME, attributionSource.getPackageName())
+                .putExtra(Intent.EXTRA_UID, request.ownerUid())
+                .putExtra(Intent.EXTRA_PACKAGE_NAME, request.ownerPackageName())
+                .putExtra(Intent.EXTRA_PACKAGES,
+                        targetPackagesForConsentRequest.toArray(new String[0]))
                 .putExtra(Intent.EXTRA_RESULT_RECEIVER, resultReceiver);
         final PendingIntent pendingIntent =
-                mPendingIntentFactory.create(mContext, Binder.getCallingUid(), intent);
+                mPendingIntentFactory.create(mContext, request.ownerUid(), intent);
         try {
-            callback.onSessionPending(pendingIntent);
+            request.callback().onSessionPending(pendingIntent);
         } catch (RemoteException e) {
-            Slog.e(TAG, "Failed to notify ComputerControlSession " + params.getName()
+            Slog.e(TAG, "Failed to notify ComputerControlSession " + request.name()
                     + " about pending session");
             ComputerControlStatsController.writeFailedSessionWithStatsReason(
-                    mPackageManager, attributionSource, params,
+                    mPackageManager, request.attributionSource(), request.params(),
                     COMPUTER_CONTROL_FAILED_SESSION_REPORTED__REASON__SESSION_PENDING_NOTIFICATION_FAILED
             );
         }
     }
 
-    private void validateParams(@NonNull AttributionSource attributionSource,
-            @NonNull ComputerControlSessionParams params) {
-        final UserHandle ownerUser = UserHandle.getUserHandleForUid(attributionSource.getUid());
+    private void validateRequest(@NonNull ComputerControlSessionRequest request) {
         // TODO: b/445856399 - Support managed profiles.
         Binder.withCleanCallingIdentity(() -> {
-            if (!isComputerControlAvailableForUser(ownerUser.getIdentifier())) {
+            if (!isComputerControlAvailableForUser(request.ownerUserId())) {
                 ComputerControlStatsController.writeFailedSessionWithStatsReason(
-                        mPackageManager, attributionSource, params,
+                        mPackageManager, request.attributionSource(), request.params(),
                         COMPUTER_CONTROL_FAILED_SESSION_REPORTED__REASON__MANAGED_POLICY_DISABLED);
                 throw new SecurityException(
                         "Managed profiles are not allowed to use Computer Control.");
             }
         });
 
-        final Context ownerContext = Binder.withCleanCallingIdentity(
-                () -> mContext.createContextAsUser(ownerUser, /* flags = */ 0));
-        final PackageManager ownerPackageManager = ownerContext.getPackageManager();
-        final String callerPackageName = attributionSource.getPackageName();
-        if (!mAllowlistController.isPackageAllowedToCreateSession(callerPackageName,
-                ownerPackageManager)) {
+        if (!mAllowlistController.isPackageAllowedToCreateSession(
+                request.ownerPackageName(), request.ownerPackageManager(),
+                request.ownerUser(), request.params().getTargetComputerControlVersion())) {
             ComputerControlStatsController.writeFailedSessionWithStatsReason(
-                    mPackageManager, attributionSource, params,
+                    mPackageManager, request.attributionSource(), request.params(),
                     COMPUTER_CONTROL_FAILED_SESSION_REPORTED__REASON__CALLER_NOT_ALLOWED);
-            throw new SecurityException("Caller " + callerPackageName + " is not allowlisted");
+            throw new SecurityException("Caller " + request.ownerPackageName()
+                    + " is not allowed to create a session");
         }
 
         synchronized (mSessions) {
             for (int i = 0; i < mSessions.size(); i++) {
                 ComputerControlSessionImpl session = mSessions.valueAt(i);
-                if (Objects.equals(attributionSource.getPackageName(),
-                        session.getOwnerPackageName())
-                        && Objects.equals(params.getName(), session.getName())) {
+                if (Objects.equals(request.ownerPackageName(), session.getOwnerPackageName())
+                        && Objects.equals(request.name(), session.getName())) {
                     ComputerControlStatsController.writeFailedSessionWithStatsReason(
-                            mPackageManager, attributionSource, params,
+                            mPackageManager, request.attributionSource(), request.params(),
                             COMPUTER_CONTROL_FAILED_SESSION_REPORTED__REASON__NAME_NOT_UNIQUE);
                     throw new IllegalArgumentException("Session name must be unique");
                 }
             }
         }
 
-        for (int i = 0; i < params.getTargetPackageNames().size(); i++) {
-            final String packageName = params.getTargetPackageNames().get(i);
+        for (int i = 0; i < request.params().getTargetPackageNames().size(); i++) {
+            final String packageName = request.params().getTargetPackageNames().get(i);
 
             if (!mAllowlistController.isPackageAutomatable(
-                    packageName, callerPackageName, ownerPackageManager)) {
+                    packageName, request.ownerPackageName(), request.ownerPackageManager())) {
                 ComputerControlStatsController.writeFailedSessionWithStatsReason(
-                        mPackageManager, attributionSource, params,
+                        mPackageManager, request.attributionSource(), request.params(),
                         COMPUTER_CONTROL_FAILED_SESSION_REPORTED__REASON__INVALID_TARGET_APPLICATION
                 );
                 throw new IllegalArgumentException(
@@ -252,7 +287,8 @@ public final class ComputerControlSessionProcessor {
     /**
      * Returns whether the computer control functionality is available for the caller.
      */
-    public boolean isComputerControlAvailable(@NonNull AttributionSource attributionSource) {
+    public boolean isComputerControlAvailable(@NonNull AttributionSource attributionSource,
+            int targetComputerControlVersion) {
         final UserHandle ownerUser = UserHandle.getUserHandleForUid(attributionSource.getUid());
         final Context ownerContext;
         final long token = Binder.clearCallingIdentity();
@@ -265,10 +301,10 @@ public final class ComputerControlSessionProcessor {
             Binder.restoreCallingIdentity(token);
         }
         final PackageManager ownerPackageManager = ownerContext.getPackageManager();
-        final String callerPackageName = attributionSource.getPackageName();
+        final String ownerPackageName = attributionSource.getPackageName();
         try {
-            return mAllowlistController.isPackageAllowedToCreateSession(callerPackageName,
-                    ownerPackageManager);
+            return mAllowlistController.isPackageAllowedToCreateSession(ownerPackageName,
+                    ownerPackageManager, ownerUser, targetComputerControlVersion);
         } catch (SecurityException e) {
             return false;
         }
@@ -308,6 +344,59 @@ public final class ComputerControlSessionProcessor {
         return findSession(deviceId) != null;
     }
 
+    /**
+     * Adds a package to the automatable app list for the specified agent.
+     */
+    public void addAppToAutomatableAppListForAgent(int agentUid, @NonNull String agentPackageName,
+            @NonNull String packageName) {
+        mAllowlistController.addAppToAutomatableAppListForAgent(agentUid, agentPackageName,
+                packageName);
+    }
+
+    /**
+     * Removes a package from the automatable app list for the specified agent.
+     */
+    public void removeAppFromAutomatableAppListForAgent(int agentUid,
+            @NonNull String agentPackageName,
+            @NonNull String packageName) {
+        mAllowlistController.removeAppFromAutomatableAppListForAgent(agentUid, agentPackageName,
+                packageName);
+        // Close any ongoing automation session for the agent where the agent is automating the
+        // removed automatable app.
+        synchronized (mSessions) {
+            for (int i = 0; i < mSessions.size(); i++) {
+                ComputerControlSessionImpl session = mSessions.valueAt(i);
+                if (session.getOwnerPackageName().equals(agentPackageName)
+                        && session.isAutomatingPackage(packageName)) {
+                    session.close(CLOSE_REASON_USER_INITIATED);
+                }
+            }
+        }
+    }
+
+    /**
+     * Clears the automatable app list for the specified agent.
+     */
+    public void clearAutomatableAppListForAgent(int agentUid, @NonNull String agentPackageName) {
+        mAllowlistController.clearAutomatableAppListForAgent(agentUid, agentPackageName);
+        // Close any ongoing automation session for the agent
+        synchronized (mSessions) {
+            for (int i = 0; i < mSessions.size(); i++) {
+                ComputerControlSessionImpl session = mSessions.valueAt(i);
+                if (session.getOwnerPackageName().equals(agentPackageName)) {
+                    session.close(CLOSE_REASON_USER_INITIATED);
+                }
+            }
+        }
+    }
+
+    /**
+     * Returns the automatable app list for the specified agent.
+     */
+    public String[] getAutomatableAppListForAgent(int agentUid, @NonNull String agentPackageName) {
+        return mAllowlistController.getAutomatableAppListForAgent(agentUid, agentPackageName);
+    }
+
     private void startHandlerThreadIfNeeded() {
         synchronized (mHandlerThreadLock) {
             if (mHandlerThread != null) {
@@ -320,42 +409,50 @@ public final class ComputerControlSessionProcessor {
         }
     }
 
-    private void createSession(
-            @NonNull IApplicationThread appThread,
-            @NonNull AttributionSource attributionSource,
-            @NonNull ComputerControlSessionParams params,
-            @NonNull IComputerControlSessionCallback callback) {
-        if (!callback.asBinder().pingBinder()) {
-            Slog.w(TAG, "Binder is dead for ComputerControlSession " + params.getName()
+    private void createSession(@NonNull ComputerControlSessionRequest request) {
+        if (!request.appToken().pingBinder()) {
+            Slog.w(TAG, "Binder is dead for ComputerControlSession " + request.name()
                     + ", aborting session creation");
             // Don't bother creating the session if the requester is not around anymore.
             return;
         }
 
         synchronized (mSessions) {
-            if (!checkSessionCreationPreconditionsLocked(attributionSource, params, callback)) {
+            if (!checkSessionCreationPreconditionsLocked(request)) {
                 return;
             }
         }
 
-        Slog.d(TAG, "Creating ComputerControlSession " + params.getName());
-        final ComputerControlSessionImpl session = Binder.withCleanCallingIdentity(
-                () -> new ComputerControlSessionImpl(
-                        mContext, mAllowlistController, callback.asBinder(), params,
-                        appThread, attributionSource,
-                        mVirtualDeviceFactory, (closedSession) -> {
-                    synchronized (mSessions) {
-                        mSessions.remove(closedSession);
-                    }
-                }));
-        synchronized (mSessions) {
-            mSessions.add(session);
+        Slog.d(TAG, "Creating ComputerControlSession " + request.name());
+        final ComputerControlSessionImpl session;
+        final long token = Binder.clearCallingIdentity();
+        try {
+            session = new ComputerControlSessionImpl(
+                    mContext, mAllowlistController, request, mVirtualDeviceFactory,
+                    (closedSession) -> {
+                        synchronized (mSessions) {
+                            mSessions.remove(closedSession);
+                        }
+                    }, mReferenceDisplayAddress);
+            synchronized (mSessions) {
+                mSessions.add(session);
+            }
+        } catch (RuntimeException e) {
+            // The virtual device for a ComputerControlSession lives in the system server.
+            // The app requesting the session may die anytime, invalidating the device.
+            // If this happens during the initialization of the session it will produce
+            // an Exception when trying to access the virtual device.
+            Slog.e(TAG, "Exception creating ComputerControlSession " + request.name(), e);
+            dispatchSessionCreationFailed(request, ComputerControlSession.ERROR_UNKNOWN);
+            return;
+        } finally {
+            Binder.restoreCallingIdentity(token);
         }
 
         try {
-            callback.onSessionCreated(session.getVirtualDisplayId(), session);
+            request.callback().onSessionCreated(session.getVirtualDisplayId(), session);
         } catch (RemoteException e) {
-            Slog.e(TAG, "Failed to notify ComputerControlSession " + params.getName()
+            Slog.e(TAG, "Failed to notify ComputerControlSession " + request.name()
                     + " about session creation success");
         }
     }
@@ -385,56 +482,66 @@ public final class ComputerControlSessionProcessor {
 
     @GuardedBy("mSessions")
     private boolean checkSessionCreationPreconditionsLocked(
-            @NonNull AttributionSource attributionSource,
-            @NonNull ComputerControlSessionParams params,
-            @NonNull IComputerControlSessionCallback callback) {
-        if (isDeviceLocked(attributionSource)) {
-            dispatchSessionCreationFailed(callback, attributionSource, params,
-                    ComputerControlSession.ERROR_DEVICE_LOCKED);
+            @NonNull ComputerControlSessionRequest request) {
+        if (isDeviceLocked(request.attributionSource(), request.params().getCompanionDeviceId())) {
+            dispatchSessionCreationFailed(request, ComputerControlSession.ERROR_DEVICE_LOCKED);
             return false;
         }
         if (mSessions.size() >= MAXIMUM_CONCURRENT_SESSIONS) {
-            dispatchSessionCreationFailed(callback, attributionSource, params,
+            dispatchSessionCreationFailed(request,
                     ComputerControlSession.ERROR_SESSION_LIMIT_REACHED);
+            return false;
+        }
+        if (request.params().getTargetComputerControlVersion()
+                >= MIN_COMPUTER_CONTROL_VERSION_FOR_ANDROID_17
+                // This returns true only if the uid has a visible non-toast window on any display.
+                && !mActivityTaskManagerInternal.isUidForeground(request.ownerUid())) {
+            Slog.e(TAG, "Agent app " + request.ownerPackageName()
+                    + " does not have a non-toast visible window on any display.");
+            dispatchSessionCreationFailed(request, ComputerControlSession.ERROR_PERMISSION_DENIED);
             return false;
         }
         return true;
     }
 
-    private boolean isDeviceLocked(@NonNull AttributionSource attributionSource) {
+    private boolean isDeviceLocked(@NonNull AttributionSource attributionSource,
+            @Nullable CompanionDeviceId companionDeviceId) {
         // If the caller claims to be running on a virtual device, make sure that this is actually
         // the case and this is not just an explicitly created device context. If the uid is not
         // seen on the device they claim to be running on, fallback to default.
         final int deviceId;
         if (attributionSource.getDeviceId() != Context.DEVICE_ID_DEFAULT
-                && isDeviceIdAssociationValid(attributionSource)) {
+                && mVirtualDeviceManagerInternal.isDeviceIdAssociationValid(
+                        attributionSource.getUid(), attributionSource.getDeviceId())) {
             deviceId = attributionSource.getDeviceId();
         } else {
             deviceId = Context.DEVICE_ID_DEFAULT;
         }
         final int userId = UserHandle.getUserId(attributionSource.getUid());
-        return Binder.withCleanCallingIdentity(
-                () -> mKeyguardManager.isDeviceLocked(userId, deviceId));
-    }
-
-    /** Returns true of the source's UID is seen on the device given by the source's deviceId. */
-    private boolean isDeviceIdAssociationValid(@NonNull AttributionSource attributionSource) {
-        return mVirtualDeviceManagerInternal.getDeviceIdsForUid(attributionSource.getUid())
-                .contains(attributionSource.getDeviceId());
+        return Binder.withCleanCallingIdentity(() -> {
+            if (android.companion.Flags.supportAiAgent() && mAuthenticationPolicyManager != null) {
+                // Note: isAgentAuthorized validates things about the agent AND the device state,
+                //       including the devices keyguard state.
+                return !mAuthenticationPolicyManager.isAgentAuthorized(
+                        userId, deviceId,
+                        companionDeviceId == null ? null : companionDeviceId.getDeviceId());
+            } else {
+                return mKeyguardManager.isDeviceLocked(userId, deviceId);
+            }
+        });
     }
 
     /** Notifies the client that session creation failed. */
-    private void dispatchSessionCreationFailed(@NonNull IComputerControlSessionCallback callback,
-            @NonNull AttributionSource attributionSource,
-            @NonNull ComputerControlSessionParams params, int reason) {
+    private void dispatchSessionCreationFailed(
+            @NonNull ComputerControlSessionRequest request, int reason) {
         try {
-            callback.onSessionCreationFailed(reason);
+            request.callback().onSessionCreationFailed(reason);
         } catch (RemoteException e) {
-            Slog.e(TAG, "Failed to notify ComputerControlSession " + params.getName()
+            Slog.e(TAG, "Failed to notify ComputerControlSession " + request.name()
                     + " about session creation failure");
         }
         ComputerControlStatsController.writeFailedSessionWithSessionCreationError(
-                mPackageManager, attributionSource, params, reason);
+                mPackageManager, request.attributionSource(), request.params(), reason);
     }
 
     private static PendingIntent createPendingIntent(Context context, int uid, Intent intent) {
@@ -466,32 +573,31 @@ public final class ComputerControlSessionProcessor {
         }
     }
 
+    public void monitor() {
+        synchronized (mSessions) {
+            for (int i = 0; i < mSessions.size(); i++) {
+                mSessions.valueAt(i).monitor();
+            }
+        }
+        synchronized (mHandlerThreadLock) { /* no-op */ }
+        mAllowlistController.monitor();
+    }
+
     private final class ConsentResultReceiver extends ResultReceiver {
 
-        private final IApplicationThread mAppThread;
-        private final AttributionSource mAttributionSource;
-        private final ComputerControlSessionParams mParams;
-        private final IComputerControlSessionCallback mCallback;
+        private final ComputerControlSessionRequest mRequest;
 
-        ConsentResultReceiver(
-                @NonNull IApplicationThread appThread,
-                @NonNull AttributionSource attributionSource,
-                @NonNull ComputerControlSessionParams params,
-                @NonNull IComputerControlSessionCallback callback) {
+        ConsentResultReceiver(@NonNull ComputerControlSessionRequest request) {
             super(mHandler);
-            mAppThread = appThread;
-            mAttributionSource = attributionSource;
-            mParams = params;
-            mCallback = callback;
+            mRequest = request;
         }
 
         @Override
         protected void onReceiveResult(int resultCode, Bundle data) {
             if (resultCode == Activity.RESULT_OK) {
-                mHandler.post(() -> createSession(
-                        mAppThread, mAttributionSource, mParams, mCallback));
+                mHandler.post(() -> createSession(mRequest));
             } else {
-                dispatchSessionCreationFailed(mCallback, mAttributionSource, mParams,
+                dispatchSessionCreationFailed(mRequest,
                         ComputerControlSession.ERROR_PERMISSION_DENIED);
             }
         }

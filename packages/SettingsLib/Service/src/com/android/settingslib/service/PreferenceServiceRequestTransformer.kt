@@ -33,6 +33,7 @@ import com.android.settingslib.graph.PreferenceGetterRequest
 import com.android.settingslib.graph.PreferenceGetterResponse
 import com.android.settingslib.graph.PreferenceSetterRequest
 import com.android.settingslib.graph.PreferenceSetterResult
+import com.android.settingslib.graph.PreferenceGraphCompressor
 import com.android.settingslib.graph.getAllPermissions
 import com.android.settingslib.graph.getText
 import com.android.settingslib.graph.preferenceValueProto
@@ -51,8 +52,10 @@ import com.android.settingslib.utils.applications.AppUtils
 /** Transform Catalyst Graph result to Framework GET METADATA result */
 fun transformCatalystGetMetadataResponse(
     context: Context,
-    graph: PreferenceGraphProto
+    graph: PreferenceGraphProto,
+    maxParametrizedCount: Int = 10
 ): MetadataResult {
+    val graph = PreferenceGraphCompressor.expand(graph)
     val preferences = mutableSetOf<PreferenceWithScreen>()
     // recursive function to visit all nodes in preference group
     fun traverseGroupOrPref(
@@ -77,7 +80,7 @@ fun transformCatalystGetMetadataResponse(
         for (groupOrPref in screen.root.preferencesList) {
             traverseGroupOrPref(screenKey, groupOrPref)
         }
-        for (parameterizedScreen in screen.parameterizedScreensList) {
+        for (parameterizedScreen in screen.parameterizedScreensList.take(maxParametrizedCount)) {
             val args = parameterizedScreen.args.toBundle()
             // TODO: support parameterized screen with non empty arguments
             if (!args.isEmpty) continue
@@ -230,10 +233,10 @@ private fun PreferenceProto.toMetadata(
 ): SettingsPreferenceMetadata {
     val sensitivity = when (sensitivityLevel) {
         SensitivityLevel.NO_SENSITIVITY -> SettingsPreferenceMetadata.NO_SENSITIVITY
-        SensitivityLevel.LOW_SENSITIVITY -> SettingsPreferenceMetadata.EXPECT_POST_CONFIRMATION
-        SensitivityLevel.MEDIUM_SENSITIVITY -> SettingsPreferenceMetadata.DEEPLINK_ONLY
-        SensitivityLevel.HIGH_SENSITIVITY -> SettingsPreferenceMetadata.DEEPLINK_ONLY
-        SensitivityLevel.UNKNOWN_SENSITIVITY -> {
+        SensitivityLevel.MUST_PROVIDE_UNDO -> SettingsPreferenceMetadata.EXPECT_POST_CONFIRMATION
+        SensitivityLevel.REQUIRES_CONFIRMATION -> SettingsPreferenceMetadata.DEEPLINK_ONLY
+        SensitivityLevel.DEEP_LINK_ONLY -> SettingsPreferenceMetadata.DEEPLINK_ONLY
+        SensitivityLevel.DO_NOT_EXPOSE -> {
             // If it's unknown sensitivity on debug builds, report it as NO_SENSITIVITY
             if (AppUtils.isDebuggable()) {
                 SettingsPreferenceMetadata.NO_SENSITIVITY

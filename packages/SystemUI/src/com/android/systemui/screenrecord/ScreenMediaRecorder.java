@@ -75,7 +75,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Recording screen and mic/internal audio
  */
-public class ScreenMediaRecorder extends MediaProjection.Callback {
+public class ScreenMediaRecorder {
     private static final int TOTAL_NUM_TRACKS = 1;
     private static final int VIDEO_FRAME_RATE = 30;
     private static final int VIDEO_FRAME_RATE_TO_RESOLUTION_RATIO = 6;
@@ -138,8 +138,10 @@ public class ScreenMediaRecorder extends MediaProjection.Callback {
             projection.setLaunchCookie(mCaptureRegion.getLaunchCookie());
             projection.setTaskId(mCaptureRegion.getTaskId());
         }
+        final MediaProjectionCallback mediaProjectionCallback = new MediaProjectionCallback(
+                mListener, mContext.getUserId());
         mMediaProjection = new MediaProjection(mContext, projection);
-        mMediaProjection.registerCallback(this, mHandler);
+        mMediaProjection.registerCallback(mediaProjectionCallback, mHandler);
 
         File cacheDir = mContext.getCacheDir();
         cacheDir.mkdirs();
@@ -197,7 +199,7 @@ public class ScreenMediaRecorder extends MediaProjection.Callback {
                 new VirtualDisplay.Callback() {
                     @Override
                     public void onStopped() {
-                        onStop();
+                        mediaProjectionCallback.onStop();
                     }
                 },
                 mHandler);
@@ -346,12 +348,6 @@ public class ScreenMediaRecorder extends MediaProjection.Callback {
         }
     }
 
-    @Override
-    public void onStop() {
-        Log.d(TAG, "The system notified about stopping the projection");
-        mListener.onStopped(mContext.getUserId(), StopReason.STOP_UNKNOWN);
-    }
-
     private void stopInternalAudioRecording() {
         if (mAudioSource == INTERNAL || mAudioSource == MIC_AND_INTERNAL) {
             mAudio.end();
@@ -366,14 +362,10 @@ public class ScreenMediaRecorder extends MediaProjection.Callback {
     }
 
     public SavedRecording save() throws IOException, IllegalStateException {
-        return save(null);
+        return save(createRecordingUri());
     }
 
-    /**
-     * Store recorded video
-     */
-    public SavedRecording save(@Nullable UriReadyCallback onUriReady)
-            throws IOException, IllegalStateException {
+    public Uri createRecordingUri() {
         String saveDate = new SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date());
         String fileName = mStartTimeMillis > 0L
                 ? String.format("screen-%s-%d.mp4", saveDate, mStartTimeMillis)
@@ -388,13 +380,17 @@ public class ScreenMediaRecorder extends MediaProjection.Callback {
         ContentResolver resolver = mContext.getContentResolver();
         Uri collectionUri = MediaStore.Video.Media.getContentUri(
                 MediaStore.VOLUME_EXTERNAL_PRIMARY);
-        Uri itemUri = ContentProvider.maybeAddUserId(resolver.insert(collectionUri, values),
+        return ContentProvider.maybeAddUserId(resolver.insert(collectionUri, values),
                 mContext.getUserId());
-        if (onUriReady != null) {
-            onUriReady.onUriReady(itemUri);
-        }
+    }
 
+    /**
+     * Store recorded video
+     */
+    public SavedRecording save(Uri itemUri)
+            throws IOException, IllegalStateException {
         Log.d(TAG, itemUri.toString());
+        ContentResolver resolver = mContext.getContentResolver();
         if (mAudioSource == MIC_AND_INTERNAL || mAudioSource == INTERNAL) {
             try {
                 Log.d(TAG, "muxing recording");
@@ -429,13 +425,10 @@ public class ScreenMediaRecorder extends MediaProjection.Callback {
      * Returns the required {@code Size} of the thumbnail.
      */
     private Size getRequiredThumbnailSize() {
-        boolean isLowRam = ActivityManager.isLowRamDeviceStatic();
-        int thumbnailIconHeight = mContext.getResources().getDimensionPixelSize(isLowRam
-                ? R.dimen.notification_big_picture_max_height_low_ram
-                : R.dimen.notification_big_picture_max_height);
-        int thumbnailIconWidth = mContext.getResources().getDimensionPixelSize(isLowRam
-                ? R.dimen.notification_big_picture_max_width_low_ram
-                : R.dimen.notification_big_picture_max_width);
+        int thumbnailIconHeight = mContext.getResources().getDimensionPixelSize(
+                R.dimen.notification_big_picture_max_height);
+        int thumbnailIconWidth = mContext.getResources().getDimensionPixelSize(
+                R.dimen.notification_big_picture_max_width);
         return new Size(thumbnailIconWidth, thumbnailIconHeight);
     }
 
@@ -469,15 +462,35 @@ public class ScreenMediaRecorder extends MediaProjection.Callback {
         return Math.min(maxRate, VIDEO_FRAME_RATE);
     }
 
-    public interface UriReadyCallback {
+    private static final class MediaProjectionCallback extends MediaProjection.Callback {
 
-        void onUriReady(Uri uri);
+        private final ScreenMediaRecorderListener mListener;
+        private final int mUserId;
+
+        MediaProjectionCallback(ScreenMediaRecorderListener listener, int userId) {
+            mListener = listener;
+            mUserId = userId;
+        }
+
+        @Override
+        public void onStop() {
+            Log.d(TAG, "Projection stopped");
+            mListener.onStopped(mUserId, StopReason.STOP_TARGET_REMOVED);
+        }
+
+        @Override
+        public void onCapturedContentVisibilityChanged(boolean isVisible) {
+            if (!isVisible) {
+                Log.d(TAG, "Content became invisible");
+                mListener.onStopped(mUserId, StopReason.STOP_TARGET_REMOVED);
+            }
+        }
     }
 
     /**
      * Object representing the recording
      */
-    public class SavedRecording {
+    public static class SavedRecording {
 
         @NonNull
         private final Uri mUri;
@@ -485,15 +498,11 @@ public class ScreenMediaRecorder extends MediaProjection.Callback {
         private final Icon mThumbnailIcon;
 
         public SavedRecording(@NonNull Uri uri, File file, Size thumbnailSize) {
+            this(uri, createThumbnail(file, thumbnailSize));
+        }
+
+        public SavedRecording(@NonNull Uri uri, @Nullable Icon thumbnailIcon) {
             mUri = uri;
-            Icon thumbnailIcon = null;
-            try {
-                Bitmap thumbnailBitmap = ThumbnailUtils.createVideoThumbnail(
-                        file, thumbnailSize, null);
-                thumbnailIcon = Icon.createWithBitmap(thumbnailBitmap);
-            } catch (IOException e) {
-                Log.e(TAG, "Error creating thumbnail", e);
-            }
             mThumbnailIcon = thumbnailIcon;
         }
 
@@ -504,6 +513,19 @@ public class ScreenMediaRecorder extends MediaProjection.Callback {
 
         public @Nullable Icon getThumbnail() {
             return mThumbnailIcon;
+        }
+
+        @Nullable
+        private static Icon createThumbnail(File file, Size thumbnailSize) {
+            Icon thumbnailIcon = null;
+            try {
+                Bitmap thumbnailBitmap = ThumbnailUtils.createVideoThumbnail(
+                        file, thumbnailSize, null);
+                thumbnailIcon = Icon.createWithBitmap(thumbnailBitmap);
+            } catch (IOException e) {
+                Log.e(TAG, "Error creating thumbnail", e);
+            }
+            return thumbnailIcon;
         }
     }
 

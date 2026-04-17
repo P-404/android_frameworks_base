@@ -40,6 +40,7 @@ import com.android.systemui.statusbar.notification.headsup.HeadsUpAnimator;
 import com.android.systemui.statusbar.notification.row.ActivatableNotificationView;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 import com.android.systemui.statusbar.notification.row.ExpandableView;
+import com.android.systemui.statusbar.notification.row.StackScrollerDecorView;
 import com.android.systemui.statusbar.notification.shared.NotificationHeadsUpCycling;
 
 import java.util.ArrayList;
@@ -123,7 +124,9 @@ public class StackScrollAlgorithm {
                 R.dimen.bundle_expanded_divider_height);
         mGroupingDisabledSectionGapHeight = res.getDimensionPixelSize(
                 R.dimen.grouping_disabled_section_gap_height);
-        mNotificationScrimPadding = res.getDimensionPixelSize(R.dimen.notification_side_paddings);
+        // TODO(b/488459485): make sidePaddings response to shadeMode if needed
+        mNotificationScrimPadding =
+                res.getDimensionPixelSize(R.dimen.notification_side_paddings_single);
         mMarginBottom = res.getDimensionPixelSize(R.dimen.notification_panel_margin_bottom);
         mQuickQsOffsetHeight = SystemBarUtils.getQuickQsOffsetHeight(context);
         mSmallCornerRadius = res.getDimension(R.dimen.notification_corner_radius_small);
@@ -180,8 +183,14 @@ public class StackScrollAlgorithm {
                     // AOD=>lockscreen transition
                     viewState.setAlpha(1f - ambientState.getDozeAmount(), "keyguard notif");
                 }
-            } else if (SceneContainerFlag.isEnabled() && (ambientState.isShowingStackOnLockscreen()
-                    || ambientState.isLockscreenStackFadingIn())) {
+            } else if (SceneContainerFlag.isEnabled() && ambientState.isPlaceholderFading()) {
+                // Use STL-provided alpha value for the overall stack if applicable. While
+                // conceptually this is an alpha for the entire notifications stack, we apply this
+                // alpha to each notification individually in order to allow tracked HUNs to remain
+                // visible.
+                viewState.setAlpha(ambientState.getPlaceholderAlpha(), "placeholder transition");
+            } else if (SceneContainerFlag.isEnabled()
+                            && ambientState.isShowingStackOnLockscreen()) {
                     // Adjust alpha for wakeup to lockscreen.
                 if (view.isHeadsUpState()) {
                     // Pulsing HUN should be visible on AOD and stay visible during
@@ -195,10 +204,13 @@ public class StackScrollAlgorithm {
                     } else {
                         alpha = 1f - ambientState.getDozeAmount();
                     }
+
                     viewState.setAlpha(alpha, "keyguard notif");
                 }
-            } else if (ambientState.isExpansionChanging()) {
+            } else if (!SceneContainerFlag.isEnabled() && ambientState.isExpansionChanging()) {
                 // Adjust alpha for shade open & close.
+                // In flexiglass, notification alpha during shade expand/collapse is handled via
+                // STL transition and therefore does not need to be explicitly calculated here.
                 float expansion = ambientState.getExpansionFraction();
                 if (ambientState.isBouncerInTransit()) {
                     viewState.setAlpha(
@@ -211,6 +223,10 @@ public class StackScrollAlgorithm {
                     viewState.setAlpha(interpolateNotificationContentAlpha(ambientState),
                             "expansionChanging notif");
                 }
+            } else if (SceneContainerFlag.isEnabled() && ambientState.isFullyHidden()
+                        && !ambientState.isCurrentSceneLockscreen()) {
+                // Hide notifications when transitioning to/from AOD/Occluded to avoid glitches.
+                viewState.setAlpha(0, "aod transition");
             }
 
             // On the final call to {@link #resetViewState}, the alpha is set back to 1f but
@@ -526,6 +542,8 @@ public class StackScrollAlgorithm {
                         - mPaddingBetweenElements;
                 if (currentY >= shelfStart
                         && !(view instanceof FooterView)
+                        && (!SceneContainerFlag.isEnabled()
+                            || !(view instanceof StackScrollerDecorView))
                         && state.firstViewInShelf == null) {
                     state.firstViewInShelf = view;
                 }

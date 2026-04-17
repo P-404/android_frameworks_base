@@ -35,6 +35,7 @@ import com.android.systemui.keyguard.shared.model.BiometricUnlockSource
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.collectLastValue
+import com.android.systemui.kosmos.runCurrent
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.kosmos.useUnconfinedTestDispatcher
 import com.android.systemui.scene.data.repository.Idle
@@ -42,6 +43,7 @@ import com.android.systemui.scene.data.repository.Transition
 import com.android.systemui.scene.data.repository.sceneContainerRepository
 import com.android.systemui.scene.data.repository.setSceneTransition
 import com.android.systemui.scene.data.repository.unlockDevice
+import com.android.systemui.scene.domain.interactor.SceneInteractor.HideOverlayCommand
 import com.android.systemui.scene.domain.resolver.homeSceneFamilyResolver
 import com.android.systemui.scene.overlayKeys
 import com.android.systemui.scene.sceneContainerConfig
@@ -118,14 +120,14 @@ class SceneInteractorTest : SysuiTestCase() {
         kosmos.runTest {
             enableDualShade()
             val currentScene by collectLastValue(underTest.currentScene)
-            val currentOverlays by collectLastValue(underTest.currentOverlays)
+
             underTest.showOverlay(Overlays.NotificationsShade, "reason")
             assertThat(currentScene).isEqualTo(Scenes.Lockscreen)
-            assertThat(currentOverlays).isNotEmpty()
+            assertThat(underTest.transitionState.currentOverlays).isNotEmpty()
 
             underTest.changeScene(Scenes.Lockscreen, "reason")
             assertThat(currentScene).isEqualTo(Scenes.Lockscreen)
-            assertThat(currentOverlays).isEmpty()
+            assertThat(underTest.transitionState.currentOverlays).isEmpty()
         }
 
     @Test
@@ -134,14 +136,20 @@ class SceneInteractorTest : SysuiTestCase() {
         kosmos.runTest {
             enableDualShade()
             val currentScene by collectLastValue(underTest.currentScene)
-            val currentOverlays by collectLastValue(underTest.currentOverlays)
+
             underTest.showOverlay(Overlays.NotificationsShade, "reason")
             assertThat(currentScene).isEqualTo(Scenes.Lockscreen)
-            assertThat(currentOverlays).containsExactly(Overlays.NotificationsShade)
+            assertThat(underTest.transitionState.currentOverlays)
+                .containsExactly(Overlays.NotificationsShade)
 
-            underTest.changeScene(Scenes.Lockscreen, "reason", hideAllOverlays = false)
+            underTest.changeScene(
+                Scenes.Lockscreen,
+                "reason",
+                hideOverlays = HideOverlayCommand.HideNone,
+            )
             assertThat(currentScene).isEqualTo(Scenes.Lockscreen)
-            assertThat(currentOverlays).containsExactly(Overlays.NotificationsShade)
+            assertThat(underTest.transitionState.currentOverlays)
+                .containsExactly(Overlays.NotificationsShade)
         }
 
     @Test
@@ -218,16 +226,16 @@ class SceneInteractorTest : SysuiTestCase() {
         kosmos.runTest {
             enableDualShade()
             val currentScene by collectLastValue(underTest.currentScene)
-            val currentOverlays by collectLastValue(underTest.currentOverlays)
+
             underTest.showOverlay(Overlays.NotificationsShade, "reason")
             val previousScene = currentScene
             val unknownScene = SceneKey("UNKNOWN")
             assertThat(previousScene).isNotEqualTo(unknownScene)
-            assertThat(currentOverlays).isNotEmpty()
+            assertThat(underTest.transitionState.currentOverlays).isNotEmpty()
 
             underTest.snapToScene(unknownScene, loggingReason = "reason")
             assertThat(currentScene).isEqualTo(previousScene)
-            assertThat(currentOverlays).isEmpty()
+            assertThat(underTest.transitionState.currentOverlays).isEmpty()
         }
 
     @Test
@@ -247,14 +255,14 @@ class SceneInteractorTest : SysuiTestCase() {
         kosmos.runTest {
             enableDualShade()
             val currentScene by collectLastValue(underTest.currentScene)
-            val currentOverlays by collectLastValue(underTest.currentOverlays)
+
             underTest.showOverlay(Overlays.NotificationsShade, "reason")
             assertThat(currentScene).isEqualTo(Scenes.Lockscreen)
-            assertThat(currentOverlays).isNotEmpty()
+            assertThat(underTest.transitionState.currentOverlays).isNotEmpty()
 
             underTest.snapToScene(Scenes.Lockscreen, loggingReason = "reason")
             assertThat(currentScene).isEqualTo(Scenes.Lockscreen)
-            assertThat(currentOverlays).isEmpty()
+            assertThat(underTest.transitionState.currentOverlays).isEmpty()
         }
 
     @Test
@@ -263,14 +271,20 @@ class SceneInteractorTest : SysuiTestCase() {
         kosmos.runTest {
             enableDualShade()
             val currentScene by collectLastValue(underTest.currentScene)
-            val currentOverlays by collectLastValue(underTest.currentOverlays)
+
             underTest.showOverlay(Overlays.NotificationsShade, "reason")
             assertThat(currentScene).isEqualTo(Scenes.Lockscreen)
-            assertThat(currentOverlays).containsExactly(Overlays.NotificationsShade)
+            assertThat(underTest.transitionState.currentOverlays)
+                .containsExactly(Overlays.NotificationsShade)
 
-            underTest.snapToScene(Scenes.Lockscreen, "reason", hideAllOverlays = false)
+            underTest.snapToScene(
+                Scenes.Lockscreen,
+                "reason",
+                hideOverlays = HideOverlayCommand.HideNone,
+            )
             assertThat(currentScene).isEqualTo(Scenes.Lockscreen)
-            assertThat(currentOverlays).containsExactly(Overlays.NotificationsShade)
+            assertThat(underTest.transitionState.currentOverlays)
+                .containsExactly(Overlays.NotificationsShade)
         }
 
     @Test
@@ -619,16 +633,16 @@ class SceneInteractorTest : SysuiTestCase() {
     fun showOverlay_overlayDisabled_doesNothing() =
         kosmos.runTest {
             enableDualShade()
-            val currentOverlays by collectLastValue(underTest.currentOverlays)
+
             val disabledOverlay = Overlays.QuickSettingsShade
             fakeDisableFlagsRepository.disableFlags.value =
                 DisableFlagsModel(disable2 = StatusBarManager.DISABLE2_QUICK_SETTINGS)
             assertThat(disabledContentInteractor.isDisabled(disabledOverlay)).isTrue()
-            assertThat(currentOverlays).doesNotContain(disabledOverlay)
+            assertThat(underTest.transitionState.currentOverlays).doesNotContain(disabledOverlay)
 
             underTest.showOverlay(disabledOverlay, "reason")
 
-            assertThat(currentOverlays).doesNotContain(disabledOverlay)
+            assertThat(underTest.transitionState.currentOverlays).doesNotContain(disabledOverlay)
         }
 
     @Test
@@ -636,10 +650,10 @@ class SceneInteractorTest : SysuiTestCase() {
     fun replaceOverlay_withDisabledOverlay_doesNothing() =
         kosmos.runTest {
             enableDualShade()
-            val currentOverlays by collectLastValue(underTest.currentOverlays)
+
             val showingOverlay = Overlays.NotificationsShade
             underTest.showOverlay(showingOverlay, "reason")
-            assertThat(currentOverlays).isEqualTo(setOf(showingOverlay))
+            assertThat(underTest.transitionState.currentOverlays).isEqualTo(setOf(showingOverlay))
             val disabledOverlay = Overlays.QuickSettingsShade
             fakeDisableFlagsRepository.disableFlags.value =
                 DisableFlagsModel(disable2 = StatusBarManager.DISABLE2_QUICK_SETTINGS)
@@ -647,7 +661,7 @@ class SceneInteractorTest : SysuiTestCase() {
 
             underTest.replaceOverlay(showingOverlay, disabledOverlay, "reason")
 
-            assertThat(currentOverlays).isEqualTo(setOf(showingOverlay))
+            assertThat(underTest.transitionState.currentOverlays).isEqualTo(setOf(showingOverlay))
         }
 
     @Test
@@ -780,15 +794,15 @@ class SceneInteractorTest : SysuiTestCase() {
         kosmos.runTest {
             enableDualShade()
             val currentScene by collectLastValue(underTest.currentScene)
-            val currentOverlays by collectLastValue(underTest.currentOverlays)
+
             val originalScene = currentScene
-            assertThat(currentOverlays).isEmpty()
+            assertThat(underTest.transitionState.currentOverlays).isEmpty()
 
             val overlay = Overlays.NotificationsShade
             underTest.instantlyShowOverlay(overlay, "reason")
 
             assertThat(currentScene).isEqualTo(originalScene)
-            assertThat(currentOverlays).contains(overlay)
+            assertThat(underTest.transitionState.currentOverlays).contains(overlay)
         }
 
     @Test
@@ -797,16 +811,16 @@ class SceneInteractorTest : SysuiTestCase() {
         kosmos.runTest {
             enableDualShade()
             val currentScene by collectLastValue(underTest.currentScene)
-            val currentOverlays by collectLastValue(underTest.currentOverlays)
+
             val overlay = Overlays.QuickSettingsShade
             underTest.showOverlay(overlay, "reason")
             val originalScene = currentScene
-            assertThat(currentOverlays).contains(overlay)
+            assertThat(underTest.transitionState.currentOverlays).contains(overlay)
 
             underTest.instantlyHideOverlay(overlay, "reason")
 
             assertThat(currentScene).isEqualTo(originalScene)
-            assertThat(currentOverlays).isEmpty()
+            assertThat(underTest.transitionState.currentOverlays).isEmpty()
         }
 
     @Test
@@ -913,7 +927,11 @@ class SceneInteractorTest : SysuiTestCase() {
 
             assertThat(topmostContent).isEqualTo(Overlays.NotificationsShade)
 
-            underTest.changeScene(Scenes.Gone, loggingReason = "reason", hideAllOverlays = false)
+            underTest.changeScene(
+                Scenes.Gone,
+                loggingReason = "reason",
+                hideOverlays = HideOverlayCommand.HideNone,
+            )
 
             assertThat(topmostContent).isEqualTo(Overlays.NotificationsShade)
         }
@@ -1090,5 +1108,19 @@ class SceneInteractorTest : SysuiTestCase() {
             // Hide a HUN
             underTest.handleEvent(SceneInteractor.Event.HeadsUpNotificationVisibilityChange(false))
             assertThat(underTest.isVisible).isFalse()
+        }
+
+    @Test
+    fun showOverlay_bouncerWhenUnlocked_doesNotShowBouncer() =
+        kosmos.runTest {
+            unlockDevice()
+            underTest.snapToScene(Scenes.Lockscreen, "reason")
+            assertThat(underTest.transitionState.currentScene).isEqualTo(Scenes.Lockscreen)
+            assertThat(underTest.transitionState.currentOverlays).isEmpty()
+
+            underTest.showOverlay(Overlays.Bouncer, "reason")
+            runCurrent()
+            assertThat(underTest.transitionState.currentScene).isEqualTo(Scenes.Lockscreen)
+            assertThat(underTest.transitionState.currentOverlays).isEmpty()
         }
 }

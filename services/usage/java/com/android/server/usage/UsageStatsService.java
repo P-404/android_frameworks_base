@@ -263,9 +263,6 @@ public class UsageStatsService extends SystemService implements
 
     private BroadcastResponseStatsTracker mResponseStatsTracker;
 
-    // Array to store the cumulative counts of each usage event type.
-    private final long[] mUsageEventCounts = new long[UsageEvents.Event.MAX_EVENT_TYPE + 1];
-
     private static class ActivityData {
         private final String mTaskRootPackage;
         private final String mTaskRootClass;
@@ -434,12 +431,9 @@ public class UsageStatsService extends SystemService implements
     public void onBootPhase(int phase) {
         mAppStandby.onBootPhase(phase);
         if (phase == PHASE_SYSTEM_SERVICES_READY) {
-            // initialize mDpmInternal
+            // initialize internal services
             getDpmInternal();
-            // initialize mShortcutServiceInternal
-            if (android.app.supervision.flags.Flags.deprecateDpmSupervisionApis()) {
-                getSupervisionManagerInternal();
-            }
+            getSupervisionManagerInternal();
             getShortcutServiceInternal();
             mResponseStatsTracker.onSystemServicesReady(getContext());
 
@@ -757,13 +751,8 @@ public class UsageStatsService extends SystemService implements
     }
 
     private boolean isSupervisionEnabled(int callingUid) {
-        if (android.app.supervision.flags.Flags.deprecateDpmSupervisionApis()) {
-            SupervisionManagerInternal smInternal = getSupervisionManagerInternal();
-            return smInternal != null && smInternal.isActiveSupervisionApp(callingUid);
-        } else {
-            DevicePolicyManagerInternal dpmInternal = getDpmInternal();
-            return dpmInternal != null && dpmInternal.isActiveSupervisionApp(callingUid);
-        }
+        SupervisionManagerInternal smInternal = getSupervisionManagerInternal();
+        return smInternal != null && smInternal.isActiveSupervisionApp(callingUid);
     }
 
     private static void deleteRecursively(final File path) {
@@ -1101,11 +1090,10 @@ public class UsageStatsService extends SystemService implements
     }
 
     /**
-     * Assuming the event's timestamp is measured in milliseconds since boot,
-     * convert it to a system wall time. System and real time snapshots are updated before
-     * conversion.
+     * Assuming the given timestamp is measured in milliseconds since boot, convert it to a system
+     * wall time. System and real time snapshots are updated before conversion.
      */
-    private void convertToSystemTimeLocked(Event event) {
+    private long convertToSystemTimeLocked(long timeStamp) {
         final long actualSystemTime = System.currentTimeMillis();
         if (ENABLE_TIME_CHANGE_CORRECTION) {
             final long actualRealtime = SystemClock.elapsedRealtime();
@@ -1119,7 +1107,7 @@ public class UsageStatsService extends SystemService implements
                 mSystemTimeSnapshot = actualSystemTime;
             }
         }
-        event.mTimeStamp = Math.max(0, event.mTimeStamp - mRealTimeSnapshot) + mSystemTimeSnapshot;
+        return Math.max(0, timeStamp - mRealTimeSnapshot) + mSystemTimeSnapshot;
     }
 
     /**
@@ -1265,8 +1253,8 @@ public class UsageStatsService extends SystemService implements
                     logAppUsageEventReportedAtomLocked(Event.USER_INTERACTION, uid, event.mPackage);
                     // Fall through.
                 case Event.APP_COMPONENT_USED:
-                    convertToSystemTimeLocked(event);
-                    mLastTimeComponentUsedGlobal.put(event.mPackage, event.mTimeStamp);
+                    mLastTimeComponentUsedGlobal.put(
+                            event.mPackage, convertToSystemTimeLocked(event.mTimeStamp));
                     break;
                 case Event.SHORTCUT_INVOCATION:
                 case Event.CHOOSER_ACTION:
@@ -1293,11 +1281,8 @@ public class UsageStatsService extends SystemService implements
         FrameworkStatsLog.write(FrameworkStatsLog.APP_USAGE_EVENT_OCCURRED, uid, packageName,
                 "", getAppUsageEventOccurredAtomEventType(eventType));
         if (Flags.addReportEventMetrics()) {
-            if (eventType >= 0 && eventType < mUsageEventCounts.length) {
-                mUsageEventCounts[eventType]++;
-            }
             FrameworkStatsLog.write(FrameworkStatsLog.USAGE_EVENT_REPORTED_STATS,
-                    getAppUsageEventReportedAtomEventType(eventType), mUsageEventCounts[eventType]);
+                    getAppUsageEventReportedAtomEventType(eventType));
         }
     }
 
@@ -1913,18 +1898,10 @@ public class UsageStatsService extends SystemService implements
     }
 
     private boolean shouldDeleteObsoleteData(UserHandle userHandle) {
-        if (android.app.supervision.flags.Flags.deprecateDpmSupervisionApis()) {
-            final SupervisionManagerInternal smInternal = getSupervisionManagerInternal();
-            // If supervision is not enabled for the given user, obsolete data should be deleted.
-            return smInternal == null
-                    || !smInternal.isSupervisionEnabledForUser(userHandle.getIdentifier());
-        } else {
-            final DevicePolicyManagerInternal dpmInternal = getDpmInternal();
-            // If a profile owner is not defined for the given user, obsolete data should be deleted
-            return dpmInternal == null
-                    || dpmInternal.getProfileOwnerOrDeviceOwnerSupervisionComponent(userHandle)
-                            == null;
-        }
+        final SupervisionManagerInternal smInternal = getSupervisionManagerInternal();
+        // If supervision is not enabled for the given user, obsolete data should be deleted.
+        return smInternal == null
+                || !smInternal.isSupervisionEnabledForUser(userHandle.getIdentifier());
     }
 
     private String buildFullToken(String packageName, String token) {
@@ -2096,13 +2073,6 @@ public class UsageStatsService extends SystemService implements
                 }
             }
         }
-
-        // Flags status.
-        pw.println("Flags:");
-        pw.println("    " + Flags.FLAG_USER_INTERACTION_TYPE_API
-                + ": " + Flags.userInteractionTypeApi());
-        pw.println("    " + Flags.FLAG_FILTER_BASED_EVENT_QUERY_API
-                + ": " + Flags.filterBasedEventQueryApi());
 
         final int[] userIds;
         synchronized (mLock) {
@@ -2358,8 +2328,7 @@ public class UsageStatsService extends SystemService implements
             final int callingUid = Binder.getCallingUid();
             final int callingUserId = UserHandle.getUserId(callingUid);
 
-            if (mPackageManagerInternal.getPackageUid(pkg, /*flags=*/ 0,
-                    callingUserId) != callingUid) {
+            if (!mPackageManagerInternal.isSameApp(pkg, callingUid, callingUserId)) {
                 throw new SecurityException("Calling uid " + callingUid + " cannot query events"
                         + "for package " + pkg);
             }
@@ -2504,7 +2473,7 @@ public class UsageStatsService extends SystemService implements
             final UsageEvents events = queryEventsHelper(UserHandle.getCallingUserId(), beginTime,
                     endTime, callingPackage, /* eventTypeFilter= */ EmptyArray.INT,
                     /* pkgNameFilter= */ null);
-            if (events != null && Flags.addQueryEventMetrics()) {
+            if (events != null) {
                 FrameworkStatsLog.write(FrameworkStatsLog.APP_USAGE_QUERY_EVENT_STATS,
                         Binder.getCallingUid(), events.getEventCount(),
                         /* timespan= */ (endTime - beginTime));
@@ -2537,7 +2506,7 @@ public class UsageStatsService extends SystemService implements
             final UsageEvents events = queryEventsHelper(userId, query.getBeginTimeMillis(),
                     query.getEndTimeMillis(), callingPackage, query.getEventTypes(),
                     /* pkgNameFilter= */ new ArraySet<>(query.getPackageNames()));
-            if (events != null && Flags.addQueryEventMetrics()) {
+            if (events != null) {
                 FrameworkStatsLog.write(FrameworkStatsLog.APP_USAGE_QUERY_EVENT_STATS,
                         Binder.getCallingUid(), events.getEventCount(),
                         /* timespan= */ (query.getEndTimeMillis() - query.getBeginTimeMillis()));
@@ -2559,7 +2528,7 @@ public class UsageStatsService extends SystemService implements
             try {
                 final UsageEvents events = UsageStatsService.this.queryEventsForPackage(
                         callingUserId, beginTime, endTime, callingPackage, includeTaskRoot);
-                if (events != null && Flags.addQueryEventMetrics()) {
+                if (events != null) {
                     FrameworkStatsLog.write(FrameworkStatsLog.APP_USAGE_QUERY_EVENT_STATS,
                             callingUid, events.getEventCount(),
                             /* timespan= */ (endTime - beginTime));

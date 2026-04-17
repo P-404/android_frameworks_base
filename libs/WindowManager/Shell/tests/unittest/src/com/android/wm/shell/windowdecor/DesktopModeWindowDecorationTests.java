@@ -83,6 +83,7 @@ import android.view.MotionEvent;
 import android.view.SurfaceControl;
 import android.view.SurfaceControlViewHost;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.window.WindowContainerTransaction;
@@ -111,9 +112,11 @@ import com.android.wm.shell.common.SyncTransactionQueue;
 import com.android.wm.shell.desktopmode.CaptionState;
 import com.android.wm.shell.desktopmode.DesktopModeEventLogger;
 import com.android.wm.shell.desktopmode.DesktopModeUiEventLogger;
+import com.android.wm.shell.desktopmode.DesktopTasksController;
 import com.android.wm.shell.desktopmode.DesktopUserRepositories;
 import com.android.wm.shell.desktopmode.WindowDecorCaptionRepository;
 import com.android.wm.shell.desktopmode.data.DesktopRepository;
+import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController;
 import com.android.wm.shell.shared.desktopmode.FakeDesktopConfig;
 import com.android.wm.shell.shared.desktopmode.FakeDesktopState;
 import com.android.wm.shell.splitscreen.SplitScreenController;
@@ -121,6 +124,7 @@ import com.android.wm.shell.transition.FocusTransitionObserver;
 import com.android.wm.shell.transition.Transitions;
 import com.android.wm.shell.windowdecor.WindowDecoration.RelayoutParams;
 import com.android.wm.shell.windowdecor.caption.OccludingElement;
+import com.android.wm.shell.windowdecor.common.DecorThemeUtil;
 import com.android.wm.shell.windowdecor.common.ExclusionRegionListener;
 import com.android.wm.shell.windowdecor.common.WindowDecorTaskResourceLoader;
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHost;
@@ -204,8 +208,6 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
     @Mock
     private CoroutineScope mMockMainCoroutineScope;
     @Mock
-    private CoroutineScope mMockBgCoroutineScope;
-    @Mock
     private SyncTransactionQueue mMockSyncQueue;
     @Mock
     private AppHeaderViewHolder.Factory mMockAppHeaderViewHolderFactory;
@@ -273,6 +275,11 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
     private LockTaskChangeListener mLockTaskChangeListener;
     @Mock
     private FocusTransitionObserver mFocusTransitionObserver;
+    @Mock
+    private PinnedLayerController mPinnedLayerController;
+    @Mock
+    private DesktopTasksController mDesktopTasksController;
+    private DecorThemeUtil.Factory mDecorThemeUtilFactory = new DecorThemeUtil.Factory();
     private final TestHandler mTestHandler = new TestHandler(Looper.getMainLooper());
     @Captor
     private ArgumentCaptor<Function1<Boolean, Unit>> mOnMaxMenuHoverChangeListener;
@@ -332,10 +339,11 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
                 .thenReturn(false);
         when(mMockAppHeaderViewHolderFactory
                 .create(any(), any(), any(), any(), any(), any(),
-                        any(), any(), any(), any()))
+                        any(), any(), any(), any(), any()))
                 .thenReturn(mMockAppHeaderViewHolder);
         when(mMockAppHandleViewHolderFactory
-                .create(any(), any(), any(), any(), any(), any(), any()))
+                .create(any(), any(), any(), any(), any(), any(),
+                        any(), any(), any(), any(), any()))
                 .thenReturn(mMockAppHandleViewHolder);
         when(mMockDesktopUserRepositories.getCurrent()).thenReturn(mDesktopRepository);
         when(mMockDesktopUserRepositories.getProfile(anyInt())).thenReturn(mDesktopRepository);
@@ -1016,7 +1024,6 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_IMMERSIVE_DRAG_BUGFIX)
     public void updateRelayoutParams_header_fullyImmersive_captionVisDuringDrag() {
         final ActivityManager.RunningTaskInfo taskInfo = createTaskInfo(/* visible= */ true);
         taskInfo.configuration.windowConfiguration.setWindowingMode(WINDOWING_MODE_FULLSCREEN);
@@ -1553,20 +1560,6 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
     }
 
     @Test
-    @DisableFlags({Flags.FLAG_ENABLE_DESKTOP_WINDOWING_APP_HANDLE_EDUCATION,
-            Flags.FLAG_ENABLE_DESKTOP_WINDOWING_APP_TO_WEB_EDUCATION_INTEGRATION,
-            Flags.FLAG_ENABLE_APP_HANDLE_POSITION_REPORTING})
-    public void notifyCaptionStateChanged_flagDisabled_doNoNotify() {
-        final ActivityManager.RunningTaskInfo taskInfo = createTaskInfo(/* visible= */ true);
-        final DesktopModeWindowDecoration spyWindowDecor = spy(createWindowDecoration(taskInfo));
-        taskInfo.configuration.windowConfiguration.setWindowingMode(WINDOWING_MODE_FULLSCREEN);
-
-        spyWindowDecor.relayout(taskInfo, true /* hasGlobalFocus */, mExclusionRegion);
-
-        verify(mMockCaptionHandleRepository, never()).notifyCaptionChanged(any());
-    }
-
-    @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_APP_HANDLE_EDUCATION)
     public void notifyCaptionStateChanged_inFullscreenMode_notifiesAppHandleVisible() {
         final ActivityManager.RunningTaskInfo taskInfo = createTaskInfo(/* visible= */ true);
@@ -1855,7 +1848,7 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
                 mContext, mMockDisplayController, mMockTaskResourceLoader,
                 mMockSplitScreenController, mMockDesktopUserRepositories, mMockShellTaskOrganizer,
                 taskInfo, mMockSurfaceControl, handler, mMainExecutor,
-                mMockMainCoroutineDispatcher, mMockMainCoroutineScope, mMockBgCoroutineScope,
+                mMockMainCoroutineDispatcher, mMockMainCoroutineScope,
                 mBgExecutor, mTransitions,
                 mMockChoreographer, mMockSyncQueue, mMockAppHeaderViewHolderFactory,
                 mMockAppHandleViewHolderFactory, mMockRootTaskDisplayAreaOrganizer,
@@ -1866,7 +1859,8 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
                 mMockMultiInstanceHelper, mMockCaptionHandleRepository, mDesktopModeEventLogger,
                 mDesktopModeUiEventLogger, mDesktopModeCompatPolicy, mDesktopState,
                 mDesktopConfig, mMockWindowDecorationActions, mLockTaskChangeListener,
-                mFocusTransitionObserver);
+                mFocusTransitionObserver, mPinnedLayerController, mDesktopTasksController,
+                mDecorThemeUtilFactory);
         windowDecor.setCaptionListeners(mMockTouchEventListener,
                 mMockTouchEventListener, mMockTouchEventListener);
         windowDecor.setExclusionRegionListener(mMockExclusionRegionListener);
@@ -1955,8 +1949,9 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
     }
 
     private static class TestTouchEventListener extends GestureDetector.SimpleOnGestureListener
-            implements View.OnClickListener, View.OnTouchListener, View.OnLongClickListener,
-            View.OnGenericMotionListener, DragDetector.MotionEventHandler {
+            implements View.OnClickListener, WindowDecorLinearLayout.GestureInterceptor,
+            View.OnLongClickListener, View.OnGenericMotionListener,
+            DragDetector.MotionEventHandler {
 
         @Override
         public void onClick(View v) {}
@@ -1968,6 +1963,11 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
 
         @Override
         public boolean onLongClick(View v) {
+            return false;
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(ViewGroup v, MotionEvent event) {
             return false;
         }
 
@@ -2004,7 +2004,8 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
                 @NonNull Function2<? super Integer,? super Integer,? extends Point>
                     positionSupplier,
                 @NonNull Supplier<SurfaceControl.Transaction> transactionSupplier,
-                @NonNull DesktopModeUiEventLogger desktopModeUiEventLogger) {
+                @NonNull DesktopModeUiEventLogger desktopModeUiEventLogger,
+                @NonNull SplitScreenController splitScreenController) {
             return mLayoutMenu;
         }
     }

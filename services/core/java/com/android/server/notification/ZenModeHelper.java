@@ -47,6 +47,7 @@ import static android.service.notification.ZenModeConfig.isImplicitRuleId;
 
 import static com.android.internal.util.FrameworkStatsLog.DND_MODE_RULE;
 import static com.android.internal.util.Preconditions.checkArgument;
+import static com.android.media.audio.Flags.filterCallOnListenerHint;
 import static com.android.server.notification.Flags.preventZenDeviceEffectsWhileDriving;
 
 import static java.util.Objects.requireNonNull;
@@ -202,6 +203,7 @@ public class ZenModeHelper {
     @VisibleForTesting protected ZenModeConfig mConfig;
     @VisibleForTesting protected AudioManagerInternal mAudioManager;
     protected PackageManager mPm;
+    private boolean mIsWatch;
     @GuardedBy("mConfigLock")
     private DeviceEffectsApplier mDeviceEffectsApplier;
     private long mSuppressedEffects;
@@ -254,6 +256,18 @@ public class ZenModeHelper {
             ValidateNotificationPeople validator, int contactsTimeoutMs, float timeoutAffinity,
             int callingUid) {
         synchronized (mConfigLock) {
+            if (filterCallOnListenerHint()
+                    && (mSuppressedEffects & SUPPRESSED_EFFECT_CALLS) != 0) {
+                // TODO: b/489939734 -- some watch users use listener hints when calls
+                // should still be shown to the user. Temporarily restrict from this
+                // form factor pending investigation
+                if (!mIsWatch) {
+                    if (DEBUG) {
+                        Log.d(TAG, "filtering call due to mSuppressedEffects");
+                    }
+                    return false;
+                }
+            }
             return ZenModeFiltering.matchesCallFilter(mContext, mZenMode, mConsolidatedPolicy,
                     userHandle, extras, validator, contactsTimeoutMs, timeoutAffinity,
                     callingUid);
@@ -309,6 +323,7 @@ public class ZenModeHelper {
             mAudioManager.setRingerModeDelegate(mRingerModeDelegate);
         }
         mPm = mContext.getPackageManager();
+        mIsWatch = mPm.hasSystemFeature(PackageManager.FEATURE_WATCH);
         mHandler.postMetricsTimer();
         cleanUpZenRules();
         mIsSystemServicesReady = true;

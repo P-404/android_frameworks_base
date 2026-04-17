@@ -83,7 +83,6 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.policy.DesktopModeCompatPolicy;
 import com.android.internal.policy.SystemBarUtils;
 import com.android.internal.protolog.ProtoLog;
-import com.android.window.flags.Flags;
 import com.android.wm.shell.R;
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer;
 import com.android.wm.shell.ShellTaskOrganizer;
@@ -103,8 +102,10 @@ import com.android.wm.shell.desktopmode.DesktopModeEventLogger;
 import com.android.wm.shell.desktopmode.DesktopModeUiEventLogger;
 import com.android.wm.shell.desktopmode.DesktopModeUiEventLogger.DesktopUiEventEnum;
 import com.android.wm.shell.desktopmode.DesktopModeUtils;
+import com.android.wm.shell.desktopmode.DesktopTasksController;
 import com.android.wm.shell.desktopmode.DesktopUserRepositories;
 import com.android.wm.shell.desktopmode.WindowDecorCaptionRepository;
+import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController;
 import com.android.wm.shell.shared.annotations.ShellBackgroundThread;
 import com.android.wm.shell.shared.annotations.ShellMainThread;
 import com.android.wm.shell.shared.bubbles.BubbleFlagHelper;
@@ -164,7 +165,6 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
     private final @ShellMainThread ShellExecutor mMainExecutor;
     private final @ShellMainThread MainCoroutineDispatcher mMainDispatcher;
     private final @ShellMainThread CoroutineScope mMainScope;
-    private final @ShellBackgroundThread CoroutineScope mBgScope;
     private final Transitions mTransitions;
     private final Choreographer mChoreographer;
     private final SyncTransactionQueue mSyncQueue;
@@ -178,7 +178,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
 
     private WindowDecorationViewHolder mWindowDecorViewHolder;
     private View.OnClickListener mOnCaptionButtonClickListener;
-    private View.OnTouchListener mOnCaptionTouchListener;
+    private WindowDecorLinearLayout.GestureInterceptor mGestureInterceptor;
     private View.OnLongClickListener mOnCaptionLongClickListener;
     private View.OnGenericMotionListener mOnCaptionGenericMotionListener;
     private DragPositioningCallback mDragPositioningCallback;
@@ -216,6 +216,9 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
     private final AssistContentRequester mAssistContentRequester;
     private final DesktopModeCompatPolicy mDesktopModeCompatPolicy;
     private final FocusTransitionObserver mFocusTransitionObserver;
+    private final PinnedLayerController mPinnedLayerController;
+    private final DesktopTasksController mDesktopTasksController;
+    private final DecorThemeUtil.Factory mDecorThemeUtilFactory;
 
     // Hover state for the layout menu and button. The menu will remain open as long as either of
     // these is true. See {@link #onMaximizeHoverStateChanged()}.
@@ -233,6 +236,12 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
     private boolean mIsDragging = false;
     /** The last calculated valid drag area of the task. */
     private Rect mLastValidDragArea = null;
+
+    /**
+     * Whether we're receiving a gesture received from {@link DragResizeInputListener} started in
+     * the root view.
+     */
+    private boolean mInjectingGestureOfInterest = false;
 
     private final Function0<Unit> mCloseLayoutMenuFunction = () -> {
         closeLayoutMenu();
@@ -258,7 +267,6 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
             @ShellMainThread ShellExecutor mainExecutor,
             @ShellMainThread MainCoroutineDispatcher mainDispatcher,
             @ShellMainThread CoroutineScope mainScope,
-            @ShellBackgroundThread CoroutineScope bgScope,
             @ShellBackgroundThread ShellExecutor bgExecutor,
             Transitions transitions,
             Choreographer choreographer,
@@ -278,10 +286,13 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
             DesktopConfig desktopConfig,
             WindowDecorationActions windowDecorationActions,
             LockTaskChangeListener lockTaskChangeListener,
-            FocusTransitionObserver focusTransitionObserver) {
+            FocusTransitionObserver focusTransitionObserver,
+            PinnedLayerController pinnedLayerController,
+            DesktopTasksController desktopTasksController,
+            DecorThemeUtil.Factory decorThemeUtilFactory) {
         this (context, userContext, displayController, taskResourceLoader, splitScreenController,
                 desktopUserRepositories, taskOrganizer, taskInfo, taskSurface, handler,
-                mainExecutor, mainDispatcher, mainScope, bgScope, bgExecutor, transitions,
+                mainExecutor, mainDispatcher, mainScope, bgExecutor, transitions,
                 choreographer, syncQueue, appHeaderViewHolderFactory, appHandleViewHolderFactory,
                 rootTaskDisplayAreaOrganizer, genericLinksParser, assistContentRequester,
                 SurfaceControl.Builder::new, SurfaceControl.Transaction::new,
@@ -294,7 +305,8 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                 windowDecorCaptionRepository, desktopModeEventLogger,
                 desktopModeUiEventLogger, desktopModeCompatPolicy,
                 desktopState, desktopConfig, windowDecorationActions, lockTaskChangeListener,
-                focusTransitionObserver);
+                focusTransitionObserver, pinnedLayerController, desktopTasksController,
+                decorThemeUtilFactory);
     }
 
     DesktopModeWindowDecoration(
@@ -311,7 +323,6 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
             @ShellMainThread ShellExecutor mainExecutor,
             @ShellMainThread MainCoroutineDispatcher mainDispatcher,
             @ShellMainThread CoroutineScope mainScope,
-            @ShellBackgroundThread CoroutineScope bgScope,
             @ShellBackgroundThread ShellExecutor bgExecutor,
             Transitions transitions,
             Choreographer choreographer,
@@ -339,7 +350,10 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
             DesktopConfig desktopConfig,
             WindowDecorationActions windowDecorationActions,
             LockTaskChangeListener lockTaskChangeListener,
-            FocusTransitionObserver focusTransitionObserver) {
+            FocusTransitionObserver focusTransitionObserver,
+            PinnedLayerController pinnedLayerController,
+            DesktopTasksController desktopTasksController,
+            DecorThemeUtil.Factory decorThemeUtilFactory) {
         super(context, handler, transitions, userContext, displayController, taskOrganizer,
                 taskInfo, taskSurface, surfaceControlBuilderSupplier,
                 surfaceControlTransactionSupplier, windowContainerTransactionSupplier,
@@ -350,7 +364,6 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
         mMainExecutor = mainExecutor;
         mMainDispatcher = mainDispatcher;
         mMainScope = mainScope;
-        mBgScope = bgScope;
         mTransitions = transitions;
         mChoreographer = choreographer;
         mSyncQueue = syncQueue;
@@ -374,6 +387,9 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
         mWindowDecorationActions = windowDecorationActions;
         mLockTaskChangeListener = lockTaskChangeListener;
         mFocusTransitionObserver = focusTransitionObserver;
+        mPinnedLayerController = pinnedLayerController;
+        mDesktopTasksController = desktopTasksController;
+        mDecorThemeUtilFactory = decorThemeUtilFactory;
     }
 
     /** Returns the last valid drag area of the task or null if the task cannot be dragged. */
@@ -400,10 +416,10 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
     }
 
     void setCaptionListeners(
-            View.OnTouchListener onCaptionTouchListener,
+            WindowDecorLinearLayout.GestureInterceptor gestureInterceptor,
             View.OnLongClickListener onLongClickListener,
             View.OnGenericMotionListener onGenericMotionListener) {
-        mOnCaptionTouchListener = onCaptionTouchListener;
+        mGestureInterceptor = gestureInterceptor;
         mOnCaptionLongClickListener = onLongClickListener;
         mOnCaptionGenericMotionListener = onGenericMotionListener;
     }
@@ -479,10 +495,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
             boolean inSyncWithTransition, SurfaceControl taskSurface) {
         Trace.beginSection("DesktopModeWindowDecoration#relayout");
 
-        if (DesktopExperienceFlags
-                .ENABLE_DESKTOP_WINDOWING_APP_TO_WEB_EDUCATION_INTEGRATION.isTrue()) {
-            setCapturedLink(taskInfo.capturedLink, taskInfo.capturedLinkTimestamp);
-        }
+        setCapturedLink(taskInfo.capturedLink, taskInfo.capturedLinkTimestamp);
 
         if (DesktopExperienceFlags.ENABLE_BUG_FIXES_FOR_SECONDARY_DISPLAY.isTrue()) {
             final Context dc = mDisplayController.getDisplayContext(taskInfo.displayId);
@@ -571,9 +584,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
         if (mResult.mRootView == null) {
             // This means something blocks the window decor from showing, e.g. the task is hidden.
             // Nothing is set up in this case including the decoration surface.
-            if (mDesktopState.canEnterDesktopMode() && isEducationOrHandleReportingEnabled()) {
-                notifyNoCaptionHandle();
-            }
+            notifyNoCaptionHandle();
             mExclusionRegionListener.onExclusionRegionDismissed(mTaskInfo.taskId);
             disposeStatusBarInputLayer();
             Trace.endSection(); // DesktopModeWindowDecoration#relayout
@@ -589,19 +600,13 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                 if (appHeader != null) {
                     appHeader.setAppName(name);
                     appHeader.setAppIcon(icon);
-                    if (mDesktopState.canEnterDesktopMode()
-                            && isEducationOrHandleReportingEnabled()) {
-                        notifyCaptionStateChanged();
-                    }
+                    notifyCaptionStateChanged();
                 }
                 return Unit.INSTANCE;
             });
         }
 
-        if (mDesktopState.canEnterDesktopMode() && isEducationOrHandleReportingEnabled()) {
-            notifyCaptionStateChanged();
-        }
-
+        notifyCaptionStateChanged();
         Trace.beginSection("DesktopModeWindowDecoration#relayout-bindData");
         if (isAppHandle(mWindowDecorViewHolder)) {
             updateAppHandleViewHolder();
@@ -616,9 +621,6 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
             closeHandleMenu();
             closeManageWindowsMenu();
             closeLayoutMenu();
-            if (!DesktopExperienceFlags.ENABLE_APP_HANDLE_POSITION_REPORTING.isTrue()) {
-                notifyNoCaptionHandle();
-            }
         }
         updateDragResizeListenerIfNeeded(oldDecorationSurface, inFullImmersive);
         updateLayoutMenu(startT, inFullImmersive);
@@ -759,7 +761,30 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                     mDragPositioningCallback,
                     mSurfaceControlBuilderSupplier,
                     mSurfaceControlTransactionSupplier,
-                    mDisplayController);
+                    mDisplayController,
+                    event -> {
+                        final boolean isDown = event.getAction() == ACTION_DOWN;
+                        final boolean isUpOrCancel =
+                                event.getAction() == ACTION_UP
+                                        || event.getAction() == ACTION_CANCEL;
+                        final float x = event.getX();
+                        final float y = event.getY();
+                        final View rootView = mResult.mRootView;
+                        final float left = rootView.getLeft();
+                        final float top = rootView.getTop();
+                        event.offsetLocation(left, top);
+                        if (isDown) {
+                            mInjectingGestureOfInterest = x >= 0 && y >= 0
+                                    && x < rootView.getWidth() && y < rootView.getHeight();
+                        }
+                        if (mInjectingGestureOfInterest) {
+                            rootView.dispatchTouchEvent(event);
+                        }
+                        if (isUpOrCancel) {
+                            mInjectingGestureOfInterest = false;
+                        }
+                        event.offsetLocation(-left, -top);
+                    });
         }
         final DragResizeInputListener newListener = mDragResizeListener;
         final int touchSlop = ViewConfiguration.get(mResult.mRootView.getContext())
@@ -786,9 +811,6 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
     }
 
     private void notifyCaptionStateChanged() {
-        if (!mDesktopState.canEnterDesktopMode() || !isEducationOrHandleReportingEnabled()) {
-            return;
-        }
         if (!isCaptionVisible()) {
             notifyNoCaptionHandle();
         } else if (isAppHandle(mWindowDecorViewHolder)) {
@@ -839,9 +861,6 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
     }
 
     private void notifyNoCaptionHandle() {
-        if (!mDesktopState.canEnterDesktopMode() || !isEducationOrHandleReportingEnabled()) {
-            return;
-        }
         mWindowDecorCaptionRepository.notifyCaptionChanged(
                 new CaptionState.NoCaption(mTaskInfo.taskId));
     }
@@ -850,14 +869,6 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
      * Returns app handle bounds if app handle is visible. Otherwise, returns empty Rect.
      */
     private Rect getCurrentAppHandleBounds() {
-        if (!DesktopExperienceFlags.ENABLE_APP_HANDLE_POSITION_REPORTING.isTrue()) {
-            return new Rect(
-                    mResult.mCaptionX,
-                    /* top= */ 0,
-                    mResult.mCaptionX + mResult.mCaptionWidth,
-                    mResult.mCaptionHeight);
-        }
-
         if (!isAppHandle(mWindowDecorViewHolder) || !isCaptionVisible()) {
             return new Rect();
         }
@@ -1014,17 +1025,21 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                     mResult.mRootView,
                     mDecorWindowContext,
                     mWindowDecorationActions,
-                    mOnCaptionTouchListener,
+                    mGestureInterceptor,
                     mWindowManagerWrapper,
                     mHandler,
-                    mDesktopModeUiEventLogger
+                    mDesktopModeUiEventLogger,
+                    this,
+                    mFocusTransitionObserver,
+                    mPinnedLayerController,
+                    mDesktopTasksController
             );
         } else if (mRelayoutParams.mLayoutResId == R.layout.desktop_mode_app_header) {
             return mAppHeaderViewHolderFactory.create(
                     mResult.mRootView,
                     mDecorWindowContext,
                     mWindowDecorationActions,
-                    mOnCaptionTouchListener,
+                    mGestureInterceptor,
                     mOnCaptionLongClickListener,
                     mOnCaptionGenericMotionListener,
                     /* onMaximizeHoverAnimationFinishedListener= */ () -> {
@@ -1034,7 +1049,8 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                     mDesktopModeUiEventLogger,
                     /* dimensions= */ new LargeHeaderDimensions(
                             mDecorWindowContext.getResources()),
-                    mFocusTransitionObserver
+                    mFocusTransitionObserver,
+                    mDecorThemeUtilFactory
                     );
         }
         throw new IllegalArgumentException("Unexpected layout resource id");
@@ -1104,7 +1120,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
         relayoutParams.mOccludingElementsCalculator = occludingElementsCalculator;
 
         boolean showCaption;
-        if (DesktopModeFlags.ENABLE_DESKTOP_IMMERSIVE_DRAG_BUGFIX.isTrue() && isDragging) {
+        if (isDragging) {
             // If the task is being dragged, the caption should not be hidden so that it continues
             // receiving input
             showCaption = true;
@@ -1258,16 +1274,6 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
         // from being visible if freeform task window above is translucent.
         // Otherwise if fluid resize is enabled, add a background to freeform tasks.
         relayoutParams.mShouldSetBackground = desktopConfig.shouldSetBackground(taskInfo);
-    }
-
-    @Deprecated
-    private static int getCornerRadius(@NonNull Context context, int layoutResId) {
-        if (layoutResId == R.layout.desktop_mode_app_header) {
-            return loadDimensionPixelSize(context.getResources(),
-                    com.android.wm.shell.shared.R.dimen
-                            .desktop_windowing_freeform_rounded_corner_radius);
-        }
-        return INVALID_CORNER_RADIUS;
     }
 
     private static int getCornerRadiusId(int layoutResId) {
@@ -1505,7 +1511,8 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
         mLayoutMenu = mLayoutMenuFactory.create(mSyncQueue, mRootTaskDisplayAreaOrganizer,
                 mDisplayController, mWindowDecorationActions, mTaskInfo, mDecorWindowContext,
                 (width, height) -> calculateLayoutMenuPosition(width, height),
-                mSurfaceControlTransactionSupplier, mDesktopModeUiEventLogger);
+                mSurfaceControlTransactionSupplier, mDesktopModeUiEventLogger,
+                mSplitScreenController);
 
         mLayoutMenu.show(
                 /* isTaskInImmersiveMode= */
@@ -1659,10 +1666,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                 /* openInBrowserClickListener= */ (intent) -> {
                     mWindowDecorationActions.onOpenInBrowser(mTaskInfo.taskId, intent);
                     onCapturedLinkUsed();
-                    if (DesktopExperienceFlags
-                            .ENABLE_DESKTOP_WINDOWING_APP_TO_WEB_EDUCATION_INTEGRATION.isTrue()) {
-                        mWindowDecorCaptionRepository.onAppToWebUsage();
-                    }
+                    mWindowDecorCaptionRepository.onAppToWebUsage();
                     return Unit.INSTANCE;
                 },
                 /* onOpenByDefaultClickListener= */ () -> {
@@ -1674,9 +1678,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                 /* onHandleMenuClickedListener= */ mCloseHandleMenuFunction,
                 /* forceShowSystemBars= */ inDesktopImmersive
         );
-        if (mDesktopState.canEnterDesktopMode() && isEducationOrHandleReportingEnabled()) {
-            notifyCaptionStateChanged();
-        }
+        notifyCaptionStateChanged();
         mMinimumInstancesFound = false;
     }
 
@@ -1757,9 +1759,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
         mWindowDecorViewHolder.onHandleMenuClosed();
         mHandleMenu.close();
         mHandleMenu = null;
-        if (mDesktopState.canEnterDesktopMode() && isEducationOrHandleReportingEnabled()) {
-            notifyCaptionStateChanged();
-        }
+        notifyCaptionStateChanged();
     }
 
     @Override
@@ -1923,17 +1923,6 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                 && v.getTop() <= y && v.getBottom() >= y;
     }
 
-    /**
-     * Returns true if caption state should be updated either due to education or app handle
-     * reporting being enabled.
-     */
-    private boolean isEducationOrHandleReportingEnabled() {
-        return Flags.enableDesktopWindowingAppHandleEducation()
-                || DesktopExperienceFlags
-                .ENABLE_DESKTOP_WINDOWING_APP_TO_WEB_EDUCATION_INTEGRATION.isTrue()
-                || DesktopExperienceFlags.ENABLE_APP_HANDLE_POSITION_REPORTING.isTrue();
-    }
-
     @Override
     public void close() {
         mTaskResourceLoader.onWindowDecorClosed(mTaskInfo);
@@ -1947,9 +1936,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
             mWindowDecorViewHolder.close();
             mWindowDecorViewHolder = null;
         }
-        if (mDesktopState.canEnterDesktopMode() && isEducationOrHandleReportingEnabled()) {
-            notifyNoCaptionHandle();
-        }
+        notifyNoCaptionHandle();
         super.close();
     }
 
@@ -2038,15 +2025,6 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                 isFocused(),
                 /* maximizeHoverEnabled= */ canOpenLayoutMenu(animatingTaskResizeOrReposition),
                 isCaptionVisible()));
-    }
-
-    /**
-     * Announces that the app window is now being focused for accessibility. This is used after a
-     * window is minimized/closed, and a new app window gains focus.
-     */
-    void a11yAnnounceNewFocusedWindow() {
-        if (!isAppHeader(mWindowDecorViewHolder)) return;
-        asAppHeader(mWindowDecorViewHolder).a11yAnnounceFocused();
     }
 
     /**

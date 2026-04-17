@@ -36,8 +36,6 @@ import android.view.InputApplicationHandle;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.SurfaceControl;
-import android.view.WindowManager;
-import android.view.WindowManagerPolicyConstants;
 
 import com.android.internal.os.TimeoutRecord;
 import com.android.internal.util.function.pooled.PooledLambda;
@@ -123,13 +121,19 @@ final class InputManagerCallback implements InputManagerService.WindowManagerCal
         mService.mAnrController.notifyWindowResponsive(token, pid);
     }
 
+    /**
+     * Notifies the window manager about an application that is about to ANR because it has
+     * no focused window.
+     *
+     * Called by the InputManager.
+     */
     @Override
-    public void warnNoFocusedWindowAnr(
+    public void notifyPreNoFocusedWindowAnr(
             @NonNull InputApplicationHandle inputApplicationHandle,
             int eventId,
             long elapsedDurationMs,
             long timeoutDurationMs) {
-        mService.mAnrController.notifyAppUnresponsiveWarning(
+        mService.mAnrController.notifyPreAppUnresponsive(
                 inputApplicationHandle, eventId, elapsedDurationMs, timeoutDurationMs);
     }
 
@@ -256,14 +260,6 @@ final class InputManagerCallback implements InputManagerService.WindowManagerCal
         return mService.mPolicy.interceptUnhandledKey(event, focusedToken);
     }
 
-    /** Callback to get pointer layer. */
-    @Override
-    public int getPointerLayer() {
-        return mService.mPolicy.getWindowLayerFromTypeLw(WindowManager.LayoutParams.TYPE_POINTER)
-                * WindowManagerPolicyConstants.TYPE_LAYER_MULTIPLIER
-                + WindowManagerPolicyConstants.TYPE_LAYER_OFFSET;
-    }
-
     /** Callback to get pointer display id. */
     @Override
     public int getPointerDisplayId() {
@@ -326,7 +322,7 @@ final class InputManagerCallback implements InputManagerService.WindowManagerCal
                         + " - DisplayContent not found.");
                 return null;
             }
-            return dc.getOverlayLayer();
+            return dc.getPointerOverlayLayer();
         }
     }
 

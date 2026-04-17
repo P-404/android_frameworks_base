@@ -109,8 +109,8 @@ import static com.android.server.policy.WindowManagerPolicy.WindowManagerFuncs.L
 import static com.android.server.policy.WindowManagerPolicy.WindowManagerFuncs.LID_CLOSED;
 import static com.android.server.policy.WindowManagerPolicy.WindowManagerFuncs.LID_OPEN;
 import static com.android.server.power.feature.flags.Flags.interactiveDozeExperience;
-import static com.android.window.flags.Flags.commitKeyguardOcclusionBeforeWakingUp;
 import static com.android.systemui.shared.Flags.brightnessDialogOnSystemUser;
+import static com.android.window.flags.Flags.commitKeyguardOcclusionBeforeWakingUp;
 
 import android.accessibilityservice.AccessibilityService;
 import android.annotation.NonNull;
@@ -215,8 +215,6 @@ import android.view.WindowManagerGlobal;
 import android.view.WindowManagerPolicyConstants;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityManager;
-import android.view.animation.Animation;
-import android.view.animation.AnimationUtils;
 import android.view.autofill.AutofillManagerInternal;
 import android.widget.Toast;
 
@@ -233,9 +231,7 @@ import com.android.internal.policy.IKeyguardDismissCallback;
 import com.android.internal.policy.IKeyguardService;
 import com.android.internal.policy.IShortcutService;
 import com.android.internal.policy.KeyInterceptionInfo;
-import com.android.internal.policy.LogDecelerateInterpolator;
 import com.android.internal.policy.PhoneWindow;
-import com.android.internal.policy.TransitionAnimation;
 import com.android.internal.statusbar.IStatusBarService;
 import com.android.internal.util.NamedLock;
 import com.android.internal.widget.LockPatternUtils;
@@ -388,7 +384,6 @@ public class PhoneWindowManager implements WindowManagerPolicy {
     static public final String SYSTEM_DIALOG_REASON_RECENT_APPS = "recentapps";
     static public final String SYSTEM_DIALOG_REASON_HOME_KEY = "homekey";
     static public final String SYSTEM_DIALOG_REASON_ASSIST = "assist";
-    static public final String SYSTEM_DIALOG_REASON_GESTURE_NAV = "gestureNav";
 
     public static final String TRACE_WAIT_FOR_ALL_WINDOWS_DRAWN_METHOD = "waitForAllWindowsDrawn";
 
@@ -424,12 +419,6 @@ public class PhoneWindowManager implements WindowManagerPolicy {
       * removed by window manager.
       */
     public static final int TOAST_WINDOW_TIMEOUT = 3500 + TOAST_WINDOW_ANIM_BUFFER;
-
-    /**
-     * Action for launching assistant in retail mode
-     */
-    private static final String ACTION_VOICE_ASSIST_RETAIL =
-            "android.intent.action.VOICE_ASSIST_RETAIL";
 
     /**
      * Maximum amount of time in milliseconds between consecutive power onKeyDown events to be
@@ -699,8 +688,6 @@ public class PhoneWindowManager implements WindowManagerPolicy {
     // Maps global key codes to the components that will handle them.
     private GlobalKeyManager mGlobalKeyManager;
 
-    private final com.android.internal.policy.LogDecelerateInterpolator mLogDecelerateInterpolator
-            = new LogDecelerateInterpolator(100, 0);
     private final DeferredKeyActionExecutor mDeferredKeyActionExecutor =
             new DeferredKeyActionExecutor();
 
@@ -2482,20 +2469,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         }
 
         final var transitionListener = new AppTransitionListener(DEFAULT_DISPLAY) {
-            @Override
-            public int onAppTransitionStartingLocked(long statusBarAnimationStartTime,
-                    long statusBarAnimationDuration) {
-                return handleTransitionForKeyguardLw(false /* startKeyguardExitAnimation */,
-                        false /* notifyOccluded */);
-            }
 
             @Override
-            public void onAppTransitionCancelledLocked(boolean keyguardGoingAwayCancelled) {
+            public void onAppTransitionCancelledLocked() {
                 // When KEYGUARD_GOING_AWAY app transition is canceled, we need to trigger relevant
                 // IKeyguardService calls to sync keyguard status in WindowManagerService and SysUI.
-                handleTransitionForKeyguardLw(
-                        keyguardGoingAwayCancelled /* startKeyguardExitAnimation */,
-                        true /* notifyOccluded */);
+                applyKeyguardOcclusionChange();
 
                 synchronized (mLock) {
                     mLockAfterDreamingTransitionFinished = false;
@@ -3288,23 +3267,6 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         return attrs.type == TYPE_NOTIFICATION_SHADE;
     }
 
-    @Override
-    public Animation createHiddenByKeyguardExit(boolean onWallpaper,
-            boolean goingToNotificationShade, boolean subtleAnimation) {
-        return TransitionAnimation.createHiddenByKeyguardExit(mContext,
-                mLogDecelerateInterpolator, onWallpaper, goingToNotificationShade, subtleAnimation);
-    }
-
-
-    @Override
-    public Animation createKeyguardWallpaperExit(boolean goingToNotificationShade) {
-        if (goingToNotificationShade) {
-            return null;
-        } else {
-            return AnimationUtils.loadAnimation(mContext, R.anim.lock_screen_wallpaper_exit);
-        }
-    }
-
     private static void awakenDreams() {
         IDreamManager dreamManager = getDreamManager();
         if (dreamManager != null) {
@@ -4015,38 +3977,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
     }
 
     @Override
-    public int applyKeyguardOcclusionChange() {
+    public void applyKeyguardOcclusionChange() {
         if (DEBUG_KEYGUARD) Slog.d(TAG, "transition/occluded commit occluded="
                 + mPendingKeyguardOccluded);
 
-        if (setKeyguardOccludedLw(mPendingKeyguardOccluded)) {
-            return FINISH_LAYOUT_REDO_LAYOUT | FINISH_LAYOUT_REDO_WALLPAPER;
-        } else {
-            return 0;
-        }
-    }
-
-    /**
-     * Called when keyguard related app transition starts, or cancelled.
-     *
-     * @param startKeyguardExitAnimation Trigger IKeyguardService#startKeyguardExitAnimation to
-     *                                  start keyguard exit animation.
-     * @param notifyOccluded Trigger IKeyguardService#setOccluded binder call to notify whether
-     *                      the top activity can occlude the keyguard or not.
-     *
-     * @return Whether the flags have changed and we have to redo the layout.
-     */
-    private int handleTransitionForKeyguardLw(boolean startKeyguardExitAnimation,
-            boolean notifyOccluded) {
-        int redoLayout = 0;
-        if (notifyOccluded) {
-            redoLayout = applyKeyguardOcclusionChange();
-        }
-        if (startKeyguardExitAnimation) {
-            if (DEBUG_KEYGUARD) Slog.d(TAG, "Starting keyguard exit animation");
-            startKeyguardExitAnimation(mInjector.getUptimeMillis());
-        }
-        return redoLayout;
+        mKeyguardDelegate.setOccluded(mPendingKeyguardOccluded);
     }
 
     /**
@@ -4114,8 +4049,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
     }
 
     /**
-     * Launches ACTION_VOICE_ASSIST_RETAIL if in retail mode, or ACTION_VOICE_ASSIST otherwise
-     * Does nothing on keyguard except for watches. Delegates it to keyguard if present on watch.
+     * Launches ACTION_VOICE_ASSIST. Does nothing on keyguard except for watches. Delegates it to
+     * keyguard if present on watch.
      */
     private void launchVoiceAssist(boolean allowDuringSetup) {
         final boolean keyguardActive = mKeyguardDelegate.isShowing();
@@ -4127,11 +4062,6 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         } else {
             mKeyguardDelegate.dismissKeyguardToLaunch(new Intent(Intent.ACTION_VOICE_ASSIST));
         }
-    }
-
-    private boolean isInRetailMode() {
-        return Settings.Global.getInt(mContext.getContentResolver(),
-                Settings.Global.DEVICE_DEMO_MODE, 0) == 1;
     }
 
     private void startActivityAsUser(Intent intent, UserHandle handle) {
@@ -4326,19 +4256,6 @@ public class PhoneWindowManager implements WindowManagerPolicy {
     @Override
     public void setNavBarVirtualKeyHapticFeedbackEnabledLw(boolean enabled) {
         mNavBarVirtualKeyHapticFeedbackEnabled = enabled;
-    }
-
-    /**
-     * Updates the occluded state of the Keyguard immediately via {@link IKeyguardService}.
-     *
-     * @param isOccluded Whether the Keyguard is occluded by another window.
-     * @return Whether the flags have changed and we have to redo the layout.
-     */
-    private boolean setKeyguardOccludedLw(boolean isOccluded) {
-        if (DEBUG_KEYGUARD) Slog.d(TAG, "setKeyguardOccluded occluded=" + isOccluded);
-        mPendingKeyguardOccluded = isOccluded;
-        mKeyguardDelegate.setOccluded(isOccluded);
-        return mKeyguardDelegate.isShowing();
     }
 
     /** {@inheritDoc} */
@@ -6419,17 +6336,6 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         mSingleKeyGestureDetector.addRule(singleKeyRule);
     }
 
-    @Override
-    public void keepScreenOnStartedLw() {
-    }
-
-    @Override
-    public void keepScreenOnStoppedLw() {
-        if (isKeyguardShowingAndNotOccluded()) {
-            mPowerManager.userActivity(mInjector.getUptimeMillis(), false);
-        }
-    }
-
     // Use this instead of checking config_showNavigationBar so that it can be consistently
     // overridden by qemu.hw.mainkeys in the emulator.
     @Override
@@ -6835,7 +6741,6 @@ public class PhoneWindowManager implements WindowManagerPolicy {
     private class HdmiVideoExtconUEventObserver extends ExtconStateObserver<Boolean> {
         private static final String HDMI_EXIST = "HDMI=1";
         private static final String DP_EXIST = "DP=1";
-        private static final String NAME = "hdmi";
 
         private boolean init(ExtconInfo hdmi) {
             boolean plugged = false;

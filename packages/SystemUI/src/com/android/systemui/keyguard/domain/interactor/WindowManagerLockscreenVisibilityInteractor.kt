@@ -28,6 +28,7 @@ import com.android.systemui.keyguard.shared.model.KeyguardState.Companion.device
 import com.android.systemui.keyguard.shared.model.KeyguardTransitionKeys.WithAnimationOverLockscreen
 import com.android.systemui.keyguard.shared.model.TransitionState
 import com.android.systemui.power.domain.interactor.PowerInteractor
+import com.android.systemui.power.shared.model.WakefulnessState
 import com.android.systemui.scene.data.model.asIterable
 import com.android.systemui.scene.domain.interactor.SceneBackInteractor
 import com.android.systemui.scene.domain.interactor.SceneInteractor
@@ -53,7 +54,7 @@ import kotlinx.coroutines.flow.map
 class WindowManagerLockscreenVisibilityInteractor
 @Inject
 constructor(
-    keyguardInteractor: KeyguardInteractor,
+    private val keyguardInteractor: KeyguardInteractor,
     transitionRepository: KeyguardTransitionRepository,
     transitionInteractor: KeyguardTransitionInteractor,
     surfaceBehindInteractor: KeyguardSurfaceBehindInteractor,
@@ -115,10 +116,8 @@ constructor(
             }
             .distinctUntilChanged()
 
-    private val isDeviceEnteredDirectly by lazy {
-        deviceEntryInteractor.get().isDeviceEnteredDirectly
-    }
-    private val isDeviceNotEnteredDirectly by lazy { isDeviceEnteredDirectly.map { !it } }
+    private val isDeviceEntered by lazy { deviceEntryInteractor.get().isDeviceEntered }
+    private val isDeviceNotEntered by lazy { isDeviceEntered.map { !it } }
 
     /**
      * Surface visibility, which is either determined by the default visibility when not
@@ -132,7 +131,7 @@ constructor(
                         state.isTransitioning(from = Scenes.Lockscreen, to = Scenes.Gone) ||
                             state.isTransitioning(from = Scenes.Communal, to = Scenes.Gone) ||
                             state.isTransitioning(from = Scenes.Shade, to = Scenes.Gone) ->
-                            isDeviceEnteredDirectly
+                            isDeviceEntered
                         state.isTransitioning(from = Overlays.Bouncer, to = Scenes.Gone) ->
                             (state as Transition).progress.map { progress ->
                                 progress >
@@ -225,14 +224,22 @@ constructor(
      */
     private val goneToLockscreenLsVisibility =
         powerInteractor.detailedWakefulness
-            .distinctUntilChangedBy { it.isAwake() }
             .map {
                 if (it.powerButtonLaunchGestureTriggered) {
-                    false to "ChangeScene Gone -> LS, power button launch"
+                    false to "Gone -> Lockscreen, power button launch"
+                } else if (!keyguardInteractor.isAodAvailable.value) {
+                    // If AOD is disabled, we don't need to keep the app content visible for the
+                    // screen off animation since we're doing the screenshot fade. However, to
+                    // ensure there's no flicker when doing the double-tap power gesture, we need
+                    // to wait until we're fully asleep (rather than GOING_TO_SLEEP) since the
+                    // display remains on briefly before starting the screenshot fade.
+                    (it.internalWakefulnessState == WakefulnessState.ASLEEP) to
+                        "Gone -> Lockscreen, no AOD, wakefulness=${it.internalWakefulnessState}"
                 } else {
-                    it.isAwake() to "ChangeScene Gone -> LS, awake w/ no power button launch"
+                    it.isAwake() to "Gone -> Lockscreen, awake: ${it.isAwake()}"
                 }
             }
+            .distinctUntilChanged()
 
     /**
      * The lockscreen is visible when dreaming if the device is locked, or if the lockscreen scene
@@ -275,7 +282,7 @@ constructor(
                                         // If showing a shade scene, report that the keyguard is
                                         // visible if the device hasn't been entered yet.
                                         it.currentScene in shadeScenes ->
-                                            isDeviceNotEnteredDirectly.map {
+                                            isDeviceNotEntered.map {
                                                 it to "Idle in shade and deviceNotEntered=$it"
                                             }
                                         // If idle on any other scene, report that the keyguard is
@@ -325,7 +332,7 @@ constructor(
                                         //   both while locked and unlocked, the lockscreen
                                         //   visibility should simply not change.
                                         else ->
-                                            isDeviceNotEnteredDirectly.map {
+                                            isDeviceNotEntered.map {
                                                 it to "ChangeScene default, deviceNotEntered=$it"
                                             }
                                     }
@@ -372,8 +379,9 @@ constructor(
                         }
                     }
             } else {
-                // Lockscreen is never visible when the device isn't provisioned.
-                flowOf(false to "device is not provisioned")
+                deviceEntryInteractor.get().isUnlocked.map {
+                    !it to "device is not provisioned, isUnlocked=$it"
+                }
             }
         }
 

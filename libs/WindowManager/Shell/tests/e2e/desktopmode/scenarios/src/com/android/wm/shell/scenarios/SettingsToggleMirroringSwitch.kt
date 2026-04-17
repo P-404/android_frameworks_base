@@ -16,9 +16,12 @@
 
 package com.android.wm.shell.scenarios
 
+import android.platform.uiautomatorhelpers.DeviceHelpers.waitForObj
 import android.provider.Settings
 import android.view.Display.DEFAULT_DISPLAY
+import androidx.test.uiautomator.By
 import org.junit.After
+import org.junit.Before
 import org.junit.Ignore
 import org.junit.Test
 
@@ -26,29 +29,34 @@ import org.junit.Test
 @Ignore("Test Base Class")
 abstract class SettingsToggleMirroringSwitch : SettingsConnectedDisplayTestBase() {
 
+    @Before
+    fun setup() {
+        // PeripheralDeviceRule monitoring ensures that launched displays keeps the same
+        // DisplayTopology after. Stop monitoring since DisplayTopology will change on mirroring
+        peripheralDeviceRule.stopMonitoring()
+    }
+
     @Test
     open fun enableMirrorBuiltInDisplaySwitch() {
         Settings.Secure.putInt(instrumentation.context.contentResolver, MIRROR_SETTING, 0)
-        navigateToolbarToSelectedDisplaySettings(DEFAULT_DISPLAY)
+        selectDisplay(DEFAULT_DISPLAY)
 
-        val displayId = connectedDisplayRule.addedDisplays.first()
         getMirroringPreference().click()
 
         // As display is just mirroring the main display, the display itself doesn't have UI
         // components
-        wmHelper.StateSyncBuilder().withEmptyDisplay(displayId).waitForAndVerify()
+        wmHelper.StateSyncBuilder().withEmptyDisplay(addedDisplayId).waitForAndVerify()
     }
 
     @Test
     open fun disableMirrorBuiltInDisplaySwitch() {
         Settings.Secure.putInt(instrumentation.context.contentResolver, MIRROR_SETTING, 1)
-        navigateToolbarToSelectedDisplaySettings(DEFAULT_DISPLAY)
+        selectDisplay(DEFAULT_DISPLAY)
 
-        val displayId = connectedDisplayRule.addedDisplays.first()
         getMirroringPreference().click()
 
         // Once display stops mirroring, Desktop UI components should be visible again
-        wmHelper.StateSyncBuilder().withDesktopModeOnDisplay(displayId).waitForAndVerify()
+        wmHelper.StateSyncBuilder().withDesktopModeOnDisplay(addedDisplayId).waitForAndVerify()
     }
 
     @After
@@ -57,7 +65,14 @@ abstract class SettingsToggleMirroringSwitch : SettingsConnectedDisplayTestBase(
         Settings.Secure.putInt(instrumentation.context.contentResolver, MIRROR_SETTING, 0)
     }
 
+    private fun getMirroringPreference() =
+        waitForObj(By.res(MIRROR_BUILT_IN_DISPLAY_SWITCH_ID)) {
+            "Could not find the 'Mirroring' preference, have `selectDisplay(displayId)` been " +
+                "called and display is DEFAULT_DISPLAY?"
+        }
+
     private companion object {
+        const val MIRROR_BUILT_IN_DISPLAY_SWITCH_ID = "com.android.settings:id/switchWidget"
         const val MIRROR_SETTING = Settings.Secure.MIRROR_BUILT_IN_DISPLAY
     }
 }

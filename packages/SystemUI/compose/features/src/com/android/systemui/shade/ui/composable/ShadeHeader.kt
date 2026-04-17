@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -176,7 +177,7 @@ object ShadeHeader {
     }
 }
 
-/** The status bar that appears above the Shade scene on small screens. */
+/** The status bar that appears above the Shade scene */
 @Composable
 fun ContentScope.CollapsedShadeHeader(
     viewModel: ShadeHeaderViewModel,
@@ -208,7 +209,14 @@ fun ContentScope.CollapsedShadeHeader(
                     Modifier.padding(horizontal = horizontalPadding)
                         .layoutId(ShadeHeader.LayoutId.StartContent),
             ) {
-                Clock(onClick = viewModel::onClockClicked, textColor = textColor)
+                Clock(
+                    onClick = viewModel::onClockClicked,
+                    textColor = textColor,
+                    modifier =
+                        Modifier.sysuiResTag("expanded_header_clock")
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .wrapContentSize(Alignment.CenterStart),
+                )
                 VariableDayDate(
                     longerDateText = viewModel.longerDateText,
                     shorterDateText = viewModel.shorterDateText,
@@ -310,7 +318,10 @@ fun ContentScope.ExpandedShadeHeader(
                     onClick = viewModel::onClockClicked,
                     scale = 2.57f,
                     textColor = textColor,
-                    modifier = Modifier.sysuiResTag("expanded_header_clock"),
+                    modifier =
+                        Modifier.sysuiResTag("expanded_header_clock")
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .wrapContentSize(Alignment.CenterStart),
                 )
                 Box(
                     modifier =
@@ -521,23 +532,42 @@ private fun CutoutAwareShadeHeader(
         val height = max(cutoutHeight + (cutoutTop * 2), statusBarHeightPx)
         val childConstraints = Constraints.fixed(width, height)
 
-        val startPlaceable =
-            measurableStartContent[ShadeHeader.LayoutId.StartContent]!!.measure(childConstraints)
-        val endPlaceable =
-            measurableEndContent[ShadeHeader.LayoutId.EndContent]!!.measure(childConstraints)
+        fun measureStart(constraints: Constraints) =
+            measurableStartContent[ShadeHeader.LayoutId.StartContent]!!.measure(constraints)
+        fun measureEnd(constraints: Constraints) =
+            measurableEndContent[ShadeHeader.LayoutId.EndContent]!!.measure(constraints)
 
         layout(screenWidth, height) {
-            when (cutoutLocation) {
-                CutoutLocation.NONE,
-                CutoutLocation.RIGHT -> {
+            if (cutoutLocation == CutoutLocation.RIGHT) {
+                val isRightToLeftEnabled = layoutDirection == LayoutDirection.Rtl
+                if (isRightToLeftEnabled) {
+                    val rightCutoutChildConstraints =
+                        Constraints.fixed(screenWidth - cutoutWidth, height)
+                    val startPlaceable = measureStart(rightCutoutChildConstraints)
+                    val endPlaceable = measureEnd(rightCutoutChildConstraints)
+
+                    startPlaceable.place(
+                        x = screenWidth - cutoutWidth - startPlaceable.width,
+                        y = 0,
+                    )
+                    endPlaceable.place(x = 0, y = 0)
+                } else {
+                    val startPlaceable = measureStart(childConstraints)
+                    val endPlaceable = measureEnd(childConstraints)
                     startPlaceable.placeRelative(x = 0, y = 0)
                     endPlaceable.placeRelative(x = startPlaceable.width, y = 0)
                 }
-                CutoutLocation.CENTER -> {
+            } else {
+                val startPlaceable = measureStart(childConstraints)
+                val endPlaceable = measureEnd(childConstraints)
+                if (cutoutLocation == CutoutLocation.NONE) {
+                    startPlaceable.placeRelative(x = 0, y = 0)
+                    endPlaceable.placeRelative(x = startPlaceable.width, y = 0)
+                } else if (cutoutLocation == CutoutLocation.CENTER) {
                     startPlaceable.placeRelative(x = 0, y = 0)
                     endPlaceable.placeRelative(x = startPlaceable.width + cutoutWidth, y = 0)
-                }
-                CutoutLocation.LEFT -> {
+                } else {
+                    // CutoutLocation.LEFT
                     startPlaceable.placeRelative(x = cutoutWidth, y = 0)
                     endPlaceable.placeRelative(x = startPlaceable.width + cutoutWidth, y = 0)
                 }
@@ -589,6 +619,7 @@ private fun ContentScope.Clock(
                                 isClickable = true
                                 isFocusable = true
                                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                                setOnClickListener { onClick.invoke() }
                                 accessibilityDelegate =
                                     object : View.AccessibilityDelegate() {
                                         override fun onInitializeAccessibilityNodeInfo(
@@ -777,6 +808,7 @@ private fun ContentScope.StatusIcons(
     if (SystemStatusIconsInCompose.isEnabled) {
         SystemStatusIcons(
             viewModelFactory = viewModel.systemStatusIconsViewModelFactory,
+            systemStatusIconBlocklistInteractor = viewModel.systemStatusIconsBlockListInteractor,
             tint = Color(foregroundColor),
         )
     } else {

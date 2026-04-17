@@ -18,6 +18,11 @@ package com.android.server.privatecompute;
 
 import static android.app.role.RoleManager.ROLE_ASSISTANT;
 
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_BINDER_PROXY_TRANSACTION_REPORTED__FAILURE_REASON__INCORRECT_PACKAGE_NAME;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_BINDER_PROXY_TRANSACTION_REPORTED__FAILURE_REASON__REMOTE_SERVICE_TERMINATED;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_BINDER_PROXY_TRANSACTION_REPORTED__FAILURE_REASON__REMOTE_SERVICE_UNREACHABLE;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_BINDER_PROXY_TRANSACTION_REPORTED__FAILURE_REASON__UNSAFE_PARCEL;
+
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresNoPermission;
@@ -66,13 +71,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+
 /**
  * Local interface for the PccSandboxManager that is used by other system services to interact with
  * the PCC sandbox.
  *
  * @hide Only for use within system_server.
  */
-public final class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
+public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
     private static final String TAG = "PccSandboxManagerInternal";
 
     private final PackageManagerInternal mPackageManagerInternal;
@@ -83,6 +89,22 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
     @GuardedBy("mLock")
     final Set<String> mPccTrustedPackages = new ArraySet<>();
 
+    /**
+     * If true, clients that are currently being instrumented are considered trusted.
+     */
+    @VisibleForTesting
+    @GuardedBy("mLock")
+    volatile boolean mTrustInstrumentedClients = false;
+
+    /**
+     * Sets whether instrumented clients should be considered trusted.
+     */
+    public void setTrustInstrumentedClients(boolean trust) {
+        synchronized (mLock) {
+            mTrustInstrumentedClients = trust;
+        }
+    }
+
     @VisibleForTesting
     @GuardedBy("mLock")
     final SparseArray<Set<String>> mPccAllowedPackages = new SparseArray<>();
@@ -91,7 +113,7 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
     final Set<String> mPccAllowedPackagesForTesting = new ArraySet<>();
 
     @VisibleForTesting
-    static final int[] TRUSTED_UIDS = new int[] {
+    static final int[] TRUSTED_UIDS = new int[]{
             Process.BLUETOOTH_UID,
             Process.SYSTEM_UID,
             Process.PHONE_UID
@@ -335,7 +357,7 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
      *     <li>Explicitly allowlisted system packages</li>
      * </ul>
      *
-     * @param appUid The UID of the application.
+     * @param appUid     The UID of the application.
      * @param appPackage The package name of the application.
      */
     public boolean isPccTrustedSystemComponent(int appUid, String appPackage) {
@@ -541,6 +563,13 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
         if (Process.isPrivateComputeCoreUid(clientUid)) {
             return true;
         }
+        if (mTrustInstrumentedClients) {
+            android.app.ActivityManagerInternal ami = LocalServices.getService(
+                    android.app.ActivityManagerInternal.class);
+            if (ami != null && ami.getInstrumentationSourceUid(clientUid) != Process.INVALID_UID) {
+                return true;
+            }
+        }
         AndroidPackage androidPackage = mPackageManagerInternal.getPackage(clientUid);
         if (androidPackage != null) {
             return isPccTrustedSystemComponent(clientUid, androidPackage.getPackageName());
@@ -560,8 +589,6 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
             @ActivityManagerService.AssociationType int associationType, @Nullable Bundle extras) {
         Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER,
                 "PccSandboxManagerInternal#validateAssociationAllowed");
-        Slog.d(TAG, "AllowAssociation validation for callerUid :" + callerUid
-                + " and callerPackage :" + callerPackage);
         try {
             // Self-association is allowed.
             if (callerUid == targetUid) {
@@ -667,6 +694,8 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
                 if (mRealBinder == null) {
                     callback.onFailure(new ParcelableException(
                             new IllegalStateException("PCC service is already closed.")));
+                    PrivateComputeStatsLogUtil.logPccBinderProxyTransactionFailure(
+                            PCC_BINDER_PROXY_TRANSACTION_REPORTED__FAILURE_REASON__REMOTE_SERVICE_TERMINATED);
                     return;
                 }
 
@@ -689,10 +718,19 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
                                 "PccSandboxManagerInternal.realService#sendData()");
                         try {
                             realService.sendData(data, packageName, null);
+
+                            PrivateComputeStatsLogUtil.logPccBinderProxyTransactionSuccess();
                         } finally {
                             Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
                         }
                     } catch (RemoteException | IllegalArgumentException e) {
+                        if (e instanceof RemoteException) {
+                            PrivateComputeStatsLogUtil.logPccBinderProxyTransactionFailure(
+                                    PCC_BINDER_PROXY_TRANSACTION_REPORTED__FAILURE_REASON__REMOTE_SERVICE_UNREACHABLE);
+                        } else {
+                            PrivateComputeStatsLogUtil.logPccBinderProxyTransactionFailure(
+                                    PCC_BINDER_PROXY_TRANSACTION_REPORTED__FAILURE_REASON__UNSAFE_PARCEL);
+                        }
                         callback.onFailure(new ParcelableException(e));
                         return;
                     } finally {
@@ -701,6 +739,8 @@ public final class PccSandboxManagerInternal implements OnRoleHoldersChangedList
 
                     callback.onSuccess();
                 } else {
+                    PrivateComputeStatsLogUtil.logPccBinderProxyTransactionFailure(
+                            PCC_BINDER_PROXY_TRANSACTION_REPORTED__FAILURE_REASON__INCORRECT_PACKAGE_NAME);
                     callback.onFailure(new ParcelableException(new SecurityException(
                             "Calling UID: " + callingUid + " is not associated with package: "
                                     + packageName)));

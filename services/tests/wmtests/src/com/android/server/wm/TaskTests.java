@@ -197,7 +197,6 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_BACKEND)
     public void testRemoveOnlyChildNestedTask_removesFocusFromRoot() {
         // A created-by-organizer root task at the bottom.
         final Task bottomRootTask = createTask(mDisplayContent);
@@ -1842,11 +1841,7 @@ public class TaskTests extends WindowTestsBase {
 
         final Task preservedRootTask = leafTask.getPreservedRootTaskIfEnabled();
 
-        if (com.android.window.flags.Flags.enablePreserveLeafTaskIfRelaunch()) {
-            assertEquals(rootTask, preservedRootTask);
-        } else {
-            assertNull(preservedRootTask);
-        }
+        assertEquals(rootTask, preservedRootTask);
     }
 
     @Test
@@ -2524,6 +2519,22 @@ public class TaskTests extends WindowTestsBase {
         verify(activity.app).onTaskPackageUpdateHandled(task);
     }
 
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
+    public void testContinuePackageUpdate_noProcess_doesNotCallHandled() {
+        final Task task = getTestTask();
+        final ActivityRecord activity = task.getTopMostActivity();
+        task.mHandlePackageUpdate = true;
+        final WindowProcessController mockApp = mock(WindowProcessController.class);
+        activity.app = mockApp;
+        // Detach process from activity.
+        activity.app = null;
+
+        task.continuePackageUpdate();
+
+        verify(mockApp, never()).onTaskPackageUpdateHandled(task);
+    }
+
     @DisableFlags(android.security.Flags.FLAG_APP_LOCK_CORE)
     @Test
     public void testRealActivityAppLockEnabled_appLockFlagIsOff_appLockEnabled_disabled() {
@@ -2662,7 +2673,6 @@ public class TaskTests extends WindowTestsBase {
         assertTrue(task.disableAppCompatRoundedCorners());
     }
 
-    @EnableFlags(Flags.FLAG_IMPROVE_OCCLUSION_CALCULATION)
     @Test
     public void testFillTestInfo_isActivityStackTransparent_withTransparentEmbeddedActivity() {
         final Task task = createTask(mDisplayContent);
@@ -2683,7 +2693,11 @@ public class TaskTests extends WindowTestsBase {
         final ActivityManager.RunningTaskInfo info = new ActivityManager.RunningTaskInfo();
         task.fillTaskInfo(info);
 
-        assertTrue(info.isActivityStackTransparent);
+        if (Flags.partialTranslucentActivityEmbedding()) {
+            assertFalse(info.isActivityStackTransparent);
+        } else {
+            assertTrue(info.isActivityStackTransparent);
+        }
     }
 
     @EnableFlags(Flags.FLAG_VISIBILITY_MANAGEMENT_IN_BUBBLE_ROOT)

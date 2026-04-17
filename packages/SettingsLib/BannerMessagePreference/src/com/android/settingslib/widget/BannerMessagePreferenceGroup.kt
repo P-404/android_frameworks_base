@@ -20,6 +20,8 @@ import android.content.Context
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
+import android.os.Parcel
+import android.os.Parcelable
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.PathInterpolator
@@ -70,6 +72,7 @@ class BannerMessagePreferenceGroup @JvmOverloads constructor(
     private var collapseDismissedKey: String? = null
     private var collapseDismissedTitle: String? = null
     private var collapseDismissedIcon: Drawable? = null
+    private var isAnimating = false
 
     var visiblePreferencesWhenCollapsedCount: Int = DEFAULT_VISIBLE_PREFERENCES_WHEN_COLLAPSED
         set(value) {
@@ -229,11 +232,20 @@ class BannerMessagePreferenceGroup @JvmOverloads constructor(
                 child.animateDismiss()
             }
         }
+
+        if (!isAnimating) {
+            activeSection.expandPref?.isVisible =
+                !activeSection.isExpanded && collapsiblePreferenceCount > 0
+            activeSection.collapsePref?.isVisible =
+                activeSection.isExpanded && collapsiblePreferenceCount > 0
+        }
     }
 
     private fun toggleExpansion(anchorView: View?) {
         handler.removeCallbacksAndMessages(null)
         val areAnimsEnabled = areAnimationsEnabled()
+
+        isAnimating = true
 
         if (!activeSection.isExpanded) {
             activeSection.isExpanded = true
@@ -244,6 +256,7 @@ class BannerMessagePreferenceGroup @JvmOverloads constructor(
                 child.isVisible = true
             }
 
+            isAnimating = false
             activeSection.list.forEach { child ->
                 if (areAnimsEnabled) child.signalExpand()
             }
@@ -308,6 +321,8 @@ class BannerMessagePreferenceGroup @JvmOverloads constructor(
                                             p.isVisible = false
                                         }
                                     }
+
+                                    isAnimating = false
                                 }
                             } else {
                                 child.signalCollapse(false, null)
@@ -352,6 +367,28 @@ class BannerMessagePreferenceGroup @JvmOverloads constructor(
         return removePreference(preference, true)
     }
 
+    override fun onSaveInstanceState(): Parcelable {
+        val superState = super.onSaveInstanceState()
+
+        val myState = SavedState(superState)
+        myState.isActiveExpanded = activeSection.isExpanded
+        myState.isDismissedExpanded = dismissedSection.isExpanded
+        return myState
+    }
+
+    override fun onRestoreInstanceState(state: Parcelable?) {
+        if (state == null || state !is SavedState) {
+            super.onRestoreInstanceState(state)
+            return
+        }
+
+        super.onRestoreInstanceState(state.superState)
+        activeSection.isExpanded = state.isActiveExpanded
+        dismissedSection.isExpanded = state.isDismissedExpanded
+
+        refreshUi()
+    }
+
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)
 
@@ -359,6 +396,10 @@ class BannerMessagePreferenceGroup @JvmOverloads constructor(
             parentRecyclerView = getParentRecyclerView(holder.itemView)
         }
 
+        refreshUi()
+    }
+
+    private fun refreshUi() {
         maybeCreateExpandCollapsePreference()
         updateVisibilities()
 
@@ -534,6 +575,12 @@ class BannerMessagePreferenceGroup @JvmOverloads constructor(
             }
         }
 
+        dismissedSection.isExpanded = false
+        dismissedSection.collapsePref?.isVisible = false
+        dismissedSection.expandPref?.isVisible = true
+
+        dismissedSection.expandPref?.order = COLLAPSE_DISMISSED_ORDER
+
         val totalVictims = dismissedSection.list.size
         val lastAnimatedIndex = totalVictims - 1
         val areAnimsEnabled = areAnimationsEnabled()
@@ -549,8 +596,7 @@ class BannerMessagePreferenceGroup @JvmOverloads constructor(
                             dismissedSection.isExpanded = false
 
                             dismissedSection.list.forEach { it.isVisible = false }
-                            dismissedSection.collapsePref?.isVisible = false
-                            dismissedSection.expandPref?.isVisible = true
+                            dismissedSection.expandPref?.order = EXPAND_DISMISSED_ORDER
                         }
                     } else {
                         child.signalCollapse(false, null)
@@ -593,6 +639,37 @@ class BannerMessagePreferenceGroup @JvmOverloads constructor(
             1f
         )
         return durationScale > 0f
+    }
+
+    private class SavedState : Preference.BaseSavedState {
+        var isActiveExpanded: Boolean = false
+        var isDismissedExpanded: Boolean = false
+
+        constructor(source: Parcel) : super(source) {
+            isActiveExpanded = source.readInt() == 1
+            isDismissedExpanded = source.readInt() == 1
+        }
+
+        constructor(superState: Parcelable?) : super(superState)
+
+        override fun writeToParcel(dest: Parcel, flags: Int) {
+            super.writeToParcel(dest, flags)
+            dest.writeInt(if (isActiveExpanded) 1 else 0)
+            dest.writeInt(if (isDismissedExpanded) 1 else 0)
+        }
+
+        companion object {
+            @JvmField
+            val CREATOR = object : Parcelable.Creator<SavedState> {
+                override fun createFromParcel(source: Parcel): SavedState {
+                    return SavedState(source)
+                }
+
+                override fun newArray(size: Int): Array<SavedState?> {
+                    return arrayOfNulls(size)
+                }
+            }
+        }
     }
 
     companion object {

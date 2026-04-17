@@ -370,10 +370,7 @@ public class ActivityTaskSupervisorTests extends WindowTestsBase {
      * cannot be launched on a display that cannot host tasks.
      */
     @Test
-    @RequiresFlagsEnabled({
-            FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT,
-            Flags.FLAG_ENABLE_MIRROR_DISPLAY_NO_ACTIVITY
-    })
+    @RequiresFlagsEnabled(FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT)
     public void testDisplayCanLaunchActivities_canHostTasksDisplay() {
         final Display display = mDisplayContent.mDisplay;
         // An empty info without FLAG_ALLOW_EMBEDDED.
@@ -497,10 +494,6 @@ public class ActivityTaskSupervisorTests extends WindowTestsBase {
         // Resume another activity, which should trigger top resumed state loss for activity1.
         final ActivityRecord activity2 = new ActivityBuilder(mAtm).setCreateTask(true).build();
         activity2.setState(ActivityRecord.State.RESUMED, "test");
-
-        // TODO: b/275026461 - Remove this when this issue is resolved, we should not report
-        // state loss.
-        verify(activity1).scheduleTopResumedActivityChanged(eq(false));
     }
 
     /**

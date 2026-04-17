@@ -113,6 +113,48 @@ class DesksController(
     }
 
     /**
+     * Suspending version of [createDesk] that returns the deskId. Returns null if the desk could
+     * not be created.
+     */
+    suspend fun createDeskSuspending(
+        displayId: Int,
+        userId: Int = shellController.currentUserId,
+        enforceDeskLimit: Boolean = true,
+        activateDesk: Boolean = false,
+        enterReason: EnterReason = EnterReason.UNKNOWN_ENTER,
+    ): Int? {
+        logV(
+            "createDeskSuspending displayId=%d, userId=%d enforceDeskLimit=%b",
+            displayId,
+            userId,
+            enforceDeskLimit,
+        )
+        if (!canCreateDeskInDisplay(displayId, userId, enforceDeskLimit)) {
+            logW("createDeskSuspending new desk cannot be created, ignoring request")
+            return null
+        }
+        val repository = userRepositories.getProfile(userId)
+        val deskId = createDeskRootSuspending(displayId, userId)
+        if (deskId == null) {
+            logW("Failed to add desk in displayId=%d for userId=%d", displayId, userId)
+        } else {
+            repository.addDesk(
+                displayId = displayId,
+                deskId = deskId,
+                uniqueDisplayId = displayController.getDisplayUniqueId(displayId),
+            )
+            if (activateDesk) {
+                backDependency.activateDesk(
+                    deskId = deskId,
+                    userId = userId,
+                    enterReason = enterReason,
+                )
+            }
+        }
+        return deskId
+    }
+
+    /**
      * Adds a new desk to the given display for the given user and invokes [onResult] once the desk
      * is created, but not necessarily activated.
      */
@@ -178,12 +220,6 @@ class DesksController(
         if (displayId == INVALID_DISPLAY) {
             logW("createDesk attempt with invalid displayId: %d", displayId)
             onResult(null)
-            return
-        }
-        if (!DesktopExperienceFlags.ENABLE_MULTIPLE_DESKTOPS_BACKEND.isTrue) {
-            // In single-desk, the desk reuses the display id.
-            logD("createDesk reusing displayId=%d for single-desk", displayId)
-            onResult(displayId)
             return
         }
         if (UserManager.isHeadlessSystemUserMode() && UserHandle.USER_SYSTEM == userId) {

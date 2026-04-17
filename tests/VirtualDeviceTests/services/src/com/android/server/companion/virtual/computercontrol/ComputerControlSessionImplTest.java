@@ -22,6 +22,7 @@ import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_ACTIVITY
 import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_BLOCKED_ACTIVITY;
 import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_DEFAULT_DEVICE_CAMERA_ACCESS;
 import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_RECENTS;
+import static android.companion.virtual.computercontrol.ComputerControlSession.BLOCK_REASON_AUTHENTICATION_PROMPT_REQUESTED;
 import static android.companion.virtual.computercontrol.ComputerControlSession.BLOCK_REASON_CALLER_INITIATED;
 import static android.companion.virtual.computercontrol.ComputerControlSession.BLOCK_REASON_DISALLOWED_ACTIVITY_LAUNCH;
 import static android.companion.virtual.computercontrol.ComputerControlSession.BLOCK_REASON_SECURE_CONTENT;
@@ -49,7 +50,9 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.timeout;
@@ -73,6 +76,7 @@ import android.companion.virtual.audio.VirtualAudioDevice;
 import android.companion.virtual.computercontrol.ComputerControlSession;
 import android.companion.virtual.computercontrol.ComputerControlSessionParams;
 import android.companion.virtual.computercontrol.IComputerControlLifecycleCallback;
+import android.companion.virtual.computercontrol.IComputerControlSessionCallback;
 import android.companion.virtual.computercontrol.IInteractiveMirror;
 import android.content.AttributionSource;
 import android.content.ComponentName;
@@ -82,6 +86,7 @@ import android.content.Intent;
 import android.content.IntentSender;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Insets;
 import android.gui.DropInputMode;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.DisplayManagerGlobal;
@@ -105,6 +110,7 @@ import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.view.Display;
+import android.view.DisplayAddress;
 import android.view.DisplayInfo;
 import android.view.KeyEvent;
 import android.view.Surface;
@@ -121,6 +127,7 @@ import com.android.server.appinteraction.AppInteractionService;
 import com.android.server.input.InputManagerInternal;
 import com.android.server.inputmethod.InputMethodManagerInternal;
 import com.android.server.pm.UserManagerInternal;
+import com.android.server.wm.ActivityAssistInfo;
 import com.android.server.wm.ActivityTaskManagerInternal;
 import com.android.server.wm.WindowManagerInternal;
 import com.android.testing.wm.util.StubTransaction;
@@ -141,8 +148,15 @@ import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
+/**
+ * Run test: atest ComputerControlSessionImplTest
+ */
 @Presubmit
 @RunWith(JUnitParamsRunner.class)
 public class ComputerControlSessionImplTest {
@@ -153,6 +167,8 @@ public class ComputerControlSessionImplTest {
     private static final int DISPLAY_HEIGHT = 1000;
     private static final int DISPLAY_DPI = 480;
     private static final int LONG_PRESS_STEP_COUNT = 5;
+    private static final int ALLOWED_TASK_ID = 123;
+    private static final int DISALLOWED_TASK_ID = 999;
     private static final String TARGET_PACKAGE_1 = "com.android.foo";
     private static final String TARGET_PACKAGE_2 = "com.android.bar";
     private static final List<String> TARGET_PACKAGE_NAMES =
@@ -161,6 +177,8 @@ public class ComputerControlSessionImplTest {
     private static final String TARGET_CLASS = "com.android.foo.FooActivity";
     private static final String ATTRIBUTION_TAG = "tag";
     private static final long GLOBAL_TIMEOUT_MILLIS = 10000L;
+    private static final long SCHEDULER_IDLE_TIMEOUT_MS = 100L;
+    private static final long UI_THREAD_TIMEOUT_MS = 1000L;
     private static final String AGENT_PACKAGE = "com.package";
     private static final ComponentName TEST_COMPONENT = new ComponentName(TARGET_PACKAGE_1,
             TARGET_CLASS);
@@ -192,6 +210,8 @@ public class ComputerControlSessionImplTest {
     private PackageManager mOwnerPackageManager;
     @Mock
     private AppOpsManager mAppOpsManager;
+    @Mock
+    private WindowManager mWindowManager;
     @Mock
     private WindowManagerInternal mWindowManagerInternal;
     @Mock
@@ -240,6 +260,8 @@ public class ComputerControlSessionImplTest {
     private AppInteractionService mAppInteractionService;
     @Mock
     private IApplicationThread mAppThread;
+    @Mock
+    private IComputerControlSessionCallback mCallback;
 
     @Captor
     private ArgumentCaptor<Intent> mIntentArgumentCaptor;
@@ -261,6 +283,8 @@ public class ComputerControlSessionImplTest {
     private ArgumentCaptor<SurfaceControl> mSurfaceControlArgumentCaptor;
     @Captor
     private ArgumentCaptor<Consumer<Boolean>> mWindowsDrawnCallbackCaptor;
+    @Captor
+    private ArgumentCaptor<WindowManager.LayoutParams> mLayoutParamsCaptor;
 
     private SurfaceControl.Transaction mTransaction;
     private AutoCloseable mMockitoSession;
@@ -276,6 +300,8 @@ public class ComputerControlSessionImplTest {
             spy(new ContextWrapper(
                     InstrumentationRegistry.getInstrumentation().getTargetContext()));
     private final EditorInfo mEditorInfo = new EditorInfo();
+    private final ScheduledExecutorService mScheduler =
+            Executors.newSingleThreadScheduledExecutor();
 
     @Before
     public void setUp() throws Exception {
@@ -289,6 +315,11 @@ public class ComputerControlSessionImplTest {
         when(ownerContext.getPackageManager()).thenReturn(mOwnerPackageManager);
         when(ownerContext.getSystemService(Context.APP_OPS_SERVICE)).thenReturn(mAppOpsManager);
 
+        final Context displayContext = spy(new ContextWrapper(
+                InstrumentationRegistry.getInstrumentation().getTargetContext()));
+        doReturn(displayContext).when(mContext).createDisplayContext(any());
+        doReturn(mWindowManager).when(displayContext).getSystemService(WindowManager.class);
+
         LocalServices.removeAllServicesForTest();
         LocalServices.addService(WindowManagerInternal.class, mWindowManagerInternal);
         LocalServices.addService(UserManagerInternal.class, mUserManagerInternal);
@@ -299,6 +330,8 @@ public class ComputerControlSessionImplTest {
             LocalServices.addService(AppInteractionService.class, mAppInteractionService);
         }
         ViewConfiguration.setInstanceForTesting(mContext, mViewConfiguration);
+
+        when(mCallback.asBinder()).thenReturn(mAppToken);
 
         when(mUserManagerInternal.getMainDisplayAssignedToUser(anyInt()))
                 .thenReturn(MAIN_DISPLAY_ID);
@@ -372,7 +405,6 @@ public class ComputerControlSessionImplTest {
         assertThat(virtualDisplayConfig.isIgnoreActivitySizeRestrictions()).isTrue();
 
         final int expectedDisplayFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_TRUSTED
-                | DisplayManager.VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED
                 | DisplayManager.VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED;
         assertThat(virtualDisplayConfig.getFlags()).isEqualTo(expectedDisplayFlags);
 
@@ -434,6 +466,32 @@ public class ComputerControlSessionImplTest {
     }
 
     @Test
+    public void createSession_usesConfiguredDisplayDimensions() throws Exception {
+        // Setup: Define a secondary display with a specific physical address and dimensions
+        final long physicalAddress = 123456789L;
+        final int secondaryDisplayId = 55;
+        final int secondaryWidth = 1234;
+        final int secondaryHeight = 5678;
+        DisplayInfo secondaryInfo = new DisplayInfo();
+        secondaryInfo.logicalWidth = secondaryWidth;
+        secondaryInfo.logicalHeight = secondaryHeight;
+        secondaryInfo.logicalDensityDpi = DISPLAY_DPI;
+        secondaryInfo.address = DisplayAddress.fromPhysicalDisplayId(physicalAddress);
+        when(mDisplayManager.getDisplayIds(true)).thenReturn(
+                new int[]{MAIN_DISPLAY_ID, secondaryDisplayId});
+        when(mDisplayManager.getDisplayInfo(secondaryDisplayId)).thenReturn(secondaryInfo);
+
+        createComputerControlSession(mDefaultParams, GLOBAL_TIMEOUT_MILLIS,
+                String.valueOf(physicalAddress));
+
+        verify(mVirtualDevice).createVirtualDisplay(
+                mVirtualDisplayConfigArgumentCaptor.capture(), any(), any());
+        VirtualDisplayConfig config = mVirtualDisplayConfigArgumentCaptor.getValue();
+        assertThat(config.getWidth()).isEqualTo(secondaryWidth);
+        assertThat(config.getHeight()).isEqualTo(secondaryHeight);
+    }
+
+    @Test
     public void createSession_doesNotSetAllowedUsers() throws Exception {
         createComputerControlSession(mDefaultParams);
 
@@ -454,8 +512,10 @@ public class ComputerControlSessionImplTest {
 
     @Test
     public void createSession_canCloseSessionBeforeInitializing() throws Exception {
-        createComputerControlSessionWithoutInitializing(mDefaultParams, GLOBAL_TIMEOUT_MILLIS);
+        createComputerControlSessionWithoutInitializing(mDefaultParams,
+                GLOBAL_TIMEOUT_MILLIS, /* referenceDisplayAddress= */ null);
         mSession.close();
+        waitForIdle();
 
         verify(mOnClosedListener).accept(eq(mSession));
     }
@@ -475,7 +535,8 @@ public class ComputerControlSessionImplTest {
         // ensuring that creation failures are propagated to the caller.
         final RuntimeException thrown = assertThrows(RuntimeException.class,
                 () -> createComputerControlSessionWithoutInitializing(
-                        mDefaultParams, GLOBAL_TIMEOUT_MILLIS));
+                        mDefaultParams, GLOBAL_TIMEOUT_MILLIS,
+                        /* referenceDisplayAddress= */ null));
         assertThat(thrown).isEqualTo(expectedException);
     }
 
@@ -502,6 +563,7 @@ public class ComputerControlSessionImplTest {
 
         mSession.close();
 
+        waitForIdle();
         verify(mVirtualDevice).close();
         verify(mOnClosedListener).accept(mSession);
         verify(mLifecycleCallback).onClosed(eq(CLOSE_REASON_CALLER_INITIATED));
@@ -513,6 +575,7 @@ public class ComputerControlSessionImplTest {
 
         mSession.close();
 
+        waitForIdle();
         verify(mAppOpsManager).stopWatchingMode(mSession);
     }
 
@@ -520,6 +583,7 @@ public class ComputerControlSessionImplTest {
     public void closeSessionInternal_closesWithProvidedReason() throws Exception {
         createComputerControlSession(mDefaultParams);
         mSession.close(123);
+        waitForIdle();
         verify(mLifecycleCallback).onClosed(eq(123));
     }
 
@@ -533,6 +597,7 @@ public class ComputerControlSessionImplTest {
         // onOpChanged callback triggered.
         mSession.onOpChanged(AppOpsManager.OPSTR_COMPUTER_CONTROL, mSession.getOwnerPackageName(),
                 USER_ID);
+        waitForIdle();
 
         // Verify the session is closed.
         verify(mVirtualDevice).close();
@@ -550,6 +615,7 @@ public class ComputerControlSessionImplTest {
         // onOpChanged callback triggered.
         mSession.onOpChanged(AppOpsManager.OPSTR_COMPUTER_CONTROL, mSession.getOwnerPackageName(),
                 USER_ID);
+        waitForIdle();
 
         // Verify the session is not closed.
         verify(mVirtualDevice, never()).close();
@@ -567,6 +633,7 @@ public class ComputerControlSessionImplTest {
         // onOpChanged callback triggered.
         mSession.onOpChanged(AppOpsManager.OPSTR_COMPUTER_CONTROL, UNDECLARED_TARGET_PACKAGE,
                 USER_ID);
+        waitForIdle();
 
         // Verify the session is not closed.
         verify(mVirtualDevice, never()).close();
@@ -584,6 +651,7 @@ public class ComputerControlSessionImplTest {
         // onOpChanged callback triggered.
         mSession.onOpChanged(AppOpsManager.OPSTR_COMPUTER_CONTROL, mSession.getOwnerPackageName(),
                 USER_ID + 1);
+        waitForIdle();
 
         // Verify the session is not closed.
         verify(mVirtualDevice, never()).close();
@@ -615,16 +683,13 @@ public class ComputerControlSessionImplTest {
     }
 
     @Test
-    public void launchApplication_doesNotAddExemption() throws Exception {
+    public void launchApplication_doesNotLaunchUndeclaredTargetPackage() throws Exception {
         createComputerControlSession(mDefaultParams);
         when(mOwnerPackageManager.queryIntentActivities(any(), any()))
                 .thenReturn(List.of(new ResolveInfo()));
 
-        mSession.launchApplication(UNDECLARED_TARGET_PACKAGE, TARGET_CLASS);
-
-        verify(mVirtualDevice, never()).addActivityPolicyExemption(
-                any(ActivityPolicyExemption.class));
-        assertLaunchedApplication(UNDECLARED_TARGET_PACKAGE);
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.launchApplication(UNDECLARED_TARGET_PACKAGE, TARGET_CLASS));
     }
 
     @Test
@@ -715,6 +780,89 @@ public class ComputerControlSessionImplTest {
         mSession.tap(500, 600);
         verify(mVirtualTouchscreen, times(4)).sendTouchEvent(
                 argThat(new MatchesTouchEvent(VirtualTouchEvent.ACTION_CANCEL)));
+    }
+
+
+    private enum CancelingAction {
+        TAP {
+            @Override
+            void execute(ComputerControlSessionImplTest test, ComputerControlSessionImpl session)
+                    throws Exception {
+                session.tap(1, 1);
+            }
+        },
+        INSERT_TEXT {
+            @Override
+            void execute(ComputerControlSessionImplTest test, ComputerControlSessionImpl session)
+                    throws Exception {
+                session.insertText("text", false, false);
+            }
+        },
+        PERFORM_ACTION {
+            @Override
+            void execute(ComputerControlSessionImplTest test, ComputerControlSessionImpl session)
+                    throws Exception {
+                session.performAction(ComputerControlSession.ACTION_GO_BACK);
+            }
+        },
+        LAUNCH_APPLICATION {
+            @Override
+            void execute(ComputerControlSessionImplTest test, ComputerControlSessionImpl session)
+                    throws Exception {
+                when(test.mOwnerPackageManager.queryIntentActivities(any(), any()))
+                        .thenReturn(List.of(new ResolveInfo()));
+                session.launchApplication(TARGET_PACKAGE_1, TARGET_CLASS);
+            }
+        },
+        ENTERING_BLOCKED_STATE {
+            @Override
+            void execute(ComputerControlSessionImplTest test, ComputerControlSessionImpl session)
+                    throws Exception {
+                verify(test.mVirtualDevice).addActivityListener(any(),
+                        test.mActivityListenerArgumentCaptor.capture());
+                test.mActivityListenerArgumentCaptor.getValue()
+                        .onSecureWindowShown(
+                                VIRTUAL_DISPLAY_ID, TEST_COMPONENT, test.mUserHandle);
+                test.waitForIdle();
+            }
+        },
+        CLOSE {
+            @Override
+            void execute(ComputerControlSessionImplTest test, ComputerControlSessionImpl session)
+                    throws Exception {
+                session.close();
+                test.waitForIdle();
+            }
+        };
+
+        abstract void execute(
+                ComputerControlSessionImplTest test, ComputerControlSessionImpl session)
+                throws Exception;
+    }
+
+    private static List<CancelingAction> getCancelingActionsForSwipe() {
+        return List.of(CancelingAction.values());
+    }
+
+    private static List<CancelingAction> getCancelingActionsForInsertText() {
+        return List.of(
+                CancelingAction.TAP,
+                CancelingAction.PERFORM_ACTION,
+                CancelingAction.LAUNCH_APPLICATION,
+                CancelingAction.ENTERING_BLOCKED_STATE,
+                CancelingAction.CLOSE);
+    }
+
+    @Test
+    @Parameters(method = "getCancelingActionsForInsertText")
+    public void action_cancelsOngoingInsertText(CancelingAction action) throws Exception {
+        assertActionCancelsOngoingInsertText(session -> action.execute(this, session));
+    }
+
+    @Test
+    @Parameters(method = "getCancelingActionsForSwipe")
+    public void action_cancelsOngoingSwipe(CancelingAction action) throws Exception {
+        assertActionCancelsOngoingSwipe(session -> action.execute(this, session));
     }
 
     @Test
@@ -852,6 +1000,7 @@ public class ComputerControlSessionImplTest {
         clearInvocations(mTransaction);
 
         mSession.close();
+        waitForIdle();
 
         verify(displayMirror1).close();
         verify(displayMirror2).close();
@@ -873,6 +1022,7 @@ public class ComputerControlSessionImplTest {
         mirror.close();
         mirror.close();
         mSession.close();
+        waitForIdle();
 
         verifyNoInteractions(displayMirror, mTransaction);
     }
@@ -911,6 +1061,7 @@ public class ComputerControlSessionImplTest {
 
         mActivityListenerArgumentCaptor.getValue().onSecureWindowShown(VIRTUAL_DISPLAY_ID,
                 TEST_COMPONENT, mUserHandle);
+        waitForIdle();
 
         verify(mLifecycleCallback).onBlocked(BLOCK_REASON_SECURE_CONTENT, TARGET_PACKAGE_1);
     }
@@ -923,14 +1074,17 @@ public class ComputerControlSessionImplTest {
                 mActivityListenerArgumentCaptor.capture());
         final var activityListener = mActivityListenerArgumentCaptor.getValue();
         activityListener.onSecureWindowShown(VIRTUAL_DISPLAY_ID, TEST_COMPONENT, mUserHandle);
+        waitForIdle();
         verify(mLifecycleCallback).onBlocked(BLOCK_REASON_SECURE_CONTENT, TARGET_PACKAGE_1);
         clearInvocations(mVirtualDisplay, mLifecycleCallback);
 
         activityListener.onSecureWindowHidden(VIRTUAL_DISPLAY_ID);
+        waitForIdle();
 
         verify(mLifecycleCallback, never()).onActive();
 
         mSession.requestUnblock();
+        waitForIdle();
 
         verify(mLifecycleCallback).onActive();
     }
@@ -946,6 +1100,7 @@ public class ComputerControlSessionImplTest {
         mActivityListenerArgumentCaptor
                 .getValue()
                 .onActivityLaunchRequested(VIRTUAL_DISPLAY_ID, TEST_COMPONENT, USER_ID);
+        waitForIdle();
 
         verify(mAppInteractionService)
                 .noteAppInteraction(
@@ -967,9 +1122,25 @@ public class ComputerControlSessionImplTest {
         mActivityListenerArgumentCaptor
                 .getValue()
                 .onActivityLaunchRequested(VIRTUAL_DISPLAY_ID, BLOCKED_COMPONENT, USER_ID);
+        waitForIdle();
 
         verify(mAppInteractionService, never())
                 .noteAppInteraction(any(), any(), any(), anyLong(), anyInt());
+    }
+
+    @Test
+    public void onAuthenticationPrompt_entersBlockedState() throws RemoteException {
+        int displayId = Display.DEFAULT_DISPLAY;
+        createComputerControlSession(mDefaultParams);
+        verify(mVirtualDevice).addActivityListener(any(),
+                mActivityListenerArgumentCaptor.capture());
+
+        mActivityListenerArgumentCaptor.getValue().onAuthenticationPrompt(
+                displayId, BLOCKED_COMPONENT.getPackageName());
+        waitForIdle();
+
+        verify(mLifecycleCallback).onBlocked(BLOCK_REASON_AUTHENTICATION_PROMPT_REQUESTED,
+                BLOCKED_COMPONENT.getPackageName());
     }
 
     @Test
@@ -985,6 +1156,7 @@ public class ComputerControlSessionImplTest {
         mActivityListenerArgumentCaptor
                 .getValue()
                 .onActivityLaunchRequested(VIRTUAL_DISPLAY_ID, TEST_COMPONENT, USER_ID);
+        waitForIdle();
     }
 
     @Test
@@ -996,6 +1168,7 @@ public class ComputerControlSessionImplTest {
 
         mActivityListenerArgumentCaptor.getValue().onActivityLaunchRequested(VIRTUAL_DISPLAY_ID,
                 BLOCKED_COMPONENT, USER_ID);
+        waitForIdle();
 
         verify(mLifecycleCallback).onBlocked(BLOCK_REASON_DISALLOWED_ACTIVITY_LAUNCH,
                 UNDECLARED_TARGET_PACKAGE);
@@ -1009,15 +1182,18 @@ public class ComputerControlSessionImplTest {
                 mActivityListenerArgumentCaptor.capture());
         final var activityListener = mActivityListenerArgumentCaptor.getValue();
         activityListener.onActivityLaunchRequested(VIRTUAL_DISPLAY_ID, BLOCKED_COMPONENT, USER_ID);
+        waitForIdle();
         verify(mLifecycleCallback).onBlocked(BLOCK_REASON_DISALLOWED_ACTIVITY_LAUNCH,
                 UNDECLARED_TARGET_PACKAGE);
         clearInvocations(mLifecycleCallback);
 
         activityListener.onTopActivityChanged(VIRTUAL_DISPLAY_ID, TEST_COMPONENT, USER_ID);
+        waitForIdle();
 
         verify(mLifecycleCallback, never()).onActive();
 
         mSession.requestUnblock();
+        waitForIdle();
 
         verify(mLifecycleCallback).onActive();
     }
@@ -1030,15 +1206,18 @@ public class ComputerControlSessionImplTest {
                 mActivityListenerArgumentCaptor.capture());
         final var activityListener = mActivityListenerArgumentCaptor.getValue();
         activityListener.onActivityLaunchRequested(VIRTUAL_DISPLAY_ID, BLOCKED_COMPONENT, USER_ID);
+        waitForIdle();
         verify(mLifecycleCallback).onBlocked(BLOCK_REASON_DISALLOWED_ACTIVITY_LAUNCH,
                 UNDECLARED_TARGET_PACKAGE);
         clearInvocations(mLifecycleCallback);
 
         activityListener.onTopActivityChanged(VIRTUAL_DISPLAY_ID, BLOCKED_COMPONENT, USER_ID);
+        waitForIdle();
 
         verifyNoInteractions(mLifecycleCallback);
 
         mSession.requestUnblock();
+        waitForIdle();
 
         verify(mLifecycleCallback, never()).onActive();
     }
@@ -1052,26 +1231,33 @@ public class ComputerControlSessionImplTest {
 
         // First secure window, then blocked activity.
         activityListener.onSecureWindowShown(VIRTUAL_DISPLAY_ID, TEST_COMPONENT, mUserHandle);
+        waitForIdle();
         verify(mLifecycleCallback).onBlocked(BLOCK_REASON_SECURE_CONTENT, TARGET_PACKAGE_1);
         clearInvocations(mLifecycleCallback);
 
         activityListener.onActivityLaunchRequested(VIRTUAL_DISPLAY_ID, BLOCKED_COMPONENT, USER_ID);
+        waitForIdle();
         verifyNoInteractions(mLifecycleCallback);
         mSession.requestUnblock();
+        waitForIdle();
         verify(mLifecycleCallback).onBlocked(BLOCK_REASON_DISALLOWED_ACTIVITY_LAUNCH,
                 UNDECLARED_TARGET_PACKAGE);
         clearInvocations(mLifecycleCallback);
 
         // Unblock secure window, should remain blocked.
         activityListener.onSecureWindowHidden(VIRTUAL_DISPLAY_ID);
+        waitForIdle();
         mSession.requestUnblock();
+        waitForIdle();
         verifyNoInteractions(mLifecycleCallback);
 
         // Unblock activity, session becomes active on next unblock request.
         activityListener.onTopActivityChanged(VIRTUAL_DISPLAY_ID, TEST_COMPONENT, USER_ID);
+        waitForIdle();
         verify(mLifecycleCallback, never()).onActive();
 
         mSession.requestUnblock();
+        waitForIdle();
 
         verify(mLifecycleCallback).onActive();
     }
@@ -1085,27 +1271,34 @@ public class ComputerControlSessionImplTest {
 
         // First blocked activity, then secure window.
         activityListener.onActivityLaunchRequested(VIRTUAL_DISPLAY_ID, BLOCKED_COMPONENT, USER_ID);
+        waitForIdle();
         verify(mLifecycleCallback).onBlocked(BLOCK_REASON_DISALLOWED_ACTIVITY_LAUNCH,
                 UNDECLARED_TARGET_PACKAGE);
         clearInvocations(mLifecycleCallback);
 
         activityListener.onSecureWindowShown(VIRTUAL_DISPLAY_ID, TEST_COMPONENT, mUserHandle);
+        waitForIdle();
         // onBlocked should not be called again.
         mSession.requestUnblock();
+        waitForIdle();
         verifyNoInteractions(mLifecycleCallback);
 
         // Unblock activity, block reason changes after unblock request.
         activityListener.onTopActivityChanged(VIRTUAL_DISPLAY_ID, TEST_COMPONENT, USER_ID);
+        waitForIdle();
         verifyNoInteractions(mLifecycleCallback);
         mSession.requestUnblock();
+        waitForIdle();
         verify(mLifecycleCallback).onBlocked(BLOCK_REASON_SECURE_CONTENT, TARGET_PACKAGE_1);
         clearInvocations(mLifecycleCallback);
 
         // Unblock secure window, should remain blocked.
         activityListener.onSecureWindowHidden(VIRTUAL_DISPLAY_ID);
+        waitForIdle();
         verify(mLifecycleCallback, never()).onActive();
 
         mSession.requestUnblock();
+        waitForIdle();
 
         verify(mLifecycleCallback).onActive();
     }
@@ -1116,6 +1309,7 @@ public class ComputerControlSessionImplTest {
         clearInvocations(mLifecycleCallback);
 
         mSession.requestUnblock();
+        waitForIdle();
 
         verify(mLifecycleCallback, never()).onActive();
     }
@@ -1124,10 +1318,12 @@ public class ComputerControlSessionImplTest {
     public void requestUnblock_exitsCallerInitiatedBlock() throws RemoteException {
         createComputerControlSession(mDefaultParams);
         mSession.notifyBlocked();
+        waitForIdle();
         verify(mLifecycleCallback).onBlocked(BLOCK_REASON_CALLER_INITIATED, null);
         clearInvocations(mLifecycleCallback);
 
         mSession.requestUnblock();
+        waitForIdle();
 
         verify(mLifecycleCallback).onActive();
     }
@@ -1137,6 +1333,7 @@ public class ComputerControlSessionImplTest {
         createComputerControlSession(mDefaultParams);
 
         mSession.notifyBlocked();
+        waitForIdle();
 
         verify(mLifecycleCallback).onBlocked(BLOCK_REASON_CALLER_INITIATED, null);
     }
@@ -1149,23 +1346,27 @@ public class ComputerControlSessionImplTest {
         final var activityListener = mActivityListenerArgumentCaptor.getValue();
 
         mSession.close();
+        waitForIdle();
         clearInvocations(mLifecycleCallback);
 
         activityListener.onSecureWindowShown(VIRTUAL_DISPLAY_ID, TEST_COMPONENT, mUserHandle);
+        waitForIdle();
         activityListener.onActivityLaunchBlocked(VIRTUAL_DISPLAY_ID, BLOCKED_COMPONENT, mUserHandle,
                 mIntentSender);
+        waitForIdle();
 
         verify(mLifecycleCallback, never()).onBlocked(anyInt(), any());
     }
 
     @Test
-    public void notifyActivityListener_beforeInitialization_doesNotSetSurface()
-            throws RemoteException {
-        createComputerControlSessionWithoutInitializing(mDefaultParams, GLOBAL_TIMEOUT_MILLIS);
+    public void notifyActivityListener_beforeInitialization_doesNotSetSurface() {
+        createComputerControlSessionWithoutInitializing(mDefaultParams, GLOBAL_TIMEOUT_MILLIS,
+                /* referenceDisplayAddress= */ null);
         verify(mVirtualDevice).addActivityListener(any(),
                 mActivityListenerArgumentCaptor.capture());
 
         mActivityListenerArgumentCaptor.getValue().onDisplayEmpty(VIRTUAL_DISPLAY_ID);
+        waitForIdle();
         verify(mVirtualDisplay, never()).setSurface(any());
     }
 
@@ -1232,6 +1433,7 @@ public class ComputerControlSessionImplTest {
         createComputerControlSession(mDefaultParams);
 
         mSession.handOverApplications();
+        waitForIdle();
 
         verify(mLifecycleCallback).onClosed(CLOSE_REASON_SESSION_EMPTY);
     }
@@ -1244,6 +1446,7 @@ public class ComputerControlSessionImplTest {
         final var activityListener = mActivityListenerArgumentCaptor.getValue();
 
         activityListener.onDisplayEmpty(VIRTUAL_DISPLAY_ID);
+        waitForIdle();
 
         verify(mLifecycleCallback, never()).onClosed(anyInt());
         verify(mLifecycleCallback, timeout(CLOSE_ON_DISPLAY_EMPTY_TIMEOUT_MS * 2)).onClosed(
@@ -1258,7 +1461,9 @@ public class ComputerControlSessionImplTest {
         final var activityListener = mActivityListenerArgumentCaptor.getValue();
 
         activityListener.onDisplayEmpty(VIRTUAL_DISPLAY_ID);
+        waitForIdle();
         activityListener.onTopActivityChanged(VIRTUAL_DISPLAY_ID, TEST_COMPONENT, USER_ID);
+        waitForIdle();
 
         verify(mLifecycleCallback,
                 timeout(CLOSE_ON_DISPLAY_EMPTY_TIMEOUT_MS * 2).times(0))
@@ -1268,6 +1473,7 @@ public class ComputerControlSessionImplTest {
     @Test
     public void requestScreenshot_enablesHardwareRendererOutput() throws RemoteException {
         createComputerControlSession(mDefaultParams);
+        startAppAndAdoptTask(ALLOWED_TASK_ID);
         when(mWindowManagerInternal.requestHardwareRendererOutputEnabled(anyInt(), anyLong(), any(),
                 any())).thenReturn(true);
 
@@ -1281,6 +1487,7 @@ public class ComputerControlSessionImplTest {
     @Test
     public void requestScreenshot_inBlockedState_returnsTrue() throws Exception {
         createComputerControlSession(mDefaultParams);
+        startAppAndAdoptTask(ALLOWED_TASK_ID);
 
         when(mWindowManagerInternal.requestHardwareRendererOutputEnabled(
                 anyInt(), anyLong(), any(), any())).thenReturn(true);
@@ -1294,12 +1501,15 @@ public class ComputerControlSessionImplTest {
     }
 
     @Test
-    public void requestScreenshot_alreadyWaiting_returnsFalse() throws RemoteException {
+    public void requestScreenshot_waitingForCallback_returnsFalse() throws RemoteException {
         createComputerControlSession(mDefaultParams);
+        startAppAndAdoptTask(ALLOWED_TASK_ID);
+
         when(mWindowManagerInternal.requestHardwareRendererOutputEnabled(anyInt(), anyLong(), any(),
                 any())).thenReturn(true);
 
         mSession.requestScreenshot();
+        mSession.notifyScreenshotResult();
         boolean result = mSession.requestScreenshot();
 
         assertThat(result).isFalse();
@@ -1308,8 +1518,30 @@ public class ComputerControlSessionImplTest {
     }
 
     @Test
+    public void requestScreenshot_waitingForClientResult_returnsFalse() throws RemoteException {
+        createComputerControlSession(mDefaultParams);
+        startAppAndAdoptTask(ALLOWED_TASK_ID);
+
+        when(mWindowManagerInternal.requestHardwareRendererOutputEnabled(anyInt(), anyLong(), any(),
+                any())).thenReturn(true);
+
+        mSession.requestScreenshot();
+        boolean result = mSession.requestScreenshot();
+
+        verify(mWindowManagerInternal).requestHardwareRendererOutputEnabled(anyInt(), anyLong(),
+                mWindowsDrawnCallbackCaptor.capture(), any());
+
+        Consumer<Boolean> callback = mWindowsDrawnCallbackCaptor.getValue();
+        callback.accept(true);
+
+        assertThat(result).isFalse();
+    }
+
+    @Test
     public void requestScreenshot_callbackDisablesHardwareRendererOutput() throws RemoteException {
         createComputerControlSession(mDefaultParams);
+        startAppAndAdoptTask(ALLOWED_TASK_ID);
+
         when(mWindowManagerInternal.requestHardwareRendererOutputEnabled(anyInt(), anyLong(), any(),
                 any())).thenReturn(true);
 
@@ -1320,6 +1552,7 @@ public class ComputerControlSessionImplTest {
 
         Consumer<Boolean> callback = mWindowsDrawnCallbackCaptor.getValue();
         callback.accept(true);
+        mSession.notifyScreenshotResult();
 
         verify(mWindowManagerInternal)
                 .requestHardwareRendererOutputDisabled(eq(VIRTUAL_DISPLAY_ID));
@@ -1334,6 +1567,7 @@ public class ComputerControlSessionImplTest {
     public void requestScreenshot_withInteractiveMirror_doesNotDisableHardwareRendererOutput()
             throws Exception {
         createComputerControlSession(mDefaultParams);
+        startAppAndAdoptTask(ALLOWED_TASK_ID);
         when(mWindowManagerInternal.requestHardwareRendererOutputEnabled(anyInt(), anyLong(), any(),
                 any())).thenReturn(true);
         setupMockMirror();
@@ -1347,6 +1581,7 @@ public class ComputerControlSessionImplTest {
 
         Consumer<Boolean> callback = mWindowsDrawnCallbackCaptor.getValue();
         callback.accept(true);
+        mSession.notifyScreenshotResult();
 
         verify(mWindowManagerInternal, never()).requestHardwareRendererOutputDisabled(anyInt());
     }
@@ -1379,6 +1614,7 @@ public class ComputerControlSessionImplTest {
     public void closeInteractiveMirror_pendingScreenshot_doesNotDisableHardwareRendererOutput()
             throws Exception {
         createComputerControlSession(mDefaultParams);
+        startAppAndAdoptTask(ALLOWED_TASK_ID);
         when(mWindowManagerInternal.requestHardwareRendererOutputEnabled(anyInt(), anyLong(), any(),
                 any())).thenReturn(true);
         setupMockMirror();
@@ -1393,6 +1629,63 @@ public class ComputerControlSessionImplTest {
     }
 
     @Test
+    public void updateInsets_appliesInsetsToVirtualDisplay() throws Exception {
+        createComputerControlSession(mDefaultParams);
+        setupMockMirror();
+        IInteractiveMirror mirror = mSession.createInteractiveMirror(new SurfaceControl());
+        Insets insets = Insets.of(10, 20, 30, 40);
+
+        mirror.updateInsets(insets);
+
+        verify(mWindowManager, timeout(UI_THREAD_TIMEOUT_MS)).addView(any(),
+                mLayoutParamsCaptor.capture());
+
+        WindowManager.LayoutParams lp = mLayoutParamsCaptor.getValue();
+        assertThat(lp.providedInsets).hasLength(4);
+        assertThat(lp.providedInsets[0].getInsetsSize()).isEqualTo(Insets.of(10, 0, 0, 0));
+        assertThat(lp.providedInsets[1].getInsetsSize()).isEqualTo(Insets.of(0, 20, 0, 0));
+        assertThat(lp.providedInsets[2].getInsetsSize()).isEqualTo(Insets.of(0, 0, 30, 0));
+        assertThat(lp.providedInsets[3].getInsetsSize()).isEqualTo(Insets.of(0, 0, 0, 40));
+    }
+
+    @Test
+    public void updateInsets_scaled_appliesScaledInsetsToVirtualDisplay() throws Exception {
+        createComputerControlSession(mDefaultParams);
+        setupMockMirror();
+        IInteractiveMirror mirror = mSession.createInteractiveMirror(new SurfaceControl());
+        // DISPLAY_WIDTH = 600, DISPLAY_HEIGHT = 1000
+        // resize to 300x500 -> scale = 2.0
+        mirror.resize(300, 500);
+        Insets insets = Insets.of(10, 20, 30, 40);
+
+        mirror.updateInsets(insets);
+
+        verify(mWindowManager, timeout(UI_THREAD_TIMEOUT_MS))
+                .addView(any(), mLayoutParamsCaptor.capture());
+
+        WindowManager.LayoutParams lp = mLayoutParamsCaptor.getValue();
+        assertThat(lp.providedInsets).hasLength(4);
+        assertThat(lp.providedInsets[0].getInsetsSize()).isEqualTo(Insets.of(20, 0, 0, 0));
+        assertThat(lp.providedInsets[1].getInsetsSize()).isEqualTo(Insets.of(0, 40, 0, 0));
+        assertThat(lp.providedInsets[2].getInsetsSize()).isEqualTo(Insets.of(0, 0, 60, 0));
+        assertThat(lp.providedInsets[3].getInsetsSize()).isEqualTo(Insets.of(0, 0, 0, 80));
+    }
+
+    @Test
+    public void closeInteractiveMirror_removesInsets() throws Exception {
+        createComputerControlSession(mDefaultParams);
+        setupMockMirror();
+        IInteractiveMirror mirror = mSession.createInteractiveMirror(new SurfaceControl());
+        Insets insets = Insets.of(10, 20, 30, 40);
+        mirror.updateInsets(insets);
+        verify(mWindowManager, timeout(UI_THREAD_TIMEOUT_MS)).addView(any(), any());
+
+        mirror.close();
+
+        verify(mWindowManager, timeout(UI_THREAD_TIMEOUT_MS)).removeView(any());
+    }
+
+    @Test
     public void updatePowerState_blockedState_sleepsDevice() throws Exception {
         createComputerControlSession(mDefaultParams);
         verify(mVirtualDevice).addActivityListener(any(),
@@ -1401,6 +1694,7 @@ public class ComputerControlSessionImplTest {
         clearInvocations(mVirtualDevice);
 
         activityListener.onSecureWindowShown(VIRTUAL_DISPLAY_ID, TEST_COMPONENT, mUserHandle);
+        waitForIdle();
 
         verify(mVirtualDevice).goToSleep();
     }
@@ -1413,11 +1707,14 @@ public class ComputerControlSessionImplTest {
         final var activityListener = mActivityListenerArgumentCaptor.getValue();
         // Transition to blocked first to ensure we can wake up.
         activityListener.onSecureWindowShown(VIRTUAL_DISPLAY_ID, TEST_COMPONENT, mUserHandle);
+        waitForIdle();
         verify(mVirtualDevice).goToSleep();
         clearInvocations(mVirtualDevice);
 
         activityListener.onSecureWindowHidden(VIRTUAL_DISPLAY_ID);
+        waitForIdle();
         mSession.requestUnblock();
+        waitForIdle();
 
         verify(mVirtualDevice).wakeUp();
     }
@@ -1433,6 +1730,7 @@ public class ComputerControlSessionImplTest {
         clearInvocations(mVirtualDevice);
 
         activityListener.onSecureWindowShown(VIRTUAL_DISPLAY_ID, TEST_COMPONENT, mUserHandle);
+        waitForIdle();
 
         verify(mVirtualDevice, never()).goToSleep();
     }
@@ -1444,11 +1742,13 @@ public class ComputerControlSessionImplTest {
                 mActivityListenerArgumentCaptor.capture());
         final var activityListener = mActivityListenerArgumentCaptor.getValue();
         activityListener.onSecureWindowShown(VIRTUAL_DISPLAY_ID, TEST_COMPONENT, mUserHandle);
+        waitForIdle();
         verify(mVirtualDevice).goToSleep();
         clearInvocations(mVirtualDevice);
 
         setupMockMirror();
         mSession.createInteractiveMirror(new SurfaceControl());
+        waitForIdle();
 
         verify(mVirtualDevice).wakeUp();
     }
@@ -1462,9 +1762,11 @@ public class ComputerControlSessionImplTest {
                 mActivityListenerArgumentCaptor.capture());
         final var activityListener = mActivityListenerArgumentCaptor.getValue();
         activityListener.onSecureWindowShown(VIRTUAL_DISPLAY_ID, TEST_COMPONENT, mUserHandle);
+        waitForIdle();
         clearInvocations(mVirtualDevice);
 
         mirror.close();
+        waitForIdle();
 
         verify(mVirtualDevice).goToSleep();
     }
@@ -1477,13 +1779,196 @@ public class ComputerControlSessionImplTest {
         final var activityListener = mActivityListenerArgumentCaptor.getValue();
         // Block to sleep
         activityListener.onSecureWindowShown(VIRTUAL_DISPLAY_ID, TEST_COMPONENT, mUserHandle);
+        waitForIdle();
         verify(mVirtualDevice).goToSleep();
         clearInvocations(mVirtualDevice);
 
         mSession.close();
+        waitForIdle();
 
         verify(mVirtualDevice, never()).wakeUp();
         verify(mVirtualDevice, never()).goToSleep();
+    }
+
+    @Test
+    public void requestScreenshot_noActivitiesOnDisplay_returnsFalse() throws Exception {
+        createComputerControlSession(mDefaultParams);
+
+        doReturn(List.of()).when(mActivityTaskManagerInternal)
+                .getTopVisibleActivities(VIRTUAL_DISPLAY_ID);
+
+        boolean result = mSession.requestScreenshot();
+        assertThat(result).isFalse();
+    }
+
+    @Test
+    public void requestScreenshot_afterDisplayEmpty_trustIsRevoked() throws Exception {
+        createComputerControlSession(mDefaultParams);
+        startAppAndAdoptTask(ALLOWED_TASK_ID);
+
+        mActivityListenerArgumentCaptor.getValue().onDisplayEmpty(VIRTUAL_DISPLAY_ID);
+        waitForIdle();
+
+        doReturn(List.of(mockActivityAssistInfo(ALLOWED_TASK_ID)))
+                .when(mActivityTaskManagerInternal).getTopVisibleActivities(VIRTUAL_DISPLAY_ID);
+
+        boolean result = mSession.requestScreenshot();
+        assertThat(result).isFalse();
+    }
+
+    @Test
+    public void requestScreenshot_allowedAfterApplicationLaunch() throws Exception {
+        createComputerControlSession(mDefaultParams);
+        startAppAndAdoptTask(ALLOWED_TASK_ID);
+        when(mWindowManagerInternal.requestHardwareRendererOutputEnabled(
+                eq(VIRTUAL_DISPLAY_ID), anyLong(), any(), any()))
+                .thenReturn(true);
+
+        boolean result = mSession.requestScreenshot();
+        assertThat(result).isTrue();
+        verify(mWindowManagerInternal).requestHardwareRendererOutputEnabled(
+                eq(VIRTUAL_DISPLAY_ID), anyLong(), any(), any());
+    }
+
+    @Test
+    public void getTopTaskId_picksFirstActivityFromList() throws Exception {
+        createComputerControlSession(mDefaultParams);
+
+        startAppAndAdoptTask(ALLOWED_TASK_ID);
+        // Set-up multi-activity scenario where the
+        // Authorized task is on top of the Unauthorized task.
+        ActivityAssistInfo allowedTopActivity = mockActivityAssistInfo(ALLOWED_TASK_ID);
+        ActivityAssistInfo disallowedBottomActivity = mockActivityAssistInfo(DISALLOWED_TASK_ID);
+        doReturn(List.of(allowedTopActivity, disallowedBottomActivity))
+                .when(mActivityTaskManagerInternal).getTopVisibleActivities(VIRTUAL_DISPLAY_ID);
+
+        when(mWindowManagerInternal.requestHardwareRendererOutputEnabled(
+                anyInt(), anyLong(), any(), any())).thenReturn(true);
+
+        boolean result = mSession.requestScreenshot();
+        assertThat(result).isTrue();
+    }
+
+    @Test
+    public void requestScreenshot_multipleTasksOfSameAllowedPackage_allAllowed() throws Exception {
+        createComputerControlSession(mDefaultParams);
+        startAppAndAdoptTask(ALLOWED_TASK_ID);
+
+        int secondTaskId = 456;
+        ActivityAssistInfo secondTask = mockActivityAssistInfo(secondTaskId);
+        doReturn(List.of(secondTask))
+                .when(mActivityTaskManagerInternal).getTopVisibleActivities(VIRTUAL_DISPLAY_ID);
+
+        // Trigger the listener for the new Task ID. We pass TEST_COMPONENT,
+        // which belongs to allowed package, TARGET_PACKAGE_1.
+        mActivityListenerArgumentCaptor.getValue().onTopActivityChanged(
+                VIRTUAL_DISPLAY_ID, TEST_COMPONENT, USER_ID);
+        waitForIdle();
+
+        when(mWindowManagerInternal.requestHardwareRendererOutputEnabled(
+                anyInt(), anyLong(), any(), any())).thenReturn(true);
+
+        boolean result = mSession.requestScreenshot();
+        assertThat(result).isTrue();
+    }
+
+    @Test
+    public void requestScreenshot_blockedWhenTaskNotAllowed() throws Exception {
+        createComputerControlSession(mDefaultParams);
+        startAppAndAdoptTask(ALLOWED_TASK_ID);
+
+        ActivityAssistInfo allowedActivity = mockActivityAssistInfo(ALLOWED_TASK_ID);
+        ActivityAssistInfo disallowedActivity = mockActivityAssistInfo(DISALLOWED_TASK_ID);
+        // Set-up multi-activity scenario where the
+        // Unauthorized task is on top of the Authorized task.
+        doReturn(List.of(disallowedActivity, allowedActivity))
+                .when(mActivityTaskManagerInternal).getTopVisibleActivities(VIRTUAL_DISPLAY_ID);
+
+        ComponentName blockedComponent = new ComponentName("com.enemy.app", ".Main");
+        mActivityListenerArgumentCaptor.getValue().onTopActivityChanged(
+                VIRTUAL_DISPLAY_ID, blockedComponent, USER_ID);
+        waitForIdle();
+
+        when(mWindowManagerInternal.requestHardwareRendererOutputEnabled(
+                eq(VIRTUAL_DISPLAY_ID), anyLong(), any(), any()))
+                .thenReturn(true);
+
+        boolean result = mSession.requestScreenshot();
+        assertThat(result).isFalse();
+        verify(mWindowManagerInternal, never()).requestHardwareRendererOutputEnabled(
+                anyInt(), anyLong(), any(), any());
+    }
+
+    @Test
+    public void setInteractive_inBlockedState_enablesInteractivity() throws Exception {
+        createComputerControlSession(mDefaultParams);
+        setupMockMirror();
+        IInteractiveMirror mirror = mSession.createInteractiveMirror(new SurfaceControl());
+        mirror.setInteractive(false);
+
+        try (InBlockedState inBlockedState = new InBlockedState()) {
+            clearInvocations(mTransaction);
+            mirror.setInteractive(true);
+
+            verify(mTransaction).setDropInputMode(any(), eq(DropInputMode.NONE));
+        }
+    }
+
+    @Test
+    public void setInteractive_inBlockedState_disablesInteractivity() throws Exception {
+        createComputerControlSession(mDefaultParams);
+        setupMockMirror();
+        IInteractiveMirror mirror = mSession.createInteractiveMirror(new SurfaceControl());
+
+        try (InBlockedState inBlockedState = new InBlockedState()) {
+            mirror.setInteractive(true);
+            clearInvocations(mTransaction);
+
+            mirror.setInteractive(false);
+
+            verify(mTransaction).setDropInputMode(any(), eq(DropInputMode.ALL));
+        }
+    }
+
+    @Test
+    public void setInteractive_inActiveState_doesNotEnableInteractivity() throws Exception {
+        createComputerControlSession(mDefaultParams);
+        setupMockMirror();
+        IInteractiveMirror mirror = mSession.createInteractiveMirror(new SurfaceControl());
+
+        clearInvocations(mTransaction);
+        mirror.setInteractive(true);
+
+        verify(mTransaction, never()).setDropInputMode(any(), eq(DropInputMode.NONE));
+    }
+
+    @Test
+    public void setInteractive_transitionToBlocked_enablesInteractivity() throws Exception {
+        createComputerControlSession(mDefaultParams);
+        setupMockMirror();
+        IInteractiveMirror mirror = mSession.createInteractiveMirror(new SurfaceControl());
+        mirror.setInteractive(true);
+        clearInvocations(mTransaction);
+
+        try (InBlockedState inBlockedState = new InBlockedState()) {
+            verify(mTransaction).setDropInputMode(any(), eq(DropInputMode.NONE));
+        }
+    }
+
+    @Test
+    public void setInteractive_transitionToActive_disablesInteractivity() throws Exception {
+        createComputerControlSession(mDefaultParams);
+        setupMockMirror();
+        IInteractiveMirror mirror = mSession.createInteractiveMirror(new SurfaceControl());
+
+        try (InBlockedState inBlockedState = new InBlockedState()) {
+            mirror.setInteractive(true);
+            clearInvocations(mTransaction);
+        }
+        mSession.requestUnblock();
+        waitForIdle();
+
+        verify(mTransaction).setDropInputMode(any(), eq(DropInputMode.ALL));
     }
 
     private void setupMockMirror() {
@@ -1500,6 +1985,7 @@ public class ComputerControlSessionImplTest {
 
             mActivityListenerArgumentCaptor.getValue().onSecureWindowShown(VIRTUAL_DISPLAY_ID,
                     TEST_COMPONENT, mUserHandle);
+            waitForIdle();
             verify(mLifecycleCallback).onBlocked(BLOCK_REASON_SECURE_CONTENT, TARGET_PACKAGE_1);
             clearInvocations(mLifecycleCallback);
         }
@@ -1507,6 +1993,7 @@ public class ComputerControlSessionImplTest {
         @Override
         public void close() throws Exception {
             mActivityListenerArgumentCaptor.getValue().onSecureWindowHidden(VIRTUAL_DISPLAY_ID);
+            waitForIdle();
             clearInvocations(mLifecycleCallback);
         }
     }
@@ -1517,20 +2004,85 @@ public class ComputerControlSessionImplTest {
 
     private void createComputerControlSession(
             ComputerControlSessionParams params, long globalSessionTimeoutDurationMs) {
-        createComputerControlSessionWithoutInitializing(params, globalSessionTimeoutDurationMs);
+        createComputerControlSession(params,
+                globalSessionTimeoutDurationMs, /* referenceDisplayAddress = */ null);
+    }
+
+    private void createComputerControlSession(
+            ComputerControlSessionParams params, long globalSessionTimeoutDurationMs,
+            String referenceDisplayAddress) {
+        createComputerControlSessionWithoutInitializing(params, globalSessionTimeoutDurationMs,
+                referenceDisplayAddress);
         mSession.initialize(mLifecycleCallback, mClientSurface);
+        waitForIdle();
     }
 
     private void createComputerControlSessionWithoutInitializing(
-            ComputerControlSessionParams params, long globalSessionTimeoutDurationMs) {
+            ComputerControlSessionParams params, long globalSessionTimeoutDurationMs,
+            String referenceDisplayAddress) {
         DisplayManagerGlobal displayManagerGlobal = new DisplayManagerGlobal(mDisplayManager);
         displayManagerGlobal.disableLocalDisplayInfoCaches();
+        var attributionSource = new AttributionSource(
+                UserHandle.getUid(USER_ID, 0), AGENT_PACKAGE, ATTRIBUTION_TAG);
+        var request = ComputerControlSessionRequest.create(
+                mContext, mAppThread, attributionSource, params, mCallback);
         mSession = new ComputerControlSessionImpl(
                 mContext, displayManagerGlobal, mAllowlistController, mViewConfiguration,
-                globalSessionTimeoutDurationMs, () -> mTransaction, mAppToken, params, mAppThread,
-                new AttributionSource(UserHandle.getUid(USER_ID, 0), AGENT_PACKAGE,
-                        ATTRIBUTION_TAG),
-                mVirtualDeviceFactory, mOnClosedListener, Runnable::run);
+                globalSessionTimeoutDurationMs, () -> mTransaction, request,
+                mVirtualDeviceFactory, mOnClosedListener, Runnable::run, referenceDisplayAddress,
+                mScheduler);
+    }
+
+    private void assertActionCancelsOngoingSwipe(Interactor action) throws Exception {
+        createComputerControlSession(mDefaultParams);
+
+        // Start a swipe, which is asynchronous.
+        mSession.swipe(100, 200, 300, 400);
+
+        // Perform the action.
+        action.interact(mSession);
+
+        // Verify the ongoing swipe was cancelled.
+        verify(mVirtualTouchscreen).sendTouchEvent(
+                argThat(new MatchesTouchEvent(VirtualTouchEvent.ACTION_CANCEL)));
+    }
+
+    private void assertActionCancelsOngoingInsertText(Interactor action) throws Exception {
+        createComputerControlSession(mDefaultParams);
+        mEditorInfo.imeOptions = EditorInfo.IME_ACTION_DONE;
+
+        // Start an insertText with a delayed commit action.
+        mSession.insertText("text", false /* replaceExisting */, true /* commit */);
+
+        // Perform the action.
+        action.interact(mSession);
+
+        // Verify the commit action was cancelled.
+        verify(mRemoteComputerControlInputConnection, after(KEY_EVENT_DELAY_MS * 2).never())
+                .performEditorAction(any(), anyInt());
+        verify(mRemoteComputerControlInputConnection, never()).sendKeyEvent(any(), any());
+    }
+
+    private ActivityAssistInfo mockActivityAssistInfo(int taskId) {
+        ActivityAssistInfo info = Mockito.mock(ActivityAssistInfo.class);
+        doReturn(taskId).when(info).getTaskId();
+        return info;
+    }
+
+    private void startAppAndAdoptTask(int taskId) throws RemoteException {
+        when(mOwnerPackageManager.queryIntentActivities(any(Intent.class),
+                any(PackageManager.ResolveInfoFlags.class)))
+                .thenReturn(List.of(new ResolveInfo()));
+
+        doReturn(List.of(mockActivityAssistInfo(taskId)))
+                .when(mActivityTaskManagerInternal).getTopVisibleActivities(VIRTUAL_DISPLAY_ID);
+        mSession.launchApplication(TARGET_PACKAGE_1, TARGET_CLASS);
+
+        verify(mVirtualDevice).addActivityListener(any(),
+                mActivityListenerArgumentCaptor.capture());
+        mActivityListenerArgumentCaptor.getValue().onTopActivityChanged(
+                VIRTUAL_DISPLAY_ID, TEST_COMPONENT, USER_ID);
+        waitForIdle();
     }
 
     @SuppressLint("MissingPermission")
@@ -1553,6 +2105,16 @@ public class ComputerControlSessionImplTest {
         assertThat(intent.getAction()).isEqualTo(Intent.ACTION_MAIN);
         assertThat(intent.getCategories()).containsExactly(Intent.CATEGORY_LAUNCHER);
         assertThat(intent.getComponent()).isEqualTo(new ComponentName(packageName, TARGET_CLASS));
+    }
+
+    private void waitForIdle() {
+        final var future = new CompletableFuture<Void>();
+        mScheduler.execute(() -> future.complete(null));
+        try {
+            future.get(SCHEDULER_IDLE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
     }
 
     private static final class MatchesTouchEvent implements ArgumentMatcher<VirtualTouchEvent> {

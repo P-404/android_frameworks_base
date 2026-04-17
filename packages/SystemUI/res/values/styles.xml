@@ -349,7 +349,7 @@
     </style>
 
     <style name="AuthNonCredentialPanelStyle">
-        <item name="android:background">@color/materialColorSurfaceBright</item>
+        <item name="android:background">@color/materialColorSurfaceContainerLow</item>
     </style>
 
     <style name="AuthCredentialPanelStyle" parent="AuthNonCredentialPanelStyle">
@@ -393,8 +393,16 @@
         <item name="android:layout_width">@dimen/biometric_auth_back_button_size</item>
         <item name="android:layout_height">@dimen/biometric_auth_back_button_size</item>
         <item name="android:background">@drawable/auth_credential_back_button_background</item>
-        <item name="android:tint">@color/materialColorOnSurface</item>
-        <item name="android:padding">4dp</item>
+        <item name="android:tint">@color/materialColorOnSurfaceVariant</item>
+        <item name="android:padding">8dp</item>
+    </style>
+
+    <style name="AuthCredentialCloseButton">
+        <item name="android:layout_width">@dimen/biometric_auth_close_button_size</item>
+        <item name="android:layout_height">@dimen/biometric_auth_close_button_size</item>
+        <item name="android:background">@drawable/auth_credential_back_button_background</item>
+        <item name="android:tint">@color/materialColorOnSurfaceVariant</item>
+        <item name="android:padding">8dp</item>
     </style>
 
     <style name="DeviceManagementDialogTitle">
@@ -594,6 +602,10 @@
         <item name="android:buttonBarStyle">@style/ButtonBarStyle</item>
         <item name="android:buttonBarButtonStyle">@style/Widget.Dialog.Button.Large</item>
         <item name="android:windowElevation">0dp</item>
+    </style>
+
+    <style name="Theme.SystemUI.Dialog.SelectDream" parent="Theme.SystemUI.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
     </style>
 
     <style name="Theme.SystemUI.BottomSheet" parent="Theme.SystemUI.Dialog">
@@ -981,9 +993,10 @@
         <item name="android:windowNoTitle">true</item>
     </style>
 
-    <style name="ScreenCapture.PostRecord" parent="@style/Theme.AppCompat.NoActionBar">
+    <style name="ScreenCapture.PostRecord" parent="@android:style/Theme.DeviceDefault.NoActionBar">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowBackground">@color/materialColorSurface</item>
+        <item name="android:windowLightStatusBar">@bool/post_recording_light_toolbar</item>
     </style>
 
     <style name="ScreenCapture.PostRecord.SnackbarDialog" parent="@style/Theme.SystemUI.Dialog">
@@ -1728,5 +1741,11 @@
     <style name="InternetDetails.EntrySubTitle.Active">
         <item name="android:textAppearance">@style/TextAppearance.TileDetailsEntrySubTitle.Active</item>
         <item name="android:textColor">@color/materialColorOnPrimary</item>
+    </style>
+
+    <style name="Theme.AttributionDialog" parent="Theme.MaterialComponents.DayNight.Dialog">
+        <item name="android:dialogCornerRadius">28dp</item>
+        <item name="android:windowMinWidthMajor">60%</item>
+        <item name="android:windowMinWidthMinor">100%</item>
     </style>
 </resources>

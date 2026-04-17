@@ -129,7 +129,7 @@ constructor(
         _dialogType.value = DialogType.EDIT_TARGETS
     }
 
-    fun onEditTargetsDoneClick(@UserShortcutType shortcutType: Int) {
+    suspend fun onEditTargetsDoneClick(@UserShortcutType shortcutType: Int) {
         val assignedTargetsCount = interactor.getAssignedAccessibilityTargetsCount(shortcutType)
         if (assignedTargetsCount < 2) {
             dismissDialog()
@@ -176,10 +176,6 @@ constructor(
         }
 
         if (shortcutType == UserShortcutType.TOP_ROW_KEY) {
-            if (!interactor.isCompletedFullUser()) {
-                interactor.launchQuickAccessDialog(requestModel.displayId)
-                return
-            }
             if (assignedTargetsCount == 0) {
                 if (!keyguardInteractor.isKeyguardCurrentlyShowing()) {
                     _dialogType.value = DialogType.TUTORIAL

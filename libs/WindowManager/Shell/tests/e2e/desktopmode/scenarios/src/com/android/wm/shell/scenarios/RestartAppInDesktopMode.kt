@@ -43,7 +43,17 @@ abstract class RestartAppInDesktopMode(
 
     @Test
     open fun restartFromAppHandleMenu() {
-        val connectedDisplayId = connectedDisplayRule.setupTestDisplay()
+        // Ensure that density is different between the internal and simulated displays.
+        val primaryDisplayDensity =
+            wmHelper.currentState.wmState.getDefaultDisplay()?.fullConfiguration?.densityDpi ?: 160
+        val targetDensity = if (primaryDisplayDensity == 160) 240 else 160
+        // Use a larger display size to ensure it's above the 600dp multi-window threshold.
+        val connectedDisplayId =
+            connectedDisplayRule.setupTestDisplay(
+                width = 2560,
+                height = 1600,
+                density = targetDensity,
+            )
         wmHelper.StateSyncBuilder().withDesktopModeOnDisplay(connectedDisplayId).waitForAndVerify()
         testApp.enterDesktopMode(wmHelper, device)
         testApp.moveToNextDisplayViaKeyboard(wmHelper, connectedDisplayId)

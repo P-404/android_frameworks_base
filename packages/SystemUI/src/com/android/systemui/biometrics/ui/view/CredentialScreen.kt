@@ -27,11 +27,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.theme.PlatformTheme
@@ -64,6 +72,7 @@ fun CredentialScreen(
     onCancel: () -> Unit = {}, // TODO: These three callbacks are Spaghetti related
     onCredentialMatched: (ByteArray, Boolean) -> Unit,
     onFallbackSelected: (Int) -> Unit = {},
+    onContentViewMoreOptionsButtonPressed: () -> Unit = {},
 ) {
     val viewModel = rememberViewModel("CredentialScreen") { viewModelFactory.create() }
     val credentialKind by
@@ -171,6 +180,7 @@ fun CredentialScreen(
                                 onSuccess = { credential -> handleSuccess(credential) },
                                 isVisible = currentView == BiometricPromptView.CREDENTIAL,
                                 error = errorMessage,
+                                userId = header.user.userIdForPasswordEntry,
                             )
                         }
                         PromptKind.Pattern -> {
@@ -203,13 +213,17 @@ fun CredentialScreen(
                     header = header,
                     content = credentialInput,
                     footer = footer,
+                    onCancel = onCancel,
                     isReversed = isSeascape,
+                    onContentViewMoreOptionsButtonPressed = onContentViewMoreOptionsButtonPressed,
                 )
             } else {
                 PortraitCredentialLayout(
                     header = header,
                     content = credentialInput,
                     footer = footer,
+                    onCancel = onCancel,
+                    onContentViewMoreOptionsButtonPressed = onContentViewMoreOptionsButtonPressed,
                 )
             }
         }
@@ -221,26 +235,46 @@ private fun PortraitCredentialLayout(
     header: CredentialHeaderViewModel,
     content: @Composable () -> Unit,
     footer: @Composable () -> Unit,
+    onCancel: () -> Unit,
+    onContentViewMoreOptionsButtonPressed: () -> Unit,
 ) {
-    Column(
-        modifier =
-            Modifier.fillMaxWidth()
-                .wrapContentHeight()
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Box(
+    Box(modifier = Modifier.fillMaxWidth().wrapContentHeight()) {
+        Column(
             modifier =
-                Modifier.fillMaxWidth()
-                    .weight(weight = 1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-            contentAlignment = Alignment.TopCenter,
+                Modifier.fillMaxWidth().imePadding().padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            PromptHeader(header = header)
+            Box(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .weight(weight = 1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                PromptHeader(
+                    header = header,
+                    onContentViewMoreOptionsButtonPressed = onContentViewMoreOptionsButtonPressed,
+                )
+            }
+            content()
+            footer()
         }
-        content()
-        footer()
+
+        FilledIconButton(
+            onClick = onCancel,
+            colors =
+                IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 16.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = stringResource(R.string.cancel),
+            )
+        }
     }
 }
 
@@ -249,7 +283,9 @@ private fun LandscapeCredentialLayout(
     header: CredentialHeaderViewModel,
     content: @Composable () -> Unit,
     footer: @Composable () -> Unit,
+    onCancel: () -> Unit,
     isReversed: Boolean,
+    onContentViewMoreOptionsButtonPressed: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().fillMaxHeight().padding(24.dp).widthIn(max = 800.dp),
@@ -258,26 +294,51 @@ private fun LandscapeCredentialLayout(
     ) {
         val headerPane =
             @Composable {
-                Column(
-                    modifier =
-                        Modifier.weight(1f)
-                            .padding(
-                                end = if (isReversed) 0.dp else 24.dp,
-                                start = if (isReversed) 24.dp else 0.dp,
-                            ),
-                    horizontalAlignment = Alignment.Start,
-                ) {
-                    Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        PromptHeaderLandscape(header = header)
+                Box(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier =
+                            Modifier.fillMaxHeight()
+                                .padding(
+                                    end = if (isReversed) 0.dp else 24.dp,
+                                    start = if (isReversed) 24.dp else 0.dp,
+                                ),
+                        horizontalAlignment = Alignment.Start,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())
+                        ) {
+                            PromptHeaderLandscape(
+                                header = header,
+                                onContentViewMoreOptionsButtonPressed =
+                                    onContentViewMoreOptionsButtonPressed,
+                            )
+                        }
+                        footer()
                     }
-                    footer()
+
+                    FilledIconButton(
+                        onClick = onCancel,
+                        colors =
+                            IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        modifier =
+                            Modifier.align(Alignment.TopEnd)
+                                .padding(end = if (isReversed) 0.dp else 24.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.cancel),
+                        )
+                    }
                 }
             }
 
         val inputPane =
             @Composable {
                 Column(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    modifier = Modifier.weight(1f).fillMaxHeight().imePadding(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

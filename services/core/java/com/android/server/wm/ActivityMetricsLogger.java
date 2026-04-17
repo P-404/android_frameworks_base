@@ -9,6 +9,7 @@ import static android.app.WaitResult.LAUNCH_STATE_COLD;
 import static android.app.WaitResult.LAUNCH_STATE_HOT;
 import static android.app.WaitResult.LAUNCH_STATE_RELAUNCH;
 import static android.app.WaitResult.LAUNCH_STATE_WARM;
+import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
@@ -75,17 +76,21 @@ import static com.android.server.wm.ActivityTaskManagerDebugConfig.TAG_WITH_CLAS
 import static com.android.server.wm.ActivityTaskManagerInternal.APP_TRANSITION_RECENTS_ANIM;
 import static com.android.server.wm.ActivityTaskManagerInternal.APP_TRANSITION_TIMEOUT;
 import static com.android.server.wm.EventLogTags.WM_ACTIVITY_LAUNCH_TIME;
+import static com.android.window.flags.Flags.inheritConsecutiveLaunchCallerUid;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.app.ActivityManager.ProcessState;
 import android.app.ActivityOptions;
 import android.app.ActivityOptions.SourceInfo;
 import android.app.ApplicationExitInfo;
 import android.app.ApplicationStartInfo;
 import android.app.WaitResult;
+import android.app.WindowConfiguration;
 import android.app.WindowConfiguration.WindowingMode;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.IncrementalStatesInfo;
 import android.content.pm.dex.ArtManagerInternal;
@@ -117,6 +122,7 @@ import com.android.server.apphibernation.AppHibernationService;
 
 import java.util.ArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntSupplier;
 
 /**
  * Listens to activity launches, transitions, visibility changes and window drawn callbacks to
@@ -184,6 +190,11 @@ class ActivityMetricsLogger {
     /** SparseArray : Package UID => {@link PackageCompatStateInfo} */
     private final SparseArray<PackageCompatStateInfo> mPackageUidToCompatStateInfo =
             new SparseArray<>(0);
+    /**
+     * Snapshot of the process state before it is updated for the launch, ensuring consistent
+     * logging even if the state changes asynchronously.
+     */
+    private final LaunchingProcessState mCurrentLaunchingProcessState = new LaunchingProcessState();
 
     private ArtManagerInternal mArtManagerInternal;
     private final StringBuilder mStringBuilder = new StringBuilder();
@@ -283,16 +294,18 @@ class ActivityMetricsLogger {
         /**
          * Tracks the original caller UID for the launch sequence.
          *
-         * <p>If the original caller UID is not set yet, it will be set to the given
-         * {@code callingUid}. This is used by {@link ActivityStarter#execute()} to track the
-         * originator of the launch, especially for trampoline launches.
+         * <p>If the original caller UID is already set, this method simply returns it. If it is
+         * not set, this method sets it using the provided {@code originatorSupplier}. This is
+         * used by {@link ActivityStarter#execute()} to track the originator of the launch,
+         * especially for trampoline launches.
          *
-         * @param callingUid the UID of the caller.
+         * @param originatorSupplier a provider that resolves the original caller UID if it is not
+         *                           already tracked.
          * @return the original caller UID.
          */
-        int tracksOriginator(int callingUid) {
+        int tracksOriginator(@NonNull IntSupplier originatorSupplier) {
             if (mOriginalCallerUid == ActivityStarter.Request.DEFAULT_REAL_CALLING_UID) {
-                mOriginalCallerUid = callingUid;
+                mOriginalCallerUid = originatorSupplier.getAsInt();
             }
             return mOriginalCallerUid;
         }
@@ -315,7 +328,7 @@ class ActivityMetricsLogger {
         /** whether the process of the launching activity didn't have any active activity. */
         final boolean mProcessSwitch;
         /** The process state of the launching activity prior to the launch */
-        final int mProcessState;
+        final @ProcessState int mProcessState;
         /** The oom adj score of the launching activity prior to the launch */
         final @OomAdjust int mProcessOomAdj;
         /** Whether the activity is launched above a visible activity in the same task. */
@@ -361,7 +374,7 @@ class ActivityMetricsLogger {
         @Nullable
         static TransitionInfo create(@NonNull ActivityRecord r,
                 @NonNull LaunchingState launchingState, @Nullable ActivityOptions options,
-                boolean processRunning, boolean processSwitch, int processState,
+                boolean processRunning, boolean processSwitch, @ProcessState int processState,
                 @OomAdjust int processOomAdj, boolean newActivityCreated,
                 boolean isInTaskActivityStart, int startResult) {
             if (startResult != START_SUCCESS && startResult != START_TASK_TO_FRONT) {
@@ -384,7 +397,7 @@ class ActivityMetricsLogger {
         /** Use {@link TransitionInfo#create} instead to ensure the transition type is valid. */
         private TransitionInfo(ActivityRecord r, LaunchingState launchingState,
                 ActivityOptions options, int transitionType, boolean processRunning,
-                boolean processSwitch, int processState, @OomAdjust int processOomAdj,
+                boolean processSwitch, @ProcessState int processState, @OomAdjust int processOomAdj,
                 boolean isInTaskActivityStart) {
             mLaunchingState = launchingState;
             mTransitionType = transitionType;
@@ -622,6 +635,12 @@ class ActivityMetricsLogger {
         @Nullable ActivityRecord mLastLoggedActivity;
     }
 
+    private static final class LaunchingProcessState {
+        int mPid = -1;
+        @ProcessState int mProcState;
+        @OomAdjust int mOomAdj;
+    }
+
     private static final class CrossPackageLaunchTracker {
         // Hardcode the max package size to 50.
         private static final int PACKAGE_MAX_SIZE = 50;
@@ -771,6 +790,53 @@ class ActivityMetricsLogger {
     }
 
     /**
+     * Resolves the original caller UID for a trampoline launch.
+     *
+     * <p>This method checks if the current launch is a consecutive (trampoline) launch
+     * that should inherit the originator UID from a previous state. This is specifically
+     * targeted at cases where an app is launched from home but passes through an internal
+     * trampoline, which would otherwise obscure the original home caller.
+     *
+     * <p>A launch is considered consecutive only if all the following conditions are met:
+     * <ul>
+     *   <li>Valid caller and target: the caller {@link ActivityRecord} and its {@code packageName}
+     *       are non-null, and the target {@link ActivityInfo} is non-null.</li>
+     *   <li>Package-internal trampoline: the caller and target belong to the same package,
+     *       indicating an internal trampoline.</li>
+     *   <li>Focused fullscreen task: a top focused leaf task exists and is in
+     *       {@link WindowConfiguration#WINDOWING_MODE_FULLSCREEN}.</li>
+     *   <li>Standard activity type: the top running activity in that task of
+     *       {@link WindowConfiguration#ACTIVITY_TYPE_STANDARD}.</li>
+     *   <li>Available last transition: the top running activity has an entry in
+     *       {@code mLastTransitionInfo}, ensuring the activity has not been removed.</li>
+     * </ul>
+     *
+     * @param caller the {@link ActivityRecord} starting the new activity.
+     * @param callingActivityInfo the {@link ActivityInfo} of the target activity.
+     * @param callingUid the UID of the current caller, used as the fallback return value.
+     * @return the original caller UID {@link LaunchingState#mOriginalCallerUid} if a valid
+     *         trampoline is detected; otherwise the launch is treated as a new, independent
+     *         launch, {@code callingUid}.
+     */
+    int getOriginatorForConsecutiveLaunch(@Nullable ActivityRecord caller,
+            @Nullable ActivityInfo callingActivityInfo, int callingUid) {
+        if (!inheritConsecutiveLaunchCallerUid()) return callingUid;
+
+        if (caller == null || caller.packageName == null) return callingUid;
+        if (callingActivityInfo == null) return callingUid;
+        if (!caller.packageName.equals(callingActivityInfo.packageName)) return callingUid;
+
+        final ActivityRecord r = mSupervisor.mRootWindowContainer.getTopResumedActivity();
+        if (r != caller || r.getActivityType() != ACTIVITY_TYPE_STANDARD) return callingUid;
+
+        @WindowingMode final int windowingMode = r.getWindowingMode();
+        if (windowingMode != WINDOWING_MODE_FULLSCREEN) return callingUid;
+
+        final TransitionInfo info = mLastTransitionInfo.get(r);
+        return info != null ? info.mLaunchingState.mOriginalCallerUid : callingUid;
+    }
+
+    /**
      * Notifies the tracker that the activity is actually launching.
      *
      * @param launchingState The launching state to track the new or active transition.
@@ -801,15 +867,21 @@ class ActivityMetricsLogger {
         // interesting.
         final boolean processSwitch = !processRunning
                 || !processRecord.hasStartedActivity(launchedActivity);
-        final int processState;
+        final @ProcessState int processState;
         final @OomAdjust int processOomAdj;
         if (processRunning) {
-            processState = processRecord.getCurrentProcState();
-            processOomAdj = processRecord.getCurrentAdj();
+            if (mCurrentLaunchingProcessState.mPid == processRecord.getPid()) {
+                processState = mCurrentLaunchingProcessState.mProcState;
+                processOomAdj = mCurrentLaunchingProcessState.mOomAdj;
+            } else {
+                processState = processRecord.getCurrentProcState();
+                processOomAdj = processRecord.getCurrentAdj();
+            }
         } else {
             processState = PROCESS_STATE_NONEXISTENT;
             processOomAdj = INVALID_ADJ;
         }
+        mCurrentLaunchingProcessState.mPid = -1;
 
         final TransitionInfo info = launchingState.mAssociatedTransitionInfo;
         if (DEBUG_METRICS) {
@@ -897,6 +969,12 @@ class ActivityMetricsLogger {
                 scheduleCheckActivityToBeDrawn(prevInfo.mLastLaunchedActivity, 0 /* delay */);
             }
         }
+    }
+
+    void setLastLaunchingProcessState(int pid, int procState, int oomAdj) {
+        mCurrentLaunchingProcessState.mPid = pid;
+        mCurrentLaunchingProcessState.mProcState = procState;
+        mCurrentLaunchingProcessState.mOomAdj = oomAdj;
     }
 
     String getDestinationPackage(String originalPackageName) {
@@ -1246,6 +1324,7 @@ class ActivityMetricsLogger {
             }
         }
         mTransitionInfoList.remove(info);
+        mCurrentLaunchingProcessState.mPid = -1;
     }
 
     private void logAppTransitionCancel(TransitionInfo info) {
@@ -1280,7 +1359,7 @@ class ActivityMetricsLogger {
         final boolean isOpaque = info.mLastLaunchedActivity.mStyleFillsParent;
         final long uptimeNs = info.mLaunchingState.mStartUptimeNs;
         final int transitionDelay = info.mCurrentTransitionDelayMs;
-        final int processState = info.mProcessState;
+        final @ProcessState int processState = info.mProcessState;
         final @OomAdjust int processOomAdj = info.mProcessOomAdj;
         mLoggerHandler.post(() -> {
             if (info.isInterestingToLoggerAndObserver()) {
@@ -1304,7 +1383,7 @@ class ActivityMetricsLogger {
     // This gets called on another thread without holding the activity manager lock.
     private void logAppTransition(long transitionDeviceUptimeNs,
             int currentTransitionDelayMs, TransitionInfoSnapshot info, boolean isHibernating,
-            int processState, @OomAdjust int processOomAdj) {
+            @ProcessState int processState, @OomAdjust int processOomAdj) {
         final LogMaker builder = new LogMaker(APP_TRANSITION);
         builder.setPackageName(info.packageName);
         builder.setType(info.type);
@@ -1575,10 +1654,9 @@ class ActivityMetricsLogger {
     }
 
     void logAbortedBgActivityStart(Intent intent, WindowProcessController callerApp,
-            int callingUid, String callingPackage, int callingUidProcState,
-            boolean callingUidHasAnyVisibleWindow,
-            int realCallingUid, int realCallingUidProcState,
-            boolean realCallingUidHasAnyVisibleWindow,
+            int callingUid, String callingPackage, @ProcessState int callingUidProcState,
+            boolean callingUidHasAnyVisibleWindow, int realCallingUid,
+            @ProcessState int realCallingUidProcState, boolean realCallingUidHasAnyVisibleWindow,
             boolean comingFromPendingIntent) {
 
         final long nowElapsed = SystemClock.elapsedRealtime();

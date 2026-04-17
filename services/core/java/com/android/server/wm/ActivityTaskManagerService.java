@@ -49,7 +49,6 @@ import static android.app.WindowConfiguration.ACTIVITY_TYPE_DREAM;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
 import static android.content.Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS;
 import static android.content.Intent.FLAG_ACTIVITY_NEW_TASK;
-import static android.content.pm.ActivityInfo.RESIZE_MODE_UNRESIZEABLE;
 import static android.content.pm.ConfigurationInfo.GL_ES_VERSION_UNDEFINED;
 import static android.content.pm.PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS;
 import static android.content.pm.PackageManager.FEATURE_CANT_SAVE_STATE;
@@ -296,6 +295,7 @@ import com.android.server.am.BaseErrorDialog;
 import com.android.server.am.PendingIntentController;
 import com.android.server.am.PendingIntentRecord;
 import com.android.server.am.UserState;
+import com.android.server.am.psc.ProcessRecordInternal;
 import com.android.server.am.psc.ProcessStateController;
 import com.android.server.firewall.IntentFirewall;
 import com.android.server.grammaticalinflection.GrammaticalInflectionManagerInternal;
@@ -332,7 +332,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.Supplier;
 
 /**
  * System service for managing activities and their containers (task, displays,... ).
@@ -438,7 +437,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
     /** All processes we currently have running mapped by pid and uid */
     final WindowProcessControllerMap mProcessMap = new WindowProcessControllerMap();
     /** All processes that are going through stop activities for a package */
-    private final Map<String, ArraySet<Integer>> mPkgToStoppingProcessMap = new ArrayMap<>();
+    private final ArrayMap<String, ArraySet<Integer>> mPkgToStoppingProcessMap = new ArrayMap<>();
     /** This is the process holding what we currently consider to be the "home" activity. */
     volatile WindowProcessController mHomeProcess;
     /** The currently running heavy-weight process, if any. */
@@ -1505,7 +1504,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                 // Change the realCallingUid to the calling activity's uid.
                 // In ActivityStarter, when caller is set, the callingUid and callingPid are
                 // ignored. So now both callingUid and realCallingUid is set to the caller app.
-                final int res = getActivityStartController()
+                final ActivityStarter starter = getActivityStartController()
                         .obtainStarter(intent, "startNextMatchingActivity")
                         .setCaller(r.app.getThread())
                         .setResolvedType(r.resolvedType)
@@ -1514,14 +1513,24 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                         .setResultWho(resultWho)
                         .setRequestCode(requestCode)
                         .setCallingPid(-1)
-                        .setCallingUid(r.launchedFromUid)
-                        .setCallingPackage(r.launchedFromPackage)
-                        .setCallingFeatureId(r.launchedFromFeatureId)
                         .setRealCallingPid(origCallingPid)
                         .setRealCallingUid(origCallingUid)
                         .setActivityOptions(options)
-                        .setUserId(userId)
-                        .execute();
+                        .setUserId(userId);
+                // Restrict identity forwarding to prevent caller ID spoofing (b/471797575).
+                // Only propagate the original caller's identity if the intermediary shares the same
+                // app ID or is a core system component (SYSTEM_UID).
+                final int intermediaryUid = r.getUid();
+                if (!UserHandle.isSameApp(intermediaryUid, r.launchedFromUid)
+                        && UserHandle.getAppId(intermediaryUid) != Process.SYSTEM_UID) {
+                    starter.setCallingUid(intermediaryUid)
+                            .setCallingPackage(r.packageName);
+                } else {
+                    starter.setCallingUid(r.launchedFromUid)
+                            .setCallingPackage(r.launchedFromPackage)
+                            .setCallingFeatureId(r.launchedFromFeatureId);
+                }
+                final int res = starter.execute();
                 r.finishing = wasFinishing;
                 return res == ActivityManager.START_SUCCESS;
             } finally {
@@ -2076,31 +2085,6 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                 ActivityStarter.computeResolveFilterUid(callingUid, callingUid,
                         UserHandle.USER_NULL), callingPid);
         return mAmInternal.getActivityInfoForUser(aInfo, userId);
-    }
-
-    /**
-     * Checks if a task opened on the display with the given ID can be repositioned on screen using
-     * the {@link android.app.ActivityManager.AppTask#moveTaskTo} method.
-     * <p>
-     * This method does not guarantee that a subsequent call to reposition a task on the given
-     * display will succeed. Instead, it indicates whether the given display's windowing mode
-     * configuration allows for handling repositioning requests.
-     *
-     * @param displayId Target display ID
-     * @return Whether the windowing mode active on display with given ID allows task repositioning
-     *
-     * @throws IllegalArgumentException if there is no display with given display ID
-     */
-    public boolean isTaskMoveAllowedOnDisplay(int displayId) {
-        final DisplayContent dc = mRootWindowContainer.getDisplayContent(displayId);
-        if (dc == null) {
-            throw new IllegalArgumentException("There is no display with ID = " + displayId);
-        }
-        if (checkCallingPermission(Manifest.permission.REPOSITION_SELF_WINDOWS)
-                != PackageManager.PERMISSION_GRANTED) {
-            return false;
-        }
-        return dc.isTaskMoveAllowedOnDisplay();
     }
 
     @Override
@@ -3596,19 +3580,29 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
 
         List<IBinder> topActivityToken = new ArrayList<>();
         topActivityToken.add(tokens.getActivityToken());
-        requester.requestAssistData(
-                topActivityToken,
-                true /* fetchData */,
-                false /* fetchScreenshot */,
-                fetchStructure,
-                true /* fetchAssistStructureScreenContent */,
-                true /* allowFetchData */,
-                false /* allowFetchScreenshot*/,
-                true /* allowFetchAssistStructureScreenContent */,
-                true /* ignoreFocusCheck */,
-                Binder.getCallingUid(),
-                callingPackageName,
-                callingAttributionTag);
+
+        // It is possible for apps to return the result before this call finishes. The requester
+        // holds this lock when reporting results back to the receiver, but it doesn't hold it in
+        // the call that initiates the request. That means in rare cases the receiver may have
+        // finished before the request call finishes. At the end of the request call it doesn't
+        // differentiate between the case where no actual request is made and the case where all
+        // requests are done, leading to notifying the receiver job completion twice. Lock this lock
+        // here to prevent it.
+        synchronized (lock) {
+            requester.requestAssistData(
+                    topActivityToken,
+                    true /* fetchData */,
+                    false /* fetchScreenshot */,
+                    fetchStructure,
+                    true /* fetchAssistStructureScreenContent */,
+                    true /* allowFetchData */,
+                    false /* allowFetchScreenshot*/,
+                    true /* allowFetchAssistStructureScreenContent */,
+                    true /* ignoreFocusCheck */,
+                    Binder.getCallingUid(),
+                    callingPackageName,
+                    callingAttributionTag);
+        }
 
         return true;
     }
@@ -4641,73 +4635,6 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         // Don't call this while holding the lock as this operation might hit the disk.
         return mWindowManager.mTaskSnapshotController.getSnapshotFromDisk(taskId,
                 task.mUserId,  isLowResolution, usage);
-    }
-
-    @Override
-    public TaskSnapshot getTaskSnapshot(int taskId, boolean isLowResolution) {
-        mAmInternal.enforceCallingPermission(READ_FRAME_BUFFER, "getTaskSnapshot()");
-        final long ident = Binder.clearCallingIdentity();
-        try {
-            if (com.android.window.flags.Flags.cleanUpTaskSnapshotLegacyMethods()) {
-                Slog.w(TAG, "IActivityTaskManager#getTaskSnapshot is deprecated.");
-                return null;
-            }
-            final Task task;
-            synchronized (mGlobalLock) {
-                task = mRootWindowContainer.anyTaskForId(taskId,
-                        MATCH_ATTACHED_TASK_OR_RECENT_TASKS);
-                if (task == null) {
-                    Slog.w(TAG, "getTaskSnapshot: taskId=" + taskId + " not found");
-                    return null;
-                }
-                final int retrieveFlag = TaskSnapshotManager.convertRetrieveFlag(
-                        isLowResolution);
-                final TaskSnapshot snapshot = mWindowManager.mTaskSnapshotController.getSnapshot(
-                        taskId, retrieveFlag, TaskSnapshot.REFERENCE_WRITE_TO_PARCEL);
-                if (snapshot != null) {
-                    return snapshot;
-                }
-            }
-            // Don't call this while holding the lock as this operation might hit the disk.
-            return mWindowManager.mTaskSnapshotController.getSnapshotFromDisk(taskId,
-                    task.mUserId, isLowResolution, TaskSnapshot.REFERENCE_WRITE_TO_PARCEL);
-        } finally {
-            Binder.restoreCallingIdentity(ident);
-        }
-    }
-
-    @Override
-    public TaskSnapshot takeTaskSnapshot(int taskId, boolean updateCache) {
-        mAmInternal.enforceCallingPermission(READ_FRAME_BUFFER, "takeTaskSnapshot()");
-        final long ident = Binder.clearCallingIdentity();
-        try {
-            if (com.android.window.flags.Flags.cleanUpTaskSnapshotLegacyMethods()) {
-                Slog.w(TAG, "IActivityTaskManager#takeTaskSnapshot is deprecated.");
-                return null;
-            }
-            final Supplier<TaskSnapshot> supplier;
-            synchronized (mGlobalLock) {
-                final Task task = mRootWindowContainer.anyTaskForId(taskId,
-                        MATCH_ATTACHED_TASK_OR_RECENT_TASKS);
-                if (task == null || !task.isVisible()) {
-                    Slog.w(TAG, "takeTaskSnapshot: taskId=" + taskId + " not found or not visible");
-                    return null;
-                }
-                // Note that if updateCache is true, ActivityRecord#shouldUseAppThemeSnapshot will
-                // be used to decide whether the task is allowed to be captured because that may
-                // be retrieved by recents. While if updateCache is false, the real snapshot will
-                // always be taken and the snapshot won't be put into SnapshotPersister.
-                if (updateCache) {
-                    supplier = mWindowManager.mTaskSnapshotController.getRecordSnapshotSupplier(
-                            task, TaskSnapshot.REFERENCE_WRITE_TO_PARCEL);
-                } else {
-                    return mWindowManager.mTaskSnapshotController.snapshot(task);
-                }
-            }
-            return supplier != null ? supplier.get() : null;
-        } finally {
-            Binder.restoreCallingIdentity(ident);
-        }
     }
 
     /** Return the user id of the last resumed activity. */
@@ -5910,7 +5837,8 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         } else {
             cancelExpandedShade = false;
         }
-        mActivityStateUpdater.setTopProcessAsync(topApp, clearPrevious, cancelExpandedShade);
+        final ProcessRecordInternal topAppRecord = topApp != null ? topApp.mOwner : null;
+        mActivityStateUpdater.setTopProcessAsync(topAppRecord, clearPrevious, cancelExpandedShade);
     }
 
     /**
@@ -5932,7 +5860,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
             final WindowProcessController previousProcess = stoppedActivity.app;
             mPreviousProcess = previousProcess;
             mPreviousProcessVisibleTime = stoppedActivity.lastVisibleTime;
-            mActivityStateUpdater.setPreviousProcessAsync(previousProcess);
+            mActivityStateUpdater.setPreviousProcessAsync(previousProcess.mOwner);
         }
     }
 
@@ -5982,6 +5910,28 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
             mH.sendMessage(m);
         } finally {
             Trace.traceEnd(TRACE_TAG_WINDOW_MANAGER);
+        }
+    }
+
+    /**
+     * Removes the specified process ID (PID) from the stopping process map for a given list of
+     * packages.
+     */
+    @GuardedBy("mGlobalLock")
+    void removeProcessFromStoppingMap(@NonNull List<String> packagesToRemoveFrom, int pid) {
+        for (int i = packagesToRemoveFrom.size() - 1; i >= 0; i--) {
+            final String pkg = packagesToRemoveFrom.get(i);
+            ArraySet<Integer> pids = mPkgToStoppingProcessMap.get(pkg);
+            if (pids != null && pids.remove(pid)) {
+                ProtoLog.w(WM_DEBUG_PACKAGE_UPDATE,
+                        "Process with pid %d belonging to %s removed before stopping. This "
+                                + "likely "
+                                + "means that an external party killed the app process.", pid,
+                        pkg);
+                if (pids.isEmpty()) {
+                    mPkgToStoppingProcessMap.remove(pkg);
+                }
+            }
         }
     }
 
@@ -6045,7 +5995,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                 ActivityTaskManagerService::postHeavyWeightProcessNotification, this,
                 wpc, root.intent, root.mUserId);
         mH.sendMessage(m);
-        mActivityStateUpdater.setHeavyWeightProcessAsync(wpc);
+        mActivityStateUpdater.setHeavyWeightProcessAsync(wpc != null ? wpc.mOwner : null);
     }
 
     void clearHeavyWeightProcessIfEquals(WindowProcessController proc) {

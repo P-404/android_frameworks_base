@@ -34,6 +34,8 @@
     <string name="keyboard_layout_brazilian" msgid="5117896443147781939">"Brasiliano"</string>
     <string name="keyboard_layout_portuguese" msgid="2888198587329660305">"Portoghese"</string>
     <string name="keyboard_layout_slovak" msgid="2469379934672837296">"Slovacco"</string>
+    <!-- no translation found for keyboard_layout_slovak_qwerty (2786027565675359502) -->
+    <skip />
     <string name="keyboard_layout_slovenian" msgid="1735933028924982368">"Sloveno"</string>
     <string name="keyboard_layout_turkish" msgid="7736163250907964898">"Turco"</string>
     <string name="keyboard_layout_turkish_f" msgid="9130320856010776018">"Turco F"</string>
@@ -58,12 +60,8 @@
     <string name="keyboard_layout_montenegrin_cyrillic" msgid="2391253952894077421">"Montenegrino (cirillico)"</string>
     <string name="keyboard_layout_romanian" msgid="8698989892731726903">"Rumeno"</string>
     <string name="keyboard_layout_english_india" msgid="7962353311188603367">"Inglese (India)"</string>
-    <!-- no translation found for default_game_controller_down_button (230251187173899352) -->
-    <skip />
-    <!-- no translation found for default_game_controller_left_button (230625759940755272) -->
-    <skip />
-    <!-- no translation found for default_game_controller_right_button (6973117058284059868) -->
-    <skip />
-    <!-- no translation found for default_game_controller_up_button (793659885012306267) -->
-    <skip />
+    <string name="default_game_controller_down_button" msgid="230251187173899352">"Pulsante giù"</string>
+    <string name="default_game_controller_left_button" msgid="230625759940755272">"Pulsante sinistra"</string>
+    <string name="default_game_controller_right_button" msgid="6973117058284059868">"Pulsante destra"</string>
+    <string name="default_game_controller_up_button" msgid="793659885012306267">"Pulsante su"</string>
 </resources>

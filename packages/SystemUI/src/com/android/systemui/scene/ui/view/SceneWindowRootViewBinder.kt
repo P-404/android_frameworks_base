@@ -68,6 +68,7 @@ import com.android.systemui.scene.ui.composable.SceneContainer
 import com.android.systemui.scene.ui.compose.assertPointerState
 import com.android.systemui.scene.ui.viewmodel.DualShadeEducationalTooltipsViewModel
 import com.android.systemui.scene.ui.viewmodel.SceneContainerViewModel
+import com.android.systemui.scene.ui.viewmodel.ToBouncerTransitionViewModel
 import com.android.systemui.shade.ui.composable.LocalStatusIconContext
 import com.android.systemui.shade.ui.composable.rememberStatusIconContext
 import com.android.systemui.statusbar.notification.stack.ui.view.SharedNotificationContainer
@@ -91,6 +92,7 @@ object SceneWindowRootViewBinder {
         onVisibilityChangedInternal: (isVisible: Boolean) -> Unit,
         dataSourceDelegator: SceneDataSourceDelegator,
         sceneJankMonitorFactory: SceneJankMonitor.Factory,
+        sceneTransitionLatencyMonitor: SceneTransitionLatencyMonitor,
         tintedIconManagerFactory: TintedIconManager.Factory,
         authRippleViewModelFactory: AuthRippleScrimViewModel.Factory,
     ) {
@@ -176,6 +178,7 @@ object SceneWindowRootViewBinder {
                                 dataSourceDelegator = dataSourceDelegator,
                                 containerConfig = containerConfig,
                                 sceneJankMonitorFactory = sceneJankMonitorFactory,
+                                sceneTransitionLatencyMonitor = sceneTransitionLatencyMonitor,
                                 tintedIconManagerFactory = tintedIconManagerFactory,
                                 showOrHideBouncer = { transition, animationScope ->
                                     // This is invoked when the logic in the scene container wants
@@ -253,6 +256,8 @@ object SceneWindowRootViewBinder {
                                 bouncerOverlay = bouncerOverlay,
                                 windowInsets = windowInsets,
                                 tintedIconManagerFactory = tintedIconManagerFactory,
+                                toBouncerTransitionViewModel =
+                                    viewModel.toBouncerTransitionViewModel,
                             )
                         )
                     }
@@ -284,6 +289,7 @@ object SceneWindowRootViewBinder {
         dataSourceDelegator: SceneDataSourceDelegator,
         containerConfig: SceneContainerConfig,
         sceneJankMonitorFactory: SceneJankMonitor.Factory,
+        sceneTransitionLatencyMonitor: SceneTransitionLatencyMonitor,
         tintedIconManagerFactory: TintedIconManager.Factory,
         showOrHideBouncer:
             (
@@ -293,6 +299,9 @@ object SceneWindowRootViewBinder {
         snapBouncer: (isShowing: Boolean) -> Unit,
     ): View {
         return ComposeView(context).apply {
+            setSnapshotBinding {
+                accessibilityPaneTitle = viewModel.accessibilityTitle?.let(context::getString)
+            }
             setContent {
                 SceneContainerContainer(
                     windowInsets = windowInsets,
@@ -313,6 +322,7 @@ object SceneWindowRootViewBinder {
                         transitionsBuilder = containerConfig.transitionsBuilder,
                         dataSourceDelegator = dataSourceDelegator,
                         sceneJankMonitorFactory = sceneJankMonitorFactory,
+                        sceneTransitionLatencyMonitor = sceneTransitionLatencyMonitor,
                         onTransitionStart = { transition, animationScope ->
                             // If the transition that started is specifically meant to show or hide
                             // the bouncer overlay, that needs to be delegated out to the dedicated
@@ -362,6 +372,7 @@ object SceneWindowRootViewBinder {
         bouncerOverlay: Overlay,
         windowInsets: State<WindowInsets?>,
         tintedIconManagerFactory: TintedIconManager.Factory,
+        toBouncerTransitionViewModel: ToBouncerTransitionViewModel,
     ): View {
         return ComposeView(context).apply {
             setContent {
@@ -373,6 +384,7 @@ object SceneWindowRootViewBinder {
                         state = state,
                         bouncerOverlay = bouncerOverlay,
                         modifier = modifier,
+                        toBouncerTransitionViewModel = toBouncerTransitionViewModel,
                     )
                 }
             }

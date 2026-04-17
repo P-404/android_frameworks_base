@@ -18,15 +18,19 @@ package com.android.systemui.media.remedia.data.repository
 
 import android.content.applicationContext
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.compose.runtime.snapshots.Snapshot
 import com.android.internal.logging.InstanceId
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.applicationCoroutineScope
+import com.android.systemui.kosmos.runCurrent
 import com.android.systemui.kosmos.testDispatcher
 import com.android.systemui.media.controls.shared.model.MediaAction
 import com.android.systemui.media.controls.shared.model.MediaButton
+import com.android.systemui.media.controls.shared.model.MediaData
 import com.android.systemui.media.controls.util.fakeMediaControllerFactory
 import com.android.systemui.media.remedia.data.model.MediaDataModel
+import com.android.systemui.media.remedia.domain.interactor.mediaInteractor
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.notification.collection.provider.visualStabilityProvider
@@ -72,46 +76,9 @@ val Kosmos.fakeActiveMedia by
             notificationActionsCompressed = listOf(0),
             playbackStateActions =
                 MediaButton(
-                    playOrPause =
-                        MediaAction(
-                            icon =
-                                AppCompatResources.getDrawable(
-                                    this.applicationContext,
-                                    R.drawable.ic_media_play_button,
-                                ),
-                            action = null,
-                            contentDescription = "Play",
-                            background =
-                                AppCompatResources.getDrawable(
-                                    this.applicationContext,
-                                    R.drawable.ic_media_play_button_container,
-                                ),
-                            rebindId = 1,
-                        ),
-                    nextOrCustom =
-                        MediaAction(
-                            icon =
-                                AppCompatResources.getDrawable(
-                                    this.applicationContext,
-                                    R.drawable.ic_media_next,
-                                ),
-                            action = null,
-                            contentDescription = "Next",
-                            background = null,
-                            rebindId = 2,
-                        ),
-                    prevOrCustom =
-                        MediaAction(
-                            icon =
-                                AppCompatResources.getDrawable(
-                                    this.applicationContext,
-                                    R.drawable.ic_media_prev,
-                                ),
-                            action = null,
-                            contentDescription = "Prev",
-                            background = null,
-                            rebindId = 3,
-                        ),
+                    playOrPause = mediaPauseActionButton,
+                    nextOrCustom = mediaNextActionButton,
+                    prevOrCustom = mediaPrevActionButton,
                 ),
             outputDevice = null,
             clickIntent = null,
@@ -131,62 +98,50 @@ val Kosmos.fakeActiveMedia by
         )
     }
 
-val Kosmos.fakePausedMediaWithCustomActions by
+val Kosmos.fakeActiveMediaData by
     Kosmos.Fixture {
-        MediaDataModel(
-            instanceId = InstanceId.fakeInstanceId(2),
-            appUid = 2,
-            packageName = "com.fake.audio.app",
-            appName = "Fake_Audio_Player",
-            appIcon = Icon.Resource(resId = R.drawable.cactus1, contentDescription = null),
-            background = null,
-            title = "Fake title 1",
-            subtitle = "Fake subtitle 1",
-            colorScheme = null,
-            notificationActions = emptyList(),
-            notificationActionsCompressed = listOf(0),
-            playbackStateActions =
+        MediaData(
+            userId = 0,
+            app = "Fake_Music_Player",
+            artist = "Fake artist",
+            song = "Fake song",
+            artwork = null,
+            semanticActions =
                 MediaButton(
-                    playOrPause =
-                        MediaAction(
-                            icon =
-                                AppCompatResources.getDrawable(
-                                    this.applicationContext,
-                                    R.drawable.ic_media_play_button,
-                                ),
-                            action = null,
-                            contentDescription = "Play",
-                            background =
-                                AppCompatResources.getDrawable(
-                                    this.applicationContext,
-                                    R.drawable.ic_media_play_button_container,
-                                ),
-                            rebindId = 1,
-                        ),
-                    nextOrCustom =
-                        MediaAction(
-                            icon =
-                                AppCompatResources.getDrawable(
-                                    this.applicationContext,
-                                    R.drawable.ic_media_next,
-                                ),
-                            action = null,
-                            contentDescription = "Next",
-                            background = null,
-                            rebindId = 2,
-                        ),
-                    prevOrCustom =
-                        MediaAction(
-                            icon =
-                                AppCompatResources.getDrawable(
-                                    this.applicationContext,
-                                    R.drawable.ic_media_prev,
-                                ),
-                            action = null,
-                            contentDescription = "Prev",
-                            background = null,
-                            rebindId = 3,
-                        ),
+                    playOrPause = mediaPauseActionButton,
+                    nextOrCustom = mediaNextActionButton,
+                    prevOrCustom = mediaPrevActionButton,
+                ),
+            packageName = applicationContext.packageName,
+            clickIntent = null,
+            device = null,
+            active = true,
+            resumeAction = null,
+            playbackLocation = 0,
+            resumption = false,
+            notificationKey = "fake_notification_key_1",
+            hasCheckedForResume = false,
+            isPlaying = true,
+            isClearable = true,
+            instanceId = InstanceId.fakeInstanceId(1),
+            appUid = 1,
+        )
+    }
+
+val Kosmos.fakePausedMediaDataWithCustomActions by
+    Kosmos.Fixture {
+        MediaData(
+            userId = 0,
+            app = "Fake_Audio_Player",
+            artist = "Fake artist",
+            song = "Fake song",
+            artwork = null,
+            packageName = applicationContext.packageName,
+            semanticActions =
+                MediaButton(
+                    playOrPause = mediaPlayActionButton,
+                    nextOrCustom = mediaNextActionButton,
+                    prevOrCustom = mediaPrevActionButton,
                     custom0 =
                         MediaAction(
                             icon =
@@ -212,24 +167,98 @@ val Kosmos.fakePausedMediaWithCustomActions by
                             rebindId = 5,
                         ),
                 ),
-            outputDevice = null,
-            clickIntent = null,
-            state = MediaSessionState.Paused,
-            durationMs = 60_000,
-            positionMs = 20_000,
-            canShowSeekbar = true,
-            canBeScrubbed = true,
-            canBeDismissed = true,
-            isActive = true,
-            isResume = false,
-            resumeAction = null,
-            isExplicit = true,
-            suggestionData = null,
-            token = null,
-            needsImmediateRemoval = false,
+            notificationKey = "fake_notification_key_2",
+            isPlaying = false,
+            instanceId = InstanceId.fakeInstanceId(2),
+            appUid = 2,
         )
     }
 
+val Kosmos.fakeResumableMediaData by
+    Kosmos.Fixture {
+        MediaData(
+            userId = 0,
+            app = "Fake_Podcast_Player",
+            artist = "Fake artist",
+            song = "Fake song",
+            packageName = applicationContext.packageName,
+            semanticActions = MediaButton(playOrPause = mediaPlayActionButton),
+            notificationKey = "fake_notification_key_3",
+            resumeAction = {},
+            resumption = true,
+            hasCheckedForResume = true,
+            isPlaying = false,
+            isClearable = true,
+            instanceId = InstanceId.fakeInstanceId(3),
+            active = false,
+            appUid = 3,
+        )
+    }
+
+val Kosmos.mediaPlayActionButton: MediaAction
+    get() =
+        MediaAction(
+            icon =
+                AppCompatResources.getDrawable(
+                    this.applicationContext,
+                    R.drawable.ic_media_play_button,
+                ),
+            action = null,
+            contentDescription = "Play",
+            background =
+                AppCompatResources.getDrawable(
+                    this.applicationContext,
+                    R.drawable.ic_media_play_button_container,
+                ),
+            rebindId = 1,
+        )
+
+val Kosmos.mediaPauseActionButton: MediaAction
+    get() =
+        MediaAction(
+            icon =
+                AppCompatResources.getDrawable(
+                    this.applicationContext,
+                    R.drawable.ic_media_pause_button,
+                ),
+            action = null,
+            contentDescription = "Pause",
+            background =
+                AppCompatResources.getDrawable(
+                    this.applicationContext,
+                    R.drawable.ic_media_pause_button_container,
+                ),
+            rebindId = 1,
+        )
+val Kosmos.mediaNextActionButton: MediaAction
+    get() =
+        MediaAction(
+            icon =
+                AppCompatResources.getDrawable(this.applicationContext, R.drawable.ic_media_next),
+            action = null,
+            contentDescription = "Next",
+            background = null,
+            rebindId = 2,
+        )
+val Kosmos.mediaPrevActionButton: MediaAction
+    get() =
+        MediaAction(
+            icon =
+                AppCompatResources.getDrawable(this.applicationContext, R.drawable.ic_media_prev),
+            action = null,
+            contentDescription = "Prev",
+            background = null,
+            rebindId = 3,
+        )
+
 fun Kosmos.setFakeCurrentMedia(mediaList: List<MediaDataModel>) {
     fakeMediaRepository.setFakeCurrentMedia(mediaList)
+}
+
+fun Kosmos.setFakeCurrentMediaData(mediaDataList: List<MediaData>) {
+    Snapshot.withMutableSnapshot {
+        mediaDataList.forEach { data -> mediaRepository.addCurrentUserMediaEntry(data) }
+        mediaInteractor.reorderMedia()
+        runCurrent()
+    }
 }

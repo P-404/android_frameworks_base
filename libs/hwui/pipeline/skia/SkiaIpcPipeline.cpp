@@ -20,8 +20,10 @@
 #include <include/core/SkImage.h>
 #include <include/core/SkSurface.h>
 #include <system/window.h>
+#include <utils/Timers.h>
 
 #include <cstddef>
+#include <optional>
 
 #include "DeviceInfo.h"
 #include "LightingInfo.h"
@@ -35,14 +37,27 @@ namespace android {
 namespace uirenderer {
 namespace skiapipeline {
 
-SkiaIpcPipeline::SkiaIpcPipeline(renderthread::RenderThread& thread) : SkiaPipeline(thread) {
-    auto& cache = oopr::getIPCResourceCache();
-    mIPCRecordingCanvas = std::make_shared<IPCRecordingCanvas>(cache);
+SkiaIpcPipeline::SkiaIpcPipeline(renderthread::RenderThread& thread)
+        : SkiaPipeline(thread), mOoprClient(OoprClient::getInstance()) {
+    mIPCRecordingCanvas = std::make_shared<IPCRecordingCanvas>(mOoprClient->getIPCResourceCache());
     mApplyToken = sp<BBinder>::make();
-    oopr::enableOutOfProcessRendering();
+    mOoprClient->enableOutOfProcessRendering();
+
+    mCallbackHandler = std::make_shared<CallbackHandler>();
+    mCallbackHandler->pipeline = this;
+
+    std::lock_guard<std::mutex> lg(mLock);
+    for (size_t i = 0; i < kFrameEventsSize; i++) {
+        mFrameEvents[i].valid = false;
+        mFrameEvents[i].frameNumber = 0;
+    }
 }
 
 SkiaIpcPipeline::~SkiaIpcPipeline() {
+    {
+        std::lock_guard<std::mutex> lg(mCallbackHandler->lock);
+        mCallbackHandler->pipeline = nullptr;
+    }
     std::function<void(SurfaceComposerClient::Transaction*)> syncCallback;
     SurfaceComposerClient::Transaction* syncTransaction = nullptr;
     SurfaceComposerClient::Transaction t;
@@ -52,12 +67,11 @@ SkiaIpcPipeline::~SkiaIpcPipeline() {
         syncCallback = mTransactionReadyCallback;
         syncTransaction = mSyncTransaction;
         hasPending = mergePendingTransactions(&t, std::numeric_limits<uint64_t>::max());
-
     }
     if (syncTransaction) {
         syncTransaction->merge(std::move(t));
         syncCallback(syncTransaction);
-    } else if (hasPending){
+    } else if (hasPending) {
         t.setApplyToken(mApplyToken).apply(false, true);
     }
 }
@@ -65,7 +79,8 @@ SkiaIpcPipeline::~SkiaIpcPipeline() {
 void SkiaIpcPipeline::setSurfaceControl(const sp<SurfaceControl>& surfaceControl) {
     if (surfaceControl != nullptr && surfaceControl->isValid()) {
         SurfaceComposerClient::Transaction()
-                .setRenderResourceToken(surfaceControl, oopr::getDefaultRenderResourceToken())
+                .setRenderResourceToken(surfaceControl,
+                                        mOoprClient->getDefaultRenderResourceToken())
                 .setRenderCommandBuffer(surfaceControl,
                                         mIPCRecordingCanvas->getRenderCommandBufferProducer())
                 .apply();
@@ -89,7 +104,7 @@ void SkiaIpcPipeline::renderLayersImpl(const LayerUpdateQueue& layers, bool opaq
 
         IPCRecordingCanvas* layerCanvas = mIPCRecordingCanvas.get();
 
-        layerCanvas->beginRenderTarget(layerNode->getOoprResources()->buffer->getId());
+        layerCanvas->beginRenderTarget(layerNode->getOoprResources()->getBuffer()->getId());
 
         {
             SkAutoCanvasRestore saver(layerCanvas, true);
@@ -102,7 +117,7 @@ void SkiaIpcPipeline::renderLayersImpl(const LayerUpdateQueue& layers, bool opaq
         layerCanvas->endRenderTarget();
 
         sk_sp<SkImage> layerImage = layerSurface->makeImageSnapshot();
-        oopr::registerSnapshot(layerNode->getOoprResources().get(), layerImage);
+        layerNode->getOoprResources()->registerSnapshot(layerImage);
 
         layerNode->getSkiaLayer()->hasRenderedSinceRepaint = false;
     }
@@ -118,8 +133,8 @@ bool SkiaIpcPipeline::createOrUpdateLayer(RenderNode* node,
         return false;
     }
 
-    auto result = oopr::createLayerSurface(node->getWidth(), node->getHeight(),
-                                           mRenderThread.getGrContext());
+    auto result = mOoprClient->createLayerSurface(node->getWidth(), node->getHeight(),
+                                                  mRenderThread.getGrContext());
     if (!result.surface) {
         return false;
     }
@@ -155,9 +170,6 @@ IRenderPipeline::DrawResult SkiaIpcPipeline::draw(
         return result;
     }
 
-    // Register any pending bitmaps (e.g. created during this frame)
-    oopr::registerPendingBitmaps();
-
     // This should be the size plummed down from ViewRoot instead.
     mIPCRecordingCanvas->storeSize(mWidth, mHeight);
     // draw all layers up front
@@ -166,11 +178,81 @@ IRenderPipeline::DrawResult SkiaIpcPipeline::draw(
     renderLayersImpl(*layerUpdateQueue, opaque);
     layerUpdateQueue->clear();
     renderFrameImpl(dirty, renderNodes, opaque, contentDrawBounds, canvas, SkMatrix::I());
+
+    // Send queued bitmaps registrations (e.g. created during this frame)
+    mOoprClient->sendPendingBitmapRegistrations(mIPCRecordingCanvas->getRenderCommandBuffer());
+
     mIPCRecordingCanvas->endRecording();
+
+    return {true, IRenderPipeline::DrawResult::kUnknownTime, android::base::unique_fd{}};
+}
+
+static std::optional<SurfaceControlStats> findMatchingStat(
+        const std::vector<SurfaceControlStats>& stats, const sp<SurfaceControl>& sc) {
+    for (auto stat : stats) {
+        if (SurfaceControl::isSameSurface(sc, stat.surfaceControl)) {
+            return stat;
+        }
+    }
+    return std::nullopt;
+}
+
+FrameEvents* SkiaIpcPipeline::getFrameEvents(uint64_t frameNumber) {
+    for (size_t i = 0; i < kFrameEventsSize; i++) {
+        if (mFrameEvents[i].valid && mFrameEvents[i].frameNumber == frameNumber) {
+            return &mFrameEvents[i];
+        }
+    }
+    return nullptr;
+}
+
+void SkiaIpcPipeline::transactionCallback(nsecs_t /*latchTime*/, const sp<Fence>& /*presentFence*/,
+                                          const std::vector<SurfaceControlStats>& stats) {
+    std::lock_guard<std::mutex> lg(mLock);
+    if (!mSurfaceControlsWithPendingCallback.empty()) {
+        sp<SurfaceControl> pendingSC = mSurfaceControlsWithPendingCallback.front();
+        mSurfaceControlsWithPendingCallback.pop();
+
+        std::optional<SurfaceControlStats> statOptional = findMatchingStat(stats, pendingSC);
+        if (statOptional) {
+            auto& stat = *statOptional;
+            if (stat.latchTime > 0) {
+                std::shared_ptr<FenceTime> gpuCompositionDoneFenceTime =
+                        std::make_shared<FenceTime>(stat.frameEventStats.gpuCompositionDoneFence);
+                std::shared_ptr<FenceTime> presentFenceTime =
+                        std::make_shared<FenceTime>(stat.presentFence);
+
+                FrameEvents* events = getFrameEvents(stat.frameEventStats.frameNumber);
+                if (events) {
+                    events->latchTime = stat.latchTime;
+                    events->firstRefreshStartTime = stat.frameEventStats.refreshStartTime;
+                    events->gpuCompositionDoneFence = gpuCompositionDoneFenceTime;
+                    events->displayPresentFence = presentFenceTime;
+                }
+            }
+        }
+    }
+}
+
+bool SkiaIpcPipeline::swapBuffers(const Frame& frame, IRenderPipeline::DrawResult& drawResult,
+                                  const SkRect& screenDirty, FrameInfo* currentFrameInfo,
+                                  bool* requireSwap) {
+    currentFrameInfo->markSwapBuffers();
+    *requireSwap = drawResult.success;
+    if (!drawResult.success) {
+        return false;
+    }
 
     SurfaceComposerClient::Transaction pendingTransactions;
     std::function<void(SurfaceComposerClient::Transaction*)> syncCallback;
     SurfaceComposerClient::Transaction* syncTransaction = nullptr;
+
+    auto callbackThunk = [handler = mCallbackHandler](
+                                 void* /*context*/, nsecs_t latchTime,
+                                 const sp<Fence>& presentFence,
+                                 const std::vector<SurfaceControlStats>& stats) {
+        handler->onTransactionCompleted(latchTime, presentFence, stats);
+    };
 
     {
         std::lock_guard<std::mutex> lg(mLock);
@@ -180,21 +262,40 @@ IRenderPipeline::DrawResult SkiaIpcPipeline::draw(
 
         mSyncTransaction = nullptr;
         mTransactionReadyCallback = nullptr;
+
+        mFrameEventIndex = (mFrameEventIndex + 1) % kFrameEventsSize;
+        FrameEvents* events = &mFrameEvents[mFrameEventIndex];
+        events->frameNumber = getFrameNumber();
+        events->postedTime = systemTime();
+        events->requestedPresentTime = 0;
+        events->valid = true;
+
+        events->latchTime = FrameEvents::TIMESTAMP_PENDING;
+        events->firstRefreshStartTime = FrameEvents::TIMESTAMP_PENDING;
+        events->lastRefreshStartTime = FrameEvents::TIMESTAMP_PENDING;
+        events->dequeueReadyTime = FrameEvents::TIMESTAMP_PENDING;
+        events->acquireFence = FenceTime::NO_FENCE;
+        events->gpuCompositionDoneFence = FenceTime::NO_FENCE;
+        events->displayPresentFence = FenceTime::NO_FENCE;
+        events->releaseFence = FenceTime::NO_FENCE;
+
+        mSurfaceControlsWithPendingCallback.push(mSurfaceControl);
     }
 
     if (syncTransaction != nullptr) {
         syncTransaction->setRenderCommandBufferFrameId(mSurfaceControl, getFrameNumber());
+        syncTransaction->addTransactionCompletedCallback(callbackThunk, nullptr);
         syncTransaction->merge(std::move(pendingTransactions));
         syncCallback(syncTransaction);
     } else {
         SurfaceComposerClient::Transaction transaction;
         transaction.setRenderCommandBufferFrameId(mSurfaceControl, getFrameNumber());
+        transaction.addTransactionCompletedCallback(callbackThunk, nullptr);
         transaction.merge(std::move(pendingTransactions));
         transaction.setApplyToken(mApplyToken);
         transaction.apply(false, true);
     }
-
-    return {true, IRenderPipeline::DrawResult::kUnknownTime, android::base::unique_fd{}};
+    return true;
 }
 
 bool SkiaIpcPipeline::setSurface(ANativeWindow* surface, SwapBehavior swapBehavior) {
@@ -237,6 +338,15 @@ SurfaceComposerClient::Transaction* SkiaIpcPipeline::gatherPendingTransactions(
     return t;
 }
 
+void SkiaIpcPipeline::setCornerRadiiCallback(
+        std::function<void(const gui::CornerRadii&)> cornerRadiiCallback) {
+    // Stub implementation
+}
+
+void SkiaIpcPipeline::setWaitForBufferReleaseCallback(std::function<void(int64_t)> callback) {
+    // Stub implementation
+}
+
 bool SkiaIpcPipeline::syncNextTransaction(
         std::function<void(SurfaceComposerClient::Transaction*)> callback,
         bool acquireSingleBuffer) {
@@ -255,6 +365,17 @@ bool SkiaIpcPipeline::syncNextTransaction(
 
 bool SkiaIpcPipeline::mergePendingTransactions(SurfaceComposerClient::Transaction* t,
                                                uint64_t frameNumber) {
+    while (!mPendingFrameTimelines.empty()) {
+        auto& [targetFrameNumber, ftlInfo] = mPendingFrameTimelines.front();
+        if (targetFrameNumber > frameNumber) {
+            break;
+        }
+        if (targetFrameNumber == frameNumber) {
+            t->setFrameTimelineInfo(ftlInfo);
+        }
+        mPendingFrameTimelines.pop();
+    }
+
     if (mPendingTransactions.empty()) {
         return false;
     }
@@ -279,9 +400,64 @@ uint64_t SkiaIpcPipeline::getFrameNumber() {
     return mIPCRecordingCanvas->getRenderCommandBufferProducer()->getFrameNumber();
 }
 
+int SkiaIpcPipeline::getFrameTimestamps(uint64_t frameNumber, nsecs_t* outRequestedPresentTime,
+                                        nsecs_t* outAcquireTime, nsecs_t* outLatchTime,
+                                        nsecs_t* outFirstRefreshStartTime,
+                                        nsecs_t* outLastRefreshStartTime,
+                                        nsecs_t* outGpuCompositionDoneTime,
+                                        nsecs_t* outDisplayPresentTime,
+                                        nsecs_t* outDequeueReadyTime, nsecs_t* outReleaseTime) {
+    std::lock_guard<std::mutex> lg(mLock);
+    FrameEvents* events = getFrameEvents(frameNumber);
+    if (!events) {
+        return -1;
+    }
+    auto getTimestamp = [](const std::shared_ptr<FenceTime>& fence) {
+        nsecs_t signalTime = fence->getSignalTime();
+        if (signalTime == Fence::SIGNAL_TIME_PENDING) {
+            return FrameEvents::TIMESTAMP_PENDING;
+        }
+        return signalTime;
+    };
+    if (outRequestedPresentTime) *outRequestedPresentTime = events->requestedPresentTime;
+    if (outAcquireTime) *outAcquireTime = getTimestamp(events->acquireFence);
+    if (outLatchTime) *outLatchTime = events->latchTime;
+    if (outFirstRefreshStartTime) *outFirstRefreshStartTime = events->firstRefreshStartTime;
+    if (outLastRefreshStartTime) *outLastRefreshStartTime = events->lastRefreshStartTime;
+    if (outGpuCompositionDoneTime)
+        *outGpuCompositionDoneTime = getTimestamp(events->gpuCompositionDoneFence);
+    if (outDisplayPresentTime) *outDisplayPresentTime = getTimestamp(events->displayPresentFence);
+    if (outDequeueReadyTime) *outDequeueReadyTime = events->dequeueReadyTime;
+    if (outReleaseTime) *outReleaseTime = getTimestamp(events->releaseFence);
+    return 0;
+}
+
 void SkiaIpcPipeline::updateRenderTargetSize(uint64_t width, uint64_t height) {
     mWidth = width;
     mHeight = height;
+}
+
+void SkiaIpcPipeline::setFrameTimelineInfo(const struct ANativeWindowFrameTimelineInfo& info) {
+    FrameTimelineInfo ftlInfo;
+    ftlInfo.vsyncId = info.frameTimelineVsyncId;
+    ftlInfo.inputEventId = info.inputEventId;
+    ftlInfo.startTimeNanos = info.startTimeNanos;
+    ftlInfo.useForRefreshRateSelection = info.useForRefreshRateSelection;
+    ftlInfo.skippedFrameVsyncId = info.skippedFrameVsyncId;
+    ftlInfo.skippedFrameStartTimeNanos = info.skippedFrameStartTimeNanos;
+    ftlInfo.vsyncResyncedJitterNanos = info.vsyncResyncedJitterNanos;
+    ftlInfo.dequeueBufferDurationNanos = info.dequeueBufferDurationNanos;
+    ftlInfo.animationTime = info.animationTime;
+    mPendingFrameTimelines.emplace(info.frameNumber, ftlInfo);
+}
+
+// TODO(b/485971052): Finish this.
+int64_t SkiaIpcPipeline::getLastDequeueDuration() {
+    return 0;
+}
+
+bool SkiaIpcPipeline::hasRenderTarget() {
+    return mSurfaceControl != nullptr;
 }
 
 } /* namespace skiapipeline */

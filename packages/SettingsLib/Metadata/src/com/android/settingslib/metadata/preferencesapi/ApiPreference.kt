@@ -17,23 +17,32 @@
 package com.android.settingslib.metadata.preferencesapi
 
 import android.content.Context
+import android.os.Process
+import android.os.UserHandle
 import android.provider.Settings
+import android.util.Log
 import androidx.annotation.StringRes
-import com.android.settingslib.utils.applications.AppUtils
+import com.android.settingslib.metadata.KeyParametersSchema
 import com.android.settingslib.datastore.KeyValueStore
 import com.android.settingslib.datastore.NoOpKeyedObservable
 import com.android.settingslib.datastore.Permissions
 import com.android.settingslib.datastore.and
 import com.android.settingslib.datastore.or
 import com.android.settingslib.metadata.PersistentPreference
+import com.android.settingslib.metadata.SensitivityLevel
 import com.android.settingslib.metadata.ReadWritePermit
+import com.android.settingslib.metadata.ValidatedKeyParameters
+import com.android.settingslib.metadata.preferencesapi.Utils.getExceptionMessageAlreadyDefined
 import com.android.settingslib.metadata.preferencesapi.Utils.getExceptionMessageMultipleDefines
 import com.android.settingslib.metadata.preferencesapi.Utils.getExceptionMessageWrongOrder
-import com.android.settingslib.metadata.ValidatedKeyParameters
+import com.android.settingslib.metadata.preferencesapi.multiusers.PreferenceTarget
 import com.android.settingslib.metadata.preferencesapi.preconditions.Allowed
 import com.android.settingslib.metadata.preferencesapi.preconditions.ApiPreconditions
 import com.android.settingslib.metadata.preferencesapi.preconditions.Disallowed
 import com.android.settingslib.metadata.preferencesapi.types.ApiType
+import com.android.settingslib.metadata.preferencesapi.types.CustomEnum
+import com.android.settingslib.metadata.preferencesapi.types.EnumApi
+import com.android.settingslib.utils.applications.AppUtils
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -42,12 +51,16 @@ import kotlinx.coroutines.runBlocking
  * operations, ensuring that each operation has a consistent and secure context to run in.
  *
  * @property context The application context, used for accessing system services and resources.
+ * @property userId The user id of the user to which the preference belongs.
+ * @property userHandle The user handle of the user to which the preference belongs.
  * @property parameters A map of validated key-value pairs that can be used to parameterize
  *   the behavior of the preference. These parameters are derived from the preference screen's
  *   configuration and are guaranteed to be valid.
  */
 class ApiOperationContext(
     val context: Context,
+    val userId: Int = Process.myUserHandle().hashCode(),
+    val userHandle: UserHandle = Process.myUserHandle(),
     val parameters: ValidatedKeyParameters
 )
 
@@ -118,11 +131,52 @@ class ValuePreconditionsConfig<V : Any> private constructor(
         resolveString(context, descriptionRes, description)
 }
 
+/**
+ * Configuration of the [ApiPreference] set operation's warning. If preconditions are defined,
+ * warning is triggered based on them.
+ */
+class WarningConfig<V : Any> private constructor(
+    @StringRes val warningRes: Int?,
+    val warning: String?,
+    val preconditions: PreconditionsConfig?,
+    val valuePreconditions: ValuePreconditionsConfig<V>?,
+) {
+    init {
+        require(warningRes != null || warning != null)
+    }
+
+    constructor(
+        @StringRes warning: Int,
+        preconditions: PreconditionsConfig? = null,
+        valuePreconditions: ValuePreconditionsConfig<V>? = null,
+    ) : this(
+        warningRes = warning,
+        warning = null,
+        preconditions = preconditions,
+        valuePreconditions = valuePreconditions
+    )
+
+    constructor(
+        warning: String,
+        preconditions: PreconditionsConfig? = null,
+        valuePreconditions: ValuePreconditionsConfig<V>? = null,
+    ) : this(
+        warningRes = null,
+        warning = warning,
+        preconditions = preconditions,
+        valuePreconditions = valuePreconditions
+    )
+
+    /** Get the warning message as a string using the provided context. */
+    fun getWarning(context: Context): String = resolveString(context, warningRes, warning)
+}
+
 /** Configuration of the [ApiPreference] set. */
 class SetConfig<V : Any>(
     val permissions: Permissions? = null,
     val preconditions: PreconditionsConfig? = null,
     val valuePreconditions: ValuePreconditionsConfig<V>? = null,
+    val warning: WarningConfig<V>? = null,
     val execute: (suspend ApiOperationContext.(V) -> Unit)
 )
 
@@ -132,9 +186,17 @@ class SetConfig<V : Any>(
  * produced when an Engineer in a partner team migrates their preference to Catalyst using the 2026
  * "Lightweight" way. It sets suitable defaults, and converts between the code we are asking
  * partner teams to write and the methods which Catalyst expects.
+ *
+ * @property flagConfig Flag configuration for the preference.
+ * @property appliesTo The [PreferenceTarget] to which the preference applies.
  */
-abstract class ApiPreference<V : Any>(val flagConfig: FlagConfig?) : PersistentPreference<V> {
+abstract class ApiPreference<InternalType: Any, ExternalType : Any>(
+    val flagConfig: FlagConfig?,
+    val appliesTo: PreferenceTarget
+) : PersistentPreference<ExternalType> {
     companion object {
+        private const val TAG = "ApiPreference"
+
         private const val VALUE_TYPE_MISMATCH_ERROR = "Value type mismatch. Expected %s, got %s"
 
         private fun buildValueTypeMismatchError(expected: Class<*>, actual: Class<*>) =
@@ -175,7 +237,7 @@ abstract class ApiPreference<V : Any>(val flagConfig: FlagConfig?) : PersistentP
      * @return An initialized [ApiOperationContext] instance.
      */
     private fun getApiOperationContext(context: Context) =
-        ApiOperationContext(context, cachedKeyParameters)
+        ApiOperationContext(context = context, parameters = cachedKeyParameters)
 
     /**
      * Evaluates preconditions in order: screen-level, common, and operation-specific.
@@ -189,14 +251,26 @@ abstract class ApiPreference<V : Any>(val flagConfig: FlagConfig?) : PersistentP
         val operationContext: ApiOperationContext by lazy { getApiOperationContext(context) }
 
         screenPreconditions?.check(operationContext)?.let {
+            if (it is Disallowed) {
+                Log.d(TAG, "Screen precondition failed: ${it.getReason(context)}")
+            }
+
             if (it != Allowed) return it
         }
 
         preconditions?.check(operationContext)?.let {
+            if (it is Disallowed) {
+                Log.d(TAG, "Preference precondition failed: ${it.getReason(context)}")
+            }
+
             if (it != Allowed) return it
         }
 
         operationPreconditions?.check(operationContext)?.let {
+            if (it is Disallowed) {
+                Log.d(TAG, "Operation precondition failed: ${it.getReason(context)}")
+            }
+
             if (it != Allowed) return it
         }
 
@@ -218,6 +292,9 @@ abstract class ApiPreference<V : Any>(val flagConfig: FlagConfig?) : PersistentP
     override fun getWritePermit(context: Context, callingPid: Int, callingUid: Int) =
         // TODO(b/469317113): This should run asynchronously
         runBlocking {
+            if (!supportsWrite) {
+                return@runBlocking ReadWritePermit.DISALLOW
+            }
             when (evaluatePreconditions(context, set?.preconditions)) {
                 Allowed -> ReadWritePermit.ALLOW
                 else -> ReadWritePermit.DISALLOW
@@ -267,7 +344,7 @@ abstract class ApiPreference<V : Any>(val flagConfig: FlagConfig?) : PersistentP
                     }
 
                     // This cast is safe because we already checked the `value` is of type `V`
-                    val valueV = value as V
+                    val valueV = value as ExternalType
                     val valuePreconditionsCheck =
                         set?.valuePreconditions?.check?.invoke(operationContext, valueV) ?: Allowed
                     when (valuePreconditionsCheck) {
@@ -288,6 +365,16 @@ abstract class ApiPreference<V : Any>(val flagConfig: FlagConfig?) : PersistentP
      */
     abstract val getScreenParameters: () -> ValidatedKeyParameters?
 
+    /**
+     * A function that returns the key parameters schema for the preference.
+    */
+    abstract val getParametersSchema: () -> KeyParametersSchema?
+
+    /**
+     * A function that returns the validated key parameters for the preference.
+     */
+    abstract val getParameters: () -> ValidatedKeyParameters?
+
     /** Preference's permission on the screen level. */
     abstract val screenPermissions: Permissions?
 
@@ -301,14 +388,152 @@ abstract class ApiPreference<V : Any>(val flagConfig: FlagConfig?) : PersistentP
     abstract val preconditions: PreconditionsConfig?
 
     /** Get block with logic for retrieving the preference's value. */
-    abstract val get: GetConfig<V>
+    abstract val get: GetConfig<ExternalType>
 
     /** Set block with logic for changing a preference's value. */
-    abstract val set: SetConfig<V>?
+    abstract val set: SetConfig<ExternalType>?
 
     /** The type of this preference. This defines both the raw type (e.g. String, Int) and also
      * which options are acceptable, both programmatically and in a human-readable way. */
-    abstract val type: ApiType<V>
+    abstract val type: ApiType<InternalType, ExternalType>
+}
+
+/**
+ * Warning configuration builder for an [ApiPreference] set operation. The warning message can be
+ * triggered in two ways:
+ * * always triggered if using just a warning message;
+ * * conditionally triggered by using preconditions or value preconditions before the warning
+ * message.
+ *
+ * ```
+ * warning {
+ *     warn("Foo warning")
+ * }
+ * ```
+ *
+ * or
+ *
+ * ```
+ * warning {
+ *     preconditions("Foo description") { ... }
+ *     warn("Bar warning")
+ * }
+ * ```
+ *
+ * or
+ *
+ * ```
+ * warning {
+ *     valuePreconditions("Foo description") { value -> ... }
+ *     warn("Bar warning")
+ * }
+ * ```
+ */
+@ApiPreferenceDsl
+class WarningConfigBuilder<V : Any> {
+    private var preconditionsConfig: PreconditionsConfig? = null
+    private var valuePreconditionsConfig: ValuePreconditionsConfig<V>? = null
+    private var warning: String? = null
+    private var warningRes: Int? = null
+
+    /**
+     * Defines a precondition check that will trigger the warning in case of [Allowed], with a
+     * string resource description.
+     */
+    fun preconditions(
+        @StringRes description: Int,
+        lambda: suspend ApiOperationContext.() -> ApiPreconditions
+    ) {
+        setPreconditions(PreconditionsConfig(description, lambda))
+    }
+
+    /**
+     * Defines a precondition check that will trigger the warning in case of [Allowed], with a
+     * string description.
+     */
+    fun preconditions(
+        description: String,
+        lambda: suspend ApiOperationContext.() -> ApiPreconditions
+    ) {
+        setPreconditions(PreconditionsConfig(description, lambda))
+    }
+
+    private fun setPreconditions(config: PreconditionsConfig) {
+        if (preconditionsConfig != null || valuePreconditionsConfig != null) {
+            error(getExceptionMessageAlreadyDefined("preconditions or valuePreconditions"))
+        }
+
+        if (warning != null || warningRes != null) {
+            error(getExceptionMessageWrongOrder("preconditions"))
+        }
+
+        preconditionsConfig = config
+    }
+
+    /**
+     * Defines a precondition check that will trigger the warning in case of [Allowed], with a
+     * string resource description.
+     */
+    fun valuePreconditions(
+        @StringRes description: Int,
+        lambda: suspend ApiOperationContext.(V) -> ApiPreconditions
+    ) {
+        setValuePreconditions(ValuePreconditionsConfig(description, lambda))
+    }
+
+    /**
+     * Defines a precondition check that will trigger the warning in case of [Allowed], with a
+     * string description.
+     */
+    fun valuePreconditions(
+        description: String,
+        lambda: suspend ApiOperationContext.(V) -> ApiPreconditions
+    ) {
+        setValuePreconditions(ValuePreconditionsConfig(description, lambda))
+    }
+
+    private fun setValuePreconditions(config: ValuePreconditionsConfig<V>) {
+        if (preconditionsConfig != null || valuePreconditionsConfig != null) {
+            error(getExceptionMessageAlreadyDefined("preconditions or valuePreconditions"))
+        }
+
+        if (warning != null || warningRes != null) {
+            error(getExceptionMessageWrongOrder("valuePreconditions"))
+        }
+
+        valuePreconditionsConfig = config
+    }
+
+    /**
+     * Sets the warning message as a string resource to display when triggered before setting a
+     * value.
+     */
+    fun warn(@StringRes message: Int) {
+        if (warning != null || warningRes != null) {
+            error(getExceptionMessageMultipleDefines("warn"))
+        }
+        warningRes = message
+    }
+
+    /** Sets the warning message as a string to display when triggered before setting a value. */
+    fun warn(message: String) {
+        if (warning != null || warningRes != null) {
+            error(getExceptionMessageMultipleDefines("warn"))
+        }
+        warning = message
+    }
+
+    internal fun build(): WarningConfig<V> {
+        return when {
+            warning != null ->
+                WarningConfig(warning = warning!!, preconditions = preconditionsConfig, valuePreconditions = valuePreconditionsConfig)
+
+            warningRes != null ->
+                WarningConfig(warning = warningRes!!, preconditions = preconditionsConfig, valuePreconditions = valuePreconditionsConfig)
+
+            else -> error("warning 'warn' block is required")
+        }
+    }
 }
 
 @DslMarker
@@ -327,10 +552,10 @@ internal annotation class ApiPreferenceDsl
  * ```
  */
 @ApiPreferenceDsl
-class GetConfigBuilder<V : Any> {
+class GetConfigBuilder<InternalType: Any, ExternalType : Any>(private val type: ApiType<InternalType, ExternalType>) {
     private var permissionsConfig: Permissions? = null
     private var preconditionsConfig: PreconditionsConfig? = null
-    private var executeBlock: (suspend ApiOperationContext.() -> V)? = null
+    private var executeBlock: (suspend ApiOperationContext.() -> ExternalType)? = null
 
     /** Sets permissions for the get. */
     fun permissions(permissions: Permissions) {
@@ -397,15 +622,17 @@ class GetConfigBuilder<V : Any> {
     }
 
     /** Declare the execute block of the get. */
-    fun execute(lambda: suspend ApiOperationContext.() -> V) {
+    fun execute(lambda: suspend ApiOperationContext.() -> InternalType) {
         if (executeBlock != null) {
             error(getExceptionMessageMultipleDefines("execute"))
         }
 
-        executeBlock = lambda
+        executeBlock = {
+            type.convertInternalToExternal(lambda())
+        }
     }
 
-    internal fun build(): GetConfig<V> {
+    internal fun build(): GetConfig<ExternalType> {
         return GetConfig(
             permissions = permissionsConfig,
             preconditions = preconditionsConfig,
@@ -427,11 +654,12 @@ class GetConfigBuilder<V : Any> {
  * ```
  */
 @ApiPreferenceDsl
-class SetConfigBuilder<V : Any> {
+class SetConfigBuilder<InternalType: Any, ExternalType : Any>(private val type: ApiType<InternalType, ExternalType>) {
     private var permissionsConfig: Permissions? = null
     private var preconditionsConfig: PreconditionsConfig? = null
-    private var valuePreconditionsConfig: ValuePreconditionsConfig<V>? = null
-    private var executeBlock: (suspend ApiOperationContext.(V) -> Unit)? = null
+    private var valuePreconditionsConfig: ValuePreconditionsConfig<ExternalType>? = null
+    private var warningConfig: WarningConfig<ExternalType>? = null
+    private var executeBlock: (suspend ApiOperationContext.(ExternalType) -> Unit)? = null
 
     /** Sets permissions for the set. */
     fun permissions(permissions: Permissions) {
@@ -439,7 +667,7 @@ class SetConfigBuilder<V : Any> {
             error(getExceptionMessageMultipleDefines("permissions"))
         }
 
-        if (preconditionsConfig != null || valuePreconditionsConfig != null || executeBlock != null) {
+        if (preconditionsConfig != null || valuePreconditionsConfig != null || warningConfig != null || executeBlock != null) {
             error(getExceptionMessageWrongOrder("permissions"))
         }
 
@@ -487,7 +715,7 @@ class SetConfigBuilder<V : Any> {
             error(getExceptionMessageMultipleDefines("preconditions"))
         }
 
-        if (valuePreconditionsConfig != null || executeBlock != null) {
+        if (valuePreconditionsConfig != null || warningConfig != null || executeBlock != null) {
             error(getExceptionMessageWrongOrder("preconditions"))
         }
 
@@ -500,7 +728,7 @@ class SetConfigBuilder<V : Any> {
      */
     fun valuePreconditions(
         @StringRes description: Int,
-        lambda: suspend ApiOperationContext.(V) -> ApiPreconditions
+        lambda: suspend ApiOperationContext.(ExternalType) -> ApiPreconditions
     ) {
         setValuePreconditions(ValuePreconditionsConfig(description, lambda))
     }
@@ -511,37 +739,53 @@ class SetConfigBuilder<V : Any> {
      */
     fun valuePreconditions(
         description: String,
-        lambda: suspend ApiOperationContext.(V) -> ApiPreconditions
+        lambda: suspend ApiOperationContext.(ExternalType) -> ApiPreconditions
     ) {
         setValuePreconditions(ValuePreconditionsConfig(description, lambda))
     }
 
-    private fun setValuePreconditions(config: ValuePreconditionsConfig<V>) {
+    private fun setValuePreconditions(config: ValuePreconditionsConfig<ExternalType>) {
         if (valuePreconditionsConfig != null) {
             error(getExceptionMessageMultipleDefines("valuePreconditions"))
         }
 
-        if (executeBlock != null) {
+        if (warningConfig != null || executeBlock != null) {
             error(getExceptionMessageWrongOrder("valuePreconditions"))
         }
 
         valuePreconditionsConfig = config
     }
 
+    /** Defines a warning to be triggered before setting the value. */
+    fun warning(lambda: WarningConfigBuilder<ExternalType>.() -> Unit) {
+        if (warningConfig != null) {
+            error(getExceptionMessageMultipleDefines("warning"))
+        }
+
+        if (executeBlock != null) {
+            error(getExceptionMessageWrongOrder("warning"))
+        }
+
+        val builder = WarningConfigBuilder<ExternalType>()
+        builder.lambda()
+        warningConfig = builder.build()
+    }
+
     /** Declare the execute block of the set. */
-    fun execute(lambda: suspend ApiOperationContext.(V) -> Unit) {
+    fun execute(lambda: suspend ApiOperationContext.(InternalType) -> Unit) {
         if (executeBlock != null) {
             error(getExceptionMessageMultipleDefines("execute"))
         }
 
-        executeBlock = lambda
+        executeBlock = { value -> lambda(type.convertExternalToInternal(value)) }
     }
 
-    internal fun build(): SetConfig<V> {
+    internal fun build(): SetConfig<ExternalType> {
         return SetConfig(
             permissions = permissionsConfig,
             preconditions = preconditionsConfig,
             valuePreconditions = valuePreconditionsConfig,
+            warning = warningConfig,
             execute = executeBlock ?: error("Set 'execute' block is required")
         )
     }
@@ -564,21 +808,24 @@ fun shouldSkipFlagCheck(context: Context): Boolean {
 
 /** Configuration builder for an [ApiPreference]. */
 @ApiPreferenceDsl
-class ApiPreferenceConfigBuilder<V : Any>(
+class ApiPreferenceConfigBuilder<InternalType : Any, ExternalType : Any>(
     val key: String,
     @StringRes val purpose: Int,
-    val type: ApiType<V>,
-    val valueType: Class<V>,
+    val type: ApiType<InternalType, ExternalType>,
+    val appliesTo: PreferenceTarget,
     val screenPermissions: Permissions?,
     val screenPreconditions: PreconditionsConfig?,
+    val getScreenParameterSchema: () -> KeyParametersSchema?,
     val getScreenParameters: () -> ValidatedKeyParameters?
 ) {
     private var flagConfig: FlagConfig? = null
+    private var sensitivityLevelValue: Int? = null
     private var permissionsConfig: Permissions? = null
     private var preconditionsConfig: PreconditionsConfig? = null
     private var tagsList: List<String>? = null
-    private var getConfig: GetConfig<V>? = null
-    private var setConfig: SetConfig<V>? = null
+    private var getConfig: GetConfig<ExternalType>? = null
+    private var setConfig: SetConfig<ExternalType>? = null
+    private val valueType: Class<ExternalType> = type.getType()
 
     /**
      * Build the [FlagConfig] from the given block.
@@ -598,6 +845,17 @@ class ApiPreferenceConfigBuilder<V : Any>(
             }
             lambda()
         }
+    }
+
+    /**
+     * Sets the sensitivity level for this preference.
+     */
+    fun sensitivityLevel(level: @SensitivityLevel Int) {
+        if (sensitivityLevelValue != null) {
+            error(getExceptionMessageMultipleDefines("sensitivityLevel"))
+        }
+
+        sensitivityLevelValue = level
     }
 
     /**
@@ -680,7 +938,7 @@ class ApiPreferenceConfigBuilder<V : Any>(
     /**
      * Build the [GetConfig] from the given [GetConfigBuilder] block.
      */
-    fun get(lambda: GetConfigBuilder<V>.() -> Unit) {
+    fun get(lambda: GetConfigBuilder<InternalType, ExternalType>.() -> Unit) {
         if (getConfig != null) {
             error(getExceptionMessageMultipleDefines("get"))
         }
@@ -689,7 +947,7 @@ class ApiPreferenceConfigBuilder<V : Any>(
             error(getExceptionMessageWrongOrder("get"))
         }
 
-        val builder = GetConfigBuilder<V>()
+        val builder = GetConfigBuilder<InternalType, ExternalType>(type)
         builder.lambda()
         getConfig = builder.build()
     }
@@ -697,30 +955,37 @@ class ApiPreferenceConfigBuilder<V : Any>(
     /**
      * Build the [SetConfig] from the given [SetConfigBuilder] block.
      */
-    fun set(lambda: SetConfigBuilder<V>.() -> Unit) {
+    fun set(lambda: SetConfigBuilder<InternalType, ExternalType>.() -> Unit) {
         if (setConfig != null) {
             error(getExceptionMessageMultipleDefines("set"))
         }
 
-        val builder = SetConfigBuilder<V>()
+        val builder = SetConfigBuilder<InternalType, ExternalType>(type)
         builder.lambda()
         setConfig = builder.build()
     }
 
     /** Create an instance of [ApiPreference] from its configuration. */
-    fun build() = object : ApiPreference<V>(flagConfig) {
+    fun build() = object : ApiPreference<InternalType, ExternalType>(flagConfig, appliesTo) {
+        override val sensitivityLevel: Int =
+            this@ApiPreferenceConfigBuilder.sensitivityLevelValue ?: super.sensitivityLevel
         override val screenPermissions = this@ApiPreferenceConfigBuilder.screenPermissions
         override val screenPreconditions = this@ApiPreferenceConfigBuilder.screenPreconditions
         override val permissions: Permissions? = permissionsConfig
         override val preconditions: PreconditionsConfig? = preconditionsConfig
         override fun tags(context: Context): Array<String> =
             (tagsList?.toTypedArray() ?: emptyArray()) + "api-first"
-        override val get: GetConfig<V> = getConfig ?: error("'get' block is required")
-        override val set: SetConfig<V>? = setConfig
-        override val type: ApiType<V> = this@ApiPreferenceConfigBuilder.type
-        override val valueType: Class<V> = this@ApiPreferenceConfigBuilder.valueType
+
+        override val get: GetConfig<ExternalType> = getConfig ?: error("'get' block is required")
+        override val set: SetConfig<ExternalType>? = setConfig
+        override val supportsWrite: Boolean = setConfig != null
+        override val type: ApiType<InternalType, ExternalType> = this@ApiPreferenceConfigBuilder.type
+        override val valueType: Class<ExternalType> = this@ApiPreferenceConfigBuilder.valueType
         override val key: String = this@ApiPreferenceConfigBuilder.key
         override val purpose: Int = this@ApiPreferenceConfigBuilder.purpose
-        override val getScreenParameters: () -> ValidatedKeyParameters? = this@ApiPreferenceConfigBuilder.getScreenParameters
+        override val getScreenParameters: () -> ValidatedKeyParameters? =
+            this@ApiPreferenceConfigBuilder.getScreenParameters
+        override val getParametersSchema: () -> KeyParametersSchema? = this@ApiPreferenceConfigBuilder.getScreenParameterSchema
+        override val getParameters: () -> ValidatedKeyParameters? = this@ApiPreferenceConfigBuilder.getScreenParameters
     }
 }

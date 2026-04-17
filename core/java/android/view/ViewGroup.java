@@ -1808,34 +1808,32 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
             // Find the [possibly new] drag target
             View target = findFrontmostDroppableChildAt(event.mX, event.mY, localPoint);
 
-            if (target != mCurrentDragChild) {
-                if (sCascadedDragDrop) {
-                    // For pre-Nougat apps, make sure that the whole hierarchy of views that contain
-                    // the drag location is kept in the state between ENTERED and EXITED events.
-                    // (Starting with N, only the innermost view will be in that state).
+            if (target != mCurrentDragChild && sCascadedDragDrop) {
+                // For pre-Nougat apps, make sure that the whole hierarchy of views that contain
+                // the drag location is kept in the state between ENTERED and EXITED events.
+                // (Starting with N, only the innermost view will be in that state).
 
-                    final int action = event.mAction;
-                    // Position should not be available for ACTION_DRAG_ENTERED and
-                    // ACTION_DRAG_EXITED.
-                    event.mX = 0;
-                    event.mY = 0;
-                    event.mClipData = null;
+                final int action = event.mAction;
+                // Position should not be available for ACTION_DRAG_ENTERED and
+                // ACTION_DRAG_EXITED.
+                event.mX = 0;
+                event.mY = 0;
+                event.mClipData = null;
 
-                    if (mCurrentDragChild != null) {
-                        event.mAction = DragEvent.ACTION_DRAG_EXITED;
-                        mCurrentDragChild.dispatchDragEnterExitInPreN(event);
-                    }
-
-                    if (target != null) {
-                        event.mAction = DragEvent.ACTION_DRAG_ENTERED;
-                        target.dispatchDragEnterExitInPreN(event);
-                    }
-
-                    event.mAction = action;
-                    event.mX = tx;
-                    event.mY = ty;
-                    event.mClipData = td;
+                if (mCurrentDragChild != null) {
+                    event.mAction = DragEvent.ACTION_DRAG_EXITED;
+                    mCurrentDragChild.dispatchDragEnterExitInPreN(event);
                 }
+
+                if (target != null) {
+                    event.mAction = DragEvent.ACTION_DRAG_ENTERED;
+                    target.dispatchDragEnterExitInPreN(event);
+                }
+
+                event.mAction = action;
+                event.mX = tx;
+                event.mY = ty;
+                event.mClipData = td;
                 mCurrentDragChild = target;
             }
 
@@ -2015,12 +2013,17 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     @Override
     @FlaggedApi(FLAG_SCROLL_TO_TOP)
     public boolean dispatchScrollToTop(int x) {
+        // 1. Parent First: Give the ViewGroup itself a chance to consume the event.
+        if (super.dispatchScrollToTop(x)) {
+            return true;
+        }
+
         final int count = mChildrenCount;
         if (count == 0) {
             return false;
         }
 
-        // 1. Establish baseline order: Z-order (low to high)
+        // 2. Establish baseline order: Z-order (low to high)
         ArrayList<View> list = buildTouchDispatchChildList();
 
         if (list == null) {
@@ -2043,10 +2046,10 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
         }
 
         try {
-            // 2. Sort by "Scroll to Top" heuristics
+            // 3. Sort by "Scroll to Top" heuristics
             list.sort(getScrollToTopComparator(x));
 
-            // 3. Dispatch backwards: Best candidates (Intersecting, Top Y, High Z) are at the end
+            // 4. Dispatch backwards: Best candidates (Intersecting, Top Y, High Z) are at the end
             for (int i = list.size() - 1; i >= 0; i--) {
                 final View child = list.get(i);
 
@@ -3665,7 +3668,7 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     @Override
     public boolean dispatchPopulateAccessibilityEventInternal(AccessibilityEvent event) {
         boolean handled = false;
-        if (includeForAccessibility(false)) {
+        if (includeForAccessibility(sRestrictViewGroupAccessibilityEventPopulation)) {
             handled = super.dispatchPopulateAccessibilityEventInternal(event);
             if (handled) {
                 return handled;
@@ -3686,6 +3689,12 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
                         // by AccessibilityManagerService.
                         if (child.includeForAccessibility(true)) {
                             handled = child.dispatchPopulateAccessibilityEvent(event);
+                        } else if (child instanceof ViewGroup group) {
+                            // If the child is a ViewGroup, it may contain children that are
+                            // included for accessibility, even if the ViewGroup itself is not.
+                            // We call the internal method to traverse the children without
+                            // potentially populating the event with the ViewGroup's content itself.
+                            handled = group.dispatchPopulateAccessibilityEventInternal(event);
                         }
                     } else {
                         handled = child.dispatchPopulateAccessibilityEvent(event);

@@ -26,7 +26,6 @@ import static org.mockito.Mockito.when;
 import android.annotation.Nullable;
 import android.app.TaskInfo;
 import android.graphics.Rect;
-import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.window.AppCompatTransitionInfo;
@@ -156,69 +155,7 @@ public class AppCompatUtilsTest extends WindowTestsBase {
             robot.checkTaskInfoEligibleForUserAspectRatioButton(true);
         });
     }
-
     @Test
-    @DisableFlags(Flags.FLAG_APP_COMPAT_UI_RESTART_ON_FULL_TRANSPARENCY)
-    public void testTopActivityEligibleForRestartButton() {
-        // Transparent activity in size compat mode and fillparent to false
-        runTestScenario((robot) -> {
-            robot.conf().enableTranslucentPolicy(true);
-            robot.applyOnActivity((a) -> {
-                a.createActivityWithComponentInNewTask();
-                a.setTopActivityVisible(true);
-                robot.setTopTaskAsOrganized();
-                a.setTopActivityInSizeCompatMode(true);
-                a.setTopActivityFillsParent(false);
-            });
-
-            robot.checkTaskInfoTopActivityAsInSizeCompatMode(false);
-        });
-
-        // Transparent activity in size compat mode and fillparent to true
-        runTestScenario((robot) -> {
-            robot.conf().enableTranslucentPolicy(true);
-            robot.applyOnActivity((a) -> {
-                a.createActivityWithComponentInNewTask();
-                a.setTopActivityVisible(true);
-                robot.setTopTaskAsOrganized();
-                a.setTopActivityInSizeCompatMode(true);
-                a.setTopActivityFillsParent(true);
-            });
-
-            robot.checkTaskInfoTopActivityAsInSizeCompatMode(true);
-        });
-
-        // Transparent activity NOT in size compat mode and fillparent to false
-        runTestScenario((robot) -> {
-            robot.conf().enableTranslucentPolicy(true);
-            robot.applyOnActivity((a) -> {
-                a.createActivityWithComponentInNewTask();
-                a.setTopActivityVisible(true);
-                robot.setTopTaskAsOrganized();
-                a.setTopActivityInSizeCompatMode(false);
-                a.setTopActivityFillsParent(false);
-            });
-
-            robot.checkTaskInfoTopActivityAsInSizeCompatMode(false);
-        });
-
-        // Transparent activity NOT in size compat mode and fillparent to true
-        runTestScenario((robot) -> {
-            robot.conf().enableTranslucentPolicy(true);
-            robot.applyOnActivity((a) -> {
-                a.createActivityWithComponentInNewTask();
-                a.setTopActivityVisible(true);
-                robot.setTopTaskAsOrganized();
-                a.setTopActivityInSizeCompatMode(false);
-                a.setTopActivityFillsParent(true);
-            });
-
-            robot.checkTaskInfoTopActivityAsInSizeCompatMode(false);
-        });
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_APP_COMPAT_UI_RESTART_ON_FULL_TRANSPARENCY)
     public void testTopFullyTransparentActivityEligibleForRestartButton() {
         // Transparent activity in size compat mode and TransparentPolicy NOT running
         runTestScenario((robot) -> {
@@ -331,7 +268,7 @@ public class AppCompatUtilsTest extends WindowTestsBase {
             robot.setLetterboxPolicyLetterboxBounds(new Rect(20, 30, 520, 630));
             robot.setIsLetterboxedForAspectRatioOnly(/* forAspectRatio */ true);
 
-
+            robot.checkTopActivityIsLetterboxed(true);
             robot.checkTaskInfoTopActivityHasBounds(/* expected */ new Rect(20, 30, 520, 630));
         });
     }
@@ -344,6 +281,7 @@ public class AppCompatUtilsTest extends WindowTestsBase {
                 a.setIgnoreOrientationRequest(true);
             });
 
+            robot.checkTopActivityIsLetterboxed(false);
             robot.checkTaskInfoTopActivityHasBounds(/* expected */ null);
         });
     }
@@ -499,6 +437,11 @@ public class AppCompatUtilsTest extends WindowTestsBase {
         void checkTaskInfoTopActivityAsInSizeCompatMode(boolean eligible) {
             Assert.assertEquals(eligible, getTopTaskInfo().appCompatTaskInfo
                     .isTopActivityInSizeCompat());
+        }
+
+        void checkTopActivityIsLetterboxed(boolean expected) {
+            Assert.assertEquals(expected,
+                    getTopTaskInfo().appCompatTaskInfo.isTopActivityLetterboxed());
         }
 
         void checkTaskInfoTopActivityHasBounds(Rect bounds) {
