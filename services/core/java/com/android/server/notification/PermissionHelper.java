@@ -64,7 +64,7 @@ public final class PermissionHelper {
     private final IPermissionManager mPermManager;
 
     public PermissionHelper(Context context, IPackageManager packageManager,
-                IPermissionManager permManager) {
+            IPermissionManager permManager) {
         mContext = context;
         mPackageManager = packageManager;
         mPermManager = permManager;
@@ -316,6 +316,7 @@ public final class PermissionHelper {
                     ContentProvider.getUserIdFromUri(uri, UserHandle.getUserId(sourceUid)));
         });
     }
+
 
     public static class PackagePermission {
         public final String packageName;

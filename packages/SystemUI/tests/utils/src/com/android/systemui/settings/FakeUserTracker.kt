@@ -34,7 +34,7 @@ class FakeUserTracker(
     private var _userInfo: UserInfo = mock(),
     private var _userProfiles: List<UserInfo> = emptyList(),
     private var _isUserSwitching: Boolean = false,
-    userContentResolverProvider: () -> ContentResolver = { MockContentResolver() },
+    userContentResolver: ContentResolver = MockContentResolver(),
     userContext: Context = mock(),
     private val onCreateCurrentUserContext: (Context) -> Context = { mock() },
 ) : UserTracker {
@@ -55,9 +55,7 @@ class FakeUserTracker(
     override val isUserSwitching: Boolean
         get() = _isUserSwitching
 
-    // userContentResolver is lazy because Ravenwood doesn't support MockContentResolver()
-    // and we still want to allow people use this class for tests that don't use it.
-    override val userContentResolver: ContentResolver by lazy { userContentResolverProvider() }
+    override val userContentResolver: ContentResolver = userContentResolver
     override val userContext: Context = userContext
 
     override fun addCallback(callback: UserTracker.Callback, executor: Executor) {

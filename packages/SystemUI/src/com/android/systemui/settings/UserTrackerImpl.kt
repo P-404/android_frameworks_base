@@ -199,7 +199,6 @@ internal constructor(
                     handleBeforeUserSwitching(newUserId)
                     reply?.sendResult(null)
                 }
-
                 override fun onUserSwitching(newUserId: Int, reply: IRemoteCallback?) {
                     isUserSwitching = true
                     if (isBackgroundUserSwitchEnabled) {
@@ -208,27 +207,24 @@ internal constructor(
                             appScope.launch(backgroundContext) {
                                 handleUserSwitchingCoroutines(newUserId) { reply?.sendResult(null) }
                             }
-                    } else {
-                        handleUserSwitching(newUserId)
-                        reply?.sendResult(null)
-                    }
+                } else {
+                    handleUserSwitching(newUserId)
+                    reply?.sendResult(null)
                 }
+            }
 
-                override fun onUserSwitchComplete(newUserId: Int) {
-                    isUserSwitching = false
-                    if (isBackgroundUserSwitchEnabled) {
-                        afterUserSwitchingJob?.cancel()
-                        afterUserSwitchingJob =
-                            appScope.launch(backgroundContext) {
-                                handleUserSwitchComplete(newUserId)
-                            }
-                    } else {
+            override fun onUserSwitchComplete(newUserId: Int) {
+                isUserSwitching = false
+                if (isBackgroundUserSwitchEnabled) {
+                    afterUserSwitchingJob?.cancel()
+                    afterUserSwitchingJob = appScope.launch(backgroundContext) {
                         handleUserSwitchComplete(newUserId)
                     }
+                } else {
+                    handleUserSwitchComplete(newUserId)
                 }
-            },
-            TAG,
-        )
+            }
+        }, TAG)
     }
 
     @WorkerThread
@@ -236,9 +232,8 @@ internal constructor(
         setUserIdInternal(newUserId)
 
         notifySubscribers { callback, resultCallback ->
-                callback.onBeforeUserSwitching(newUserId, resultCallback)
-            }
-            .await()
+            callback.onBeforeUserSwitching(newUserId, resultCallback)
+        }.await()
     }
 
     @WorkerThread

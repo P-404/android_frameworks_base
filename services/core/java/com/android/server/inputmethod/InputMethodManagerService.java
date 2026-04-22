@@ -168,6 +168,7 @@ import com.android.internal.inputmethod.InputMethodDebug;
 import com.android.internal.inputmethod.InputMethodInfoSafeList;
 import com.android.internal.inputmethod.InputMethodNavButtonFlags;
 import com.android.internal.inputmethod.InputMethodSubtypeHandle;
+import com.android.internal.inputmethod.InputMethodSubtypeSafeList;
 import com.android.internal.inputmethod.SoftInputShowHideReason;
 import com.android.internal.inputmethod.StartInputFlags;
 import com.android.internal.inputmethod.StartInputReason;
@@ -1545,16 +1546,20 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
             mContext.enforceCallingOrSelfPermission(
                     Manifest.permission.INTERACT_ACROSS_USERS_FULL, null);
         }
-        if (!mUserManagerInternal.exists(userId)) {
-            return InputMethodInfoSafeList.empty();
-        }
-        final int callingUid = Binder.getCallingUid();
-        final long ident = Binder.clearCallingIdentity();
-        try {
-            return InputMethodInfoSafeList.create(getInputMethodListInternal(
-                    userId, directBootAwareness, callingUid));
-        } finally {
-            Binder.restoreCallingIdentity(ident);
+        synchronized (ImfLock.class) {
+            final int[] resolvedUserIds = InputMethodUtils.resolveUserId(userId,
+                    mCurrentImeUserId, null);
+            if (resolvedUserIds.length != 1) {
+                return InputMethodInfoSafeList.create(null);
+            }
+            final int callingUid = Binder.getCallingUid();
+            final long ident = Binder.clearCallingIdentity();
+            try {
+                return InputMethodInfoSafeList.create(getInputMethodListInternal(
+                        resolvedUserIds[0], directBootAwareness, callingUid));
+            } finally {
+                Binder.restoreCallingIdentity(ident);
+            }
         }
     }
 
@@ -1566,16 +1571,20 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
             mContext.enforceCallingOrSelfPermission(
                     Manifest.permission.INTERACT_ACROSS_USERS_FULL, null);
         }
-        if (!mUserManagerInternal.exists(userId)) {
-            return InputMethodInfoSafeList.empty();
-        }
-        final int callingUid = Binder.getCallingUid();
-        final long ident = Binder.clearCallingIdentity();
-        try {
-            return InputMethodInfoSafeList.create(
-                    getEnabledInputMethodListInternal(userId, callingUid));
-        } finally {
-            Binder.restoreCallingIdentity(ident);
+        synchronized (ImfLock.class) {
+            final int[] resolvedUserIds = InputMethodUtils.resolveUserId(userId,
+                    mCurrentImeUserId, null);
+            if (resolvedUserIds.length != 1) {
+                return InputMethodInfoSafeList.create(null);
+            }
+            final int callingUid = Binder.getCallingUid();
+            final long ident = Binder.clearCallingIdentity();
+            try {
+                return InputMethodInfoSafeList.create(
+                        getEnabledInputMethodListInternal(resolvedUserIds[0], callingUid));
+            } finally {
+                Binder.restoreCallingIdentity(ident);
+            }
         }
     }
 
@@ -1694,21 +1703,31 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
      *                                        subtypes
      * @param userId                          the user ID to be queried about
      */
+    @NonNull
     @Override
-    public List<InputMethodSubtype> getEnabledInputMethodSubtypeList(String imiId,
+    public InputMethodSubtypeSafeList getEnabledInputMethodSubtypeList(String imiId,
             boolean allowsImplicitlyEnabledSubtypes, @UserIdInt int userId) {
         if (UserHandle.getCallingUserId() != userId) {
             mContext.enforceCallingOrSelfPermission(
                     Manifest.permission.INTERACT_ACROSS_USERS_FULL, null);
         }
 
-        final int callingUid = Binder.getCallingUid();
-        final long ident = Binder.clearCallingIdentity();
-        try {
-            return getEnabledInputMethodSubtypeListInternal(imiId,
-                    allowsImplicitlyEnabledSubtypes, userId, callingUid);
-        } finally {
-            Binder.restoreCallingIdentity(ident);
+        synchronized (ImfLock.class) {
+            final int[] resolvedUserIds = InputMethodUtils.resolveUserId(userId,
+                    mCurrentImeUserId, null);
+            if (resolvedUserIds.length != 1) {
+                return InputMethodSubtypeSafeList.create(null);
+            }
+            final int callingUid = Binder.getCallingUid();
+            final long ident = Binder.clearCallingIdentity();
+            try {
+                return InputMethodSubtypeSafeList.create(
+                        getEnabledInputMethodSubtypeListInternal(imiId,
+                                allowsImplicitlyEnabledSubtypes,
+                                resolvedUserIds[0], callingUid));
+            } finally {
+                Binder.restoreCallingIdentity(ident);
+            }
         }
     }
 
