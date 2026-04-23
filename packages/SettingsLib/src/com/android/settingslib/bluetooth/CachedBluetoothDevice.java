@@ -2730,7 +2730,7 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
                 // Wrong, should not occur!
                 throw new IllegalArgumentException("newAdapter should not be null");
             }
-            mDevice = isBonded(device) ? device : getRemoteDevice(mLocalAdapter, device);
+            mDevice = isBonded(device) ? device : getRemoteDevice(newAdapter, device);
         }
     }
 
