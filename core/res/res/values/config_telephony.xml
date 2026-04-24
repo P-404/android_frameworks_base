@@ -616,7 +616,15 @@
          READ_RESTRICTED_MESSAGES app-op is granted to the packages listed in
          this configuration at boot time.
 
-         Each element in the array should be a preinstalled package name.
+         Each element in the array should be either:
+         - a preinstalled (system) package name, e.g. com.package.example
+         - an installable package name and a sha256_digest of the apk's
+           certificate pair, e.g. <package_name>:<sha256_digest>,
+           e.g. com.package.example:B94D27B9934D3E08A52E52D7DA7DABFAC484EFE37A5380EE9088F7ACE2EFCDA9
+
+         Note:
+         The sha256_digest must be a 64-character hexadecimal string in uppercase
+         with no colons.
     -->
     <string-array name="config_messaging_read_restriction_allowlist" translatable="false"></string-array>
     <java-symbol type="array" name="config_messaging_read_restriction_allowlist" />
@@ -624,4 +632,8 @@
     <!-- These values are the base defaults and are intended to be overridden by device-specific overlays in device/<oem>/<device>/overlay/frameworks/base/core/res/res/values/config_telephony.xml -->
     <bool name="config_satellite_enabled_reason_user_default">true</bool>
     <java-symbol type="bool" name="config_satellite_enabled_reason_user_default" />
+
+    <!-- Whether the device handles STK SET UP CALL command is processed by the Telephony framework -->
+    <bool name="config_stk_set_up_call_by_telephony">false</bool>
+    <java-symbol type="bool" name="config_stk_set_up_call_by_telephony" />
 </resources>

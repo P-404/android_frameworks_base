@@ -16,10 +16,15 @@
 
 package com.android.server.personalcontext;
 
+import android.content.Context;
+import android.os.Looper;
+import android.os.UserHandle;
 import android.util.Log;
 import android.util.Slog;
 
 import com.android.internal.content.PackageMonitor;
+
+import java.util.concurrent.Executor;
 
 /**
  * Monitors packages that are installed, uninstalled, and modified for re-registering components.
@@ -27,10 +32,30 @@ import com.android.internal.content.PackageMonitor;
  */
 final class ContextComponentMonitor extends PackageMonitor {
     private static final String TAG = "ContextComponentMonitor";
-    private final ContextComponentManager mComponentManager;
 
-    ContextComponentMonitor(ContextComponentManager componentManager) {
+    private final ContextComponentManager mComponentManager;
+    private final Executor mExecutor;
+
+    private boolean mRegistered;
+
+    ContextComponentMonitor(ContextComponentManager componentManager, Executor executor) {
         mComponentManager = componentManager;
+        mExecutor = executor;
+    }
+
+    @Override
+    public void register(Context context, Looper thread, UserHandle user,
+            boolean externalStorage) {
+        super.register(context, thread, user, externalStorage);
+        mRegistered = true;
+    }
+
+    @Override
+    public void unregister() {
+        if (!mRegistered) {
+            return;
+        }
+        super.unregister();
     }
 
     @Override
@@ -38,8 +63,12 @@ final class ContextComponentMonitor extends PackageMonitor {
         if (Log.isLoggable(TAG, Log.DEBUG)) {
             Slog.d(TAG, "Package " + packageName + " changed, reregistering components");
         }
-        mComponentManager.unregisterComponentsForPackage(packageName);
-        mComponentManager.registerComponentsForPackage(packageName);
+
+        mExecutor.execute(() -> {
+            mComponentManager.unregisterComponentsForPackage(packageName);
+            mComponentManager.registerComponentsForPackage(packageName);
+        });
+
         return false;
     }
 
@@ -48,8 +77,11 @@ final class ContextComponentMonitor extends PackageMonitor {
         if (Log.isLoggable(TAG, Log.DEBUG)) {
             Slog.d(TAG, "Package " + packageName + " updated, reregistering components");
         }
-        mComponentManager.unregisterComponentsForPackage(packageName);
-        mComponentManager.registerComponentsForPackage(packageName);
+
+        mExecutor.execute(() -> {
+            mComponentManager.unregisterComponentsForPackage(packageName);
+            mComponentManager.registerComponentsForPackage(packageName);
+        });
     }
 
     @Override
@@ -57,7 +89,10 @@ final class ContextComponentMonitor extends PackageMonitor {
         if (Log.isLoggable(TAG, Log.DEBUG)) {
             Slog.d(TAG, "Package " + packageName + " added, registering components");
         }
-        mComponentManager.registerComponentsForPackage(packageName);
+
+        mExecutor.execute(() -> {
+            mComponentManager.registerComponentsForPackage(packageName);
+        });
     }
 
     @Override
@@ -65,6 +100,9 @@ final class ContextComponentMonitor extends PackageMonitor {
         if (Log.isLoggable(TAG, Log.DEBUG)) {
             Slog.d(TAG, "Package " + packageName + " removed, unregistering components");
         }
-        mComponentManager.unregisterComponentsForPackage(packageName);
+
+        mExecutor.execute(() -> {
+            mComponentManager.unregisterComponentsForPackage(packageName);
+        });
     }
 }

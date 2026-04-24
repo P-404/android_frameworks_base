@@ -365,7 +365,7 @@
     <string name="permgrouplab_nearby_devices" msgid="5529147543651181991">"付近のデバイス"</string>
     <string name="permgroupdesc_nearby_devices" msgid="3213561597116913508">"付近のデバイスの検出と接⁠続"</string>
     <string name="permgrouplab_calllog" msgid="7926834372073550288">"通話履歴"</string>
-    <string name="permgroupdesc_calllog" msgid="2026996642917801803">"通話履歴の読み取りと書き込み"</string>
+    <string name="permgroupdesc_calllog" msgid="2026996642917801803">"通話履歴の読み取りと書⁠き⁠込⁠み"</string>
     <string name="permgrouplab_phone" msgid="570318944091926620">"電話"</string>
     <string name="permgroupdesc_phone" msgid="270048070781478204">"電話の発信と管理"</string>
     <string name="permgrouplab_sensors" msgid="9134046949784064495">"ボディセンサー"</string>
@@ -1090,6 +1090,7 @@
     <string name="lockscreen_pattern_wrong" msgid="2940138714468358458">"もう一度お試しください"</string>
     <string name="lockscreen_password_wrong" msgid="8605355913868947490">"もう一度お試しください"</string>
     <string name="lockscreen_click_to_unlock_hint" msgid="6056691847669178119">"クリックしてロックを解除"</string>
+    <string name="lockscreen_enter_to_unlock_hint" msgid="4248057180339112937">"ロック解除するには Enter キーを押します"</string>
     <string name="lockscreen_key_to_unlock_hint" msgid="9042402393653798264">"いずれかのキーを押してロックを解除"</string>
     <string name="lockscreen_storage_locked" msgid="634993789186443380">"すべての機能とデータを利用するにはロック解除"</string>
     <string name="faceunlock_multiple_failures" product="default" msgid="681991538434031708">"顔認証の最大試行回数を超えました"</string>
@@ -2114,12 +2115,9 @@
     <string name="notification_metric_label_unit" msgid="309618413505128451">"<xliff:g id="METRIC_LABEL">%1$s</xliff:g>（<xliff:g id="METRIC_UNIT">%2$s</xliff:g>）"</string>
     <string name="notification_metric_label_unit_separator" msgid="5631839566551764472">"<xliff:g id="METRIC_LABEL">%1$s</xliff:g>（<xliff:g id="METRIC_UNIT">%2$s</xliff:g>）:"</string>
     <string name="notification_metric_label_separator" msgid="8416027475779515033">"<xliff:g id="METRIC_LABEL">%1$s</xliff:g>:"</string>
-    <!-- no translation found for notification_history_metric_subtext (7408216222655116821) -->
-    <skip />
-    <!-- no translation found for notification_metric_running_timer (1096459900744921213) -->
-    <skip />
-    <!-- no translation found for notification_metric_running_stopwatch (8039546029949295377) -->
-    <skip />
+    <string name="notification_history_metric_subtext" msgid="7408216222655116821">"<xliff:g id="METRIC_LABEL">%1$s</xliff:g>: <xliff:g id="METRIC_VALUE">%2$s</xliff:g>"</string>
+    <string name="notification_metric_running_timer" msgid="1096459900744921213">"ランニング タイマー"</string>
+    <string name="notification_metric_running_stopwatch" msgid="8039546029949295377">"ストップウォッチ"</string>
     <string name="call_notification_answer_action" msgid="5999246836247132937">"応答"</string>
     <string name="call_notification_answer_video_action" msgid="2086030940195382249">"ビデオ"</string>
     <string name="call_notification_decline_action" msgid="3700345945214000726">"拒否"</string>
@@ -2664,7 +2662,7 @@
     <string name="satellite_messaging_unsupported_default_sms_app_notification_summary" msgid="17084124893763593">"衛星経由でメッセージを送受信するには、Google メッセージをデフォルトのメッセージ アプリに設定してください"</string>
     <string name="satellite_messaging_location_disabled_notification_title" msgid="7270641894250928494">"衛星通信メッセージを利用できません"</string>
     <string name="satellite_messaging_location_disabled_notification_summary" msgid="1450824950686221810">"この国または地域で衛星通信メッセージを利用できるかどうかを確認するには、位置情報の設定を ON にしてください"</string>
-    <string name="satellite_indicator" msgid="6846063647532086110">"土"</string>
+    <string name="satellite_indicator" msgid="6846063647532086110">"衛星"</string>
     <string name="fingerprint_dangling_notification_title" msgid="7362075195588639989">"指紋認証をもう一度設定してください"</string>
     <string name="fingerprint_dangling_notification_msg_1" msgid="5851784577768803510">"<xliff:g id="FINGERPRINT">%s</xliff:g>を認識できなくなりました。"</string>
     <string name="fingerprint_dangling_notification_msg_2" msgid="7925203589860744456">"<xliff:g id="FINGERPRINT_0">%1$s</xliff:g>と<xliff:g id="FINGERPRINT_1">%2$s</xliff:g>を認識できなくなりました。"</string>
@@ -2707,11 +2705,17 @@
     <string name="fingerprint_frr_notification_msg" msgid="2162966846624639252">"タップして、ロック解除の操作を改善するためのヒントをご確認ください"</string>
     <string name="no_blink_accessibility_text_cursor_blink_label" msgid="223072797385428874">"点滅なし"</string>
     <string name="long_press_power_to_turn_off_tv_toast" msgid="2231397748028498986">"テレビの電源を切るには電源ボタンを長押しします"</string>
-    <string name="tv_watchdog_notification_channel_name" msgid="4936803270000103737">"システム リソースのアラート"</string>
-    <string name="tv_watchdog_notification_title" msgid="195239206215922517">"リソースの過剰使用"</string>
-    <string name="tv_watchdog_notification_content" msgid="6444873431710133936">"「<xliff:g id="APP_NAME">%1$s</xliff:g>」アプリが使用しているリソースが多すぎます。"</string>
     <string name="supervision_blocked_app_title" msgid="5546803865875383588">"保護者の方による更新"</string>
     <string name="supervision_blocked_app_content" msgid="4125452996088641559">"<xliff:g id="APP_NAME">%1$s</xliff:g> は削除されました"</string>
     <string name="supervision_unblocked_app_content" msgid="8282985265957852278">"<xliff:g id="APP_NAME">%1$s</xliff:g> が利用可能になりました"</string>
     <string name="media_route_chooser_share_cast_others" msgid="8797886650999355673">"他にキャスト"</string>
+    <string name="activity_embedding_divider_drag_handle_description" msgid="4922243158119077780">"ドラッグ可能な分割線"</string>
+    <string name="brightness_unable_adjust_msg" msgid="739363986705194491">"明るさはトップ アプリによって制御されているため、調整できません"</string>
+    <string name="airplane_mode_sync_notification_channel_name" msgid="474278137226432576">"機内モードの同期"</string>
+    <string name="airplane_mode_sync_notification_title" msgid="1093374489486832486">"機内モード"</string>
+    <string name="airplane_mode_sync_notification_content" msgid="300807352375759726">"機内モードがスマートフォンとスマートウォッチの間で同期されるようになりました。\n\nモードの同期設定は、スマートウォッチとスマートフォンの設定で管理できます。"</string>
+    <string name="apm_sync_notification_settings_action" msgid="3453490777165524861">"設定を管理"</string>
+    <string name="do_not_disturb_sync_notification_channel_name" msgid="8652220979613037381">"サイレント モードの同期"</string>
+    <string name="do_not_disturb_sync_notification_title" msgid="6732475150089465528">"サイレント モード"</string>
+    <string name="do_not_disturb_sync_notification_content" msgid="2755604717509797896">"付近のデバイスから同期しました"</string>
 </resources>

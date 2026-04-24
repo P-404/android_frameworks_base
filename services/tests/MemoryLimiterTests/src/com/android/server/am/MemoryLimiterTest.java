@@ -18,6 +18,7 @@ package com.android.server.am;
 
 import static com.google.common.truth.Truth.assertThat;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.junit.Assume.assumeTrue;
@@ -31,8 +32,8 @@ import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.annotations.RequiresFlagsEnabled;
-import android.platform.test.flag.junit.CheckFlagsRule;
-import android.platform.test.flag.junit.DeviceFlagsValueProvider;
+import android.platform.test.flag.junit.SetFlagsRule;
+import android.provider.DeviceConfig;
 import android.util.ArrayMap;
 import android.util.Log;
 
@@ -41,8 +42,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.LargeTest;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import com.android.internal.util.MemInfoReader;
 import com.android.server.am.MemoryLimiter.Configuration;
+import com.android.server.am.MemoryLimiter.ControllerEnabled;
 import com.android.server.am.MemoryLimiter.Limits;
 
 import org.junit.After;
@@ -60,6 +61,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -73,13 +75,12 @@ import java.util.regex.Pattern;
 @LargeTest
 @Presubmit
 @RunWith(AndroidJUnit4.class)
-@RequiresFlagsEnabled(Flags.FLAG_MEMORY_LIMITER_ENABLE)
 public class MemoryLimiterTest {
 
     private static final String TAG = "MemoryLimiterTest";
 
     @Rule
-    public final CheckFlagsRule mFlagRule = DeviceFlagsValueProvider.createCheckFlagsRule();
+    public final SetFlagsRule mFlagRule = new SetFlagsRule();
 
     // Our context, used for sending broadcasts.
     private Context mContext = ApplicationProvider.getApplicationContext();
@@ -96,6 +97,11 @@ public class MemoryLimiterTest {
     // The location of data files on the device.
     private static final String DATA_DIR = "/data/local/tmp/cts/memorylimiter/";
 
+    // Return the path to a data file.
+    private static String dataFile(String file) {
+        return DATA_DIR + file;
+    }
+
     // The UID of the test application.  This can change every time the package is installed but
     // should not change for the duration of the test.
     private int mUid;
@@ -111,53 +117,98 @@ public class MemoryLimiterTest {
         return null;
     }
 
-    // A convenience constant: 1MB.
-    static final int MEG = 1024 * 1024;
+    // Two convenience constants, 1MB and 1GB, and a function to express GB as MB.
+    static final long MB = 1024L * 1024;
+    static final long GB = 1024L * MB;
 
     // The mapping between process states and sizes is arbitrary.  Constants are declared to
     // make it more obvious in the test routine just what the memory limit will be.
     @ProcessState
-    private static final int PROCESS_STATE_100M = ActivityManager.PROCESS_STATE_SERVICE;
+    private static final int PROCESS_STATE_FG = ActivityManager.PROCESS_STATE_SERVICE;
     @ProcessState
-    private static final int PROCESS_STATE_10M = ActivityManager.PROCESS_STATE_TRANSIENT_BACKGROUND;
+    private static final int PROCESS_STATE_BG = ActivityManager.PROCESS_STATE_TRANSIENT_BACKGROUND;
     @ProcessState
     private static final int PROCESS_STATE_MAX = ActivityManager.PROCESS_STATE_TOP;
 
-    // The memory assigned to a process in PROCESS_STATE_10M.
-    private static final Long sProcessMemory10M = (long) (10 * MEG);
+    // High limits, in MB.
+    private static final int LIMIT_MEM = 100;
+    private static final int LIMIT_SWAP = 50;
 
-    // The memory assigned to a process in PROCESS_STATE_100M.
-    private static final Long sProcessMemory100M = (long) (100 * MEG);
+    // The memory assigned to a process in PROCESS_STATE_FG.
+    private static final long sProcessMemoryFG = LIMIT_MEM * MB;
+
+    // The memory assigned to a process in PROCESS_STATE_BG.
+    private static final long sProcessMemoryBG = (LIMIT_MEM / 2) * MB;
+
+    // The memory assigned to a process in PROCESS_STATE_FG.
+    private static final long sProcessSwapFG = LIMIT_SWAP * MB;
+
+    // The memory assigned to a process in PROCESS_STATE_FG.
+    private static final long sProcessSwapBG = LIMIT_SWAP * MB;
 
     // The memory assigned to a process in PROCESS_STATE_MAX.  Any negative value turns into
     // maximum memory in the native handlers, but the test uses -1 for consistency.
-    private static final Long sProcessMemoryMax = (long) (-1);
+    private static final long sProcessMemoryMax = (long) (-1);
 
-    // The available system memory nad the system swap.
-    private static final long sSystemMemory = getMemTotal();
+    // The memory that will make the process exceed mem-high.  Units are MB.
+    private static final int sProcessSizeOverHigh = LIMIT_MEM + 10;
 
-    private static long getMemTotal() {
-        MemInfoReader memInfo = new MemInfoReader();
-        memInfo.readMemInfo();
-        return memInfo.getTotalSize();
+    // The memory that will make the process exceed mem-high + swap-max.  Units are MB.
+    private static final int sProcessSizeOverAnon = LIMIT_MEM + LIMIT_SWAP + 10;
+
+    // The memory margin granted to a process that exceeds memory.high.  The margin does not
+    // affect the anon+swap limit but it gives the process extra headroom to run and possibly shed
+    // memory.
+    // TODO: This value is defined in the native layer and is not exposed to the Java layer except
+    // right here, for these tests.  Expose the value formally or find a way to avoid relying on
+    // it in tests.
+    private static final long MEM_MARGIN = 100 * MB;
+
+    // The limits for FG and BG processes, and the limits for an unlimited process.
+    private static final Limits limitsFG = new Limits(LIMIT_MEM * MB, LIMIT_SWAP * MB);
+    private static final Limits limitsBG = new Limits(LIMIT_MEM / 2 * MB, LIMIT_SWAP * MB);
+    private static final Limits limitsMax = new Limits(sProcessMemoryMax, sProcessMemoryMax);
+
+    // Return true if MemoryLimiter is running in system_server.
+    private static boolean isMemoryLimiterRunning() {
+        String response = shellCommand("am memory-limiter status");
+        return response.contains("enabled");
     }
 
     // An Injector for testing.
-    private static class TestInjector extends MemoryLimiter.Injector {
+    private class TestInjector extends MemoryLimiter.Injector {
 
         private final String mConfigFile;
 
+        private final boolean mLimitMode;
+
+        TestInjector(String config, boolean limitMode) {
+            super(MemoryLimiterTest.this.mContext);
+            mConfigFile = (config != null) ? dataFile(config) : super.configFile();
+            mLimitMode = limitMode;
+        }
+
         TestInjector(String config) {
-            mConfigFile = (config != null) ? DATA_DIR + config : super.configFile();
+            this(config, true);
         }
 
         TestInjector() {
-            this(null);
+            this("config-testing.xml");
         }
 
         @Override
         boolean isMonitoringEnabled() {
             return true;
+        }
+
+        @Override
+        boolean isSwapMonitoringEnabled() {
+            return true;
+        }
+
+        @Override
+        boolean limitMode() {
+            return mLimitMode;
         }
 
         @Override
@@ -167,38 +218,51 @@ public class MemoryLimiterTest {
 
         @Override
         String getPackageNameForPid(int pid) {
-            return "Package" + Integer.toString(pid);
+            // By default return the helper package name, regardless of the pid.
+            return HELPER;
         }
     }
 
     // Capture over-limit events.
-    private static class EventCounter extends MemoryLimiter.ControllerEnabled {
+    private class EventCounter extends MemoryLimiter.ControllerEnabled {
         // A lock that ensures the countdown latch and the event count are consistent.
         private final Object mLock = new Object();
 
         // A countdown latch that tests can wait on.  This is atomic so that changes to attribute
         // made in the test thread are visible in the callback thread.
-        private final CountDownLatch mLatch;
+        private CountDownLatch mLatch;
 
         // A single over-limit event.  The limit is configured limit in bytes.  The percent is the
         // percentage of available memory represented by the limit.
-        record Event(int pid, int uid, long limit, int percent) {}
+        record Event(int pid, int uid, int limit, long memHigh, long swapHigh) {}
+
+        // True if the getStateLimit() should return the production limits.  The default is false,
+        // which means getStateLimit() will return small, well-known limits.
+        private boolean mUseRawLimits = false;
 
         // The events received by this counter.
         final ArrayList<Event> mEvents = new ArrayList<>();
 
-        // The instance is created with the expected number of events.  Do not load any
-        // configuration file.
+        // The instance is created with the expected number of events.
         EventCounter(int expected) {
-            this(expected, null);
+            this(expected, true);
         }
 
-        // The instance is created with the expected number of events.  The supplied configuration
-        // file is parsed.  To simplify life, this method accepts the basename of the
-        // configuration file.  It quietly prepends the path component.
-        EventCounter(int expected, String config) {
-            super(new TestInjector(config));
+        // The instance is created with the expected number of events and the limit mode.
+        EventCounter(int expected, boolean limitMode) {
+            super(new TestInjector("config-testing.xml", limitMode));
             mLatch = new CountDownLatch(expected);
+        }
+
+        void reset(int expected) {
+            synchronized (mLock) {
+                mLatch = new CountDownLatch(expected);
+                mEvents.clear();
+            }
+        }
+
+        void useRawLimits(boolean useRaw) {
+            mUseRawLimits = useRaw;
         }
 
         // Wait for the counter to go to zero within timeout seconds.  This cannot take the lock!
@@ -219,26 +283,25 @@ public class MemoryLimiterTest {
         }
 
         // Match the n'th event.  Fail the test if there is no match.
-        void expect(int index, Helper helper, long limit) {
+        void expect(int index, Helper helper, int limit, Limits expected) {
             final Event event = mEvents.get(index);
             assertThat(event.pid).isEqualTo(helper.getPid());
             assertThat(event.uid).isEqualTo(helper.getUid());
             assertThat(event.limit).isEqualTo(limit);
-
-            // The computation of percent may have rounding errors, and this code is slightly
-            // different from the code in MemoryLimiter (by design).  The test therefore checks
-            // that the two values are within 1 of each other.
-            int ratio = Math.round((float) (((double) limit / (double) sSystemMemory) * 100));
-            assertThat(event.percent).isWithin(1).of(ratio);
+            assertThat(event.memHigh).isEqualTo(expected.memHigh());
+            assertThat(event.swapHigh).isEqualTo(expected.swapHigh());
         }
 
         // Get the memory limit for the process state.  Use one of the process states above.
         @Override
         public Limits getStateLimit(@ProcessState int newState) {
+            if (mUseRawLimits) {
+                return super.getStateLimit(newState);
+            }
             return switch (newState) {
-                case PROCESS_STATE_10M -> new Limits(sProcessMemory10M, sProcessMemory10M);
-                case PROCESS_STATE_100M -> new Limits(sProcessMemory100M, sProcessMemory100M);
-                case PROCESS_STATE_MAX -> new Limits(sProcessMemoryMax, sProcessMemoryMax);
+                case PROCESS_STATE_BG -> limitsBG;
+                case PROCESS_STATE_FG -> limitsFG;
+                case PROCESS_STATE_MAX -> limitsMax;
                 default -> {
                     fail("invalid state for testing: " + newState);
                     yield null;
@@ -248,11 +311,35 @@ public class MemoryLimiterTest {
 
         // Capture an actual event.
         @Override
-        public void onLimitExceeded(int pid, int uid, int type, long limit, int pct, String pkg) {
+        public void onLimitExceeded(int pid, int uid, int type, long memHigh, long swapHigh,
+                String pkg) {
             synchronized (mLock) {
                 mLatch.countDown();
-                mEvents.add(new Event(pid, uid, limit, pct));
+                mEvents.add(new Event(pid, uid, type, memHigh, swapHigh));
             }
+        }
+
+        // Complete initialization. This method launches the initialization routine and then waits
+        // for initialization to complete.
+        @Override
+        public void onSystemReady() {
+            super.onSystemReady();
+            waitUntil(()-> mInitialized, 2000);
+        }
+
+        // If true, exempt the helper package from limiting.
+        boolean mExemptHelper = false;
+
+        void setHelperExempt(boolean exempt) {
+            mExemptHelper = exempt;
+        }
+
+        // Possibly override the isExempt() method.  If mExemptHelper is true, then the helper
+        // package is exempt, along with anything else in the exempt list.
+        @Override
+        public boolean isExempt(String pkg) {
+            if (super.isExempt(pkg)) return true;
+            return mExemptHelper && HELPER.equals(pkg);
         }
 
         /**
@@ -366,7 +453,7 @@ public class MemoryLimiterTest {
 
         // Attach the Helper to the Limiter
         void attach(MemoryLimiter.Limiter limiter) {
-            limiter.setUid(mUid);
+            limiter.setUid(mUid, HELPER);
             limiter.setPid(mPid);
         }
 
@@ -380,14 +467,13 @@ public class MemoryLimiterTest {
         // UID.  The UID is specific to the helper package, so there is no impact to any other
         // functions on the system.  This must be done every time the helper app is started because
         // the cgroup path disappears if there are no processes with the UID.
-        long prepareCgroup() throws Exception {
+        void prepareCgroup() throws Exception {
             String path = String.format("/sys/fs/cgroup/apps/uid_%d", mUid);
             String r = shellCommand("chmod -R a+rw " + path);
             if (r != null && !r.trim().equals("")) {
                 Log.i(TAG, "unprotecting " + path + ": \"" + r + "\"");
                 fail("failed to prepare cgroup");
             }
-            return currentMemory();
         }
 
         // Return the path to the memcg file.  A null file returns the directory.
@@ -405,22 +491,36 @@ public class MemoryLimiterTest {
             return Files.exists(Paths.get(path));
         }
 
-        // Return the value from a cgroup file.  As a special case, this converts the string "max"
-        // to sProcessMemoryMax (aka, -1).
-        private long cgroupValue(String which) throws Exception {
+        // Return the contents of a cgroup file, as a string.
+        String cgroupData(String which) throws Exception {
+            // The system resets the protections of the memory.events file every time it
+            // changes.  Rerun the prepare operation to ensure the data can be read.
+            prepareCgroup();
             String path = cgroupFile(which);
             Path filePath = Paths.get(path);
 
             // Always specify the Charset, e.g., UTF_8.  This may throw: allow the test to fail.
-            String value = Files.readString(filePath, StandardCharsets.UTF_8).trim();
+            return Files.readString(filePath, StandardCharsets.UTF_8).trim();
+        }
 
-            // The value can be the string "max"; if so, return -1.  Otherwise, the string must be
-            // a valid integer.
-            if (value.equals("max")) {
-                return sProcessMemoryMax;
-            } else {
-                return Long.parseLong(value);
+        // Return the value from a cgroup file.  As a special case, this converts the string "max"
+        // to sProcessMemoryMax (aka, -1).
+        private long cgroupValue(String which) {
+            try {
+                String value = cgroupData(which);
+
+                // The value can be the string "max"; if so, return -1.  Otherwise, the string
+                // must be a valid integer.
+                if (value.equals("max")) {
+                    return sProcessMemoryMax;
+                } else {
+                    return Long.parseLong(value);
+                }
+            } catch (Exception e) {
+                fail(e.toString());
             }
+            // Satisfy Java that the function actually returns a value.
+            return -1;
         }
 
         // Return the current memory of the helper app, as reported by memcg.
@@ -429,25 +529,33 @@ public class MemoryLimiterTest {
         }
 
         // Return the current memory.high limit of the helper app, as reported by memcg.
-        private long currentMemHigh() throws Exception {
+        private long currentMemHigh() {
             return cgroupValue("memory.high");
         }
 
-        // Return the current memory.high limit of the helper app, as reported by memcg.
-        private long currentSwapMax() throws Exception {
+        // Wait for memory.high to meet some limit.  Return true if it meets the limit.
+        boolean waitMemoryHigh(long want) {
+            return waitUntil(() -> currentMemHigh() == want, 5000);
+        }
+
+        // Return the current memory.swap.max limit of the helper app, as reported by memcg.
+        private long currentSwapMax() {
             return cgroupValue("memory.swap.max");
+        }
+
+        // Wait for memory.swap.max to meet some limit.  Return true if it meets the limit.
+        boolean waitSwapMax(long want) {
+            return waitUntil(() -> currentSwapMax() == want, 5000);
+        }
+
+        // Wait for the helper to be not-alive.
+        boolean waitExited(long maxWaitMs) {
+            return waitUntil(() -> !exists(), maxWaitMs);
         }
 
         // Return the current value for high events.
         private long currentEvents() throws Exception {
-            String path = cgroupFile("memory.events");
-            Path filePath = Paths.get(path);
-
-            // The system resets the protections of the memory.events file every time it changes.
-            prepareCgroup();
-
-            // Always specify the Charset, e.g., UTF_8.  This may throw: allow the test to fail.
-            final String value = Files.readString(filePath, StandardCharsets.UTF_8).trim();
+            final String value = cgroupData("memory.events");
 
             Matcher high = Pattern.compile("high (\\d+)").matcher(value);
             if (high.find()) {
@@ -458,12 +566,17 @@ public class MemoryLimiterTest {
         }
 
         // Send a request to the application to change its memory.  The size has unit MB.
-        void resize(int size) {
+        void resize(int size, int delay) {
             final Intent intent = new Intent(); // SendActivity.this, SendActivity.class);
             intent.setAction(HELPER + ".MEMORY");
             intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
             intent.putExtra("size", size);
+            intent.putExtra("delay", delay);
             mContext.sendBroadcast(intent);
+        }
+
+        void resize(int size) {
+            resize(size, 0);
         }
 
         // Send a request to the application to exit.
@@ -512,13 +625,81 @@ public class MemoryLimiterTest {
                 helper.attach(limiter);
 
                 // Set the limit, grow the app, and wait for the over-limit event.
-                limiter.onProcStateUpdated(PROCESS_STATE_100M);
-                helper.resize(100);
+                limiter.onProcStateUpdated(PROCESS_STATE_FG);
+                helper.resize(sProcessSizeOverHigh);
                 assertTrue(counter.await(10));
 
                 // There should be exactly one event in the counter.
                 assertThat(counter.eventCount()).isEqualTo(1);
-                counter.expect(0, helper, sProcessMemory100M);
+                counter.expect(0, helper, MemoryLimiter.LIMIT_TYPE_MEMORY, limitsFG);
+
+                // Verify that limitMode is honored.
+                assertThat(helper.currentMemHigh()).isEqualTo(sProcessMemoryFG + MEM_MARGIN);
+            }
+        }
+    }
+
+    @RequiresFlagsEnabled(Flags.FLAG_MEMORY_LIMITER_ENABLE)
+    @Test
+    public void testLimiterAnonSwap() throws Exception {
+        try (EventCounter counter = new EventCounter(1)) {
+            try (MemoryLimiter controller = new MemoryLimiter(counter)) {
+                MemoryLimiter.Limiter limiter = controller.newLimiter();
+
+                Helper helper = new Helper();
+                helper.attach(limiter);
+
+                // Set the limit, grow the app, and wait for the over-limit event.
+                limiter.onProcStateUpdated(PROCESS_STATE_FG);
+                helper.resize(sProcessSizeOverHigh);
+                assertTrue(counter.await(10));
+
+                // There should be exactly one event in the counter.
+                assertThat(counter.eventCount()).isEqualTo(1);
+                counter.expect(0, helper, MemoryLimiter.LIMIT_TYPE_MEMORY, limitsFG);
+
+                assertThat(helper.currentMemHigh()).isEqualTo(sProcessMemoryFG + MEM_MARGIN);
+                assertThat(helper.currentSwapMax()).isEqualTo(sProcessSwapFG);
+
+                // Grow the helper another 10M.  This should fill swap and then should exceed
+                // anon+rss.
+                counter.reset(1);
+                helper.resize(sProcessSizeOverAnon);
+                assertTrue(counter.await(300));
+
+                // There should be one event in the counter: AnonRss
+                assertThat(counter.eventCount()).isEqualTo(1);
+                // The anon+swap limit.
+                counter.expect(0, helper, MemoryLimiter.LIMIT_TYPE_ANON_SWAP, limitsFG);
+
+                // The memory.high and memory.swap.high limits have been released.
+                assertThat(helper.currentMemHigh()).isEqualTo(sProcessMemoryMax);
+                assertThat(helper.currentSwapMax()).isEqualTo(sProcessMemoryMax);
+            }
+        }
+    }
+
+    @RequiresFlagsEnabled(Flags.FLAG_MEMORY_LIMITER_ENABLE)
+    @Test
+    public void testLimiterSenseMode() throws Exception {
+        try (EventCounter counter = new EventCounter(1, false)) {
+            try (MemoryLimiter controller = new MemoryLimiter(counter)) {
+                MemoryLimiter.Limiter limiter = controller.newLimiter();
+
+                Helper helper = new Helper();
+                helper.attach(limiter);
+
+                // Set the limit, grow the app, and wait for the over-limit event.
+                limiter.onProcStateUpdated(PROCESS_STATE_FG);
+                helper.resize(sProcessSizeOverHigh);
+                assertTrue(counter.await(10));
+
+                // There should be exactly one event in the counter.
+                assertThat(counter.eventCount()).isEqualTo(1);
+                counter.expect(0, helper, MemoryLimiter.LIMIT_TYPE_MEMORY, limitsFG);
+
+                // Verify that limitMode is honored.
+                assertThat(helper.currentMemHigh()).isEqualTo(sProcessMemoryMax);
             }
         }
     }
@@ -533,26 +714,81 @@ public class MemoryLimiterTest {
                 Helper helper = new Helper();
                 helper.attach(limiter);
 
-                // Grow the app by 100M, set the limit, and wait for the over-limit event.
-                helper.resize(100);
-                limiter.onProcStateUpdated(PROCESS_STATE_100M);
+                // Grow the app by 10M, set the limit, and wait for the over-limit event.
+                helper.resize(sProcessSizeOverHigh);
+                limiter.onProcStateUpdated(PROCESS_STATE_FG);
                 assertTrue(counter.await(10));
 
                 // There should be exactly one event in the counter.
                 assertThat(counter.eventCount()).isEqualTo(1);
-                counter.expect(0, helper, sProcessMemory100M);
+                counter.expect(0, helper, MemoryLimiter.LIMIT_TYPE_MEMORY, limitsFG);
+            }
+        }
+    }
+
+    @RequiresFlagsEnabled(Flags.FLAG_MEMORY_LIMITER_ENABLE)
+    @Test
+    public void testLimiterNoLimits() throws Exception {
+        try (EventCounter counter = new EventCounter(0)) {
+            counter.useRawLimits(true);
+            Limits fg = counter.getStateLimit(PROCESS_STATE_FG);
+            Limits bg = counter.getStateLimit(PROCESS_STATE_BG);
+
+            try (MemoryLimiter controller = new MemoryLimiter(counter)) {
+                MemoryLimiter.Limiter limiter = controller.newLimiter();
+
+                Helper helper = new Helper();
+                helper.attach(limiter);
+
+                // Update the process state and verify that memory.high is correct.
+                limiter.onProcStateUpdated(PROCESS_STATE_FG);
+                assertTrue(helper.waitMemoryHigh(fg.memHigh()));
+
+                limiter.onProcStateUpdated(PROCESS_STATE_BG);
+                assertTrue(helper.waitMemoryHigh(bg.memHigh()));
+
+                // Disable limits and verify that memory.high is set to max.
+                setRuntimeFlags(counter, true, null);
+                assertThat(counter.mDisableLimits).isEqualTo(true);
+                limiter.onProcStateUpdated(PROCESS_STATE_FG);
+                assertTrue(helper.waitMemoryHigh(sProcessMemoryMax));
+            }
+        }
+    }
+
+    @RequiresFlagsEnabled(Flags.FLAG_MEMORY_LIMITER_ENABLE)
+    @Test
+    public void testExemptList() throws Exception {
+        try (EventCounter counter = new EventCounter(0)) {
+            counter.useRawLimits(true);
+            Limits fg = counter.getStateLimit(PROCESS_STATE_FG);
+            counter.setHelperExempt(true);
+
+            try (MemoryLimiter controller = new MemoryLimiter(counter)) {
+                MemoryLimiter.Limiter limiter = controller.newLimiter();
+
+                Helper helper = new Helper();
+                helper.attach(limiter);
+                assertTrue(helper.waitMemoryHigh(sProcessMemoryMax));
+
+                // Update the process state and verify that memory.high is correct.
+                limiter.onProcStateUpdated(PROCESS_STATE_FG);
+                // Unfortunately, we must wait for the process state to NOT be changed.  The
+                // cgroup files are updated asynchronously, so all we can do here is wait a bit.
+                assertFalse(helper.waitMemoryHigh(fg.memHigh()));
+                assertTrue(helper.waitMemoryHigh(sProcessMemoryMax));
             }
         }
     }
 
     // Compare the two fields of a Configuration to the inputs.
-    private static void testConfig(Configuration cfg, int visible, int notVisible) {
-        assertThat(cfg.visible()).isEqualTo(visible);
-        assertThat(cfg.notVisible()).isEqualTo(notVisible);
+    private static void testConfig(Configuration cfg, long visible, long notVisible) {
+        assertThat(cfg.memVisible()).isEqualTo(visible);
+        assertThat(cfg.memNotVisible()).isEqualTo(notVisible);
     }
 
     private static void testConfig(Configuration cfg, Configuration ref) {
-        testConfig(cfg, ref.visible(), ref.notVisible());
+        testConfig(cfg, ref.memVisible(), ref.memNotVisible());
     }
 
     /**
@@ -573,23 +809,17 @@ public class MemoryLimiterTest {
                 // is not monitored until the first time a limit is configured.
                 limiter.onProcStateUpdated(PROCESS_STATE_MAX);
 
-                BooleanSupplier one = () -> {
-                    return counter.stat("processes") == 1;
-                };
+                BooleanSupplier one = () -> counter.stat("processes") == 1;
                 assertThat(waitUntil(one, 4000)).isTrue();
                 assertThat(counter.stat("started")).isEqualTo(1);
                 assertThat(counter.stat("process-hwm")).isEqualTo(1);
                 assertThat(counter.stat("watched")).isEqualTo(1);
 
                 helper.exit();
-                BooleanSupplier exit = () -> {
-                    return !helper.exists();
-                };
+                BooleanSupplier exit = () -> !helper.exists();
                 waitUntil(exit, 4000);
 
-                BooleanSupplier zero = () -> {
-                    return counter.stat("processes") == 0;
-                };
+                BooleanSupplier zero = () -> counter.stat("processes") == 0;
                 assertThat(waitUntil(zero, 4000)).isTrue();
 
                 var stats = counter.stats();
@@ -604,32 +834,24 @@ public class MemoryLimiterTest {
 
     @RequiresFlagsEnabled(Flags.FLAG_MEMORY_LIMITER_ENABLE)
     @Test
-    public void testConfigDefaults() throws Exception {
-        // Fetch the default configuration and verify its fields.
-        Configuration cfg = MemoryLimiter.sDefaultConfig;
-        if (Flags.memoryLimiterDefaultAppLimits()) {
-            testConfig(cfg, 50, 25);
-        } else {
-            testConfig(cfg, 100, 100);
-        }
-    }
-
-    @RequiresFlagsEnabled(Flags.FLAG_MEMORY_LIMITER_ENABLE)
-    @Test
     public void testXmlConfig() throws Exception {
         Configuration cfg;
 
         // The default case.
-        cfg = MemoryLimiter.getConfiguration(null);
+        cfg = MemoryLimiter.getConfiguration(null, 0);
         testConfig(cfg, MemoryLimiter.sDefaultConfig);
 
         // A valid configuration file that specifies the defaults.
-        cfg = MemoryLimiter.getConfiguration(DATA_DIR + "config-default.xml");
-        testConfig(cfg, 40, 30);
+        cfg = MemoryLimiter.getConfiguration(dataFile("config-default.xml"), 10 * GB);
+        testConfig(cfg, 6 * GB, 3 * GB);
+        cfg = MemoryLimiter.getConfiguration(dataFile("config-default.xml"), 14 * GB);
+        testConfig(cfg, 8 * GB, 4 * GB);
+        cfg = MemoryLimiter.getConfiguration(dataFile("config-default.xml"), 8 * GB);
+        assertThat(cfg).isNull();
 
         // Parse an invalid XML file.  There must be an error.
         try {
-            cfg = MemoryLimiter.getConfiguration(DATA_DIR + "config-error.xml");
+            cfg = MemoryLimiter.getConfiguration(dataFile("config-error.xml"), 10 * GB);
             fail("failed to detect XML parse error");
         } catch (IllegalArgumentException e) {
             // Success.
@@ -646,6 +868,8 @@ public class MemoryLimiterTest {
             Flags.FLAG_MEMORY_LIMITER_DEFAULT_APP_LIMITS})
     @Test
     public void testOperation() throws Exception {
+        assumeTrue(isMemoryLimiterRunning());
+
         // Use the default "enabled" controller to fetch the limit.  There is no need for a full
         // MemoryLimiter.
         final Limits expectedLimit;
@@ -660,21 +884,24 @@ public class MemoryLimiterTest {
         Helper helper = new Helper();
 
         // Poll until the limit is set by system_server.
-        for (int i = 0; i < 100 && helper.currentMemHigh() != expectedLimit.memHigh(); i++) {
-            Thread.sleep(100); // Wait a bit before polling again.
-        }
-        assertThat(helper.currentMemHigh()).isEqualTo(expectedLimit.memHigh());
+        assertTrue(helper.waitMemoryHigh(expectedLimit.memHigh()));
+        assertTrue(helper.waitSwapMax(expectedLimit.swapHigh()));
 
-        if (Flags.memoryLimiterSwap()) {
-            // Poll until the limit is set by system_server.
-            for (int i = 0; i < 100 && helper.currentSwapMax() != expectedLimit.swapMax(); i++) {
-                Thread.sleep(100); // Wait a bit before polling again.
-            }
-            assertThat(helper.currentSwapMax()).isEqualTo(expectedLimit.swapMax());
-        } else {
-            Thread.sleep(200);
-            assertThat(helper.currentSwapMax()).isEqualTo(sProcessMemoryMax);
-        }
+        // Now test the manual shell command.  This goes through system_server so it cannot be done
+        // locally.  Set the limit to 975MB, which is unlikely to be confused with a valid from the
+        // currently running configuration file.
+        int limitInMB = 975;
+        shellCommand(String.format("am memory-limiter manual %d %d", helper.getPid(), limitInMB));
+        long expected = limitInMB * MB;
+        assertTrue(helper.waitMemoryHigh(expected));
+        assertTrue(helper.waitSwapMax(expected));
+
+        // Now try to exceed the limits.  Set a lower limit (40MB), otherwise the test will time
+        // out as the app tries to grow.  Then grow the app and wait for the app to exit.  The
+        // test completes as soon as the process exits, with a maximum wait of 120s.
+        shellCommand(String.format("am memory-limiter manual %d %d", helper.getPid(), 40));
+        helper.resize(100);
+        assertTrue(helper.waitExited(120_000));
     }
 
     /**
@@ -687,6 +914,8 @@ public class MemoryLimiterTest {
             Flags.FLAG_MEMORY_LIMITER_DEFAULT_APP_LIMITS})
     @Test
     public void testStatsdAtom() throws Exception {
+        assumeTrue(isMemoryLimiterRunning());
+
         // Start by enabling system_server control over the app.
         blockSystemLimiter(mUid, false);
 
@@ -723,13 +952,13 @@ public class MemoryLimiterTest {
                 blockSystemLimiter(mUid, true);
 
                 // Set the limit, grow the app, and wait for the over-limit event.
-                limiter.onProcStateUpdated(PROCESS_STATE_100M);
-                helper.resize(100);
+                limiter.onProcStateUpdated(PROCESS_STATE_FG);
+                helper.resize(sProcessSizeOverHigh);
                 assertTrue(counter.await(10));
 
                 // There should be exactly one event in the counter.
                 assertThat(counter.eventCount()).isEqualTo(1);
-                counter.expect(0, helper, sProcessMemory100M);
+                counter.expect(0, helper, MemoryLimiter.LIMIT_TYPE_MEMORY, limitsFG);
             }
         }
     }
@@ -795,6 +1024,148 @@ public class MemoryLimiterTest {
                 // The call is a synchronous no-op, so the limit should be unchanged immediately.
                 assertThat(helper.currentMemHigh()).isEqualTo(sProcessMemoryMax);
             }
+        }
+    }
+
+    /**
+     * A small helper function to cgroup data parsing for a helper.
+     */
+    private long[] testParsing(Helper helper, String which) throws Exception {
+        String data = helper.cgroupData(which);
+        long[] expected = MemoryLimiter.testParseCgroup(which, data);
+        return expected;
+    }
+
+    /**
+     * Verify the native cgroup file parsing routines.  The first set of tests verifies that
+     * fields are processed in order and return the expected values.
+     */
+    @Test
+    public void testCgroupParsing() throws Exception {
+        final String memEvents = """
+                                 low 1
+                                 high 3
+                                 max 5
+                                 oom 7
+                                 oom_kill 9
+                                 oom_group_kill 11
+                                 """;
+        {
+            long[] expected = {1, 3, 5, 7, 9, 11};
+            long[] parsed = MemoryLimiter.testParseCgroup("memory.events", memEvents);
+            assertThat(Arrays.equals(expected, parsed)).isTrue();
+        }
+
+        // This is the leading fragment of a memory.stat file.  It includes all fields that the code
+        // parses but not the entire file.  It includes some lines following what is parsed, just in
+        // case those can cause errors.
+        final String memStats = """
+                                anon 110718976
+                                file 1063903232
+                                kernel 0
+                                kernel_stack 0
+                                pagetables 0
+                                sec_pagetables 0
+                                percpu 0
+                                sock 0
+                                vmalloc 0
+                                shmem 2269184
+                                file_mapped 671019008
+                                file_dirty 0
+                                file_writeback 0
+                                swapcached 0
+                                anon_thp 0
+                                file_thp 0
+                                shmem_thp 0
+                                inactive_anon 85643264
+                                active_anon 26238976
+                                inactive_file 689344512
+                                active_file 107540480
+                                unevictable 265846784
+                                """;
+        {
+            // "anon" and "shmem" are the extracted fields.
+            long[] expected = {110718976, 2269184};
+            long[] parsed = MemoryLimiter.testParseCgroup("memory.stat", memStats);
+            assertThat(Arrays.equals(expected, parsed)).isTrue();
+        }
+
+        // Now, a negative test.  Verify that out-of-order fields are not parsed correctly.
+        // Look closely: "max" and "high" have changed position.
+        final String badEvents = """
+                                 low 1
+                                 max 5
+                                 high 3
+                                 oom 7
+                                 oom_kill 9
+                                 oom_group_kill 11
+                                 """;
+        {
+            long[] parsed = MemoryLimiter.testParseCgroup("memory.events", badEvents);
+            assertThat(parsed).isNull();
+        }
+
+        // Real-time tests: verify that the cgroup files returned from a running helper can be
+        // successfully parsed.
+        Helper helper = new Helper();
+        assertThat(testParsing(helper, "memory.events")).isNotNull();
+        assertThat(testParsing(helper, "memory.stat")).isNotNull();
+    }
+
+    // Set the runtime flags.  The inputs are Booleans; a null value is not pushed to the
+    // controller.
+    private void setRuntimeFlags(ControllerEnabled controller, Boolean limits, Boolean kill) {
+        final String limitsKey = ControllerEnabled.DISABLE_LIMITS_KEY;
+        final String killKey = ControllerEnabled.DISABLE_KILL_KEY;
+
+        DeviceConfig.Properties.Builder updated =
+                new DeviceConfig.Properties.Builder(DeviceConfig.NAMESPACE_ACTIVITY_MANAGER);
+        if (limits != null) {
+            updated.setBoolean(limitsKey, limits);
+        }
+        if (kill != null) {
+            updated.setBoolean(killKey, kill);
+        }
+        controller.updateRuntimeFlags(updated.build());
+    }
+
+    private void validateRuntimeFlags(ControllerEnabled controller) {
+        final String limitsKey = ControllerEnabled.DISABLE_LIMITS_KEY;
+        final String killKey = ControllerEnabled.DISABLE_KILL_KEY;
+        DeviceConfig.Properties actual =
+                DeviceConfig.getProperties(DeviceConfig.NAMESPACE_ACTIVITY_MANAGER,
+                        limitsKey, killKey);
+        for (String key : actual.getKeyset()) {
+            if (limitsKey.equals(key)) {
+                boolean val = actual.getBoolean(key, false);
+                assertThat(controller.mDisableLimits).isEqualTo(val);
+            } else if (killKey.equals(key)) {
+                boolean val = actual.getBoolean(key, false);
+                assertThat(controller.mDisableKill).isEqualTo(val);
+            }
+        }
+    }
+
+    @Test
+    public void testRuntimeFlags() {
+        try (EventCounter counter = new EventCounter(0)) {
+            assertThat(counter.mDisableKill).isEqualTo(false);
+            assertThat(counter.mDisableLimits).isEqualTo(false);
+
+            counter.onSystemReady();
+            assertThat(counter.mInitialized).isTrue();
+
+            // Verify that the values loaded reflect the current operational state of the system,
+            // whatever that might be.
+            validateRuntimeFlags(counter);
+
+            // Toggle the flags and verify that they change as expected.
+            setRuntimeFlags(counter, true, false);
+            assertThat(counter.mDisableKill).isEqualTo(false);
+            assertThat(counter.mDisableLimits).isEqualTo(true);
+            setRuntimeFlags(counter, false, true);
+            assertThat(counter.mDisableKill).isEqualTo(true);
+            assertThat(counter.mDisableLimits).isEqualTo(false);
         }
     }
 

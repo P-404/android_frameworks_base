@@ -516,7 +516,10 @@ class AppIdPermissionPolicy : SchemePolicy() {
                         )
                         return@forEachIndexed
                     }
-                    if (newState.externalState.packageStates[oldPackageName]?.isSystem == true) {
+                    if (
+                        oldPermission.isReconciled &&
+                            newState.externalState.packageStates[oldPackageName]?.isSystem == true
+                    ) {
                         Slog.w(
                             LOG_TAG,
                             "Ignoring permission $permissionName declared in system package" +
@@ -1262,20 +1265,20 @@ class AppIdPermissionPolicy : SchemePolicy() {
                 }
                 if (!isImplicitPermission && hasImplicitFlag) {
                     newFlags = newFlags andInv PermissionFlags.IMPLICIT
-                    var shouldRetainAsNearbyDevices = false
-                    if (permissionName in NEARBY_DEVICES_PERMISSIONS) {
+                    var shouldRetainAsBluetooth = false
+                    if (permissionName in BLUETOOTH_PERMISSIONS) {
                         val accessBackgroundLocationFlags =
                             getPermissionFlags(
                                 appId,
                                 userId,
                                 Manifest.permission.ACCESS_BACKGROUND_LOCATION,
                             )
-                        shouldRetainAsNearbyDevices =
+                        shouldRetainAsBluetooth =
                             PermissionFlags.isAppOpGranted(accessBackgroundLocationFlags) &&
                                 !accessBackgroundLocationFlags.hasBits(PermissionFlags.IMPLICIT)
                     }
                     val shouldRetainByMask = newFlags.hasAnyBit(SYSTEM_OR_POLICY_FIXED_MASK)
-                    if (shouldRetainAsNearbyDevices || shouldRetainByMask) {
+                    if (shouldRetainAsBluetooth || shouldRetainByMask) {
                         if (wasGrantedByImplicit) {
                             newFlags = newFlags or PermissionFlags.RUNTIME_GRANTED
                         }
@@ -1514,12 +1517,18 @@ class AppIdPermissionPolicy : SchemePolicy() {
         permissionName: String,
     ): Boolean? {
         val permissionAllowlist = newState.externalState.permissionAllowlist
+        val apexModuleName = packageState.apexModuleName
         val packageName = packageState.packageName
         return when {
             packageState.isVendor || packageState.isOdm ->
                 permissionAllowlist.getVendorSignatureAppAllowlistState(packageName, permissionName)
             packageState.isProduct ->
-                permissionAllowlist.getProductSignatureAppAllowlistState(
+                apexModuleName?.let {
+                    permissionAllowlist.getApexSignatureAppAllowlistState(
+                        packageName,
+                        permissionName,
+                    )
+                } ?: permissionAllowlist.getProductSignatureAppAllowlistState(
                     packageName,
                     permissionName,
                 )
@@ -1613,46 +1622,51 @@ class AppIdPermissionPolicy : SchemePolicy() {
         permissionName: String,
     ): Boolean? {
         val permissionAllowlist = newState.externalState.permissionAllowlist
-        val apexModuleName = packageState.apexModuleName
         val packageName = packageState.packageName
-        return when {
-            packageState.isVendor || packageState.isOdm ->
-                permissionAllowlist.getVendorPrivilegedAppAllowlistState(
-                    packageName,
-                    permissionName,
-                )
-            packageState.isProduct ->
-                permissionAllowlist.getProductPrivilegedAppAllowlistState(
-                    packageName,
-                    permissionName,
-                )
-            packageState.isSystemExt ->
-                permissionAllowlist.getSystemExtPrivilegedAppAllowlistState(
-                    packageName,
-                    permissionName,
-                )
-            apexModuleName != null -> {
-                val nonApexAllowlistState =
-                    permissionAllowlist.getPrivilegedAppAllowlistState(packageName, permissionName)
-                if (nonApexAllowlistState != null) {
-                    // TODO(andreionea): Remove check as soon as all apk-in-apex
-                    // permission allowlists are migrated.
-                    Slog.w(
-                        LOG_TAG,
-                        "Package $packageName is an APK in APEX but has permission" +
-                            " allowlist on the system image, please bundle the allowlist in the" +
-                            " $apexModuleName APEX instead",
-                    )
-                }
-                val apexAllowlistState =
-                    permissionAllowlist.getApexPrivilegedAppAllowlistState(
-                        apexModuleName,
+        val nonApexAllowlistState =
+            when {
+                packageState.isVendor || packageState.isOdm ->
+                    permissionAllowlist.getVendorPrivilegedAppAllowlistState(
                         packageName,
                         permissionName,
                     )
-                apexAllowlistState ?: nonApexAllowlistState
+                packageState.isProduct ->
+                    permissionAllowlist.getProductPrivilegedAppAllowlistState(
+                        packageName,
+                        permissionName,
+                    )
+                packageState.isSystemExt ->
+                    permissionAllowlist.getSystemExtPrivilegedAppAllowlistState(
+                        packageName,
+                        permissionName,
+                    )
+                else ->
+                    permissionAllowlist.getPrivilegedAppAllowlistState(packageName, permissionName)
             }
-            else -> permissionAllowlist.getPrivilegedAppAllowlistState(packageName, permissionName)
+        val apexModuleName = packageState.apexModuleName
+        return if (
+            apexModuleName != null &&
+                !(packageState.isVendor || packageState.isOdm || packageState.isSystemExt)
+        ) {
+            if (nonApexAllowlistState != null) {
+                // TODO(andreionea): Remove check as soon as all apk-in-apex
+                // permission allowlists are migrated.
+                Slog.w(
+                    LOG_TAG,
+                    "Package $packageName is an APK in APEX but has permission" +
+                        " allowlist on the system image, please bundle the allowlist in the" +
+                        " $apexModuleName APEX instead",
+                )
+            }
+            val apexAllowlistState =
+                permissionAllowlist.getApexPrivilegedAppAllowlistState(
+                    apexModuleName,
+                    packageName,
+                    permissionName,
+                )
+            apexAllowlistState ?: nonApexAllowlistState
+        } else {
+            nonApexAllowlistState
         }
     }
 
@@ -2081,18 +2095,27 @@ class AppIdPermissionPolicy : SchemePolicy() {
                 Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
             )
 
-        val NEARBY_DEVICES_PERMISSIONS =
+        val BLUETOOTH_PERMISSIONS =
             indexedSetOf(
+                Manifest.permission.BLUETOOTH_ADVERTISE,
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.BLUETOOTH_SCAN,
+            )
+
+        val NEARBY_DEVICES_PERMISSIONS: IndexedSet<String> =
+            mutableIndexedSetOf(
                     Manifest.permission.BLUETOOTH_ADVERTISE,
                     Manifest.permission.BLUETOOTH_CONNECT,
                     Manifest.permission.BLUETOOTH_SCAN,
+                    Manifest.permission.UWB_RANGING,
                     Manifest.permission.NEARBY_WIFI_DEVICES,
                 )
-                .let {
+                .apply {
+                    if (Flags.rangingPermissionEnabled()) {
+                        this += Manifest.permission.RANGING
+                    }
                     if (Flags.accessLocalNetworkPermissionEnabled()) {
-                        it + Manifest.permission.ACCESS_LOCAL_NETWORK
-                    } else {
-                        it
+                        this += Manifest.permission.ACCESS_LOCAL_NETWORK
                     }
                 }
 

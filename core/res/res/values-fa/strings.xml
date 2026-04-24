@@ -1090,6 +1090,7 @@
     <string name="lockscreen_pattern_wrong" msgid="2940138714468358458">"دوباره امتحان کنید"</string>
     <string name="lockscreen_password_wrong" msgid="8605355913868947490">"دوباره امتحان کنید"</string>
     <string name="lockscreen_click_to_unlock_hint" msgid="6056691847669178119">"برای باز کردن قفل، کلیک کنید"</string>
+    <string name="lockscreen_enter_to_unlock_hint" msgid="4248057180339112937">"‏برای باز کردن قفل، کلید Enter را فشار دهید."</string>
     <string name="lockscreen_key_to_unlock_hint" msgid="9042402393653798264">"برای باز کردن قفل، کلیدی را فشار دهید"</string>
     <string name="lockscreen_storage_locked" msgid="634993789186443380">"باز کردن قفل تمام قابلیت‌ها و داده‌ها"</string>
     <string name="faceunlock_multiple_failures" product="default" msgid="681991538434031708">"دفعات تلاش برای «قفل‌گشایی با چهره» از حداکثر مجاز بیشتر شد"</string>
@@ -1269,7 +1270,7 @@
     <string name="elapsed_time_short_format_h_mm_ss" msgid="2302144714803345056">"<xliff:g id="HOURS">%1$d</xliff:g>:<xliff:g id="MINUTES">%2$02d</xliff:g>:<xliff:g id="SECONDS">%3$02d</xliff:g>"</string>
     <string name="selectAll" msgid="1532369154488982046">"انتخاب همه"</string>
     <string name="cut" msgid="2561199725874745819">"برش"</string>
-    <string name="copy" msgid="5472512047143665218">"کپی"</string>
+    <string name="copy" msgid="5472512047143665218">"کپی کردن"</string>
     <string name="failed_to_copy_to_clipboard" msgid="725919885138539875">"در بریده‌دان کپی نشد"</string>
     <string name="paste" msgid="461843306215520225">"جای‌گذاری"</string>
     <string name="paste_as_plain_text" msgid="7664800665823182587">"جای‌گذاری به عنوان متن ساده"</string>
@@ -1792,7 +1793,7 @@
     <string name="media_route_status_available" msgid="1477537663492007608">"در دسترس"</string>
     <string name="media_route_status_not_available" msgid="480912417977515261">"در دسترس نیست"</string>
     <string name="media_route_status_in_use" msgid="6684112905244944724">"در حال استفاده"</string>
-    <string name="display_manager_built_in_display_name" msgid="1015775198829722440">"صفحه‌خوان داخلی"</string>
+    <string name="display_manager_built_in_display_name" msgid="1015775198829722440">"صفحه‌نمایش داخلی"</string>
     <string name="display_manager_hdmi_display_name" msgid="1022758026251534975">"‏صفحه HDMI"</string>
     <string name="display_manager_overlay_display_name" msgid="5306088205181005861">"رونهاد #<xliff:g id="ID">%1$d</xliff:g>"</string>
     <string name="display_manager_overlay_display_title" msgid="1480158037150469170">"<xliff:g id="NAME">%1$s</xliff:g>: <xliff:g id="WIDTH">%2$d</xliff:g>x<xliff:g id="HEIGHT">%3$d</xliff:g>, <xliff:g id="DPI">%4$d</xliff:g> dpi"</string>
@@ -2114,12 +2115,9 @@
     <string name="notification_metric_label_unit" msgid="309618413505128451">"<xliff:g id="METRIC_LABEL">%1$s</xliff:g> (<xliff:g id="METRIC_UNIT">%2$s</xliff:g>)"</string>
     <string name="notification_metric_label_unit_separator" msgid="5631839566551764472">"<xliff:g id="METRIC_LABEL">%1$s</xliff:g> (<xliff:g id="METRIC_UNIT">%2$s</xliff:g>):"</string>
     <string name="notification_metric_label_separator" msgid="8416027475779515033">"<xliff:g id="METRIC_LABEL">%1$s</xliff:g>:"</string>
-    <!-- no translation found for notification_history_metric_subtext (7408216222655116821) -->
-    <skip />
-    <!-- no translation found for notification_metric_running_timer (1096459900744921213) -->
-    <skip />
-    <!-- no translation found for notification_metric_running_stopwatch (8039546029949295377) -->
-    <skip />
+    <string name="notification_history_metric_subtext" msgid="7408216222655116821">"<xliff:g id="METRIC_LABEL">%1$s</xliff:g>: <xliff:g id="METRIC_VALUE">%2$s</xliff:g>"</string>
+    <string name="notification_metric_running_timer" msgid="1096459900744921213">"زمان‌سنج درحال کار"</string>
+    <string name="notification_metric_running_stopwatch" msgid="8039546029949295377">"وقت‌نگهدار درحال کار"</string>
     <string name="call_notification_answer_action" msgid="5999246836247132937">"جواب"</string>
     <string name="call_notification_answer_video_action" msgid="2086030940195382249">"ویدیو"</string>
     <string name="call_notification_decline_action" msgid="3700345945214000726">"رد کردن"</string>
@@ -2679,7 +2677,7 @@
     <string name="bg_user_sound_notification_title_alarm" msgid="5251678483393143527">"زنگ هشدار برای <xliff:g id="USER_NAME">%s</xliff:g>"</string>
     <string name="bg_user_sound_notification_button_switch_user" msgid="3091969648572788946">"تعویض کاربر"</string>
     <string name="bg_user_sound_notification_button_mute" msgid="4942158515665615243">"صامت کردن"</string>
-    <string name="bg_user_sound_notification_message" msgid="8613881975316976673">"برای صامت کردن، تک‌ضرب بزنید"</string>
+    <string name="bg_user_sound_notification_message" msgid="8613881975316976673">"تک‌ضرب برای صامت کردن"</string>
     <string name="keyboard_shortcut_group_applications_browser" msgid="6535007304687100909">"مرورگر"</string>
     <string name="keyboard_shortcut_group_applications_contacts" msgid="2750702518068326356">"مخاطبین"</string>
     <string name="keyboard_shortcut_group_applications_email" msgid="4229037666415353683">"ایمیل"</string>
@@ -2707,11 +2705,17 @@
     <string name="fingerprint_frr_notification_msg" msgid="2162966846624639252">"برای بازبینی نکات مربوط به بهبود تجربه قفل‌گشایی، تک‌ضرب بزنید"</string>
     <string name="no_blink_accessibility_text_cursor_blink_label" msgid="223072797385428874">"چشمک نزدن"</string>
     <string name="long_press_power_to_turn_off_tv_toast" msgid="2231397748028498986">"«دکمه روشن/خاموش» را طولانی فشار دهید تا تلویزیون خاموش شود"</string>
-    <string name="tv_watchdog_notification_channel_name" msgid="4936803270000103737">"هشدار منابع سیستم"</string>
-    <string name="tv_watchdog_notification_title" msgid="195239206215922517">"مصرف بیش از حد منابع"</string>
-    <string name="tv_watchdog_notification_content" msgid="6444873431710133936">"برنامه‌ی \'<xliff:g id="APP_NAME">%1$s</xliff:g>\' از منابع زیادی استفاده می‌کند."</string>
     <string name="supervision_blocked_app_title" msgid="5546803865875383588">"به‌روزرسانی ازطرف ولی شما"</string>
     <string name="supervision_blocked_app_content" msgid="4125452996088641559">"‫<xliff:g id="APP_NAME">%1$s</xliff:g> فعلاً برداشته شده است"</string>
     <string name="supervision_unblocked_app_content" msgid="8282985265957852278">"‫<xliff:g id="APP_NAME">%1$s</xliff:g> اکنون دردسترس است"</string>
     <string name="media_route_chooser_share_cast_others" msgid="8797886650999355673">"پخش محتوا برای دیگران"</string>
+    <string name="activity_embedding_divider_drag_handle_description" msgid="4922243158119077780">"تقسیم‌کننده کشیدنی"</string>
+    <string name="brightness_unable_adjust_msg" msgid="739363986705194491">"نمی‌توان روشنایی را تنظیم کرد زیرا برنامه بالایی آن را کنترل می‌کند"</string>
+    <string name="airplane_mode_sync_notification_channel_name" msgid="474278137226432576">"همگام‌سازی حالت هواپیما."</string>
+    <string name="airplane_mode_sync_notification_title" msgid="1093374489486832486">"حالت هواپیما"</string>
+    <string name="airplane_mode_sync_notification_content" msgid="300807352375759726">"«حالت هواپیما» اکنون بین تلفن و ساعتتان همگام‌سازی خواهد شد.\n\nاولویت‌های همگام‌سازی حالت را در تنظیمات ساعت و تلفن مدیریت کنید."</string>
+    <string name="apm_sync_notification_settings_action" msgid="3453490777165524861">"مدیریت «تنظیمات»"</string>
+    <string name="do_not_disturb_sync_notification_channel_name" msgid="8652220979613037381">"همگام‌سازی «مزاحم نشوید»"</string>
+    <string name="do_not_disturb_sync_notification_title" msgid="6732475150089465528">"مزاحم نشوید"</string>
+    <string name="do_not_disturb_sync_notification_content" msgid="2755604717509797896">"از دستگاه اطراف همگام‌سازی شد"</string>
 </resources>

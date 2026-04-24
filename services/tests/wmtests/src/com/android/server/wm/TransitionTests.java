@@ -3468,8 +3468,7 @@ public class TransitionTests extends WindowTestsBase {
 
     @Test
     public void testReadyTrackerBasics() {
-        final TransitionController controller = new TestTransitionController(
-                mock(ActivityTaskManagerService.class));
+        final TransitionController controller = new TestTransitionController(mAtm);
         controller.setFullReadyTrackingForTest(true);
         Transition transit = createTestTransition(TRANSIT_OPEN, controller);
         // Not ready if nothing has happened yet
@@ -3492,8 +3491,7 @@ public class TransitionTests extends WindowTestsBase {
 
     @Test
     public void testReadyTrackerAlternate() {
-        final TransitionController controller = new TestTransitionController(
-                mock(ActivityTaskManagerService.class));
+        final TransitionController controller = new TestTransitionController(mAtm);
         controller.setFullReadyTrackingForTest(true);
         Transition transit = createTestTransition(TRANSIT_OPEN, controller);
 
@@ -3774,6 +3772,36 @@ public class TransitionTests extends WindowTestsBase {
     }
 
     @Test
+    @RequiresFlagsEnabled(com.android.graphics.surfaceflinger.flags
+                                                .Flags.FLAG_SET_CLIENT_DRAWN_CORNER_RADII)
+    public void testDisableRoundedCornerOpt_ActivityTarget() {
+        final TransitionController controller = mDisplayContent.mTransitionController;
+        registerTestTransitionPlayer();
+
+        final Task task = createTask(mDefaultDisplay);
+        final ActivityRecord activity = createActivityRecord(task);
+
+        doReturn(mMockT).when(task).getSyncTransaction();
+
+        final Transition transition = createTestTransition(TRANSIT_OPEN, controller);
+        controller.moveToCollecting(transition);
+
+        // Setup change state so it is kept as a target
+        transition.collect(activity);
+        activity.setVisibleRequested(true);
+        transition.mChanges.get(activity).mVisible = false;
+
+        controller.requestStartTransition(transition, null /*startTask*/,
+                null /*remote*/, null /*displayChange*/);
+
+        transition.onTransactionReady(transition.getSyncId(), mMockT);
+
+        // Verify that the optimization was disabled on the parent Task
+        verify(mMockT).toggleClientDrawnRoundedCornersOpt(eq(task.getSurfaceControl()), eq(false));
+        assertThat(controller.mRoundedCornerOptTasks).contains(task);
+    }
+
+    @Test
     @EnableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
     public void testInteractiveStateChanges_resumedAndPausedTasksAreReported() {
         final TransitionController controller = mDisplayContent.mTransitionController;
@@ -3842,6 +3870,36 @@ public class TransitionTests extends WindowTestsBase {
         assertTrue("Task C should be resumed", taskCInfo.isInteractive);
 
         player.finish();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
+    public void testRecordLifecycle_doesNotBlockTransition() {
+        final TransitionController controller = mDisplayContent.mTransitionController;
+        final Transition transition = createTestTransition(TRANSIT_CHANGE, controller);
+
+        // Task on first display
+        final Task task0 = createTask(mDisplayContent);
+        // Task on second display
+        final DisplayContent dc1 = createNewDisplay();
+        final Task task1 = dc1.getDefaultTaskDisplayArea().createRootTask(
+                WINDOWING_MODE_FULLSCREEN, ACTIVITY_TYPE_STANDARD, true /* onTop */);
+
+        controller.moveToCollecting(transition);
+
+        // Actively collect task0 on Display 0. This registers Display 0 in mReadyGroups.
+        transition.collect(task0);
+
+        // Passively record lifecycle for task1 on Display 1.
+        // This should NOT register Display 1 in mReadyGroups (the fix).
+        controller.recordLifecycle(task1);
+
+        // Mark only Display 0 as ready.
+        transition.setReady(mDisplayContent, true);
+
+        // The transition should be all ready because Display 1 was never added to groups.
+        assertTrue("Transition should be ready as secondary display was recorded passively.",
+                transition.allReady());
     }
 
     @Test

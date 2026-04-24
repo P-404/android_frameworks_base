@@ -21,25 +21,18 @@ import static com.android.server.personalcontext.util.InsightUtils.fakePublishIn
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import android.Manifest;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
-import android.content.pm.PackageManager;
 import android.os.IBinder;
 import android.os.RemoteException;
-import android.permission.PermissionManager;
-import android.platform.test.annotations.EnableFlags;
-import android.platform.test.flag.junit.SetFlagsRule;
 import android.service.personalcontext.RenderToken;
 import android.service.personalcontext.embedded.IInsightSurfaceVisualizer;
 import android.service.personalcontext.embedded.IVisualizationResult;
@@ -52,22 +45,19 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
 
 import org.junit.Before;
-import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
 @SmallTest
 @RunWith(AndroidJUnit4.class)
 public class VisualizerConnectionTest {
-    @Rule
-    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
-
     @Mock
     private ComponentName mComponentName;
     @Mock
@@ -77,9 +67,7 @@ public class VisualizerConnectionTest {
     @Mock
     private Context mContext;
     @Mock
-    private PermissionManager mPermissionManager;
-    @Mock
-    private Consumer<Boolean> mCallback;
+    private Consumer<Set<UUID>> mOnVisualizerDiedCallback;
 
     private final TestInjector mTestInjector = new TestInjector();
     private VisualizerConnection mVisualizerConnection;
@@ -102,11 +90,6 @@ public class VisualizerConnectionTest {
         }
 
         @Override
-        public Context getContext() {
-            return mContext;
-        }
-
-        @Override
         public boolean connectToService(Intent intent, ServiceConnection serviceConnection) {
             mServiceConnection = serviceConnection;
             serviceConnection.onServiceConnected(mComponentName, mBinder);
@@ -123,19 +106,16 @@ public class VisualizerConnectionTest {
         public void executeAction(Runnable action) {
             action.run();
         }
+
+        @Override
+        public void onVisualizerDied(Set<UUID> connectedClientIds) {
+            mOnVisualizerDiedCallback.accept(connectedClientIds);
+        }
     }
 
     @Before
     public void setUp() {
         MockitoAnnotations.openMocks(this);
-
-        when(mContext.getSystemService(PermissionManager.class)).thenReturn(mPermissionManager);
-        when(mPermissionManager.checkPackageNamePermission(
-                        eq(Manifest.permission.PERSONAL_CONTEXT_RECEIVE_INSIGHTS),
-                        any(),
-                        anyInt(),
-                        anyInt()))
-                .thenReturn(PackageManager.PERMISSION_GRANTED);
 
         mVisualizerConnection = new VisualizerConnection(mComponentName, mTestInjector);
         when(IInsightSurfaceVisualizer.Stub.asInterface(mBinder)).thenReturn(mVisualizer);
@@ -166,30 +146,6 @@ public class VisualizerConnectionTest {
     @Test
     public void testCreateVisualizationForClient() throws RemoteException {
         createVisualizationForClient(createClient(), true);
-    }
-
-    @EnableFlags(android.service.personalcontext.Flags.FLAG_ENFORCE_PERSONAL_CONTEXT_PERMISSIONS)
-    @Test
-    public void testCreateVisualizationForClient_noPermissions_throwsSecurityException() {
-        when(mPermissionManager.checkPackageNamePermission(
-                        eq(Manifest.permission.PERSONAL_CONTEXT_RECEIVE_INSIGHTS),
-                        any(),
-                        anyInt(),
-                        anyInt()))
-                .thenReturn(PackageManager.PERMISSION_DENIED);
-
-        final ContextInsight insight = new BundleInsight.Builder().build();
-        final RenderToken renderToken = new RenderToken(UUID.randomUUID(), null);
-
-        mVisualizerConnection.createVisualizationForClient(
-                fakePublishInsight(insight),
-                createClient(),
-                renderToken,
-                mCallback);
-
-        // Callback fails immediately due to lack of permissions, visualizer is not called.
-        verifyNoInteractions(mVisualizer);
-        verify(mCallback).accept(false);
     }
 
     @Test
@@ -226,7 +182,7 @@ public class VisualizerConnectionTest {
             throws RemoteException  {
         // Use the constructor that creates a DefaultInjector to test its behavior.
         final VisualizerConnection connection = new VisualizerConnection(
-                mComponentName, mContext, Runnable::run);
+                mComponentName, mContext, mOnVisualizerDiedCallback, Runnable::run);
         final ContextInsight insight = new BundleInsight.Builder().build();
         final RenderToken renderToken = new RenderToken(UUID.randomUUID(), null);
 
@@ -283,6 +239,22 @@ public class VisualizerConnectionTest {
         createVisualizationForClient(client, false);
         mVisualizerConnection.onClientDisconnected(client);
         assertThat(mTestInjector.getDisconnectCount()).isEqualTo(1);
+    }
+
+    @Test
+    public void testServiceConnected_linksToDeath_callsOnVisualizerDiedCallback()
+            throws RemoteException {
+        // Trigger the service connection.
+        createVisualizationForClient(createClient(), true);
+
+        // Verify that linkToDeath was called on the binder.
+        ArgumentCaptor<IBinder.DeathRecipient> deathRecipientCaptor =
+                ArgumentCaptor.forClass(IBinder.DeathRecipient.class);
+        verify(mBinder).linkToDeath(deathRecipientCaptor.capture(), eq(0));
+
+        // Verify the onVisualizerDiedCallback is called.
+        deathRecipientCaptor.getValue().binderDied();
+        verify(mOnVisualizerDiedCallback).accept(any());
     }
 
     private InsightSurfaceClientInfo createClient() {
