@@ -189,20 +189,28 @@ final class ColorFade {
         }
 
         final boolean isProtected = hasProtectedContent(hardwareBuffer.getHardwareBuffer());
-        if (!createSurfaceControl(hardwareBuffer.containsSecureLayers())) {
-            dismiss();
-            return false;
-        }
+        try {
+            if (!createSurfaceControl(hardwareBuffer.containsSecureLayers())) {
+                dismiss();
+                return false;
+            }
 
-        // MODE_FADE use ColorLayer to implement.
-        if (mMode == MODE_FADE) {
-            return true;
-        }
+            // MODE_FADE use ColorLayer to implement.
+            if (mMode == MODE_FADE) {
+                return true;
+            }
 
-        if (!(createEglContext(isProtected) && createEglSurface(isProtected, isWideColor)
-                && setScreenshotTextureAndSetViewport(hardwareBuffer, displayInfo.rotation))) {
-            dismiss();
-            return false;
+            if (!(createEglContext(isProtected) && createEglSurface(isProtected, isWideColor)
+                    && setScreenshotTextureAndSetViewport(hardwareBuffer, displayInfo.rotation))) {
+                dismiss();
+                return false;
+            }
+        } catch (Exception e) {
+            Slog.e(TAG, "Failed to create screenshot surface", e);
+        } finally {
+            if(null != hardwareBuffer) {
+                hardwareBuffer.getHardwareBuffer().close();
+            }
         }
 
         // Init GL
