@@ -104,6 +104,12 @@ public class BackgroundLaunchProcessControllerTests {
                     /* checkVisibility */ true,
                     /* checkOtherExemptions */ true,
                     ACTIVITY_BG_START_GRACE_PERIOD_MS);
+    BackgroundLaunchProcessController.BalCheckConfiguration mFgsCheckConfiguration =
+            new BackgroundLaunchProcessController.BalCheckConfiguration(
+                    /* isCheckingForFgsStarts */ true,
+                    /* checkVisibility */ true,
+                    /* checkOtherExemptions */ true,
+                    ACTIVITY_BG_START_GRACE_PERIOD_MS);
     boolean mHasActivityInVisibleTask = false;
     boolean mInPinnedWindowMode = false;
     boolean mHasBackgroundActivityStartPrivileges = false;
@@ -226,6 +232,8 @@ public class BackgroundLaunchProcessControllerTests {
     @Test
     @EnableFlags(Flags.FLAG_BAL_IMPROVED_METRICS)
     public void testBoundByForegroundFgs() {
+        // mIsCheckingForFgsStart = true;
+        mBalCheckConfiguration = mFgsCheckConfiguration;
         mAppSwitchState = APP_SWITCH_ALLOW;
         mController.addBoundClientUid(999, "visible.package", Context.BIND_ALLOW_ACTIVITY_STARTS);
         mHasActiveVisibleWindow.add(999);
