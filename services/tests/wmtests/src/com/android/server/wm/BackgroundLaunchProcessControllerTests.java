@@ -98,6 +98,7 @@ public class BackgroundLaunchProcessControllerTests {
     int mUid = 234;
     String mPackageName = "package.name";
     int mAppSwitchState = APP_SWITCH_DISALLOW;
+    boolean mIsCheckingForFgsStart = false;
     BackgroundLaunchProcessController.BalCheckConfiguration mBalCheckConfiguration =
             new BackgroundLaunchProcessController.BalCheckConfiguration(
                     /* isCheckingForFgsStarts */ false,
@@ -227,6 +228,12 @@ public class BackgroundLaunchProcessControllerTests {
     @Test
     @EnableFlags(Flags.FLAG_BAL_IMPROVED_METRICS)
     public void testBoundByForegroundFgs() {
+        mIsCheckingForFgsStart = true;
+        mBalCheckConfiguration = new BackgroundLaunchProcessController.BalCheckConfiguration(
+                /* isCheckingForFgsStarts */ mIsCheckingForFgsStart,
+                /* checkVisibility */ true,
+                /* checkOtherExemptions */ true,
+                ACTIVITY_BG_START_GRACE_PERIOD_MS);
         mAppSwitchState = APP_SWITCH_ALLOW;
         mController.addBoundClientUid(999, "visible.package", Context.BIND_ALLOW_ACTIVITY_STARTS);
         mHasActiveVisibleWindow.add(999);
