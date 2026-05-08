@@ -926,7 +926,8 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
                         p.getPrivateFlags(),
                         p.getPrivateFlagsExt(),
                         mDomainVerificationManager.generateNewId(),
-                        pkg == null ? false : pkg.isSdkLibrary());
+                        pkg == null ? false : pkg.isSdkLibrary(),
+                        p.hasSharedUser());
         if (ret != null) {
             ret.setLegacyNativeLibraryPath(p.getLegacyNativeLibraryPath());
             ret.setPrimaryCpuAbi(p.getPrimaryCpuAbiLegacy());
@@ -946,6 +947,7 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
             ret.setRestrictUpdateHash(p.getRestrictUpdateHash());
             ret.setScannedAsStoppedSystemApp(p.isScannedAsStoppedSystemApp());
             ret.setInstallSource(p.getInstallSource());
+            ret.setSharedUserAppId(p.getSharedUserAppId());
         }
         mDisabledSysPackages.remove(name);
         return ret;
@@ -975,7 +977,8 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
             int pkgPrivateFlags,
             int pkgPrivateFlagsExt,
             @NonNull UUID domainSetId,
-            boolean isSdkLibrary) {
+            boolean isSdkLibrary,
+            boolean hasSharedUser) {
         PackageSetting p = mPackages.get(name);
         if (p != null) {
             if (p.getAppId() == uid) {
@@ -996,7 +999,8 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
                                 domainSetId)
                         .setAppId(uid);
         if ((uid == Process.INVALID_UID && isSdkLibrary && Flags.disallowSdkLibsToBeApps())
-                || mAppIds.registerExistingAppId(uid, p, name)) {
+                || mAppIds.registerExistingAppId(uid, p, name)
+                || hasSharedUser) {
             mPackages.put(name, p);
             return p;
         }
@@ -4380,7 +4384,8 @@ public final class Settings implements Watchable, Snappable, ResilientAtomicFile
                                 pkgPrivateFlags,
                                 pkgPrivateFlagsExt,
                                 domainSetId,
-                                isSdkLibrary);
+                                isSdkLibrary,
+                                /* hasSharedUser= */ false);
                 if (PackageManagerService.DEBUG_SETTINGS)
                     Log.i(PackageManagerService.TAG, "Reading package " + name + ": appId="
                             + appId + " pkg=" + packageSetting);
