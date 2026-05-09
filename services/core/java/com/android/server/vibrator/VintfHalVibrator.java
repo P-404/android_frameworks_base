@@ -59,6 +59,7 @@ class VintfHalVibrator {
     private static final String TAG = "VintfHalVibrator";
     // RichTap perform returns a command id, so use a short positive duration for framework state.
     private static final int RICHTAP_PREBAKED_DURATION_MS = 30;
+    private static final int RICHTAP_PREBAKED_HE_AMPLITUDE = 0xff;
 
     /** {@link VintfSupplier} for {@link IVibrator} service managed by {@link IVibratorManager}. */
     static final class ManagedVibratorSupplier extends VintfSupplier<IVibrator> {
@@ -392,15 +393,29 @@ class VintfHalVibrator {
                     boolean useRichTap = mRichTapService != null
                             && RichTapVibrationEffect.isInnerEffectSupported(
                                     prebaked.getEffectId());
-                    int strength = useRichTap
-                            ? RichTapVibrationEffect.getInnerEffectStrength(
-                                    prebaked.getEffectStrength())
-                            : 0;
-                    if (strength > 0) {
+                    int[] pattern = useRichTap ? RichTapVibrationEffect.getPrebakedHeEffect(
+                            prebaked.getEffectId(), prebaked.getEffectStrength()) : null;
+                    if (pattern != null) {
                         result = RICHTAP_PREBAKED_DURATION_MS;
-                        int richTapEffectId = RichTapVibrationEffect.getInnerEffectId(
-                                prebaked.getEffectId());
-                        mRichTapService.richTapVibratorPerform(richTapEffectId, (byte) strength);
+                        mRichTapService.richTapVibratorOnRawPattern(pattern,
+                                RICHTAP_PREBAKED_HE_AMPLITUDE, 0);
+                    }
+                    if (result <= 0) {
+                        int strength = useRichTap
+                                ? RichTapVibrationEffect.getInnerEffectStrength(
+                                        prebaked.getEffectStrength())
+                                : 0;
+                        if (strength > 0) {
+                            int richTapEffectId = RichTapVibrationEffect.getInnerEffectId(
+                                    prebaked.getEffectId());
+                            result = RICHTAP_PREBAKED_DURATION_MS;
+                            mRichTapService.richTapVibratorPerform(richTapEffectId,
+                                    (byte) strength);
+                        }
+                    }
+                    if (result > 0) {
+                        // RichTap doesn't report completion, simulate the HAL callback.
+                        mHandler.postDelayed(newVibrationCallback(vibrationId, stepId), result);
                     }
                     if (result <= 0 && mVibratorInfo.hasCapability(IVibrator.CAP_PERFORM_CALLBACK)) {
                         // Delegate vibrate with callback to native, to avoid creating a new
