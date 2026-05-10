@@ -507,7 +507,7 @@
     <string name="permdesc_broadcastSticky" product="tv" msgid="2338185920171000650">"‏للسماح للتطبيق بإرسال مواد بث ثابتة، والتي تظل متوفرة بعد انتهاء البث. وقد يؤدي الاستخدام المفرط لهذا التطبيق إلى حدوث بطء أو عدم استقرار في جهاز Android TV من خلال جعل الجهاز يستخدم قدرًا كبيرًا جدًا من الذاكرة."</string>
     <string name="permdesc_broadcastSticky" product="default" msgid="134529339678913453">"للسماح للتطبيق بإرسال مجموعات بث مستمرة، والتي تظل بعد انتهاء البث. قد يؤدي الاستخدام بكثرة إلى حدوث بطء أو عدم استقرار في الهاتف من خلال التسبب في استخدام الهاتف لمساحة كبيرة للغاية من الذاكرة."</string>
     <string name="permlab_readContacts" msgid="8776395111787429099">"قراءة جهات الاتصال"</string>
-    <string name="permdesc_readContacts" product="tablet" msgid="6430093481659992692">"يسمح هذا الإذن للتطبيق بقراءة بيانات حول جهات الاتصال المخزّنة على جهازك اللوحي. ويمكن للتطبيقات أيضًا الوصول إلى الحسابات التي تم إنشاء جهات الاتصال من خلالها على جهازك اللوحي. ويمكن أن يشمل ذلك الحسابات التي أنشأتها التطبيقات التي ثبتّها. ويتيح هذا الإذن للتطبيقات حفظ بيانات جهة الاتصال، وقد تشارك التطبيقات الضارة بيانات جهة الاتصال بدون علمك."</string>
+    <string name="permdesc_readContacts" product="tablet" msgid="6430093481659992692">"يسمح هذا الإذن للتطبيق بقراءة بيانات حول جهات الاتصال المخزّنة على جهازك اللوحي. ويمكن للتطبيق أيضًا الوصول إلى الحسابات التي تم إنشاء جهات الاتصال من خلالها على جهازك اللوحي. ويمكن أن يشمل ذلك الحسابات التي أنشأتها التطبيقات التي ثبتّها. ويتيح هذا الإذن للتطبيق حفظ بيانات جهة الاتصال، وقد تشارك التطبيقات الضارة بيانات جهة الاتصال بدون علمك."</string>
     <string name="permdesc_readContacts" product="tv" msgid="8400138591135554789">"‏يسمح هذا الإذن للتطبيق بقراءة بيانات حول جهات الاتصال المخزّنة على جهاز Android TV. ويمكن للتطبيقات أيضًا الوصول إلى الحسابات التي تم إنشاء جهات الاتصال من خلالها على جهاز Android TV. ويمكن أن يشمل ذلك الحسابات التي أنشأتها التطبيقات التي ثبتّها. ويتيح هذا الإذن للتطبيقات حفظ بيانات جهة الاتصال، وقد تشارك التطبيقات الضارة بيانات جهة الاتصال بدون علمك."</string>
     <string name="permdesc_readContacts" product="default" msgid="4911989776203207644">"يسمح هذا الإذن للتطبيق بقراءة بيانات حول جهات الاتصال المخزّنة على هاتفك. ويمكن للتطبيقات أيضًا الوصول إلى الحسابات التي تم إنشاء جهات الاتصال من خلالها على هاتفك. ويمكن أن يشمل ذلك الحسابات التي أنشأتها التطبيقات التي ثبتّها. ويتيح هذا الإذن للتطبيقات حفظ بيانات جهة الاتصال، وقد تشارك التطبيقات الضارة بيانات جهة الاتصال بدون علمك."</string>
     <string name="permlab_writeContacts" msgid="8919430536404830430">"تعديل جهات الاتصال"</string>
@@ -1094,6 +1094,7 @@
     <string name="lockscreen_pattern_wrong" msgid="2940138714468358458">"أعد المحاولة"</string>
     <string name="lockscreen_password_wrong" msgid="8605355913868947490">"أعد المحاولة"</string>
     <string name="lockscreen_click_to_unlock_hint" msgid="6056691847669178119">"يُرجى النقر لفتح الجهاز"</string>
+    <string name="lockscreen_enter_to_unlock_hint" msgid="4248057180339112937">"‏يمكنك الضغط على مفتاح Enter لفتح الجهاز"</string>
     <string name="lockscreen_key_to_unlock_hint" msgid="9042402393653798264">"يُرجى الضغط على أي مفتاح لفتح الجهاز"</string>
     <string name="lockscreen_storage_locked" msgid="634993789186443380">"فتح القفل للوصول إلى جميع الميزات والبيانات"</string>
     <string name="faceunlock_multiple_failures" product="default" msgid="681991538434031708">"تم تجاوز الحد الأقصى لعدد محاولات فتح الجهاز ببصمة الوجه"</string>
@@ -1219,7 +1220,7 @@
     <string name="searchview_description_submit" msgid="6771060386117334686">"إرسال طلب البحث"</string>
     <string name="searchview_description_voice" msgid="42360159504884679">"البحث الصوتي"</string>
     <string name="enable_explore_by_touch_warning_title" msgid="5095399706284943314">"‏هل تريد تفعيل ميزة Explore by Touch؟"</string>
-    <string name="enable_explore_by_touch_warning_message" product="tablet" msgid="1037295476738940824">"‏يريد <xliff:g id="ACCESSIBILITY_SERVICE_NAME">%1$s</xliff:g> تفعيل ميزة Explore by Touch. عند تفعيل ميزة Explore by Touch، سيكون بإمكانك سماع أو مشاهدة أوصاف لما تحت إصبعك أو إجراء إيماءات للتفاعل مع الجهاز اللوحي."</string>
+    <string name="enable_explore_by_touch_warning_message" product="tablet" msgid="1037295476738940824">"تريد خدمة <xliff:g id="ACCESSIBILITY_SERVICE_NAME">%1$s</xliff:g> تفعيل ميزة \"الاستكشاف باللمس\". عند تفعيلها، سيكون بإمكانك سماع أو مشاهدة أوصاف لما تحت إصبعك أو إجراء إيماءات للتفاعل مع الجهاز اللوحي."</string>
     <string name="enable_explore_by_touch_warning_message" product="default" msgid="4312979647356179250">"‏يريد <xliff:g id="ACCESSIBILITY_SERVICE_NAME">%1$s</xliff:g> تفعيل ميزة Explore by Touch. عند تفعيل ميزة Explore by Touch، سيكون بإمكانك سماع أو مشاهدة أوصاف لما تحت إصبعك أو إجراء إيماءات للتفاعل مع الهاتف."</string>
     <string name="oneMonthDurationPast" msgid="4538030857114635777">"قبل شهر واحد"</string>
     <string name="beforeOneMonthDurationPast" msgid="8315149541372065392">"قبل شهر واحد"</string>
@@ -1896,7 +1897,7 @@
     <string name="accessibility_gesture_prompt_text" msgid="6452246951969541792">"اختيار ميزة"</string>
     <string name="accessibility_gesture_3finger_prompt_text" msgid="77745752309056152">"اختيار ميزة"</string>
     <string name="accessibility_button_instructional_text" msgid="6831154884557881996">"سيتم فتح الميزة عند النقر على زر أدوات تسهيل الاستخدام في المرة القادمة"</string>
-    <string name="accessibility_gesture_instructional_text" msgid="4133877896011098550">"سيتم فتح الميزة عند استخدام هذا الاختصار في المرة القادمة. مرِّر سريعًا من أسفل الشاشة إلى أعلاها باستخدام إصبعَين وارفعما بعدها بسرعة."</string>
+    <string name="accessibility_gesture_instructional_text" msgid="4133877896011098550">"سيتم فتح الميزة عند استخدام هذا الاختصار في المرة القادمة. عليك التمرير سريعًا من أسفل الشاشة إلى أعلاها باستخدام إصبعَين ورفعما بعدها بسرعة."</string>
     <string name="accessibility_gesture_3finger_instructional_text" msgid="1124458279366968154">"سيتم فتح الميزة عند استخدام هذا الاختصار في المرة القادمة. مرِّر سريعًا من أسفل الشاشة إلى أعلاها باستخدام 3 أصابع وارفع أصابعك بعدها بسرعة."</string>
     <string name="accessibility_magnification_chooser_text" msgid="1502075582164931596">"التكبير"</string>
     <string name="hearing_device_switch_phone_mic_notification_title" msgid="6645178038359708836">"هل المطلوب التبديل إلى ميكروفون الهاتف؟"</string>
@@ -2118,12 +2119,9 @@
     <string name="notification_metric_label_unit" msgid="309618413505128451">"<xliff:g id="METRIC_LABEL">%1$s</xliff:g> (<xliff:g id="METRIC_UNIT">%2$s</xliff:g>)"</string>
     <string name="notification_metric_label_unit_separator" msgid="5631839566551764472">"<xliff:g id="METRIC_LABEL">%1$s</xliff:g> (<xliff:g id="METRIC_UNIT">%2$s</xliff:g>):"</string>
     <string name="notification_metric_label_separator" msgid="8416027475779515033">"<xliff:g id="METRIC_LABEL">%1$s</xliff:g>:"</string>
-    <!-- no translation found for notification_history_metric_subtext (7408216222655116821) -->
-    <skip />
-    <!-- no translation found for notification_metric_running_timer (1096459900744921213) -->
-    <skip />
-    <!-- no translation found for notification_metric_running_stopwatch (8039546029949295377) -->
-    <skip />
+    <string name="notification_history_metric_subtext" msgid="7408216222655116821">"‫<xliff:g id="METRIC_LABEL">%1$s</xliff:g>: <xliff:g id="METRIC_VALUE">%2$s</xliff:g>"</string>
+    <string name="notification_metric_running_timer" msgid="1096459900744921213">"الموقّت النشط"</string>
+    <string name="notification_metric_running_stopwatch" msgid="8039546029949295377">"ساعة الإيقاف النشطة"</string>
     <string name="call_notification_answer_action" msgid="5999246836247132937">"ردّ"</string>
     <string name="call_notification_answer_video_action" msgid="2086030940195382249">"فيديو"</string>
     <string name="call_notification_decline_action" msgid="3700345945214000726">"رفض"</string>
@@ -2668,7 +2666,7 @@
     <string name="satellite_messaging_unsupported_default_sms_app_notification_summary" msgid="17084124893763593">"‏للمراسلة عبر القمر الصناعي، عليك ضبط تطبيق \"رسائل Google\" ليصبح تطبيق المراسلة التلقائي"</string>
     <string name="satellite_messaging_location_disabled_notification_title" msgid="7270641894250928494">"ميزة \"المراسلة عبر القمر الاصطناعي\" غير متاحة"</string>
     <string name="satellite_messaging_location_disabled_notification_summary" msgid="1450824950686221810">"لمعرفة ما إذا كانت ميزة \"المراسلة عبر القمر الاصطناعي\" متاحة في هذا البلد أو هذه المنطقة، فعِّل إعدادات الموقع الجغرافي"</string>
-    <string name="satellite_indicator" msgid="6846063647532086110">"القمر الصناعي"</string>
+    <string name="satellite_indicator" msgid="6846063647532086110">"سات"</string>
     <string name="fingerprint_dangling_notification_title" msgid="7362075195588639989">"إعادة إعداد ميزة \"فتح الجهاز ببصمة الإصبع\""</string>
     <string name="fingerprint_dangling_notification_msg_1" msgid="5851784577768803510">"لا يمكن بعد الآن التعرّف على \"<xliff:g id="FINGERPRINT">%s</xliff:g>\"."</string>
     <string name="fingerprint_dangling_notification_msg_2" msgid="7925203589860744456">"لا يمكن بعد الآن التعرّف على \"<xliff:g id="FINGERPRINT_0">%1$s</xliff:g>\" و\"<xliff:g id="FINGERPRINT_1">%2$s</xliff:g>\"."</string>
@@ -2711,11 +2709,17 @@
     <string name="fingerprint_frr_notification_msg" msgid="2162966846624639252">"يمكنك النقر لمراجعة النصائح من أجل تحسين تجربة فتح القفل"</string>
     <string name="no_blink_accessibility_text_cursor_blink_label" msgid="223072797385428874">"عدم تشغيل الوميض"</string>
     <string name="long_press_power_to_turn_off_tv_toast" msgid="2231397748028498986">"يُرجى الضغط مع الاستمرار على زر التشغيل لإطفاء التلفزيون"</string>
-    <string name="tv_watchdog_notification_channel_name" msgid="4936803270000103737">"تنبيهات بشأن موارد النظام"</string>
-    <string name="tv_watchdog_notification_title" msgid="195239206215922517">"فرط استخدام الموارد"</string>
-    <string name="tv_watchdog_notification_content" msgid="6444873431710133936">"يستخدم التطبيق \"<xliff:g id="APP_NAME">%1$s</xliff:g>\" الكثير من الموارد."</string>
     <string name="supervision_blocked_app_title" msgid="5546803865875383588">"تحديث من أحد الوالدين"</string>
     <string name="supervision_blocked_app_content" msgid="4125452996088641559">"تمت إزالة \"<xliff:g id="APP_NAME">%1$s</xliff:g>\" الآن"</string>
     <string name="supervision_unblocked_app_content" msgid="8282985265957852278">"أصبح \"<xliff:g id="APP_NAME">%1$s</xliff:g>\" متاحًا الآن"</string>
     <string name="media_route_chooser_share_cast_others" msgid="8797886650999355673">"بثّ المحتوى للأجهزة الأخرى"</string>
+    <string name="activity_embedding_divider_drag_handle_description" msgid="4922243158119077780">"الفاصل القابل للسحب"</string>
+    <string name="brightness_unable_adjust_msg" msgid="739363986705194491">"لا يمكن ضبط مستوى السطوع لأنّ التطبيق العلوي يتحكّم فيه"</string>
+    <string name="airplane_mode_sync_notification_channel_name" msgid="474278137226432576">"مزامنة \"وضع الطيران\""</string>
+    <string name="airplane_mode_sync_notification_title" msgid="1093374489486832486">"وضع الطيران"</string>
+    <string name="airplane_mode_sync_notification_content" msgid="300807352375759726">"ستتم الآن مزامنة \"وضع الطيران\" على هاتفك وساعتك.\n\nيمكنك إدارة الإعدادات المفضَّلة لمزامنة الأوضاع في إعدادات هاتفك وساعتك."</string>
+    <string name="apm_sync_notification_settings_action" msgid="3453490777165524861">"إدارة الإعدادات"</string>
+    <string name="do_not_disturb_sync_notification_channel_name" msgid="8652220979613037381">"مزامنة ميزة \"عدم الإزعاج\""</string>
+    <string name="do_not_disturb_sync_notification_title" msgid="6732475150089465528">"عدم الإزعاج"</string>
+    <string name="do_not_disturb_sync_notification_content" msgid="2755604717509797896">"تمّت المزامنة من جهازك المجاور"</string>
 </resources>

@@ -114,7 +114,6 @@ import static android.view.WindowManager.LayoutParams.TYPE_SYSTEM_ALERT;
 import static android.view.WindowManager.LayoutParams.TYPE_TOAST;
 import static android.view.WindowManager.LayoutParams.TYPE_VOLUME_OVERLAY;
 import static android.view.WindowManager.PROPERTY_COMPAT_ALLOW_SANDBOXING_VIEW_BOUNDS_APIS;
-import static android.view.WindowManager.PROPERTY_COMPAT_ALLOW_SYNCHRONIZED_INSETS_ANIMATION;
 import static android.view.WindowManagerGlobal.RELAYOUT_RES_BUFFER_SYNC;
 import static android.view.WindowManagerGlobal.RELAYOUT_RES_CANCEL_AND_REDRAW;
 import static android.view.WindowManagerGlobal.RELAYOUT_RES_FIRST_TIME;
@@ -139,8 +138,6 @@ import static com.android.internal.annotations.VisibleForTesting.Visibility.PACK
 import static com.android.text.flags.Flags.disableHandwritingInitiatorForIme;
 import static com.android.window.flags.Flags.alwaysSeqIdLayout;
 import static com.android.window.flags.Flags.alwaysSeqIdLayoutWear;
-import static com.android.window.flags.Flags.enableWindowContextResourcesUpdateOnConfigChange;
-import static com.android.window.flags.Flags.predictiveBackFixImeEventsSkipBackDispatcher;
 import static com.android.window.flags.Flags.reduceChangedExclusionRectsMsgs;
 
 import android.Manifest;
@@ -154,7 +151,6 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.Size;
 import android.annotation.UiContext;
-import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.ActivityThread;
 import android.app.AppOpsManager;
@@ -610,7 +606,7 @@ public final class ViewRootImpl implements ViewParent,
 
     final W mWindow;
 
-    final IBinder mLeashToken;
+    private final IBinder mLeashToken;
 
     final int mTargetSdkVersion;
 
@@ -1341,7 +1337,6 @@ public final class ViewRootImpl implements ViewParent,
                     }
                     // Post to main thread
                     mHandler.post(() -> {
-                        Trace.instant(TRACE_TAG_VIEW, "mCornerRadiiCallback post to main thread");
                         CornerRadii newCornerRadii = new CornerRadii();
                         newCornerRadii.topLeft = cornerRadii[0];
                         newCornerRadii.topRight = cornerRadii[1];
@@ -1349,6 +1344,9 @@ public final class ViewRootImpl implements ViewParent,
                         newCornerRadii.bottomRight = cornerRadii[3];
                         mCornerRadii = newCornerRadii;
                         mCornerRadiiDirty = true;
+                        if (Trace.isTagEnabled(TRACE_TAG_VIEW)) {
+                            Trace.instant(TRACE_TAG_VIEW, "CornerRadii updated: " + mCornerRadii);
+                        }
                         invalidate();
                     });
                 }
@@ -1684,9 +1682,6 @@ public final class ViewRootImpl implements ViewParent,
                 adjustLayoutInDisplayCutoutMode(attrs);
                 setAccessibilityFocus(null, null);
 
-                mUsesSyncedInsetsAnimationByDefault = isSyncedInsetsAnimationEnabledByDefault(
-                        attrs.token);
-
                 if (view instanceof RootViewSurfaceTaker) {
                     mSurfaceHolderCallback =
                             ((RootViewSurfaceTaker)view).willYouTakeTheSurface();
@@ -1789,6 +1784,7 @@ public final class ViewRootImpl implements ViewParent,
                     res = mWindowSession.addToDisplayAsUser(mWindow, mWindowAttributes,
                             getHostVisibility(), mDisplay.getDisplayId(), userId,
                             mInsetsController.getRequestedVisibleTypes(), inputChannel, addResult);
+                    mUsesSyncedInsetsAnimationByDefault = addResult.usesSyncedInsetsAnimation;
                     if (mTranslator != null) {
                         mTranslator.translateRectInScreenToAppWindow(
                                 addResult.frames.attachedFrame);
@@ -3149,7 +3145,8 @@ public final class ViewRootImpl implements ViewParent,
     }
 
     private void destroySurface() {
-        if (mBoundsLayer != null) {
+        // Keep bounds layer if it's currently nested within a cached surface.
+        if (mBoundsLayer != null && mCachedSurfaceControl == null) {
             mBoundsLayer.release();
             mBoundsLayer = null;
         }
@@ -3867,7 +3864,7 @@ public final class ViewRootImpl implements ViewParent,
         // TODOb(b/463899193): introduce device config to disable synchronized insets animation.
         return com.android.window.flags.Flags.syncedInsetsAnimation()
                 // The synced animation might take more resources, thus disabling on low-end devices
-                && !ActivityManager.isLowRamDeviceStatic()
+                && ActivityManager.isHighEndGfx()
                 && !mHandlesWindowInsetsAnimation
                 && usesSyncedInsetsAnimationByDefault();
     }
@@ -5220,7 +5217,6 @@ public final class ViewRootImpl implements ViewParent,
                 || !mSurfaceControl.isValid()) {
             return;
         }
-        Trace.instant(TRACE_TAG_VIEW, "setClientDrawnCornerRadii: radii" + mCornerRadii);
         RectF bounds = threadedRenderer.setCornerRadius(mCornerRadii);
         if (mCornerRadiiDirty || !mLastSetClientDrawnRadiiBounds.equals(bounds)) {
             // Reset opacity if we are expecting clipping and surface was opaque before.
@@ -7186,16 +7182,14 @@ public final class ViewRootImpl implements ViewParent,
             mActivityConfigCallback.onConfigurationChanged(overrideConfig, newDisplayId,
                     activityWindowInfo);
         } else {
-            if (enableWindowContextResourcesUpdateOnConfigChange()) {
-                // There is no activity callback - update resources for window token, if needed.
-                final IBinder windowContextToken = mContext.getWindowContextToken();
-                if (windowContextToken instanceof WindowTokenClient) {
-                    WindowTokenClientController.getInstance().onWindowConfigurationChanged(
-                            windowContextToken,
-                            mLastReportedMergedConfiguration.getMergedConfiguration(),
-                            newDisplayId
-                    );
-                }
+            // There is no activity callback - update resources for window token, if needed.
+            final IBinder windowContextToken = mContext.getWindowContextToken();
+            if (windowContextToken instanceof WindowTokenClient) {
+                WindowTokenClientController.getInstance().onWindowConfigurationChanged(
+                        windowContextToken,
+                        mLastReportedMergedConfiguration.getMergedConfiguration(),
+                        newDisplayId
+                );
             }
             updateConfiguration(newDisplayId);
         }
@@ -7324,6 +7318,7 @@ public final class ViewRootImpl implements ViewParent,
     private static final int MSG_INITIAL_TOUCH_BOOST_TIMEOUT = 44;
     private static final int MSG_REQUEST_HARDWARE_RENDERER_OUTPUT_DISABLED = 45;
     private static final int MSG_REQUEST_VIEW_ANIMATIONS_DISABLED = 46;
+    private static final int MSG_REQUEST_A11Y_EMBEDDED_CONNECTION = 47;
 
     final class ViewRootHandler extends Handler {
         @Override
@@ -7401,6 +7396,8 @@ public final class ViewRootImpl implements ViewParent,
                     return "MSG_REQUEST_HARDWARE_RENDERER_OUTPUT_DISABLED";
                 case MSG_REQUEST_VIEW_ANIMATIONS_DISABLED:
                     return "MSG_REQUEST_VIEW_ANIMATIONS_DISABLED";
+                case MSG_REQUEST_A11Y_EMBEDDED_CONNECTION:
+                    return "MSG_REQUEST_A11Y_EMBEDDED_CONNECTION";
             }
             return super.getMessageName(message);
         }
@@ -7732,6 +7729,17 @@ public final class ViewRootImpl implements ViewParent,
                     WindowManagerGlobal.getInstance()
                             .onAnimationDisableRequestChangedForViewRoot();
                     recalculatePerformanceHintSessionNeeded();
+                    break;
+                }
+                case MSG_REQUEST_A11Y_EMBEDDED_CONNECTION: {
+                    final var receiver = (IResultReceiver) msg.obj;
+                    final var data = new Bundle();
+                    data.putBinder(WindowManager.PARCEL_KEY_A11Y_EMBEDDED_CONNECTION,
+                            getAccessibilityEmbeddedConnection().asBinder());
+                    try {
+                        receiver.send(0, data);
+                    } catch (RemoteException e) {
+                    }
                     break;
                 }
             }
@@ -10533,34 +10541,6 @@ public final class ViewRootImpl implements ViewParent,
         }
     }
 
-    private boolean isSyncedInsetsAnimationEnabledByDefault(IBinder token) {
-        if (ActivityThread.isSystem()) {
-            return true;
-        }
-
-        final PackageManager pm = mContext.getPackageManager();
-
-        final Activity activity = token != null
-                ? ActivityThread.currentActivityThread().getActivity(token)
-                : null;
-
-        if (activity != null) {
-            try {
-                return pm.getProperty(PROPERTY_COMPAT_ALLOW_SYNCHRONIZED_INSETS_ANIMATION,
-                        activity.getComponentName()).getBoolean();
-            } catch (PackageManager.NameNotFoundException e) {
-                // Not found for activity, fallback to application
-            }
-        }
-        try {
-            return pm.getProperty(PROPERTY_COMPAT_ALLOW_SYNCHRONIZED_INSETS_ANIMATION,
-                    mContext.getPackageName()).getBoolean();
-        } catch (PackageManager.NameNotFoundException e) {
-            // Not found for application either
-        }
-
-        return CompatChanges.isChangeEnabled(ActivityInfo.ENABLE_SYNCHRONIZED_INSETS_ANIMATION);
-    }
 
     /**
      * @return whether the synchronized insets animation is allowed for this window.
@@ -10946,6 +10926,10 @@ public final class ViewRootImpl implements ViewParent,
             mOnBackInvokedDispatcher.detachFromWindow();
             removeVrrMessages();
 
+            if (mCachedSurfaceControl != null) {
+                mCachedSurfaceControl.release();
+                mCachedSurfaceControl = null;
+            }
             if (mAdded) {
                 dispatchDetachedFromWindow();
             }
@@ -10971,10 +10955,6 @@ public final class ViewRootImpl implements ViewParent,
                     }
 
                     destroySurface();
-                    if (mCachedSurfaceControl != null) {
-                        mCachedSurfaceControl.release();
-                        mCachedSurfaceControl = null;
-                    }
                 }
             }
 
@@ -11334,18 +11314,14 @@ public final class ViewRootImpl implements ViewParent,
             if (q.shouldSendToSynthesizer()) {
                 stage = mSyntheticInputStage;
             } else {
-                if (predictiveBackFixImeEventsSkipBackDispatcher()) {
-                    // Optimization: Skip to Post-IME stage for pointer events (touch), unless the
-                    // SKIP_IME flag is set.
-                    // Why? The flag implies we need to handle Pre-IME logic (for KEYCODE_BACK
-                    // interception) which lives in the NativePreImeStage, so we can't take the
-                    // shortcut.
-                    boolean canSkipToPostIme = q.shouldSkipIme()
-                            && (q.mFlags & QueuedInputEvent.FLAG_SKIP_IME) == 0;
-                    stage = canSkipToPostIme ? mFirstPostImeInputStage : mFirstInputStage;
-                } else {
-                    stage = q.shouldSkipIme() ? mFirstPostImeInputStage : mFirstInputStage;
-                }
+                // Optimization: Skip to Post-IME stage for pointer events (touch), unless the
+                // SKIP_IME flag is set.
+                // Why? The flag implies we need to handle Pre-IME logic (for KEYCODE_BACK
+                // interception) which lives in the NativePreImeStage, so we can't take the
+                // shortcut.
+                boolean canSkipToPostIme = q.shouldSkipIme()
+                        && (q.mFlags & QueuedInputEvent.FLAG_SKIP_IME) == 0;
+                stage = canSkipToPostIme ? mFirstPostImeInputStage : mFirstInputStage;
             }
 
             if (q.mEvent instanceof KeyEvent) {
@@ -12960,6 +12936,15 @@ public final class ViewRootImpl implements ViewParent,
                 viewAncestor.dispatchScrollToTop(x);
             }
         }
+
+        @Override
+        public void requestAccessibilityEmbeddedConnection(IResultReceiver receiver) {
+            final ViewRootImpl viewAncestor = mViewAncestor.get();
+            if (viewAncestor != null) {
+                viewAncestor.mHandler.obtainMessage(MSG_REQUEST_A11Y_EMBEDDED_CONNECTION,
+                        receiver).sendToTarget();
+            }
+        }
     }
 
     /**
@@ -13429,6 +13414,14 @@ public final class ViewRootImpl implements ViewParent,
                     ViewRootImpl.this);
         }
         return mAccessibilityEmbeddedConnection;
+    }
+
+    /**
+     * Get the token used to track this window with the accessibility manager.
+     * @hide
+     */
+    public IBinder getAccessibilityLeashToken() {
+        return mLeashToken;
     }
 
     private class SendWindowContentChangedAccessibilityEvent implements Runnable {

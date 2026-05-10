@@ -16,6 +16,8 @@
 
 package com.android.server.personalcontext.embedded;
 
+import static android.service.personalcontext.embedded.InsightSurfaceSessionException.ERROR_FAILED_TO_CREATE_SESSION;
+
 import android.content.Context;
 import android.os.RemoteException;
 import android.service.personalcontext.RenderToken;
@@ -27,6 +29,8 @@ import android.util.Slog;
 import androidx.annotation.NonNull;
 
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.server.personalcontext.AccessController;
+import com.android.server.personalcontext.OperatingModeProvider;
 import com.android.server.personalcontext.component.Renderer;
 
 import java.io.PrintWriter;
@@ -46,8 +50,13 @@ public class EmbeddedInsightRenderer implements Renderer {
 
     public EmbeddedInsightRenderer(
             Context context,
+            OperatingModeProvider operatingModeProvider,
+            AccessController accessController,
             Executor executor) {
-        this(new ClientRegistry(), new VisualizerRegistry(context, executor), executor);
+        this(
+                new ClientRegistry(),
+                new VisualizerRegistry(context, operatingModeProvider, accessController, executor),
+                executor);
     }
 
     /** Construct an {@link EmbeddedInsightRenderer} for test purposes. */
@@ -75,7 +84,17 @@ public class EmbeddedInsightRenderer implements Renderer {
         }
 
         // The visualizer registry already pushes this work to the executor's thread.
-        mVisualizerRegistry.startRegisteringVisualizers();
+        mVisualizerRegistry.startRegisteringVisualizers(clientIds -> {
+            for (UUID id : clientIds) {
+                final InsightSurfaceClientInfo clientInfo = mClientRegistry.getClient(id);
+                if (clientInfo != null) {
+                    // Note that we don't unregister a client just because its connected visualizer
+                    // died.
+                    // TODO(b/485873401): Create a better error code for this case.
+                    clientInfo.onVisualizationError(ERROR_FAILED_TO_CREATE_SESSION);
+                }
+            }
+        });
 
         mIsRegistered = true;
     }

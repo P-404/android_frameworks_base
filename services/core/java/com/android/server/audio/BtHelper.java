@@ -28,6 +28,7 @@ import static android.media.AudioManager.AUDIO_DEVICE_CATEGORY_WATCH;
 import static android.media.audio.Flags.blePeripheralDevices;
 import static android.media.audio.Flags.bleHearingAidDevice;
 
+import static com.android.media.audio.Flags.bleHearingAidDeviceImpl;
 import static com.android.media.audio.Flags.optimizeBtDeviceSwitch;
 
 import android.annotation.NonNull;
@@ -681,12 +682,16 @@ public class BtHelper {
         // vendor audio HAL implementation supports BLE hearing devices: this allows supporting
         // BLE hearing aids as regular BLE headsets on older implementations.
         if (bleHearingAidDevice()) {
-            IntArray deviceTypes = new IntArray();
-            if (AudioSystem.getSupportedDeviceTypes(AudioManager.GET_DEVICES_OUTPUTS,
-                    deviceTypes) == AudioSystem.SUCCESS) {
-                mSupportsBleHearingAids =
-                        deviceTypes.contains(AudioSystem.DEVICE_OUT_BLE_HEARING_AID);
-                return;
+            // TODO(b/370812132) - Framework support for the new BLE hearing aid type is temporarily
+            // disabled pending soak/verification and client adoption.
+            if (bleHearingAidDeviceImpl()) {
+                IntArray deviceTypes = new IntArray();
+                if (AudioSystem.getSupportedDeviceTypes(AudioManager.GET_DEVICES_OUTPUTS,
+                        deviceTypes) == AudioSystem.SUCCESS) {
+                    mSupportsBleHearingAids =
+                            deviceTypes.contains(AudioSystem.DEVICE_OUT_BLE_HEARING_AID);
+                    return;
+                }
             }
         }
         mSupportsBleHearingAids = false;
@@ -1660,24 +1665,25 @@ public class BtHelper {
         }
 
         byte[] deviceType = device.getMetadata(BluetoothDevice.METADATA_DEVICE_TYPE);
-        if (deviceType != null) {
-            String deviceCategory = new String(deviceType);
-            switch (deviceCategory) {
-                case DEVICE_TYPE_HEARING_AID:
-                    return AUDIO_DEVICE_CATEGORY_HEARING_AID;
-                case DEVICE_TYPE_CARKIT:
-                    return AUDIO_DEVICE_CATEGORY_CARKIT;
-                case DEVICE_TYPE_HEADSET:
-                case DEVICE_TYPE_UNTETHERED_HEADSET:
-                    return AUDIO_DEVICE_CATEGORY_HEADPHONES;
-                case DEVICE_TYPE_SPEAKER:
-                    return AUDIO_DEVICE_CATEGORY_SPEAKER;
-                case DEVICE_TYPE_WATCH:
-                    return AUDIO_DEVICE_CATEGORY_WATCH;
-                case DEVICE_TYPE_DEFAULT:
-                default:
-                    // fall through
-            }
+        if (deviceType == null) {
+            return AUDIO_DEVICE_CATEGORY_UNKNOWN;
+        }
+        String deviceCategory = new String(deviceType);
+        switch (deviceCategory) {
+            case DEVICE_TYPE_HEARING_AID:
+                return AUDIO_DEVICE_CATEGORY_HEARING_AID;
+            case DEVICE_TYPE_CARKIT:
+                return AUDIO_DEVICE_CATEGORY_CARKIT;
+            case DEVICE_TYPE_HEADSET:
+            case DEVICE_TYPE_UNTETHERED_HEADSET:
+                return AUDIO_DEVICE_CATEGORY_HEADPHONES;
+            case DEVICE_TYPE_SPEAKER:
+                return AUDIO_DEVICE_CATEGORY_SPEAKER;
+            case DEVICE_TYPE_WATCH:
+                return AUDIO_DEVICE_CATEGORY_WATCH;
+            case DEVICE_TYPE_DEFAULT:
+            default:
+                // fall through
         }
 
         BluetoothClass deviceClass = device.getBluetoothClass();

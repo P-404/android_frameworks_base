@@ -442,11 +442,15 @@ class AppErrors {
             final int entUid = ba.keyAt(i);
             if (!resetEntireUser) {
                 if (userId == UserHandle.USER_ALL) {
-                    if (UserHandle.getAppId(entUid) == appId) {
+                    if (UserHandle.isSameAppIdWithPcc(UserHandle.getAppId(entUid), appId)) {
                         remove = true;
                     }
                 } else {
-                    if (entUid == UserHandle.getUid(userId, appId)) {
+                    final int uidFromAppIdPccAware = Process.isPrivateComputeCoreUid(appId)
+                            ? Process.getAppUidForPrivateComputeCoreUid(appId) : appId;
+                    final int entUidPccAware = Process.isPrivateComputeCoreUid(entUid)
+                            ? Process.getAppUidForPrivateComputeCoreUid(entUid) : entUid;
+                    if (entUidPccAware == UserHandle.getUid(userId, uidFromAppIdPccAware)) {
                         remove = true;
                     }
                 }
@@ -571,6 +575,7 @@ class AppErrors {
         // subreason (like EXCESSIVE_ENQUEUED_BROADCASTS_COUNT) that was set previously.
         if (subReason != SUBREASON_UNKNOWN) {
             proc.mErrorState.setPendingCrashSubReason(subReason);
+            proc.mErrorState.setPendingCrashDescription(message);
         }
         proc.scheduleCrashLocked(message, exceptionTypeId, extras, subReason);
         if (force) {
@@ -644,12 +649,13 @@ class AppErrors {
                     PackageWatchdog.FAILURE_REASON_APP_CRASH);
 
             synchronized (mService) {
+                final String pendingCrashDescription = r.mErrorState.getPendingCrashDescription();
                 mService.mProcessList.noteAppKill(r, (crashInfo != null
                           && "Native crash".equals(crashInfo.exceptionClassName))
                           ? ApplicationExitInfo.REASON_CRASH_NATIVE
                           : ApplicationExitInfo.REASON_CRASH,
                           r.mErrorState.getPendingCrashSubReason(),
-                        "crash");
+                          pendingCrashDescription != null ? pendingCrashDescription : "crash");
             }
         }
 
@@ -977,10 +983,11 @@ class AppErrors {
                 // Don't let services in this process be restarted and potentially
                 // annoy the user repeatedly.  Unless it is persistent, since those
                 // processes run critical code.
+                final String pendingCrashDescription = app.mErrorState.getPendingCrashDescription();
                 mService.mProcessList.removeProcessLocked(app, false, tryAgain,
                         ApplicationExitInfo.REASON_CRASH,
                         app.mErrorState.getPendingCrashSubReason(),
-                        "crash");
+                        pendingCrashDescription != null ? pendingCrashDescription : "crash");
                 mService.mAtmInternal.resumeTopActivities(false /* scheduleIdle */);
                 if (!showBackground) {
                     return false;

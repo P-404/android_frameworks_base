@@ -27,7 +27,6 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.spy;
@@ -41,7 +40,11 @@ import android.app.role.RoleManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.content.pm.PackageManagerInternal;
+import android.Manifest;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -96,6 +99,7 @@ public class PccSandboxManagerInternalTest {
     private static final int PCC_UID_1 = Process.FIRST_PCC_UID;
     private static final int PCC_UID_2 = Process.LAST_PCC_UID;
     private static final int PCS_UID = 10199;
+    private static final int PCS_UID_2 = 10201;
     private static final int REGULAR_UID = 10200;
 
     private static final String PCC_PACKAGE_1 = "com.pcc.package1";
@@ -179,7 +183,8 @@ public class PccSandboxManagerInternalTest {
         mPccSandboxManagerInternal.setTrustInstrumentedClients(false);
 
         IBinder returnedBinder = mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0,
-                mIntent, mRealBinder, instrumentedUid);
+                mIntent, mRealBinder, instrumentedUid,
+                false /* hasSysConfigExemption */);
 
         assertNotEquals("Should return a proxy binder when trust is disabled", mRealBinder,
                 returnedBinder);
@@ -193,7 +198,8 @@ public class PccSandboxManagerInternalTest {
         mPccSandboxManagerInternal.setTrustInstrumentedClients(true);
 
         IBinder returnedBinder = mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0,
-                mIntent, mRealBinder, instrumentedUid);
+                mIntent, mRealBinder, instrumentedUid,
+                false /* hasSysConfigExemption */);
 
         assertEquals("Should return a direct binder when trust is enabled", mRealBinder,
                 returnedBinder);
@@ -207,7 +213,8 @@ public class PccSandboxManagerInternalTest {
         mPccSandboxManagerInternal.setTrustInstrumentedClients(true);
 
         IBinder returnedBinder = mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0,
-                mIntent, mRealBinder, nonInstrumentedUid);
+                mIntent, mRealBinder, nonInstrumentedUid,
+                false /* hasSysConfigExemption */);
 
         assertNotEquals("Should return a proxy binder for non-instrumented client even if trust is "
                         + "enabled", mRealBinder, returnedBinder);
@@ -216,7 +223,8 @@ public class PccSandboxManagerInternalTest {
     @Test
     public void createPccProxyIfNeeded_asRegularClient_returnsProxyBinder() {
         IBinder returnedBinder = mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0,
-                mIntent, mRealBinder, NON_PCC_CLIENT_UID);
+                mIntent, mRealBinder, NON_PCC_CLIENT_UID,
+                false /* hasSysConfigExemption */);
 
         assertNotEquals("Should return a proxy binder", mRealBinder, returnedBinder);
     }
@@ -225,40 +233,123 @@ public class PccSandboxManagerInternalTest {
     public void createPccProxyIfNeeded_asTrustedPackage_returnsDirectBinder() {
         mPccSandboxManagerInternal.mPccTrustedPackages.add(TRUSTED_PACKAGE);
         AndroidPackage mockAndroidPackage = mock(AndroidPackage.class);
-        doReturn(TRUSTED_PACKAGE).when(mockAndroidPackage).getPackageName();
-        doReturn(mockAndroidPackage).when(mPackageManagerInternal).getPackage(TRUSTED_PACKAGE_UID);
+        when(mockAndroidPackage.getPackageName()).thenReturn(TRUSTED_PACKAGE);
+        when(mPackageManagerInternal.getPackage(TRUSTED_PACKAGE_UID)).thenReturn(
+                mockAndroidPackage);
         // Mock isSameApp for trusted packages used in tests
         when(mPackageManagerInternal.isSameApp(any(), anyInt(), anyInt())).thenReturn(true);
 
         IBinder returnedBinder = mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0,
-                mIntent, mRealBinder, TRUSTED_PACKAGE_UID);
+                mIntent, mRealBinder, TRUSTED_PACKAGE_UID,
+                false /* hasSysConfigExemption */);
 
         assertEquals("Should return a direct binder for trusted package", mRealBinder,
                 returnedBinder);
+        assertEquals("Connection should be tracked for trusted package", 1,
+                mPccSandboxManagerInternal.mPccServiceConnections.size());
     }
 
     @Test
     public void createPccProxyIfNeeded_asPccClient_returnsDirectBinder() {
         IBinder returnedBinder = mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0,
-                mIntent, mRealBinder, PCC_CLIENT_UID);
+                mIntent, mRealBinder, PCC_CLIENT_UID,
+                false /* hasSysConfigExemption */);
 
         assertEquals("Should return a direct binder", mRealBinder, returnedBinder);
+        assertEquals("Connection should be tracked for pcc client", 1,
+                mPccSandboxManagerInternal.mPccServiceConnections.size());
     }
 
     @Test
     public void createPccProxyIfNeeded_asSystemService_returnsDirectBinder() {
         IBinder returnedBinder = mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0,
-                mIntent, mRealBinder, Process.SYSTEM_UID);
+                mIntent, mRealBinder, Process.SYSTEM_UID,
+                false /* hasSysConfigExemption */);
 
         assertEquals("Should return a direct binder", mRealBinder, returnedBinder);
+        assertEquals("Connection should be tracked for system service", 1,
+                mPccSandboxManagerInternal.mPccServiceConnections.size());
+    }
+
+    @Test
+    public void createPccProxyIfNeeded_asTrustedPackage_noProxyInitialized() {
+        mPccSandboxManagerInternal.mPccTrustedPackages.add(TRUSTED_PACKAGE);
+        AndroidPackage mockAndroidPackage = mock(AndroidPackage.class);
+        when(mockAndroidPackage.getPackageName()).thenReturn(TRUSTED_PACKAGE);
+        when(mPackageManagerInternal.getPackage(TRUSTED_PACKAGE_UID)).thenReturn(
+                mockAndroidPackage);
+        // Mock isSameApp for trusted packages used in tests
+        when(mPackageManagerInternal.isSameApp(any(), anyInt(), anyInt())).thenReturn(true);
+
+        mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0,
+                mIntent, mRealBinder, TRUSTED_PACKAGE_UID,
+                false /* hasSysConfigExemption */);
+
+        PccSandboxManagerInternal.PccServiceInfo serviceInfo =
+                mPccSandboxManagerInternal.mPccServiceConnections.get(mRealBinder);
+        assertNull("Proxy should NOT be initialized for trusted clients",
+                serviceInfo.getPccServiceProxy());
+    }
+
+    @Test
+    public void createPccProxyIfNeeded_asPccClient_noProxyInitialized() {
+        IBinder unusedReturnedBinder = mPccSandboxManagerInternal.createPccProxyIfNeeded(
+                mServiceName, 0, mIntent, mRealBinder, PCC_CLIENT_UID,
+                false /* hasSysConfigExemption */);
+
+        PccSandboxManagerInternal.PccServiceInfo serviceInfo =
+                mPccSandboxManagerInternal.mPccServiceConnections.get(mRealBinder);
+        assertNull("Proxy should NOT be initialized for PCC clients",
+                serviceInfo.getPccServiceProxy());
+    }
+
+    @Test
+    public void createPccProxyIfNeeded_asSystemService_noProxyInitialized() {
+        IBinder unusedReturnedBinder = mPccSandboxManagerInternal.createPccProxyIfNeeded(
+                mServiceName, 0, mIntent, mRealBinder, Process.SYSTEM_UID,
+                false /* hasSysConfigExemption */);
+
+        PccSandboxManagerInternal.PccServiceInfo serviceInfo =
+                mPccSandboxManagerInternal.mPccServiceConnections.get(mRealBinder);
+        assertNull("Proxy should NOT be initialized for system server as client",
+                serviceInfo.getPccServiceProxy());
+    }
+
+    @Test
+    public void fetchPccProxyIfNeeded_afterTrustedClientBinds_returnsProxy() {
+        mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0, mIntent, mRealBinder,
+                PCC_CLIENT_UID, false /* hasSysConfigExemption */);
+
+        IBinder proxy = mPccSandboxManagerInternal.fetchPccProxyIfNeeded(mRealBinder,
+                NON_PCC_CLIENT_UID, false /* hasSysConfigExemption */);
+
+        assertNotNull("Proxy should be found even if only trusted clients are bound", proxy);
+        assertNotEquals("Fetched binder should be a proxy, not the real binder", mRealBinder,
+                proxy);
+    }
+
+    @Test
+    public void fetchPccProxyIfNeeded_triggersLazyInitialization() {
+        mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0, mIntent, mRealBinder,
+                PCC_CLIENT_UID, false /* hasSysConfigExemption */);
+        PccSandboxManagerInternal.PccServiceInfo serviceInfo =
+                mPccSandboxManagerInternal.mPccServiceConnections.get(mRealBinder);
+        assertNull(serviceInfo.getPccServiceProxy());
+
+        IBinder proxy = mPccSandboxManagerInternal.fetchPccProxyIfNeeded(mRealBinder,
+                NON_PCC_CLIENT_UID, false /* hasSysConfigExemption */);
+
+        assertNotNull("Proxy should be created on first untrusted access", proxy);
+        assertNotNull("Internal proxy field should now be populated",
+                serviceInfo.getPccServiceProxy());
     }
 
     @Test
     public void multipleClientsBind_singleServiceInstance() {
         mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0, mIntent, mRealBinder,
-                NON_PCC_CLIENT_UID);
+                NON_PCC_CLIENT_UID, false /* hasSysConfigExemption */);
         mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0, mIntent, mRealBinder,
-                NON_PCC_CLIENT_UID);
+                NON_PCC_CLIENT_UID, false /* hasSysConfigExemption */);
 
         assertEquals("Should only have one service connection info", 1,
                 mPccSandboxManagerInternal.mPccServiceConnections.size());
@@ -270,14 +361,14 @@ public class PccSandboxManagerInternalTest {
     @Test
     public void allClientsUnbind_serviceDestroyed() {
         mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0, mIntent, mRealBinder,
-                NON_PCC_CLIENT_UID);
+                NON_PCC_CLIENT_UID, false /* hasSysConfigExemption */);
         PccSandboxManagerInternal.PccServiceInfo serviceInfo =
                 mPccSandboxManagerInternal.mPccServiceConnections.get(mRealBinder);
         assertNotNull(serviceInfo);
         PccSandboxManagerInternal.PccServiceProxy proxy = serviceInfo.getWrappedBinder();
 
-        mPccSandboxManagerInternal.removePccProxyIfNeeded(mServiceName, 0, mIntent, mRealBinder,
-                NON_PCC_CLIENT_UID);
+        mPccSandboxManagerInternal.removePccProxyIfNeeded(
+                mServiceName, 0, mIntent, mRealBinder, NON_PCC_CLIENT_UID);
 
         assertNull("realBinder should be null after destroy()", proxy.getRealBinder());
         assertEquals(0, mPccSandboxManagerInternal.mPccServiceConnections.size());
@@ -286,13 +377,13 @@ public class PccSandboxManagerInternalTest {
     @Test
     public void removePccProxy_oneOfMultipleClients() {
         mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0, mIntent, mRealBinder,
-                NON_PCC_CLIENT_UID);
+                NON_PCC_CLIENT_UID, false /* hasSysConfigExemption */);
         mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0, mIntent, mRealBinder,
-                NON_PCC_CLIENT_UID);
+                NON_PCC_CLIENT_UID, false /* hasSysConfigExemption */);
 
         // Unbind one client
-        mPccSandboxManagerInternal.removePccProxyIfNeeded(mServiceName, 0, mIntent, mRealBinder,
-                NON_PCC_CLIENT_UID);
+        mPccSandboxManagerInternal.removePccProxyIfNeeded(
+                mServiceName, 0, mIntent, mRealBinder, NON_PCC_CLIENT_UID);
 
         assertEquals("Should still have one service connection info", 1,
                 mPccSandboxManagerInternal.mPccServiceConnections.size());
@@ -304,13 +395,15 @@ public class PccSandboxManagerInternalTest {
     @Test
     public void singleClientUnbinds_thenRebinds_newProxyCreated() {
         IBinder proxyBinder1 = mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName,
-                USER_ID_1, mIntent, mRealBinder, NON_PCC_CLIENT_UID);
+                USER_ID_1, mIntent, mRealBinder, NON_PCC_CLIENT_UID,
+                false /* hasSysConfigExemption */);
         mPccSandboxManagerInternal.removePccProxyIfNeeded(mServiceName, USER_ID_1, mIntent,
                 mRealBinder, NON_PCC_CLIENT_UID);
         assertNotNull(proxyBinder1);
 
         IBinder proxyBinder2 = mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName,
-                USER_ID_1, mIntent, mRealBinder, NON_PCC_CLIENT_UID);
+                USER_ID_1, mIntent, mRealBinder, NON_PCC_CLIENT_UID,
+                false /* hasSysConfigExemption */);
 
         assertNotNull(proxyBinder2);
         assertNotEquals(proxyBinder1, proxyBinder2);
@@ -319,18 +412,34 @@ public class PccSandboxManagerInternalTest {
     @Test
     public void multipleClients_oneUnbindsAndRebinds_sameProxyReturned() {
         IBinder proxyBinder1 = mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName,
-                USER_ID_1, mIntent, mRealBinder, NON_PCC_CLIENT_UID);
+                USER_ID_1, mIntent, mRealBinder, NON_PCC_CLIENT_UID,
+                false /* hasSysConfigExemption */);
         mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, USER_ID_2, mIntent,
-                mRealBinder, NON_PCC_CLIENT_UID);
+                mRealBinder, NON_PCC_CLIENT_UID,
+                false /* hasSysConfigExemption */);
         assertNotNull(proxyBinder1);
 
         mPccSandboxManagerInternal.removePccProxyIfNeeded(mServiceName, USER_ID_1, mIntent,
                 mRealBinder, NON_PCC_CLIENT_UID);
         IBinder proxyBinder2 = mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName,
-                USER_ID_1, mIntent, mRealBinder, NON_PCC_CLIENT_UID);
+                USER_ID_1, mIntent, mRealBinder, NON_PCC_CLIENT_UID,
+                false /* hasSysConfigExemption */);
         assertNotNull(proxyBinder2);
 
         assertEquals(proxyBinder1, proxyBinder2);
+    }
+
+    @Test
+    public void removePccProxyIfNeeded_asTrustedClient_removesConnection() {
+        mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, 0, mIntent, mRealBinder,
+                PCC_CLIENT_UID, false /* hasSysConfigExemption */);
+        assertEquals(1, mPccSandboxManagerInternal.mPccServiceConnections.size());
+
+        mPccSandboxManagerInternal.removePccProxyIfNeeded(
+                mServiceName, 0, mIntent, mRealBinder, PCC_CLIENT_UID);
+
+        assertEquals("Connection should be removed for trusted client", 0,
+                mPccSandboxManagerInternal.mPccServiceConnections.size());
     }
 
     @Test
@@ -339,9 +448,11 @@ public class PccSandboxManagerInternalTest {
         IBinder invalidBinder = createInvalidBinder();
 
         IBinder binder1 = mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, USER_ID_1,
-                mIntent, nullBinder, NON_PCC_CLIENT_UID);
+                mIntent, nullBinder, NON_PCC_CLIENT_UID,
+                false /* hasSysConfigExemption */);
         IBinder binder2 = mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, USER_ID_1,
-                mIntent, invalidBinder, NON_PCC_CLIENT_UID);
+                mIntent, invalidBinder, NON_PCC_CLIENT_UID,
+                false /* hasSysConfigExemption */);
 
         assertNull(binder1);
         assertNull(binder2);
@@ -350,7 +461,8 @@ public class PccSandboxManagerInternalTest {
     @Test
     public void binderDied_removesConnectionAndDestroysProxy() throws Exception {
         IBinder binder = mPccSandboxManagerInternal.createPccProxyIfNeeded(mServiceName, USER_ID_1,
-                mIntent, mRealBinder, NON_PCC_CLIENT_UID);
+                mIntent, mRealBinder, NON_PCC_CLIENT_UID,
+                false /* hasSysConfigExemption */);
         assertEquals("Should have one active connection", 1,
                 mPccSandboxManagerInternal.mPccServiceConnections.size());
 
@@ -641,7 +753,7 @@ public class PccSandboxManagerInternalTest {
         // Reset the mock to clear any previous stubs
         reset(mPackageManagerInternal);
         // Mock isSameApp for trusted packages used in tests
-        doReturn(true).when(mPackageManagerInternal).isSameApp(any(), anyInt(), anyInt());
+        when(mPackageManagerInternal.isSameApp(any(), anyInt(), anyInt())).thenReturn(true);
 
         mPccSandboxManagerInternal.populatePccTrustedPackages();
         Bundle bundle = new Bundle();
@@ -666,12 +778,10 @@ public class PccSandboxManagerInternalTest {
         when(mMockRoleManager.getRoleHoldersAsUser(eq(testRole), any(UserHandle.class)))
                 .thenReturn(Collections.singletonList(rolePackage));
 
-        doReturn(android.content.pm.PackageManager.PERMISSION_GRANTED)
-                .when(mPccSandboxManagerInternal)
-                .checkPermission(
-                        eq(android.Manifest.permission.MANAGE_HOTWORD_DETECTION),
-                        eq(rolePackage),
-                        anyInt());
+        when(mPccSandboxManagerInternal.checkPermission(
+                eq(android.Manifest.permission.MANAGE_HOTWORD_DETECTION),
+                eq(rolePackage),
+                anyInt())).thenReturn(android.content.pm.PackageManager.PERMISSION_GRANTED);
 
         // Call populate
         mPccSandboxManagerInternal.populatePccAllowedPackages();
@@ -691,12 +801,10 @@ public class PccSandboxManagerInternalTest {
         when(mMockRoleManager.getRoleHoldersAsUser(eq(testRole), eq(UserHandle.of(USER_ID_1))))
                 .thenReturn(Collections.singletonList(rolePackage));
 
-        doReturn(android.content.pm.PackageManager.PERMISSION_GRANTED)
-                .when(mPccSandboxManagerInternal)
-                .checkPermission(
-                        eq(android.Manifest.permission.MANAGE_HOTWORD_DETECTION),
-                        anyString(),
-                        anyInt());
+        when(mPccSandboxManagerInternal.checkPermission(
+                eq(android.Manifest.permission.MANAGE_HOTWORD_DETECTION),
+                anyString(),
+                anyInt())).thenReturn(android.content.pm.PackageManager.PERMISSION_GRANTED);
 
         // Initial populate
         mPccSandboxManagerInternal.updateAllowedPackagesForUser(USER_ID_1);
@@ -730,6 +838,78 @@ public class PccSandboxManagerInternalTest {
 
     @Test
     @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    public void testPopulatePcsUids_populatesCacheCorrectly() {
+        PackageInfo mockPackageInfo1 = new PackageInfo();
+        mockPackageInfo1.applicationInfo = new ApplicationInfo();
+        mockPackageInfo1.applicationInfo.uid = PCS_UID;
+        PackageInfo mockPackageInfo2 = new PackageInfo();
+        mockPackageInfo2.applicationInfo = new ApplicationInfo();
+        mockPackageInfo2.applicationInfo.uid = PCS_UID_2;
+        Context mockContext = mock(Context.class);
+        PackageManager mockPackageManager = mock(PackageManager.class);
+        when(mockContext.getPackageManager()).thenReturn(mockPackageManager);
+        when(mockPackageManager.getPackagesHoldingPermissions(
+                eq(new String[]{Manifest.permission.PROVIDE_PRIVATE_COMPUTE_SERVICES}),
+                anyInt()))
+                .thenReturn(Arrays.asList(mockPackageInfo1, mockPackageInfo2));
+        PccSandboxManagerInternal pccSandboxManagerInternal = new PccSandboxManagerInternal(
+                mockContext, mMockPccSandboxManagerService);
+
+        pccSandboxManagerInternal.populatePcsUids();
+
+        assertTrue(pccSandboxManagerInternal.isPrivateComputeServicesUid(PCS_UID));
+        assertTrue(pccSandboxManagerInternal.isPrivateComputeServicesUid(PCS_UID_2));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    public void testIsPrivateComputeServicesUid_cachesPcsUidResult() {
+        int testUid = PCS_UID;
+        when(mMockPccSandboxManagerService.isPrivateComputeServicesUid(testUid)).thenReturn(true);
+
+        // First call should trigger a call to the service
+        assertTrue(mPccSandboxManagerInternal.isPrivateComputeServicesUid(testUid));
+        verify(mMockPccSandboxManagerService, times(1)).isPrivateComputeServicesUid(testUid);
+
+        // Second call should use the cache and not call the service again
+        assertTrue(mPccSandboxManagerInternal.isPrivateComputeServicesUid(testUid));
+        verify(mMockPccSandboxManagerService, times(1)).isPrivateComputeServicesUid(testUid);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    public void testIsPrivateComputeServicesUid_cachesNonPcsUidResult() {
+        int testUid = REGULAR_UID;
+        when(mMockPccSandboxManagerService.isPrivateComputeServicesUid(testUid)).thenReturn(false);
+
+        // First call should trigger a call to the service
+        assertFalse(mPccSandboxManagerInternal.isPrivateComputeServicesUid(testUid));
+        verify(mMockPccSandboxManagerService, times(1)).isPrivateComputeServicesUid(testUid);
+
+        // Second call should use the cache and not call the service again
+        assertFalse(mPccSandboxManagerInternal.isPrivateComputeServicesUid(testUid));
+        verify(mMockPccSandboxManagerService, times(1)).isPrivateComputeServicesUid(testUid);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    public void testIsPrivateComputeServicesUid_doesNotCacheShellUidResult() {
+        int shellUid = Process.SHELL_UID;
+        when(mMockPccSandboxManagerService.isPrivateComputeServicesUid(shellUid))
+                .thenReturn(true)
+                .thenReturn(false);
+
+        // First call should trigger a call to the service
+        assertTrue(mPccSandboxManagerInternal.isPrivateComputeServicesUid(shellUid));
+        verify(mMockPccSandboxManagerService, times(1)).isPrivateComputeServicesUid(shellUid);
+
+        // Second call should NOT use the cache and call the service again
+        assertFalse(mPccSandboxManagerInternal.isPrivateComputeServicesUid(shellUid));
+        verify(mMockPccSandboxManagerService, times(2)).isPrivateComputeServicesUid(shellUid);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testPopulatePccAllowedPackages_AssistantRole_WithPermission_IsAllowed() {
         String assistantPackage = "com.example.assistant";
 
@@ -737,12 +917,10 @@ public class PccSandboxManagerInternalTest {
                 eq(android.app.role.RoleManager.ROLE_ASSISTANT), any(UserHandle.class)))
                 .thenReturn(Collections.singletonList(assistantPackage));
 
-        doReturn(android.content.pm.PackageManager.PERMISSION_GRANTED)
-                .when(mPccSandboxManagerInternal)
-                .checkPermission(
-                        eq(android.Manifest.permission.MANAGE_HOTWORD_DETECTION),
-                        eq(assistantPackage),
-                        eq(USER_ID_1));
+        when(mPccSandboxManagerInternal.checkPermission(
+                eq(android.Manifest.permission.MANAGE_HOTWORD_DETECTION),
+                eq(assistantPackage),
+                eq(USER_ID_1))).thenReturn(android.content.pm.PackageManager.PERMISSION_GRANTED);
 
         mPccSandboxManagerInternal.populatePccAllowedPackages();
 
@@ -760,17 +938,129 @@ public class PccSandboxManagerInternalTest {
                 .thenReturn(Collections.singletonList(assistantPackage));
 
 
-        doReturn(android.content.pm.PackageManager.PERMISSION_DENIED)
-                .when(mPccSandboxManagerInternal)
-                .checkPermission(
-                        eq(android.Manifest.permission.MANAGE_HOTWORD_DETECTION),
-                        eq(assistantPackage),
-                        eq(USER_ID_1));
+        when(mPccSandboxManagerInternal.checkPermission(
+                eq(android.Manifest.permission.MANAGE_HOTWORD_DETECTION),
+                eq(assistantPackage),
+                eq(USER_ID_1))).thenReturn(android.content.pm.PackageManager.PERMISSION_DENIED);
 
         mPccSandboxManagerInternal.populatePccAllowedPackages();
 
         assertFalse("Assistant package without permission should be denied",
                 mPccSandboxManagerInternal.isPccAllowedPackage(assistantPackage, USER_ID_1));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    public void createPccProxyIfNeeded_sysConfigExemption_returnsDirectBinderAndTracksConnection() {
+        IBinder returnedBinder = mPccSandboxManagerInternal.createPccProxyIfNeeded(
+                mServiceName, USER_ID_1, mIntent, mRealBinder, NON_PCC_CLIENT_UID,
+                true /* hasSysConfigExemption */);
+
+        assertEquals("Should return direct binder for exempted client", mRealBinder,
+                returnedBinder);
+
+        PccSandboxManagerInternal.PccServiceInfo serviceInfo =
+                mPccSandboxManagerInternal.mPccServiceConnections.get(mRealBinder);
+        assertNotNull("Connection should be tracked", serviceInfo);
+        assertNull("Proxy should not be eagerly initialized for exempted connections",
+                serviceInfo.getPccServiceProxy());
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    public void fetchPccProxyIfNeeded_withSysConfigExemption_returnsDirectBinder() {
+        // Arrange: Bind the exempted client
+        mPccSandboxManagerInternal.createPccProxyIfNeeded(
+                mServiceName, USER_ID_1, mIntent, mRealBinder, NON_PCC_CLIENT_UID,
+                true /* hasSysConfigExemption */);
+
+        // Act: Simulate a peekService call
+        IBinder fetchedBinder = mPccSandboxManagerInternal.fetchPccProxyIfNeeded(
+                mRealBinder, NON_PCC_CLIENT_UID, true /* hasSysConfigExemption */);
+
+        // Assert: Return the raw binder
+        assertEquals("fetchPccProxyIfNeeded should return the raw binder",
+                mRealBinder, fetchedBinder);
+    }
+
+
+    @Test
+    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    public void removePccProxyIfNeeded_withSysConfigExemption_removesSafelyWithoutNPE() {
+        // Arrange: Create an exempted connection (which means mProxy is null inside PccServiceInfo)
+        mPccSandboxManagerInternal.createPccProxyIfNeeded(
+                mServiceName, USER_ID_1, mIntent, mRealBinder, NON_PCC_CLIENT_UID,
+                true /* hasSysConfigExemption */);
+
+        // Act: Simulate the client unbinding
+        mPccSandboxManagerInternal.removePccProxyIfNeeded(
+                mServiceName, USER_ID_1, mIntent, mRealBinder, NON_PCC_CLIENT_UID);
+
+        // Assert: Safely removed, no NPE on destroy()
+        assertEquals("Connection should be removed from the map", 0,
+                mPccSandboxManagerInternal.mPccServiceConnections.size());
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    public void createPccProxyIfNeeded_sysConfigExemption_skipsValidationForInvalidBinder() {
+        IBinder nonPccBinder = new Binder(); // Not an IPccService
+
+        IBinder returnedBinder = mPccSandboxManagerInternal.createPccProxyIfNeeded(
+                mServiceName, USER_ID_1, mIntent, nonPccBinder, NON_PCC_CLIENT_UID,
+                true /* hasSysConfigExemption */);
+
+        // If validation was NOT bypassed, this would return null
+        assertEquals("Should bypass validation and return the raw invalid binder",
+                nonPccBinder, returnedBinder);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    public void fetchPccProxyIfNeeded_invalidBinderCachedByExemptedClient_returnsNull() {
+        // Arrange: An exempted client binds to an INVALID service. Validation is skipped.
+        IBinder invalidBinder = createInvalidBinder();
+        mPccSandboxManagerInternal.createPccProxyIfNeeded(
+                mServiceName, USER_ID_1, mIntent, invalidBinder, NON_PCC_CLIENT_UID,
+                true /* hasSysConfigExemption */);
+
+        // Act: A non-exempted client peeks at that same invalid service.
+        IBinder fetchedBinder = mPccSandboxManagerInternal.fetchPccProxyIfNeeded(
+                invalidBinder, NON_PCC_CLIENT_UID, false /* hasSysConfigExemption */);
+
+        // Assert: It must return null rather than attempting to wrap an invalid binder.
+        assertNull("Should validate and reject the invalid cached binder", fetchedBinder);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    public void removePccProxyIfNeeded_clientUidPreventsTeardownCollisions() {
+        IBinder invalidBinder = createInvalidBinder(); // Not an IPccService
+        int exemptedUid = NON_PCC_CLIENT_UID;
+        int nonExemptedUid = NON_PCC_CLIENT_UID + 1; // Different client
+
+        // 1. Exempted client binds (bypasses validation, connection is tracked)
+        mPccSandboxManagerInternal.createPccProxyIfNeeded(
+                mServiceName, USER_ID_1, mIntent, invalidBinder, exemptedUid,
+                true /* hasSysConfigExemption */);
+        assertEquals("Exempted connection should be tracked",
+                1, mPccSandboxManagerInternal.mPccServiceConnections.size());
+
+        // 2. Non-exempted client attempts to bind (fails validation, tracking size stays 1)
+        mPccSandboxManagerInternal.createPccProxyIfNeeded(
+                mServiceName, USER_ID_1, mIntent, invalidBinder, nonExemptedUid,
+                false /* hasSysConfigExemption */);
+        assertEquals("Failed non-exempted connection should not increase tracking size",
+                1, mPccSandboxManagerInternal.mPccServiceConnections.size());
+
+        // 3. Non-exempted client unbinds (triggering removePccProxyIfNeeded)
+        mPccSandboxManagerInternal.removePccProxyIfNeeded(
+                mServiceName, USER_ID_1, mIntent, invalidBinder, nonExemptedUid);
+
+        // 4. Assert: Because of the clientUid check, the exempted client's connection MUST survive
+        assertEquals(
+                "Exempted client's connection should not be removed by another client's unbind",
+                1, mPccSandboxManagerInternal.mPccServiceConnections.size());
     }
 }
 

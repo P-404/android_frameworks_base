@@ -36,6 +36,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManagerInternal;
 import android.content.pm.ProviderInfo;
@@ -55,6 +56,7 @@ import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.Slog;
 import android.util.SparseArray;
+import android.util.SparseBooleanArray;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
@@ -112,6 +114,9 @@ public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
     @GuardedBy("mLock")
     final Set<String> mPccAllowedPackagesForTesting = new ArraySet<>();
 
+    @GuardedBy("mLock")
+    private final SparseBooleanArray mPcsUidCache = new SparseBooleanArray();
+
     @VisibleForTesting
     static final int[] TRUSTED_UIDS = new int[]{
             Process.BLUETOOTH_UID,
@@ -150,6 +155,7 @@ public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
         mPopulateTrustedAndAllowedPackagesFuture = mExecutor.submit(() -> {
             populatePccTrustedPackages();
             populatePccAllowedPackages();
+            populatePcsUids();
         });
         mPackageManagerInternal.getPackageList(new PackageReceiver());
 
@@ -167,6 +173,26 @@ public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
             mPopulateTrustedAndAllowedPackagesFuture.get();
         } catch (Exception e) {
             Slog.e(TAG, "Error populating PCC packages", e);
+        }
+    }
+
+    @VisibleForTesting
+    void populatePcsUids() {
+        List<PackageInfo> packages = mContext.getPackageManager().getPackagesHoldingPermissions(
+                new String[]{android.Manifest.permission.PROVIDE_PRIVATE_COMPUTE_SERVICES},
+                PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE);
+
+        synchronized (mLock) {
+            StringBuilder s = new StringBuilder();
+            if (packages != null) {
+                for (PackageInfo info : packages) {
+                    if (info.applicationInfo != null) {
+                        mPcsUidCache.put(info.applicationInfo.uid, true);
+                        s.append(info.applicationInfo.uid).append(",");
+                    }
+                }
+            }
+            Slog.d(TAG, "Populated PCC gateway app UIDs cache with UIDs: " + s);
         }
     }
 
@@ -361,6 +387,16 @@ public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
      * @param appPackage The package name of the application.
      */
     public boolean isPccTrustedSystemComponent(int appUid, String appPackage) {
+        if (mTrustInstrumentedClients) {
+            android.app.ActivityManagerInternal ami = LocalServices.getService(
+                    android.app.ActivityManagerInternal.class);
+            if (ami != null) {
+                int sourceUid = ami.getInstrumentationSourceUid(appUid);
+                if (sourceUid != Process.INVALID_UID) {
+                    return true;
+                }
+            }
+        }
         for (int uid : TRUSTED_UIDS) {
             if (UserHandle.isSameApp(appUid, uid)) {
                 return true;
@@ -395,7 +431,22 @@ public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
      * services.
      */
     public boolean isPrivateComputeServicesUid(int uid) {
-        return mPccSandboxManagerService.isPrivateComputeServicesUid(uid);
+        // Do not cache the result for shell UID. In CTS tests, shell gets temporary elevated
+        // privileges for setup purposes.
+        if (uid == Process.SHELL_UID) {
+            return mPccSandboxManagerService.isPrivateComputeServicesUid(uid);
+        }
+        synchronized (mLock) {
+            int index = mPcsUidCache.indexOfKey(uid);
+            if (index >= 0) {
+                return mPcsUidCache.valueAt(index);
+            }
+        }
+        boolean isPcs = mPccSandboxManagerService.isPrivateComputeServicesUid(uid);
+        synchronized (mLock) {
+            mPcsUidCache.put(uid, isPcs);
+        }
+        return isPcs;
     }
 
     /**
@@ -436,6 +487,8 @@ public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
      * @param intent    The Intent used to bind to the service.
      * @param binder    The raw IBinder of the PCC service.
      * @param clientUid The UID of the client process.
+     * @param hasSysConfigExemption Whether there's a sys config exemption for connection from this
+     *                              client
      * @return one of the following:
      * <ul>
      *     <li>The original binder if the client is trusted</li>
@@ -446,36 +499,46 @@ public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
      * </ul>
      */
     public IBinder createPccProxyIfNeeded(ComponentName name, int userId, Intent intent,
-            IBinder binder, int clientUid) {
-        if (isTrustedClient(clientUid)) {
+            IBinder binder, int clientUid, boolean hasSysConfigExemption) {
+        if (binder == null) {
             return binder;
         }
 
-        binder = validatePccServiceBinder(binder);
-        if (binder == null) {
-            return null;
+        // TODO(b/496291774): The sysconfig exemption will be removed in future releases
+        if (!isTrustedClient(clientUid) && !hasSysConfigExemption) {
+            binder = validatePccServiceBinder(binder);
+            if (binder == null) {
+                return null;
+            }
+        }
+
+        if (hasSysConfigExemption) {
+            Trace.instant(Trace.TRACE_TAG_SYSTEM_SERVER,
+                    "createPccProxyIfNeeded#hasSysConfigExemption");
         }
 
         synchronized (mLock) {
             PccServiceConnectionInfo newConnectionInfo = new PccServiceConnectionInfo(name, userId,
-                    intent);
+                    intent, clientUid);
             PccServiceInfo pccServiceInfo = mPccServiceConnections.get(binder);
             if (pccServiceInfo == null) {
-                PccServiceProxy proxyBinder = new PccServiceProxy(binder);
                 DeathRecipient deathRecipient = new DeathRecipient(binder);
                 try {
                     binder.linkToDeath(deathRecipient, 0);
-                    pccServiceInfo = new PccServiceInfo(proxyBinder, deathRecipient);
+                    pccServiceInfo = new PccServiceInfo(this, binder, deathRecipient);
                     pccServiceInfo.mConnectionInfos.add(newConnectionInfo);
                     mPccServiceConnections.put(binder, pccServiceInfo);
                 } catch (RemoteException e) {
                     Slog.w(TAG, "Failed to link to death recipient, service has died: " + binder,
                             e);
-                    proxyBinder.destroy();
                     return null;
                 }
             } else {
                 pccServiceInfo.mConnectionInfos.add(newConnectionInfo);
+            }
+
+            if (isTrustedClient(clientUid) || hasSysConfigExemption) {
+                return binder;
             }
 
             return pccServiceInfo.getWrappedBinder();
@@ -487,6 +550,7 @@ public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
      *
      * @param binder    The raw IBinder of the PCC service.
      * @param clientUid The UID of the client process.
+     * @param hasSysConfigExemption If the client has a sys config exemption to bind to service
      * @return one of the following:
      * <ul>
      *     <li>The original binder if the client is trusted</li>
@@ -495,9 +559,17 @@ public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
      *     <li>null if the proxy connection doesn't exist.</li>
      * </ul>
      */
-    public IBinder fetchPccProxyIfNeeded(IBinder binder, int clientUid) {
-        if (isTrustedClient(clientUid)) {
+    public IBinder fetchPccProxyIfNeeded(IBinder binder, int clientUid,
+            boolean hasSysConfigExemption) {
+        if (isTrustedClient(clientUid) || hasSysConfigExemption) {
             return binder;
+        }
+
+        // Validate the binder. It might have been cached by an exempted
+        // client that bypassed validation. If invalid, reject the peek.
+        if (validatePccServiceBinder(binder) == null) {
+            Slog.w(TAG, "Cannot fetch proxy: cached binder is not a valid IPccService.");
+            return null;
         }
 
         synchronized (mLock) {
@@ -520,14 +592,10 @@ public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
      * @param userId    The user ID of the client process.
      * @param intent    The Intent used to bind to the service.
      * @param binder    The raw IBinder of the PCC service.
-     * @param clientUid The UID of the client process.
+     * @param clientUid The UID of the client process
      */
     public void removePccProxyIfNeeded(ComponentName name, int userId, Intent intent,
             IBinder binder, int clientUid) {
-        if (isTrustedClient(clientUid)) {
-            return;
-        }
-
         synchronized (mLock) {
             if (!mPccServiceConnections.containsKey(binder)) {
                 Slog.w(TAG, "Cannot find PCC connection for the binder: " + binder);
@@ -535,18 +603,29 @@ public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
             }
 
             PccServiceInfo serviceInfo = mPccServiceConnections.get(binder);
-            PccServiceConnectionInfo connectionInfo = new PccServiceConnectionInfo(name, userId,
-                    intent);
-            serviceInfo.mConnectionInfos.remove(connectionInfo);
+            if (serviceInfo != null) {
+                PccServiceConnectionInfo connectionInfo = new PccServiceConnectionInfo(name, userId,
+                        intent, clientUid);
+                serviceInfo.mConnectionInfos.remove(connectionInfo);
 
-            if (serviceInfo.mConnectionInfos.isEmpty()) {
-                mPccServiceConnections.remove(binder);
-                binder.unlinkToDeath(serviceInfo.mDeathRecipient, 0);
-                serviceInfo.getWrappedBinder().destroy();
+                if (serviceInfo.mConnectionInfos.isEmpty()) {
+                    mPccServiceConnections.remove(binder);
+                    binder.unlinkToDeath(serviceInfo.mDeathRecipient, 0);
+                    serviceInfo.destroy();
+                }
             }
         }
     }
 
+    /**
+     * Validates if the provided {@code binder} is a valid {@link IPccService}.
+     *
+     * <p>This method only performs validation and does not modify or wrap the binder. It returns
+     * the original binder instance if valid, or {@code null} otherwise.
+     *
+     * @param binder The {@link IBinder} to validate.
+     * @return The original {@link IBinder} if it's a valid {@link IPccService}, or {@code null}.
+     */
     private IBinder validatePccServiceBinder(IBinder binder) {
         try {
             if (binder == null || !IPccService.DESCRIPTOR.equals(binder.getInterfaceDescriptor())) {
@@ -562,13 +641,6 @@ public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
     private boolean isTrustedClient(int clientUid) {
         if (Process.isPrivateComputeCoreUid(clientUid)) {
             return true;
-        }
-        if (mTrustInstrumentedClients) {
-            android.app.ActivityManagerInternal ami = LocalServices.getService(
-                    android.app.ActivityManagerInternal.class);
-            if (ami != null && ami.getInstrumentationSourceUid(clientUid) != Process.INVALID_UID) {
-                return true;
-            }
         }
         AndroidPackage androidPackage = mPackageManagerInternal.getPackage(clientUid);
         if (androidPackage != null) {
@@ -655,12 +727,25 @@ public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
     private final class PackageReceiver implements PackageManagerInternal.PackageListObserver {
         @Override
         public void onPackageAdded(@NonNull String packageName, int uid) {
+            synchronized (mLock) {
+                mPcsUidCache.delete(uid);
+            }
             logWhenPccNotAllowed(packageName, uid);
         }
 
         @Override
         public void onPackageChanged(@NonNull String packageName, int uid) {
+            synchronized (mLock) {
+                mPcsUidCache.delete(uid);
+            }
             logWhenPccNotAllowed(packageName, uid);
+        }
+
+        @Override
+        public void onPackageRemoved(@NonNull String packageName, int uid) {
+            synchronized (mLock) {
+                mPcsUidCache.delete(uid);
+            }
         }
 
         private void logWhenPccNotAllowed(@NonNull String packageName, int uid) {
@@ -806,28 +891,41 @@ public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
         }
     }
 
-
     private record PccServiceConnectionInfo(ComponentName name, int userId,
-                                            Intent.FilterComparison intentFilter) {
-        PccServiceConnectionInfo(ComponentName name, int userId, Intent intent) {
-            this(name, userId, new Intent.FilterComparison(intent));
+                                            Intent.FilterComparison intentFilter, int clientUid) {
+        PccServiceConnectionInfo(ComponentName name, int userId, Intent intent, int clientUid) {
+            this(name, userId, new Intent.FilterComparison(intent), clientUid);
         }
     }
 
     @VisibleForTesting
     static final class PccServiceInfo {
         private final List<PccServiceConnectionInfo> mConnectionInfos;
-        private final PccServiceProxy mProxy;
         private final IBinder.DeathRecipient mDeathRecipient;
+        private final IBinder mRealBinder;
+        private final PccSandboxManagerInternal mPccSandboxManagerInternal;
 
-        PccServiceInfo(PccServiceProxy proxy, IBinder.DeathRecipient deathRecipient) {
-            this.mProxy = proxy;
-            this.mConnectionInfos = new ArrayList<>(1);
-            this.mDeathRecipient = deathRecipient;
+        private PccServiceProxy mProxy;
+
+        PccServiceInfo(PccSandboxManagerInternal pccSandboxManagerInternal, IBinder realBinder,
+                IBinder.DeathRecipient deathRecipient) {
+            mPccSandboxManagerInternal = pccSandboxManagerInternal;
+            mRealBinder = realBinder;
+            mDeathRecipient = deathRecipient;
+            mConnectionInfos = new ArrayList<>(1);
         }
 
         public PccServiceProxy getWrappedBinder() {
+            if (mProxy == null) {
+                mProxy = mPccSandboxManagerInternal.new PccServiceProxy(mRealBinder);
+            }
             return mProxy;
+        }
+
+        public void destroy() {
+            if (mProxy != null) {
+                mProxy.destroy();
+            }
         }
 
         @VisibleForTesting
@@ -840,6 +938,10 @@ public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
             return mDeathRecipient;
         }
 
+        @VisibleForTesting
+        PccServiceProxy getPccServiceProxy() {
+            return mProxy;
+        }
     }
 
     private final class DeathRecipient implements IBinder.DeathRecipient {
@@ -854,7 +956,7 @@ public class PccSandboxManagerInternal implements OnRoleHoldersChangedListener {
             synchronized (mLock) {
                 PccServiceInfo serviceInfo = mPccServiceConnections.remove(mRealBinder);
                 if (serviceInfo != null) {
-                    serviceInfo.getWrappedBinder().destroy();
+                    serviceInfo.destroy();
                 }
             }
         }

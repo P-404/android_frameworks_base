@@ -16,17 +16,13 @@
 
 package com.android.server.personalcontext.embedded;
 
-import android.Manifest;
 import android.annotation.RequiresNoPermission;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
-import android.content.pm.PackageManager;
 import android.os.IBinder;
 import android.os.RemoteException;
-import android.os.UserHandle;
-import android.permission.PermissionManager;
 import android.service.personalcontext.IOpCallback;
 import android.service.personalcontext.RenderToken;
 import android.service.personalcontext.embedded.IInsightSurfaceVisualizer;
@@ -63,7 +59,6 @@ public class VisualizerConnection {
 
     private final Injector mInjector;
     private final ComponentName mComponentName;
-    private final Context mContext;
     private IInsightSurfaceVisualizer mVisualizer;
     // A queue of actions that have been deferred until a visualizer has connected.
     private final List<Runnable> mDeferredActions = new ArrayList<>();
@@ -79,8 +74,21 @@ public class VisualizerConnection {
                 mVisualizer = IInsightSurfaceVisualizer.Stub.asInterface(service);
 
                 // Perform all the deferred actions now that a visualizer exists.
-                mDeferredActions.forEach(Runnable::run);
-                mDeferredActions.clear();
+                if (mDeferredActions != null && !mDeferredActions.isEmpty()) {
+                    List<Runnable> actionsToRun = new ArrayList<>(mDeferredActions);
+                    mDeferredActions.clear();
+                    for (Runnable action : actionsToRun) {
+                        action.run();
+                    }
+                }
+                try {
+                    service.linkToDeath(() -> mInjector.executeAction(() -> {
+                        teardownVisualizer(name, "visualizer died");
+                        mInjector.onVisualizerDied(mConnectedClientIds);
+                    }), 0);
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Failed to link to death for " + name, e);
+                }
             });
         }
 
@@ -110,11 +118,6 @@ public class VisualizerConnection {
     @VisibleForTesting
     public interface Injector {
         /**
-         * Returns the context to use for this {@link VisualizerConnection}.
-         */
-        Context getContext();
-
-        /**
          * Connect to the visualizer service specified by the given intent.
          *
          * @param intent the {@link Intent} specifying the visualizer service.
@@ -134,20 +137,25 @@ public class VisualizerConnection {
          * Execute the given {@link Runnable} action on a shared thread.
          */
         void executeAction(Runnable action);
+
+        /**
+         * Report that the visualizer has died.
+         *
+         * @param connectedClientIds the set of connected client ids
+         */
+        void onVisualizerDied(Set<UUID> connectedClientIds);
     }
 
     private static final class DefaultInjector implements Injector {
         private final Context mContext;
+        private final Consumer<Set<UUID>> mOnVisualizerDiedCallback;
         private final Executor mExecutor;
 
-        DefaultInjector(Context context, Executor executor) {
+        DefaultInjector(Context context, Consumer<Set<UUID>> onVisualizerDiedCallback,
+                Executor executor) {
             mContext = context;
+            mOnVisualizerDiedCallback = onVisualizerDiedCallback;
             mExecutor = executor;
-        }
-
-        @Override
-        public Context getContext() {
-            return mContext;
         }
 
         @Override
@@ -167,13 +175,21 @@ public class VisualizerConnection {
         public void executeAction(Runnable action) {
             mExecutor.execute(action);
         }
+
+        @Override
+        public void onVisualizerDied(Set<UUID> connectedClientIds) {
+            if (mOnVisualizerDiedCallback != null) {
+                mOnVisualizerDiedCallback.accept(connectedClientIds);
+            }
+        }
     }
 
     VisualizerConnection(
             ComponentName componentName,
             Context context,
+            Consumer<Set<UUID>> onVisualizerDiedCallback,
             Executor executor) {
-        this(componentName, new DefaultInjector(context, executor));
+        this(componentName, new DefaultInjector(context, onVisualizerDiedCallback, executor));
     }
 
     @VisibleForTesting
@@ -182,7 +198,6 @@ public class VisualizerConnection {
             Injector injector) {
         mComponentName = componentName;
         mInjector = injector;
-        mContext = injector.getContext();
     }
 
     /** Return the {@link ComponentName} of the service this connection manages. */
@@ -200,12 +215,6 @@ public class VisualizerConnection {
             if (mVisualizer == null) {
                 // Something went wrong connecting to the visualizer.
                 Slog.e(TAG, "Failed to connect to visualizer in createVisualizationForClient");
-                callback.accept(false);
-                return;
-            }
-            if (android.service.personalcontext.Flags.enforcePersonalContextPermissions()
-                    && !checkPermission(Manifest.permission.PERSONAL_CONTEXT_RECEIVE_INSIGHTS)) {
-                Slog.e(TAG, "Visualizer missing PERSONAL_CONTEXT_RECEIVE_INSIGHTS permission");
                 callback.accept(false);
                 return;
             }
@@ -280,18 +289,6 @@ public class VisualizerConnection {
     public void onUnregistered() {
         mInjector.executeAction(
                 () -> teardownVisualizer(mComponentName, "unregistered from visualizer"));
-    }
-
-    /** Returns true if this service client has the given permission. */
-    protected boolean checkPermission(String permission) {
-        // TODO(b/489183723): use proper UserHandle when visualizers are per-user.
-        return mContext.getSystemService(PermissionManager.class)
-                .checkPackageNamePermission(
-                        permission,
-                        getComponentName().getPackageName(),
-                        Context.DEVICE_ID_DEFAULT,
-                        UserHandle.CURRENT.getIdentifier())
-                == PackageManager.PERMISSION_GRANTED;
     }
 
     /**

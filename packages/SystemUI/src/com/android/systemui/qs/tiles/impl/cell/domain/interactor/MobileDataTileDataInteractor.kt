@@ -28,12 +28,12 @@ import com.android.systemui.qs.tiles.base.domain.model.DataUpdateTrigger
 import com.android.systemui.qs.tiles.impl.cell.domain.model.MobileDataTileModel
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.connectivity.ui.MobileContextProvider
+import com.android.systemui.statusbar.pipeline.airplane.domain.interactor.AirplaneModeInteractor
 import com.android.systemui.statusbar.pipeline.mobile.NewSatelliteIcon
 import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.MobileIconsInteractor
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
 import com.android.systemui.statusbar.pipeline.shared.ConnectivityConstants
 import com.android.systemui.user.data.repository.UserRepository
-import com.android.systemui.utils.coroutines.flow.mapLatestConflated
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -48,6 +48,7 @@ constructor(
     @Application private val context: Context,
     private val userRepository: UserRepository,
     private val mobileIconsInteractor: MobileIconsInteractor,
+    private val airplaneModeInteractor: AirplaneModeInteractor,
     private val mobileContextProvider: MobileContextProvider,
     private val connectivityConstants: ConnectivityConstants,
 ) : QSTileDataInteractor<MobileDataTileModel> {
@@ -116,49 +117,63 @@ constructor(
 
     private val mobileDescriptionFlow: Flow<CharSequence?> =
         mobileIconsInteractor.activeDataIconInteractor.flatMapLatest { it ->
-            it?.isDataConnected?.flatMapLatest { isConnected ->
-                if (!isConnected) {
-                    flowOf(null)
-                } else {
-                    if (NewSatelliteIcon.isEnabled) {
-                        combine(it.networkName, mobileDataContentName) {
-                            networkNameModel,
-                            dataContentDescription ->
-                            mobileDataContentConcat(networkNameModel.name, dataContentDescription)
-                        }
+            if (it == null) {
+                flowOf(null)
+            } else {
+                it.isDataConnected.flatMapLatest { isConnected ->
+                    if (!isConnected) {
+                        flowOf(null)
                     } else {
                         combine(it.networkName, it.signalLevelIcon, mobileDataContentName) {
-                                networkNameModel,
-                                signalIcon,
-                                dataContentDescription ->
-                                Triple(networkNameModel, signalIcon, dataContentDescription)
-                            }
-                            .mapLatestConflated {
-                                (networkNameModel, signalIcon, dataContentDescription) ->
-                                when (signalIcon) {
-                                    is SignalIconModel.CellularTypeIconModel -> {
-                                        mobileDataContentConcat(
-                                            networkNameModel.name,
-                                            dataContentDescription,
-                                        )
-                                    }
-
-                                    is SignalIconModel.Satellite -> {
-                                        val satelliteDescription =
-                                            signalIcon.icon.contentDescription
-                                                ?.loadContentDescription(context)
-                                        if (satelliteDescription.isNullOrBlank()) {
-                                            null
-                                        } else {
-                                            satelliteDescription
-                                        }
-                                    }
+                            networkNameModel,
+                            signalIcon,
+                            dataContentDescription ->
+                            when (signalIcon) {
+                                is SignalIconModel.CellularTypeIconModel -> {
+                                    mobileDataContentConcat(
+                                        networkNameModel.name,
+                                        dataContentDescription,
+                                    )
+                                }
+                                is SignalIconModel.Satellite -> {
+                                    signalIcon.icon.contentDescription?.loadContentDescription(
+                                        context
+                                    )
                                 }
                             }
+                        }
                     }
                 }
-            } ?: flowOf(null)
+            }
         }
+
+    fun tileData(): Flow<MobileDataTileModel> =
+        combine(
+            mobileIconsInteractor.defaultDataIconInteractor,
+            airplaneModeInteractor.isAirplaneMode,
+        ) { default, isAirplaneMode ->
+            if (default == null) {
+                flowOf(
+                    MobileDataTileModel(
+                        isSimActive = false,
+                        isEnabled = false,
+                        isAirplaneModeEnabled = isAirplaneMode,
+                    )
+                )
+            } else {
+                combine(default.isDataEnabled, mobileDescriptionFlow, default.networkName) {
+                    isDataEnabled,
+                    description,
+                    defaultName ->
+                    MobileDataTileModel(
+                        isSimActive = true,
+                        isEnabled = isDataEnabled,
+                        isAirplaneModeEnabled = isAirplaneMode,
+                        secondaryLabel = description ?: defaultName.name,
+                    )
+                }
+            }
+        }.flatMapLatest { it }
 
     private fun mobileDataContentConcat(
         networkName: String?,
@@ -186,21 +201,6 @@ constructor(
             context.getString(resId)
         } else {
             null
-        }
-
-    fun tileData(): Flow<MobileDataTileModel> =
-        mobileIconsInteractor.activeDataIconInteractor.flatMapLatest {
-            if (it == null) {
-                flowOf(MobileDataTileModel(isSimActive = false, isEnabled = false))
-            } else {
-                combine(it.isDataEnabled, mobileDescriptionFlow) { isDataEnabled, description ->
-                    MobileDataTileModel(
-                        isSimActive = true,
-                        isEnabled = isDataEnabled,
-                        secondaryLabel = description,
-                    )
-                }
-            }
         }
 
     override fun availability(user: UserHandle): Flow<Boolean> {
