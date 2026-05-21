@@ -3548,22 +3548,21 @@ class StorageManagerService extends IStorageManager.Stub
                 Log.i(TAG, packageName + " doesn't have a manageSpaceActivity");
                 return null;
             }
-            Context targetAppContext = mContext.createPackageContext(packageName, 0);
 
             Intent intent = new Intent(Intent.ACTION_DEFAULT);
             intent.setClassName(packageName,
                     appInfo.manageSpaceActivityName);
             intent.setFlags(FLAG_ACTIVITY_NEW_TASK);
 
-            PendingIntent activity = PendingIntent.getActivity(targetAppContext, requestCode,
-                    intent,
-                    FLAG_ONE_SHOT | FLAG_CANCEL_CURRENT | FLAG_IMMUTABLE);
+            ActivityManagerInternal amInternal =
+                    LocalServices.getService(ActivityManagerInternal.class);
+            PendingIntent activity = amInternal.getPendingIntentActivityAsApp(
+                    requestCode, intent,
+                    FLAG_ONE_SHOT | FLAG_CANCEL_CURRENT | FLAG_IMMUTABLE,
+                    null, packageName, appInfo.uid);
             return activity;
         } catch (RemoteException e) {
             throw e.rethrowAsRuntimeException();
-        } catch (PackageManager.NameNotFoundException e) {
-            throw new IllegalArgumentException(
-                    "packageName not found");
         } finally {
             Binder.restoreCallingIdentity(token);
         }
