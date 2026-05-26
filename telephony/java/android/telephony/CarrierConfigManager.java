@@ -14,6 +14,12 @@
  * limitations under the License.
  */
 
+/*
+​​ * ​​​Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ */
+
 package android.telephony;
 
 import static android.net.platform.flags.Flags.FLAG_AVOID_BAD_WIFI_FROM_CARRIER_CONFIG;
@@ -174,7 +180,6 @@ public class CarrierConfigManager {
     public static final String ACTION_CARRIER_CONFIG_CHANGED =
             "android.telephony.action.CARRIER_CONFIG_CHANGED";
 
-// QTI_BEGIN: 2022-12-15: Telephony: Define action ESSENTIAL_RECORDS_LOADED
     /**
      * Intent action broadcasted when essential records are loaded.
      * requires permission "com.qti.permission.RECEIVE_ESSENTIAL_RECORDS_LOADED".
@@ -184,7 +189,6 @@ public class CarrierConfigManager {
     public static final String ACTION_ESSENTIAL_RECORDS_LOADED =
             "org.codeaurora.intent.action.ESSENTIAL_RECORDS_LOADED";
 
-// QTI_END: 2022-12-15: Telephony: Define action ESSENTIAL_RECORDS_LOADED
     // Below are the keys used in carrier config bundles. To add a new variable, define the key and
     // give it a default value in sDefaults. If you need to ship a per-network override in the
     // system image, that can be added in packages/apps/CarrierConfig.
@@ -264,7 +268,6 @@ public class CarrierConfigManager {
     public static final String KEY_CALL_FORWARDING_WHEN_BUSY_SUPPORTED_BOOL =
             "call_forwarding_when_busy_supported_bool";
 
-// QTI_BEGIN: 2021-10-25: Telephony: Add carrier config call_forwarding_when_not_logged_in_supported_bool
     /**
      * Boolean indicating if carrier supports call forwarding option "When not logged in".
      *
@@ -278,7 +281,6 @@ public class CarrierConfigManager {
     public static final String KEY_CALL_FORWARDING_WHEN_NOT_LOGGED_IN_SUPPORTED_BOOL =
             "call_forwarding_when_not_logged_in_supported_bool";
 
-// QTI_END: 2021-10-25: Telephony: Add carrier config call_forwarding_when_not_logged_in_supported_bool
     /**
      * Boolean indicating if the "Caller ID" item is visible in the Additional Settings menu.
      * true means visible. false means gone.
@@ -920,7 +922,6 @@ public class CarrierConfigManager {
     public static final String KEY_CARRIER_CROSS_SIM_IMS_AVAILABLE_BOOL =
             "carrier_cross_sim_ims_available_bool";
 
-// QTI_BEGIN: 2024-01-11: Telephony: Add config to show signal strength for MSIM CIWLAN
     /**
      * Flag specifying whether Cross SIM signal strength should be displayed on status bar.
      * When {@code true} DDS signal strength should be used to display non-DDS signal strength
@@ -932,7 +933,6 @@ public class CarrierConfigManager {
     public static final String KEY_CARRIER_CROSS_SIM_DISPLAY_SIGNAL_STRENGTH_BOOL =
             "carrier_cross_sim_display_signal_strength";
 
-// QTI_END: 2024-01-11: Telephony: Add config to show signal strength for MSIM CIWLAN
     /**
      * Flag specifying whether cross sim calling on opportunistic data is supported for carrier.
      * When {@code false} the carrier does not support cross sim calling on opportunistic data.
@@ -972,7 +972,6 @@ public class CarrierConfigManager {
     public static final String KEY_CARRIER_WFC_SUPPORTS_WIFI_ONLY_BOOL =
             "carrier_wfc_supports_wifi_only_bool";
 
-// QTI_BEGIN: 2019-12-31: Telephony: Ims: Add suppport for "Ims Preferred" WFC Preference
     /**
      * Flag specifying whether WFC over IMS supports the "ims preferred" option.  If false, the wifi
      * calling settings will not include an option for "ims preferred".  If true, the wifi calling
@@ -985,7 +984,6 @@ public class CarrierConfigManager {
             "carrier_wfc_supports_ims_preferred_bool";
 
 
-// QTI_END: 2019-12-31: Telephony: Ims: Add suppport for "Ims Preferred" WFC Preference
     /**
      * Default mode for WFC over IMS on home network:
      * <ul>
@@ -1128,7 +1126,6 @@ public class CarrierConfigManager {
     public static final String KEY_CARRIER_VOLTE_TTY_SUPPORTED_BOOL =
             "carrier_volte_tty_supported_bool";
 
-// QTI_BEGIN: 2020-09-08: Telephony: IMS: Allow VT calls when tty-on
      /**
      * Flag indicating whether VT tty is supported
      * @hide
@@ -1136,7 +1133,6 @@ public class CarrierConfigManager {
     public static final String KEY_CARRIER_VT_TTY_SUPPORT_BOOL =
             "carrier_vt_tty_support_bool";
 
-// QTI_END: 2020-09-08: Telephony: IMS: Allow VT calls when tty-on
     /** Flag specifying whether VoWIFI TTY is supported.
      * @hide
      */
@@ -1717,7 +1713,6 @@ public class CarrierConfigManager {
      */
     public static final String KEY_HIDE_ENHANCED_4G_LTE_BOOL = "hide_enhanced_4g_lte_bool";
 
-// QTI_BEGIN: 2020-04-06: Telephony: Add KEY_HIDE_ENABLED_5G_BOOL config
     /**
      * Determines whether the Enabled 5G toggle will be shown in the settings. When this
      * option is {@code true}, the toggle will be hidden regardless of whether the device and
@@ -1727,7 +1722,6 @@ public class CarrierConfigManager {
      */
     public static final String KEY_HIDE_ENABLED_5G_BOOL = "hide_enabled_5g_bool";
 
-// QTI_END: 2020-04-06: Telephony: Add KEY_HIDE_ENABLED_5G_BOOL config
     /**
      * Sets the default state for the "Enhanced 4G LTE" or "Advanced Calling" mode toggle set by the
      * user. When this is {@code true}, this mode by default is on, otherwise if {@code false},
@@ -9948,6 +9942,14 @@ public class CarrierConfigManager {
             "disconnect_cause_play_busytone_int_array";
 
     /**
+     * DisconnectCause array to map to Network Busy message. Value should be array of
+     * {@link android.telephony.DisconnectCause}.
+     * @hide
+     */
+    public static final String KEY_DISCONNECT_CAUSE_NETWORK_BUSY_INT_ARRAY =
+            "disconnect_cause_network_busy_int_array";
+
+    /**
      * Flag specifying whether to prevent sending CLIR activation("*31#") and deactivation("#31#")
      * code only without dialing number.
      * When {@code true}, these are prevented, {@code false} otherwise.
@@ -11394,7 +11396,6 @@ public class CarrierConfigManager {
     public static final String KEY_IWLAN_HANDOVER_POLICY_STRING_ARRAY =
             "iwlan_handover_policy_string_array";
 
-// QTI_BEGIN: 2020-03-01: Telephony: IMS: Add new Carrier Config.
      /**
      * Flag indicating whether carrier supports multianchor conference.
      * In multianchor conference, a participant of a conference can add
@@ -11405,8 +11406,6 @@ public class CarrierConfigManager {
     public static final String KEY_CARRIER_SUPPORTS_MULTIANCHOR_CONFERENCE =
             "carrier_supports_multianchor_conference";
 
-// QTI_END: 2020-03-01: Telephony: IMS: Add new Carrier Config.
-// QTI_BEGIN: 2021-02-25: Telephony: Configure same GID based APNs as per carrier requirements
     /**
      * String array of APN configurations of same MVNO type GID.
      * The entries should be of form "GID data:all supported apn types:devicecapability:apnname".
@@ -11424,8 +11423,6 @@ public class CarrierConfigManager {
     public static final String KEY_REQUIRE_APN_FILTERING_WITH_RADIO_CAPABILITY =
             "require_apn_filtering_with_radio_capability_bool";
 
-// QTI_END: 2021-02-25: Telephony: Configure same GID based APNs as per carrier requirements
-// QTI_BEGIN: 2021-03-02: AndroidCore: IMS: Add new carrier config.
     /**
      * Determines whether carrier supports Sms Callback Mode.
      * When {@code true}, modem can enter/exit SMS callback mode (SCBM) after sending e911 SMS.
@@ -11438,8 +11435,6 @@ public class CarrierConfigManager {
     public static final String KEY_USE_SMS_CALLBACK_MODE_BOOL =
             "use_sms_callback_mode_bool";
 
-// QTI_END: 2021-03-02: AndroidCore: IMS: Add new carrier config.
-// QTI_BEGIN: 2022-09-09: Telephony: Add 5G Ultra Wideband icon carrier config keys
     /**
      * Determines the SIB2 value for showing the 5G Ultra Wideband icon.
      * The rest of the NR Ultra Wideband configs will be considere only if this value is 1. A value
@@ -11515,8 +11510,6 @@ public class CarrierConfigManager {
     public static final String KEY_NR_ULTRA_WIDEBAND_ICON_SA_BAND_ARRAY =
             "5g_ultra_wideband_icon_sa_band_array";
 
-// QTI_END: 2022-09-09: Telephony: Add 5G Ultra Wideband icon carrier config keys
-// QTI_BEGIN: 2023-02-07: Telephony: Add CC key for CS SMS in C_IWLAN-only mode
     /**
      * Determines if CS SMS is allowed in C_IWLAN-only mode. True is allowed. False is disallowed.
      *
@@ -11524,7 +11517,6 @@ public class CarrierConfigManager {
      */
     public static final String KEY_CS_SMS_IN_CIWLAN_ONLY_MODE = "cs_sms_in_ciwlan_only_mode";
 
-// QTI_END: 2023-02-07: Telephony: Add CC key for CS SMS in C_IWLAN-only mode
     /**
      * Score table for {@link TelephonyManager#MOBILE_DATA_POLICY_AUTO_DATA_SWITCH}. The score is
      * used in conjunction with a tolerance value defined in resource config
@@ -11913,25 +11905,17 @@ public class CarrierConfigManager {
     @FlaggedApi(Flags.FLAG_ENABLE_IS_PRIVATE_NETWORK_API)
     public static final String KEY_IS_PRIVATE_NETWORK_BOOL = "is_private_network_bool";
 
-// QTI_BEGIN: 2026-01-29: Telephony: Add turbo DSDA icon carrier config key
     /**
-// QTI_END: 2026-01-29: Telephony: Add turbo DSDA icon carrier config key
      * Specifies whether the "Radio Info" (and related) activities should be hidden on user builds.
-// QTI_BEGIN: 2026-01-29: Telephony: Add turbo DSDA icon carrier config key
      *
-// QTI_END: 2026-01-29: Telephony: Add turbo DSDA icon carrier config key
      * <p>If {@code true}, the activities will be hidden on user builds.
      * If {@code false}, the activities will be visible (default behavior).
-// QTI_BEGIN: 2026-01-29: Telephony: Add turbo DSDA icon carrier config key
      *
-// QTI_END: 2026-01-29: Telephony: Add turbo DSDA icon carrier config key
      * <p>Note: The hidden menu will always be displayed in non-user builds, regardless of this
      * configuration.
-// QTI_BEGIN: 2026-01-29: Telephony: Add turbo DSDA icon carrier config key
      *
      * @hide
      */
-// QTI_END: 2026-01-29: Telephony: Add turbo DSDA icon carrier config key
     public static final String KEY_HIDE_RADIO_INFO_ON_USER_BUILD_BOOL =
             "hide_radio_info_on_user_build_bool";
 
@@ -11959,6 +11943,33 @@ public class CarrierConfigManager {
      */
     public static final String KEY_DATA_LINGER_TIMER_ALLOWED_DATA_NETWORK_TYPES
             = "data_linger_timer_allowed_data_network_types";
+
+    /**
+     * Controls whether the Narrowband Terrestrial Network (NB‑TN) setting is visible
+     *
+     * <p>If {@code true}, the "Narrowband Terrestrial Network" option is displayed in the UI and
+     * the per‑slot toggle is interactable. Otherwise, the NB‑TN setting is hidden and the feature
+     * cannot be controlled from the UI.
+     *
+     * <p>The default value is {@code false}.
+     *
+     * @hide
+     */
+    public static final String KEY_SHOW_NARROWBAND_TERRESTRIAL_NETWORK_SETTING_BOOL =
+            "show_narrowband_terrestrial_network_setting_bool";
+
+    /**
+     * Controls whether the Narrowband Terrestrial Network (NB‑TN) feature is enabled for a given
+     * subscription.
+     *
+     * <p>If {@code true}, NB‑TN functionality is enabled.
+     *
+     * <p>The default value is {@code false}.
+     *
+     * @hide
+     */
+    public static final String KEY_USE_NARROWBAND_TERRESTRIAL_NETWORK_BOOL =
+            "use_narrowband_terrestrial_network_bool";
 
     /** The default value for every variable. */
     private static final PersistableBundle sDefaults;
@@ -11998,14 +12009,10 @@ public class CarrierConfigManager {
         sDefaults.putBoolean(KEY_VILTE_DATA_IS_METERED_BOOL, true);
         sDefaults.putBoolean(KEY_CARRIER_WFC_IMS_AVAILABLE_BOOL, false);
         sDefaults.putBoolean(KEY_CARRIER_CROSS_SIM_IMS_AVAILABLE_BOOL, false);
-// QTI_BEGIN: 2024-01-11: Telephony: Add config to show signal strength for MSIM CIWLAN
         sDefaults.putBoolean(KEY_CARRIER_CROSS_SIM_DISPLAY_SIGNAL_STRENGTH_BOOL, true);
-// QTI_END: 2024-01-11: Telephony: Add config to show signal strength for MSIM CIWLAN
         sDefaults.putBoolean(KEY_ENABLE_CROSS_SIM_CALLING_ON_OPPORTUNISTIC_DATA_BOOL, false);
         sDefaults.putBoolean(KEY_CARRIER_WFC_SUPPORTS_WIFI_ONLY_BOOL, false);
-// QTI_BEGIN: 2019-12-31: Telephony: Ims: Add suppport for "Ims Preferred" WFC Preference
         sDefaults.putBoolean(KEY_CARRIER_WFC_SUPPORTS_IMS_PREFERRED_BOOL, false);
-// QTI_END: 2019-12-31: Telephony: Ims: Add suppport for "Ims Preferred" WFC Preference
         sDefaults.putBoolean(KEY_CARRIER_DEFAULT_WFC_IMS_ENABLED_BOOL, false);
         sDefaults.putBoolean(KEY_CARRIER_DEFAULT_WFC_IMS_ROAMING_ENABLED_BOOL, false);
         sDefaults.putBoolean(KEY_CARRIER_PROMOTE_WFC_ON_CALL_FAIL_BOOL, false);
@@ -12018,9 +12025,7 @@ public class CarrierConfigManager {
         sDefaults.putBoolean(KEY_CARRIER_SUPPORTS_SS_OVER_UT_BOOL, false);
         sDefaults.putBoolean(KEY_CARRIER_VOLTE_OVERRIDE_WFC_PROVISIONING_BOOL, false);
         sDefaults.putBoolean(KEY_CARRIER_VOLTE_TTY_SUPPORTED_BOOL, true);
-// QTI_BEGIN: 2020-09-08: Telephony: IMS: Allow VT calls when tty-on
         sDefaults.putBoolean(KEY_CARRIER_VT_TTY_SUPPORT_BOOL, false);
-// QTI_END: 2020-09-08: Telephony: IMS: Allow VT calls when tty-on
         sDefaults.putBoolean(KEY_CARRIER_VOWIFI_TTY_SUPPORTED_BOOL, true);
         sDefaults.putBoolean(KEY_CARRIER_ALLOW_TURNOFF_IMS_BOOL, true);
         sDefaults.putBoolean(KEY_CARRIER_IMS_GBA_REQUIRED_BOOL, false);
@@ -12056,9 +12061,7 @@ public class CarrierConfigManager {
         sDefaults.putBoolean(KEY_HIDE_SIM_LOCK_SETTINGS_BOOL, false);
 
         sDefaults.putBoolean(KEY_CARRIER_VOLTE_PROVISIONED_BOOL, false);
-// QTI_BEGIN: 2018-03-27: Telephony: Enable Call Barring item to be visible in Call Settings menu.
         sDefaults.putBoolean(KEY_CALL_BARRING_VISIBILITY_BOOL, true);
-// QTI_END: 2018-03-27: Telephony: Enable Call Barring item to be visible in Call Settings menu.
         sDefaults.putBoolean(KEY_CALL_BARRING_SUPPORTS_PASSWORD_CHANGE_BOOL, true);
         sDefaults.putBoolean(KEY_CALL_BARRING_SUPPORTS_DEACTIVATE_ALL_BOOL, true);
         sDefaults.putInt(KEY_CALL_BARRING_DEFAULT_SERVICE_CLASS_INT, SERVICE_CLASS_VOICE);
@@ -12067,9 +12070,7 @@ public class CarrierConfigManager {
         sDefaults.putBoolean(KEY_CALL_FORWARDING_WHEN_UNREACHABLE_SUPPORTED_BOOL, true);
         sDefaults.putBoolean(KEY_CALL_FORWARDING_WHEN_UNANSWERED_SUPPORTED_BOOL, true);
         sDefaults.putBoolean(KEY_CALL_FORWARDING_WHEN_BUSY_SUPPORTED_BOOL, true);
-// QTI_BEGIN: 2022-01-24: Telephony: Disable call_forwarding_when_not_logged_in_supported_bool by default
         sDefaults.putBoolean(KEY_CALL_FORWARDING_WHEN_NOT_LOGGED_IN_SUPPORTED_BOOL, false);
-// QTI_END: 2022-01-24: Telephony: Disable call_forwarding_when_not_logged_in_supported_bool by default
         sDefaults.putBoolean(KEY_ADDITIONAL_SETTINGS_CALLER_ID_VISIBILITY_BOOL, true);
         sDefaults.putBoolean(KEY_ADDITIONAL_SETTINGS_CALL_WAITING_VISIBILITY_BOOL, true);
         sDefaults.putBoolean(KEY_DISABLE_SUPPLEMENTARY_SERVICES_IN_AIRPLANE_MODE_BOOL, false);
@@ -12182,9 +12183,7 @@ public class CarrierConfigManager {
         sDefaults.putBoolean(KEY_DISPLAY_HD_AUDIO_PROPERTY_BOOL, true);
         sDefaults.putBoolean(KEY_EDITABLE_ENHANCED_4G_LTE_BOOL, true);
         sDefaults.putBoolean(KEY_HIDE_ENHANCED_4G_LTE_BOOL, false);
-// QTI_BEGIN: 2020-04-06: Telephony: Add KEY_HIDE_ENABLED_5G_BOOL config
         sDefaults.putBoolean(KEY_HIDE_ENABLED_5G_BOOL, true);
-// QTI_END: 2020-04-06: Telephony: Add KEY_HIDE_ENABLED_5G_BOOL config
         sDefaults.putBoolean(KEY_ENHANCED_4G_LTE_ON_BY_DEFAULT_BOOL, true);
         sDefaults.putBoolean(KEY_HIDE_IMS_APN_BOOL, false);
         sDefaults.putBoolean(KEY_USE_DEFAULT_IMS_APN_WHEN_ABSENT_BOOL, true);
@@ -12604,6 +12603,7 @@ public class CarrierConfigManager {
         sDefaults.putStringArray(KEY_CARRIER_CERTIFICATE_STRING_ARRAY, new String[0]);
         sDefaults.putBoolean(KEY_FORMAT_INCOMING_NUMBER_TO_NATIONAL_FOR_JP_BOOL, false);
         sDefaults.putIntArray(KEY_DISCONNECT_CAUSE_PLAY_BUSYTONE_INT_ARRAY, new int[]{});
+        sDefaults.putIntArray(KEY_DISCONNECT_CAUSE_NETWORK_BUSY_INT_ARRAY, new int[]{});
         sDefaults.putBoolean(KEY_PREVENT_CLIR_ACTIVATION_AND_DEACTIVATION_CODE_BOOL, false);
         sDefaults.putLong(KEY_DATA_SWITCH_VALIDATION_TIMEOUT_LONG, 5000);
         sDefaults.putStringArray(KEY_MMI_TWO_DIGIT_NUMBER_PATTERN_STRING_ARRAY, new String[0]);
@@ -12626,30 +12626,16 @@ public class CarrierConfigManager {
                 TimeUnit.DAYS.toMillis(1));
         sDefaults.putStringArray(KEY_MISSED_INCOMING_CALL_SMS_ORIGINATOR_STRING_ARRAY,
                 new String[0]);
-// QTI_BEGIN: 2022-09-14: Telephony: Fix default values for 5G Ultra Wideband icon carrier config keys
         sDefaults.putInt(KEY_NR_ULTRA_WIDEBAND_ICON_SIB2_VALUE, Integer.MAX_VALUE);
         sDefaults.putInt(KEY_NR_ULTRA_WIDEBAND_ICON_MIN_BANDWIDTH_VALUE, Integer.MAX_VALUE);
         sDefaults.putInt(KEY_NR_ULTRA_WIDEBAND_ICON_MIN_BANDWIDTH_MODE, Integer.MAX_VALUE);
-// QTI_END: 2022-09-14: Telephony: Fix default values for 5G Ultra Wideband icon carrier config keys
-// QTI_BEGIN: 2022-09-09: Telephony: Add 5G Ultra Wideband icon carrier config keys
         sDefaults.putPersistableBundle(KEY_NR_ULTRA_WIDEBAND_ICON_REFRESH_TIMER_MAP,
                 PersistableBundle.EMPTY);
-// QTI_END: 2022-09-09: Telephony: Add 5G Ultra Wideband icon carrier config keys
-// QTI_BEGIN: 2022-09-14: Telephony: Fix default values for 5G Ultra Wideband icon carrier config keys
         sDefaults.putInt(KEY_NR_ULTRA_WIDEBAND_ICON_NSA_BAND_MODE, Integer.MAX_VALUE);
-// QTI_END: 2022-09-14: Telephony: Fix default values for 5G Ultra Wideband icon carrier config keys
-// QTI_BEGIN: 2022-09-09: Telephony: Add 5G Ultra Wideband icon carrier config keys
         sDefaults.putIntArray(KEY_NR_ULTRA_WIDEBAND_ICON_SA_BAND_ARRAY, new int[]{});
-// QTI_END: 2022-09-09: Telephony: Add 5G Ultra Wideband icon carrier config keys
-// QTI_BEGIN: 2022-09-14: Telephony: Fix default values for 5G Ultra Wideband icon carrier config keys
         sDefaults.putInt(KEY_NR_ULTRA_WIDEBAND_ICON_SA_BAND_MODE, Integer.MAX_VALUE);
-// QTI_END: 2022-09-14: Telephony: Fix default values for 5G Ultra Wideband icon carrier config keys
-// QTI_BEGIN: 2022-09-09: Telephony: Add 5G Ultra Wideband icon carrier config keys
         sDefaults.putIntArray(KEY_NR_ULTRA_WIDEBAND_ICON_NSA_BAND_ARRAY, new int[]{});
-// QTI_END: 2022-09-09: Telephony: Add 5G Ultra Wideband icon carrier config keys
-// QTI_BEGIN: 2023-02-07: Telephony: Add CC key for CS SMS in C_IWLAN-only mode
         sDefaults.putBoolean(KEY_CS_SMS_IN_CIWLAN_ONLY_MODE, false);
-// QTI_END: 2023-02-07: Telephony: Add CC key for CS SMS in C_IWLAN-only mode
 
         // Do not modify the priority unless you know what you are doing. This will have significant
         // impacts on the order of data network setup.
@@ -12824,7 +12810,6 @@ public class CarrierConfigManager {
         sDefaults.putBoolean(KEY_DISPLAY_NO_DATA_NOTIFICATION_ON_PERMANENT_FAILURE_BOOL, false);
         sDefaults.putBoolean(KEY_UNTHROTTLE_DATA_RETRY_WHEN_TAC_CHANGES_BOOL, false);
         sDefaults.putBoolean(KEY_CARRIER_SUPPORTS_MULTIANCHOR_CONFERENCE, false);
-// QTI_BEGIN: 2021-02-25: Telephony: Configure same GID based APNs as per carrier requirements
         sDefaults.putStringArray(KEY_MULTI_APN_ARRAY_FOR_SAME_GID, new String[] {
                 "52FF:mms,supl,hipri,default,fota:SA:nrphone",
                 "52FF:mms,supl,hipri,default,fota:NSA:nxtgenphone",
@@ -12844,10 +12829,7 @@ public class CarrierConfigManager {
                 "53FF:mms,supl,hipri,default,fota:1xRTT:nxtgenphone",
         });
         sDefaults.putBoolean(KEY_REQUIRE_APN_FILTERING_WITH_RADIO_CAPABILITY, false);
-// QTI_END: 2021-02-25: Telephony: Configure same GID based APNs as per carrier requirements
-// QTI_BEGIN: 2021-03-02: AndroidCore: IMS: Add new carrier config.
         sDefaults.putBoolean(KEY_USE_SMS_CALLBACK_MODE_BOOL, false);
-// QTI_END: 2021-03-02: AndroidCore: IMS: Add new carrier config.
         sDefaults.putBoolean(KEY_SUPPORTS_CUSTOMIZED_RINGING_SIGNAL_BOOL, false);
         sDefaults.putBoolean(KEY_VONR_SETTING_VISIBILITY_BOOL, true);
         sDefaults.putBoolean(KEY_VONR_ENABLED_BOOL, false);
@@ -12957,9 +12939,9 @@ public class CarrierConfigManager {
         sDefaults.putBoolean(KEY_APN_MATCHED_REQUIRED, true);
         sDefaults.putBoolean(KEY_IS_PRIVATE_NETWORK_BOOL, false);
         sDefaults.putBoolean(KEY_HIDE_RADIO_INFO_ON_USER_BUILD_BOOL, false);
-// QTI_BEGIN: 2026-01-29: Telephony: Add turbo DSDA icon carrier config key
         sDefaults.putBoolean(KEY_SHOW_TURBO_DSDA_ICON, false);
-// QTI_END: 2026-01-29: Telephony: Add turbo DSDA icon carrier config key
+        sDefaults.putBoolean(KEY_SHOW_NARROWBAND_TERRESTRIAL_NETWORK_SETTING_BOOL, false);
+        sDefaults.putBoolean(KEY_USE_NARROWBAND_TERRESTRIAL_NETWORK_BOOL, false);
     }
 
     /**
@@ -13328,9 +13310,7 @@ public class CarrierConfigManager {
                 return;
             }
             loader.updateConfigForPhoneId(phoneId, simState);
-// QTI_BEGIN: 2021-07-09: Telephony: Catch IllegalArgumentException for invalid phone id
         } catch (RemoteException | IllegalArgumentException ex) {
-// QTI_END: 2021-07-09: Telephony: Catch IllegalArgumentException for invalid phone id
             Rlog.e(TAG, "Error updating config for phoneId=" + phoneId + ": " + ex);
         }
     }

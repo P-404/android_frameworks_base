@@ -14,6 +14,12 @@
  * limitations under the License.
  */
 
+/*
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ */
+
 package android.telephony;
 
 import android.annotation.FlaggedApi;
@@ -460,23 +466,21 @@ public final class DisconnectCause {
     public static final int HO_NOT_FEASIBLE = 125;
     /** @hide */
     public static final int NON_SELECTED_USER_CLEARING = 126;
-// QTI_BEGIN: 2021-08-12: Telephony: IMS: Add support for additional call information
     /** @hide */
     public static final int CONCURRENT_CALLS_NOT_POSSIBLE = 127;
-// QTI_END: 2021-08-12: Telephony: IMS: Add support for additional call information
 
-// QTI_BEGIN: 2022-05-09: Telephony: Add Secure Mode specific DisconnectCause
     /**
      * Call failed due to device being in Secure Mode
      */
     /** @hide */
     public static final int SECURE_MODE = 128;
 
-// QTI_END: 2022-05-09: Telephony: Add Secure Mode specific DisconnectCause
     /** @hide */
     public static final int INCOMING_CALLS_BARRED_WITHIN_CUG = 129;
 
-// QTI_BEGIN: 2018-04-10: Telephony: Add DisconnectCause values for clear code
+    /** @hide */
+    public static final int NARROWBAND_TERRESTRIAL_NETWORK = 130;
+
     //*********************************************************************************************
     // When adding a disconnect type:
     // 1) Please assign the new type the next id value below.
@@ -485,25 +489,20 @@ public final class DisconnectCause {
     // 4) Update toString() with the newly added disconnect type.
     // 5) Update android.telecom.DisconnectCauseUtil with any mappings to a telecom.DisconnectCause.
     //
-// QTI_END: 2018-04-10: Telephony: Add DisconnectCause values for clear code
-    // NextId: 130
-// QTI_BEGIN: 2018-04-10: Telephony: Add DisconnectCause values for clear code
+    // NextId: 131
     //*********************************************************************************************
 
-// QTI_END: 2018-04-10: Telephony: Add DisconnectCause values for clear code
     /**
      * Smallest valid value for call disconnect codes.
      * @hide
      */
-// QTI_BEGIN: 2018-04-10: Telephony: Add DisconnectCause values for clear code
     public static final int MINIMUM_VALID_VALUE = NOT_DISCONNECTED;
 
-// QTI_END: 2018-04-10: Telephony: Add DisconnectCause values for clear code
     /**
      * Largest valid value for call disconnect codes.
      * @hide
      */
-    public static final int MAXIMUM_VALID_VALUE = INCOMING_CALLS_BARRED_WITHIN_CUG;
+    public static final int MAXIMUM_VALID_VALUE = NARROWBAND_TERRESTRIAL_NETWORK;
 
     /** Private constructor to avoid class instantiation. */
     private DisconnectCause() {
@@ -773,6 +772,8 @@ public final class DisconnectCause {
                 return "SECURE_MODE";
             case SATELLITE_ENABLED:
                 return "SATELLITE_ENABLED";
+            case NARROWBAND_TERRESTRIAL_NETWORK:
+                return "NARROWBAND_TERRESTRIAL_NETWORK";
             default:
                 return "INVALID: " + cause;
         }

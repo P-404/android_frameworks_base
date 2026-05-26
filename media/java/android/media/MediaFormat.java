@@ -187,13 +187,11 @@ public final class MediaFormat {
     public static final String MIMETYPE_VIDEO_SCRAMBLED = "video/scrambled";
     @FlaggedApi(FLAG_VVC_SUPPORT)
     public static final String MIMETYPE_VIDEO_VVC = "video/vvc";
-// QTI_BEGIN: 2024-09-12: Video: base: Define MIMETYPE_VIDEO_MVHEVC and Profile/Level handling for MVHEVC
     /**
     * MV-HEVC mimetype
     * @hide
     */
     public static final String MIMETYPE_VIDEO_MVHEVC = "video/x-mvhevc";
-// QTI_END: 2024-09-12: Video: base: Define MIMETYPE_VIDEO_MVHEVC and Profile/Level handling for MVHEVC
 
     public static final String MIMETYPE_AUDIO_AMR_NB = "audio/3gpp";
     public static final String MIMETYPE_AUDIO_AMR_WB = "audio/amr-wb";
@@ -1708,8 +1706,10 @@ public final class MediaFormat {
     /**
      * An optional key describing the SMPTE ST 2094-50 metadata of the video content.
      *
-     * The associated value is a ByteBuffer containing SMPTE ST 2094-50 metadata conforming to
-     * the user_data_registered_itu_t_t35() syntax of SEI message.
+     * The associated value is a ByteBuffer containing the user_data_payload segment of
+     * an ITU-T T.35 SEI message, specifically for SMPTE ST 2094-50.
+     * The buffer's contents must conform to the syntax defined in SMPTE ST 2094-50,
+     * and must not include the initial 5-byte ITU-T T.35 header.
      */
     @FlaggedApi(FLAG_AGTM_METADATA)
     public static final String KEY_HDR_ST2094_50_INFO = "hdr-st2094-50-info";

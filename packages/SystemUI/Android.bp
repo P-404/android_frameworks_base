@@ -582,7 +582,14 @@ android_library {
 
 platform_compat_config {
     name: "SystemUI-application-compat-config",
-    src: ":SystemUI-application",
+    src: ":SystemUI-application-compat-library",
+}
+
+java_library {
+    name: "SystemUI-application-compat-library",
+    srcs: ["src/com/android/systemui/statusbar/notification/row/NotificationCustomContentCompat.java"],
+    defaults: ["SystemUI-srcs-defaults"],
+    libs: ["app-compat-annotations"],
 }
 
 // The top-level build target that creates AOSP System UI Application (including Dagger graph).
@@ -825,9 +832,7 @@ android_library {
         "android.test.mock.stubs.system",
         "keepanno-annotations",
         "ims-common",
-// QTI_BEGIN: 2021-02-09: Telephony: Change to move IExtTelephony to IExtPhone
         "extphonelib",
-// QTI_END: 2021-02-09: Telephony: Change to move IExtTelephony to IExtPhone
     ],
     associates: [
         "SystemUI-core",
@@ -1101,9 +1106,7 @@ android_app {
     libs: [
         "android.car",
         "ims-common",
-// QTI_BEGIN: 2021-02-09: Telephony: Change to move IExtTelephony to IExtPhone
         "extphonelib",
-// QTI_END: 2021-02-09: Telephony: Change to move IExtTelephony to IExtPhone
     ],
     enforce_uses_libs: false,
 

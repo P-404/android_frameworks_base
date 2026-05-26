@@ -517,7 +517,7 @@ class SplitScreenTransitions {
             final var animations = new ArrayList<>(mAnimations);
             for (int i = animations.size() - 1; i >= 0; --i) {
                 final Animator anim = animations.get(i);
-                mTransitions.getAnimExecutor().execute(anim::end);
+                anim.end();
             }
         }
     }
@@ -529,7 +529,7 @@ class SplitScreenTransitions {
         final var animations = new ArrayList<>(mAnimations);
         for (int i = animations.size() - 1; i >= 0; --i) {
             final Animator anim = animations.get(i);
-            mTransitions.getAnimExecutor().execute(anim::end);
+            anim.end();
         }
         return true;
     }
@@ -572,13 +572,11 @@ class SplitScreenTransitions {
         if (!mAnimations.isEmpty()) return;
 
         if (wct == null) wct = new WindowContainerTransaction();
-        boolean isDismiss = false;
         if (isPendingEnter(mAnimatingTransition)) {
             mPendingEnter.onFinished(wct, mFinishTransaction);
             mPendingEnter = null;
             ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "onFinish for enter transition");
         } else if (isPendingDismiss(mAnimatingTransition)) {
-            isDismiss = true;
             mPendingDismiss.onFinished(wct, mFinishTransaction);
             mPendingDismiss = null;
             ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "onFinish for dismiss transition");
@@ -601,7 +599,7 @@ class SplitScreenTransitions {
             mFinishCallback = null;
             currentFinishCallback.onTransitionFinished(null /* wct */);
         }
-        if (!wct.isEmpty() && isDismiss) {
+        if (!wct.isEmpty()) {
             mTransitions.startTransition(TRANSIT_SPLIT_CANCEL, wct, mStageCoordinator);
         }
     }
@@ -633,7 +631,7 @@ class SplitScreenTransitions {
             }
         });
         mAnimations.add(va);
-        mTransitions.getAnimExecutor().execute(va::start);
+        va.start();
     }
 
     private void startDismissAnimation(@NonNull TransitionInfo.Change change,
@@ -655,7 +653,7 @@ class SplitScreenTransitions {
 
         if (animator != null) {
             mAnimations.add(animator);
-            mTransitions.getAnimExecutor().execute(animator::start);
+            animator.start();
         }
     }
 

@@ -1411,7 +1411,6 @@ public class WindowManagerService extends IWindowManager.Stub
         mAnimator = new WindowAnimator(this);
         mRoot = new RootWindowContainer(this);
         mAppCompatCameraPolicy = new AppCompatCameraPolicy(this);
-        mAppCompatCameraPolicy.start();
 
         final ContentResolver resolver = context.getContentResolver();
 
@@ -1940,12 +1939,18 @@ public class WindowManagerService extends IWindowManager.Stub
             // UID, otherwise we allow unlimited duration. When a UID looses focus we
             // schedule hiding all of its toast windows.
             if (type == TYPE_TOAST) {
-// QTI_BEGIN: 2023-06-08: Performance: DSR: Fix DSR when we have toast window
+// QTI_BEGIN: 2023-06-08: Core: DSR: Fix DSR when we have toast window
                 mAtmService.setToastWindow();
-// QTI_END: 2023-06-08: Performance: DSR: Fix DSR when we have toast window
+// QTI_END: 2023-06-08: Core: DSR: Fix DSR when we have toast window
                 if (!displayContent.canAddToastWindowForUid(callingUid)) {
                     ProtoLog.w(WM_ERROR, "Adding more than one toast window for UID at a time.");
                     return WindowManagerGlobal.ADD_DUPLICATE_ADD;
+                }
+                // Because a WindowToken of TYPE_TOAST only allows one toast window, block the
+                // addition of any other toast window to this token.
+                if (addToastWindowRequiresToken && !token.isEmpty()) {
+                    ProtoLog.w(WM_ERROR, "Adding toast window with non-empty token.");
+                    return WindowManagerGlobal.ADD_BAD_APP_TOKEN;
                 }
                 // Make sure this happens before we moved focus as one can make the
                 // toast focusable to force it not being hidden after the timeout.
@@ -6105,6 +6110,7 @@ public class WindowManagerService extends IWindowManager.Stub
         mPolicy.systemReady();
         mRoot.forAllDisplayPolicies(DisplayPolicy::systemReady);
         mSnapshotController.systemReady();
+        mAppCompatCameraPolicy.start();
         UiThread.getHandler().post(mSettingsObserver::loadSettings);
         IVrManager vrManager = IVrManager.Stub.asInterface(
                 ServiceManager.getService(Context.VR_SERVICE));
@@ -10728,7 +10734,7 @@ public class WindowManagerService extends IWindowManager.Stub
         }
     }
 
-    void setOnBackInvokedCallbackInfoToEmbedded(Session session,
+    void setOnBackInvokedCallbackInfoToEmbedded(Session session, int callingUid,
             InputTransferToken inputTransferToken, OnBackInvokedCallbackInfo callbackInfo) {
         synchronized (mGlobalLock) {
             final EmbeddedWindowController.EmbeddedWindow embeddedWindow =
@@ -10736,6 +10742,10 @@ public class WindowManagerService extends IWindowManager.Stub
             if (embeddedWindow == null) {
                 Slog.e(TAG, "Embedded window not found");
                 return;
+            }
+            if (callingUid != embeddedWindow.mOwnerUid) {
+                throw new SecurityException("Register BackInvokedCallback request must originate "
+                        + "from owner of inputTransferToken");
             }
             if (embeddedWindow.mSession != session) {
                 Slog.e(TAG, "Window not in session:" + session);
