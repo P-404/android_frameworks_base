@@ -113,11 +113,22 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
                 Settings.System.MULTI_AUDIO_FOCUS_ENABLED, 0, cr.getUserId()) != 0;
         initFocusThreading();
         mAudioManager = mContext.getSystemService(AudioManager.class);
-        String valueStr = mAudioManager.getParameters("is_dual_bt_i2s_enabled");
-        if (valueStr.contains("true")) {
+
+        if (isDualBtI2sEnabled()) {
             ENFORCE_DUCKING = false;
             ENFORCE_FADEOUT_FOR_FOCUS_LOSS = false;
         }
+    }
+
+    private boolean isDualBtI2sEnabled() {
+        if (mAudioManager == null) {
+            mAudioManager = mContext.getSystemService(AudioManager.class);
+            if (mAudioManager == null) {
+                return false;
+            }
+        }
+        String valueStr = mAudioManager.getParameters("is_dual_bt_i2s_enabled");
+        return valueStr != null && valueStr.contains("true");
     }
 
     protected void dump(PrintWriter pw) {
@@ -303,13 +314,16 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
     @GuardedBy("mAudioFocusLock")
     private void propagateFocusLossFromGain_syncAf(int focusGain, final FocusRequester fr,
                                                    boolean forceDuck) {
+        //Compute Dual BT I2S state once
+        final boolean dualBtI2sEnabled = isDualBtI2sEnabled();
+
         final List<String> clientsToRemove = new LinkedList<String>();
         // going through the audio focus stack to signal new focus, traversing order doesn't
         // matter as all entries respond to the same external focus gain
         if (!mFocusStack.empty()) {
             for (FocusRequester focusLoser : mFocusStack) {
                 final boolean isDefinitiveLoss =
-                        focusLoser.handleFocusLossFromGain(focusGain, fr, forceDuck);
+                        focusLoser.handleFocusLossFromGain(focusGain, fr, forceDuck, dualBtI2sEnabled);
                 if (isDefinitiveLoss) {
                     clientsToRemove.add(focusLoser.getClientId());
                 }
@@ -319,7 +333,7 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
         if (mMultiAudioFocusEnabled && !mMultiAudioFocusList.isEmpty()) {
             for (FocusRequester multifocusLoser : mMultiAudioFocusList) {
                 final boolean isDefinitiveLoss =
-                        multifocusLoser.handleFocusLossFromGain(focusGain, fr, forceDuck);
+                        multifocusLoser.handleFocusLossFromGain(focusGain, fr, forceDuck, dualBtI2sEnabled);
                 if (isDefinitiveLoss) {
                     clientsToRemove.add(multifocusLoser.getClientId());
                 }
@@ -555,7 +569,7 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
         for (int index = lastLockedFocusOwnerIndex - 1; index >= 0; index--) {
             final boolean isDefinitiveLoss =
                     mFocusStack.elementAt(index).handleFocusLossFromGain(
-                            nfr.getGainRequest(), nfr, false /*forceDuck*/);
+                            nfr.getGainRequest(), nfr, false /*forceDuck*/, isDualBtI2sEnabled());
             if (isDefinitiveLoss) {
                 clientsToRemove.add(mFocusStack.elementAt(index).getClientId());
             }
@@ -1088,7 +1102,7 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
                 if (enteringRingOrCall) {
                     if (!mMultiAudioFocusList.isEmpty()) {
                         for (FocusRequester multifr : mMultiAudioFocusList) {
-                            multifr.handleFocusLossFromGain(focusChangeHint, nfr, forceDuck);
+                            multifr.handleFocusLossFromGain(focusChangeHint, nfr, forceDuck, isDualBtI2sEnabled());
                         }
                     }
                 } else {

@@ -328,8 +328,16 @@ public class FocusRequester {
      * @return true if the focus loss is definitive, false otherwise.
      */
     @GuardedBy("MediaFocusControl.mAudioFocusLock")
-    boolean handleFocusLossFromGain(int focusGain, final FocusRequester frWinner, boolean forceDuck)
+    boolean handleFocusLossFromGain(int focusGain, final FocusRequester frWinner, boolean forceDuck, boolean dualBtI2sEnabled)
     {
+        if (dualBtI2sEnabled && (focusGain == AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+            || focusGain == AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)) {
+                Log.d("FocusRequester", "handleFocusLossFromGain: dual-BT I2S enabled, "
+                + "skipping focus loss for client=" + mClientId
+                + ", focusGain=" + focusGain + ", forceDuck=" + forceDuck);
+                return false; // no definitive loss
+        }
+
         final int focusLoss = focusLossForGainRequest(focusGain);
         handleFocusLoss(focusLoss, frWinner, forceDuck);
         return (focusLoss == AudioManager.AUDIOFOCUS_LOSS);
