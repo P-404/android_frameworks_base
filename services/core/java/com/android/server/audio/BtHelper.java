@@ -121,6 +121,14 @@ public class BtHelper {
     private @AudioSystem.AudioFormatNativeEnumForBtCodec
             int mLeAudioBroadcastCodec = AudioSystem.AUDIO_FORMAT_DEFAULT;
 
+    // Track if LE Audio Broadcast profile is active
+    @GuardedBy("BtHelper.this")
+    private boolean mLeAudioBroadcast = false;
+
+    // Track if A2DP Sink profile is active
+    @GuardedBy("BtHelper.this")
+    private boolean mA2dpSink = false;
+
     // If absolute volume is supported in AVRCP device
     @GuardedBy("mDeviceBroker.mDeviceStateLock")
     private boolean mAvrcpAbsVolSupported = false;
@@ -793,9 +801,10 @@ public class BtHelper {
                 break;
             case BluetoothProfile.LE_AUDIO_BROADCAST:
                 mLeAudioBroadcastCodec = AudioSystem.AUDIO_FORMAT_DEFAULT;
+                mLeAudioBroadcast = false;
                 break;
             case BluetoothProfile.A2DP_SINK:
-                // nothing to do in BtHelper
+                mA2dpSink = false;
                 break;
             default:
                 // Not a valid profile to disconnect
@@ -879,8 +888,10 @@ public class BtHelper {
                 }
                 break;
             case BluetoothProfile.A2DP_SINK:
+                mA2dpSink = true;
+                return;
             case BluetoothProfile.LE_AUDIO_BROADCAST:
-                // nothing to do in BtHelper
+                mLeAudioBroadcast = true;
                 return;
             default:
                 // Not a valid profile to connect
@@ -963,7 +974,11 @@ public class BtHelper {
             case BluetoothProfile.HEADSET:
                 return mBluetoothHeadset != null;
             case BluetoothProfile.A2DP:
-                return mA2dp != null;
+                if (mLeAudioBroadcast && mA2dpSink) {
+                    return true;
+                } else {
+                    return mA2dp != null;
+                }
             case BluetoothProfile.HEARING_AID:
                 return mHearingAid != null;
             case BluetoothProfile.LE_AUDIO:

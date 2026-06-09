@@ -1191,6 +1191,10 @@ public class LocalBluetoothLeBroadcast implements LocalBluetoothProfile {
         if (DEBUG) {
             Log.d(TAG, "stopLocalSourceReceivers()");
         }
+        if (mServiceBroadcastAssistant == null) {
+            Log.d(TAG, "stopLocalSourceReceivers: mServiceBroadcastAssistant is null");
+            return;
+        }
         for (BluetoothDevice device : mServiceBroadcastAssistant.getConnectedDevices()) {
             for (BluetoothLeBroadcastReceiveState receiveState :
                     mServiceBroadcastAssistant.getAllSources(device)) {
