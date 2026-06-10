@@ -23,7 +23,6 @@ package com.android.settingslib.bluetooth;
 
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothCsipSetCoordinator;
-import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothProfile;
 import android.bluetooth.le.ScanFilter;
@@ -88,6 +87,10 @@ public class CachedBluetoothDeviceManager {
         }
     }
 
+    private static boolean sameAdapter(BluetoothDevice a, BluetoothDevice b) {
+        return CachedBluetoothDevice.adapterOf(a) == CachedBluetoothDevice.adapterOf(b);
+    }
+
     /**
      * Search for existing {@link CachedBluetoothDevice} or return null
      * if this device isn't in the cache. Use {@link #addDevice}
@@ -100,22 +103,27 @@ public class CachedBluetoothDeviceManager {
      */
     public synchronized CachedBluetoothDevice findDevice(BluetoothDevice device) {
         for (CachedBluetoothDevice cachedDevice : mCachedDevices) {
-            if (cachedDevice.getDevice().equals(device)) {
+            BluetoothDevice cachedBtDevice = cachedDevice.getDevice();
+            if (cachedBtDevice.equals(device) && sameAdapter(cachedBtDevice, device)) {
                 return cachedDevice;
             }
             // Check the member devices for the coordinated set if it exists
             final Set<CachedBluetoothDevice> memberDevices = cachedDevice.getMemberDevice();
             if (!memberDevices.isEmpty()) {
                 for (CachedBluetoothDevice memberDevice : memberDevices) {
-                    if (memberDevice.getDevice().equals(device)) {
+                    BluetoothDevice memberBtDevice = memberDevice.getDevice();
+                    if (memberBtDevice.equals(device) && sameAdapter(memberBtDevice, device)) {
                         return memberDevice;
                     }
                 }
             }
             // Check sub devices for hearing aid if it exists
             CachedBluetoothDevice subDevice = cachedDevice.getSubDevice();
-            if (subDevice != null && subDevice.getDevice().equals(device)) {
-                return subDevice;
+            if (subDevice != null) {
+                BluetoothDevice subBtDevice = subDevice.getDevice();
+                if (subBtDevice.equals(device) && sameAdapter(subBtDevice, device)) {
+                    return subDevice;
+                }
             }
         }
 
@@ -287,15 +295,6 @@ public class CachedBluetoothDeviceManager {
         return device.getAddress();
     }
 
-    public BluetoothClass getBluetoothClass(BluetoothDevice device) {
-        CachedBluetoothDevice cachedDevice = findDevice(device);
-        if (cachedDevice != null && cachedDevice.getBtClass() != null) {
-            return cachedDevice.getBtClass();
-        }
-
-        return device.getBluetoothClass();
-    }
-
     public synchronized void clearNonBondedDevices() {
         clearNonBondedSubDevices();
         final List<CachedBluetoothDevice> removedCachedDevice = new ArrayList<>();
@@ -370,8 +369,6 @@ public class CachedBluetoothDeviceManager {
                     cachedDevice.setJustDiscovered(false);
                     cachedDevice.release();
                     mCachedDevices.remove(i);
-                } else {
-                    cachedDevice.updateDevice();
                 }
             }
 

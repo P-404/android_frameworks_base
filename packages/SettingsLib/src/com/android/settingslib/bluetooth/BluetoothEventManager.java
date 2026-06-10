@@ -372,7 +372,7 @@ public class BluetoothEventManager {
                 cachedDevice = mDeviceManager.addDevice(device);
                 Log.d(TAG, "DeviceFoundHandler created new CachedBluetoothDevice "
                         + cachedDevice.getDevice().getAnonymizedAddress());
-            } else if (cachedDevice.isBonded()
+            } else if (cachedDevice.getBondState() == BluetoothDevice.BOND_BONDED
                     && !cachedDevice.getDevice().isConnected()) {
                 // Dispatch device add callback to show bonded but
                 // not connected devices in discovery mode
@@ -494,7 +494,7 @@ public class BluetoothEventManager {
         public void onReceive(Context context, Intent intent, BluetoothDevice device) {
             CachedBluetoothDevice cachedDevice = mDeviceManager.findDevice(device);
             if (cachedDevice != null) {
-                cachedDevice.refreshBluetoothClass();
+                cachedDevice.refresh();
             }
         }
     }
