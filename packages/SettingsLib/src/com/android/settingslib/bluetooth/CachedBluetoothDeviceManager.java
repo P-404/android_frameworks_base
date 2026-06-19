@@ -12,6 +12,11 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ *
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
 package com.android.settingslib.bluetooth;
@@ -92,24 +97,33 @@ public class CachedBluetoothDeviceManager {
      * @return the cached device object for this device, or null if it has
      *   not been previously seen
      */
+    private static boolean sameAdapter(BluetoothDevice a, BluetoothDevice b) {
+        return CachedBluetoothDevice.adapterOf(a) == CachedBluetoothDevice.adapterOf(b);
+    }
+
     public synchronized CachedBluetoothDevice findDevice(BluetoothDevice device) {
         for (CachedBluetoothDevice cachedDevice : mCachedDevices) {
-            if (cachedDevice.getDevice().equals(device)) {
+            BluetoothDevice cachedBtDevice = cachedDevice.getDevice();
+            if (cachedBtDevice.equals(device) && sameAdapter(cachedBtDevice, device)) {
                 return cachedDevice;
             }
             // Check the member devices for the coordinated set if it exists
             final Set<CachedBluetoothDevice> memberDevices = cachedDevice.getMemberDevice();
             if (!memberDevices.isEmpty()) {
                 for (CachedBluetoothDevice memberDevice : memberDevices) {
-                    if (memberDevice.getDevice().equals(device)) {
+                    BluetoothDevice memberBtDevice = memberDevice.getDevice();
+                    if (memberBtDevice.equals(device) && sameAdapter(memberBtDevice, device)) {
                         return memberDevice;
                     }
                 }
             }
             // Check sub devices for hearing aid if it exists
             CachedBluetoothDevice subDevice = cachedDevice.getSubDevice();
-            if (subDevice != null && subDevice.getDevice().equals(device)) {
-                return subDevice;
+            if (subDevice != null) {
+                BluetoothDevice subBtDevice = subDevice.getDevice();
+                if (subBtDevice.equals(device) && sameAdapter(subBtDevice, device)) {
+                    return subDevice;
+                }
             }
         }
 
