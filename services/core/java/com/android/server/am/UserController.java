@@ -2098,6 +2098,7 @@ class UserController implements Handler.Callback {
         if (foreground) {
             t.traceBegin("moveUserToForeground");
             moveUserToForeground(uss, userId);
+            finishUserSwitch(uss);
             t.traceEnd();
         } else {
             t.traceBegin("finishUserBoot");
