@@ -257,6 +257,10 @@ public class AudioSystem
     public static final int AUDIO_FORMAT_APTX_TWSP      = 0x2A000000;
     /** @hide */
     public static final int VX_AUDIO_FORMAT_APTX_ADAPTIVE_QLEA       = 0x30000000;
+    /** @hide */
+    public static final int AUDIO_FORMAT_APTX_ADAPTIVE_R4            = 0x31000000;
+
+    private static final int SOURCE_CODEC_TYPE_APTX_ADAPTIVE_LEX = 4;
 
     /** @hide */
     @IntDef(flag = false, prefix = "AUDIO_FORMAT_", value = {
@@ -276,7 +280,9 @@ public class AudioSystem
 
     /** @hide */
     @IntDef(flag = false, prefix = "AUDIO_FORMAT_", value = {
-        AUDIO_FORMAT_LC3}
+        AUDIO_FORMAT_LC3,
+        VX_AUDIO_FORMAT_APTX_ADAPTIVE_QLEA,
+        AUDIO_FORMAT_APTX_ADAPTIVE_R4}
     )
     @Retention(RetentionPolicy.SOURCE)
     public @interface AudioFormatNativeEnumForBtLeAudioCodec {}
@@ -311,6 +317,8 @@ public class AudioSystem
             case AUDIO_FORMAT_OPUS: return BluetoothCodecConfig.SOURCE_CODEC_TYPE_OPUS;
             case VX_AUDIO_FORMAT_APTX_ADAPTIVE_QLEA:
                  return BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_APTX_ADAPTIVE_LE;
+            case AUDIO_FORMAT_APTX_ADAPTIVE_R4:
+                 return SOURCE_CODEC_TYPE_APTX_ADAPTIVE_LEX;
             default:
                 Log.e(TAG, "Unknown audio format 0x" + Integer.toHexString(audioFormat)
                         + " for conversion to BT codec");
@@ -328,6 +336,8 @@ public class AudioSystem
             case AUDIO_FORMAT_LC3: return BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_LC3;
             case VX_AUDIO_FORMAT_APTX_ADAPTIVE_QLEA:
                    return BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_APTX_ADAPTIVE_LE;
+            case AUDIO_FORMAT_APTX_ADAPTIVE_R4:
+                   return SOURCE_CODEC_TYPE_APTX_ADAPTIVE_LEX;
             default:
                 Log.e(TAG, "Unknown audio format 0x" + Integer.toHexString(audioFormat)
                         + " for conversion to BT LE audio codec");
@@ -382,6 +392,10 @@ public class AudioSystem
         switch (btCodec) {
             case BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_LC3:
                 return AudioSystem.AUDIO_FORMAT_LC3;
+            case BluetoothLeAudioCodecConfig.SOURCE_CODEC_TYPE_APTX_ADAPTIVE_LE:
+                return AudioSystem.VX_AUDIO_FORMAT_APTX_ADAPTIVE_QLEA;
+            case SOURCE_CODEC_TYPE_APTX_ADAPTIVE_LEX:
+                return AudioSystem.AUDIO_FORMAT_APTX_ADAPTIVE_R4;
             default:
                 Log.e(TAG, "Unknown LE Audio BT codec 0x" + Integer.toHexString(btCodec)
                         + " for conversion to audio format");
