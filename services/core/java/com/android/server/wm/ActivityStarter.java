@@ -148,9 +148,9 @@ import com.android.internal.util.FrameworkStatsLog;
 import com.android.server.UiThread;
 import com.android.server.am.ActivityManagerService.IntentCreatorToken;
 import com.android.server.am.PendingIntentRecord;
-// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+// QTI_BEGIN: 2025-12-09: Core: Introduce restrictions on BG process restart and package-level freezer
 import com.android.server.am.AppBackgroundManager;
-// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+// QTI_END: 2025-12-09: Core: Introduce restrictions on BG process restart and package-level freezer
 import com.android.server.pm.InstantAppResolver;
 import com.android.server.pm.PackageArchiver;
 import com.android.server.power.ShutdownCheckPoints;
@@ -1105,13 +1105,15 @@ class ActivityStarter {
                     && realCallingUid != Request.DEFAULT_REAL_CALLING_UID) {
                 request.logMessage.append(" (realCallingUid=").append(realCallingUid).append(")");
             }
-// QTI_BEGIN: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+// QTI_BEGIN: 2025-12-09: Core: Introduce restrictions on BG process restart and package-level freezer
 
             AppBackgroundManager appBgManager = AppBackgroundManager.getInstance();
-            if (appBgManager != null) {
+// QTI_END: 2025-12-09: Core: Introduce restrictions on BG process restart and package-level freezer
+            if (appBgManager != null && aInfo != null) {
+// QTI_BEGIN: 2025-12-09: Core: Introduce restrictions on BG process restart and package-level freezer
                 appBgManager.handleActivityStart(aInfo.applicationInfo);
             }
-// QTI_END: 2025-12-09: Performance: Introduce restrictions on BG process restart and package-level freezer
+// QTI_END: 2025-12-09: Core: Introduce restrictions on BG process restart and package-level freezer
         }
 
         ActivityRecord sourceRecord = null;
@@ -1155,14 +1157,24 @@ class ActivityStarter {
                 // in the flow, and asking to forward its result back to the previous.  In this
                 // case the activity is serving as a trampoline between the two, so we also want
                 // to update its launchedFromPackage to be the same as the previous activity.
-                // Note that this is safe, since we know these two packages come from the same
-                // uid; the caller could just as well have supplied that same package name itself
-                // . This specifially deals with the case of an intent picker/chooser being
+                // This specifically deals with the case of an intent picker/chooser being
                 // launched in the app flow to redirect to an activity picked by the user, where
                 // we want the final activity to consider it to have been launched by the
                 // previous app activity.
-                callingPackage = sourceRecord.launchedFromPackage;
-                callingFeatureId = sourceRecord.launchedFromFeatureId;
+                final String launchedFromPackage = sourceRecord.launchedFromPackage;
+                if (launchedFromPackage != null) {
+                    final PackageManagerInternal pmInternal =
+                            mService.getPackageManagerInternalLocked();
+                    final int packageUid = pmInternal.getPackageUid(
+                            launchedFromPackage, 0 /* flags */,
+                            UserHandle.getUserId(callingUid));
+                    // Only override callingPackage and callingFeatureId based on package UID check.
+                    // This is to prevent spoofing. See b/457742426.
+                    if (UserHandle.isSameApp(packageUid, callingUid)) {
+                        callingPackage = launchedFromPackage;
+                        callingFeatureId = sourceRecord.launchedFromFeatureId;
+                    }
+                }
             }
         }
 
@@ -3199,9 +3211,9 @@ class ActivityStarter {
 
     /** Places {@link #mStartActivity} in {@code task} or an embedded {@link TaskFragment}. */
     private void addOrReparentStartingActivity(@NonNull Task task, String reason) {
-// QTI_BEGIN: 2023-09-19: Performance: Perf: Activity boost optimization.
+// QTI_BEGIN: 2023-09-19: Core: Perf: Activity boost optimization.
         mStartActivity.acquireActivityBoost();
-// QTI_END: 2023-09-19: Performance: Perf: Activity boost optimization.
+// QTI_END: 2023-09-19: Core: Perf: Activity boost optimization.
         TaskFragment newParent = task;
         if (mInTaskFragment != null) {
             int embeddingCheckResult = canEmbedActivity(mInTaskFragment, mStartActivity, task);
