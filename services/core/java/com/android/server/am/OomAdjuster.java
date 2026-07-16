@@ -513,12 +513,12 @@ public class OomAdjuster {
             ProcessList.batchSetOomAdjExt(procsToOomAdj, weights);
         }
 
-        void setOomAdj(int pid, int uid, int adj) {
-            ProcessList.setOomAdj(pid, uid, adj);
+        void setOomAdj(int pid, int uid, int adj, int procType) {
+            ProcessList.setOomAdj(pid, uid, adj, procType);
         }
 
-        void setOomAdjExt(int pid, int uid, int adj, int weight) {
-            ProcessList.setOomAdjExt(pid, uid, adj, weight);
+        void setOomAdjExt(int pid, int uid, int adj, int weight, int procType) {
+            ProcessList.setOomAdjExt(pid, uid, adj, weight, procType);
         }
 
         void setThreadPriority(int tid, int priority) {
@@ -1637,14 +1637,15 @@ public class OomAdjuster {
 
         if ((numBServices > mBServiceAppThreshold) && (true == mService.mAppProfiler.allowLowerMemLevelLocked())
                 && (selectedAppRecord != null)) {
+            final int procType = ProcessList.getLmkProcType(selectedAppRecord);
             if (AppBackgroundManager.getInstance().useAppKeepaliveManager()) {
                 int weight =
                     AppBackgroundManager.getInstance().getProcKeepaliveWeight(selectedAppRecord);
                 ProcessList.setOomAdjExt(selectedAppRecord.getPid(), selectedAppRecord.info.uid,
-                    ProcessList.CACHED_APP_MAX_ADJ, weight);
+                    ProcessList.CACHED_APP_MAX_ADJ, weight, procType);
             } else {
                 ProcessList.setOomAdj(selectedAppRecord.getPid(), selectedAppRecord.info.uid,
-                    ProcessList.CACHED_APP_MAX_ADJ);
+                    ProcessList.CACHED_APP_MAX_ADJ, procType);
             }
             selectedAppRecord.mState.setSetAdj(selectedAppRecord.mState.getCurAdj());
             if (DEBUG_OOM_ADJ) Slog.d(TAG,"app.processName = " + selectedAppRecord.processName
@@ -3833,12 +3834,14 @@ public class OomAdjuster {
             if (isBatchingOomAdj && mConstants.ENABLE_BATCHING_OOM_ADJ) {
                 mProcsToOomAdj.add(app);
             } else {
+                final int procType = ProcessList.getLmkProcType(app);
                 if (AppBackgroundManager.getInstance().useAppKeepaliveManager()) {
                     int weight =
                         AppBackgroundManager.getInstance().getProcKeepaliveWeight(app);
-                    mInjector.setOomAdjExt(app.getPid(), app.uid, state.getCurAdj(), weight);
+                    mInjector.setOomAdjExt(app.getPid(), app.uid, state.getCurAdj(), weight,
+                            procType);
                 } else {
-                    mInjector.setOomAdj(app.getPid(), app.uid, state.getCurAdj());
+                    mInjector.setOomAdj(app.getPid(), app.uid, state.getCurAdj(), procType);
                 }
             }
 
