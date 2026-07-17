@@ -36,9 +36,7 @@ import static android.window.TransitionInfo.FLAG_IS_OCCLUDED;
 import static android.window.TransitionInfo.FLAG_IS_WALLPAPER;
 import static android.window.TransitionInfo.FLAG_NO_ANIMATION;
 import static android.window.TransitionInfo.FLAG_STARTING_WINDOW_TRANSFER_RECIPIENT;
-// QTI_BEGIN: 2024-07-09: Display: wm: Keep Wallpaper always at the bottom
 import static android.window.TransitionInfo.FLAG_IS_WALLPAPER;
-// QTI_END: 2024-07-09: Display: wm: Keep Wallpaper always at the bottom
 
 import static com.android.systemui.shared.Flags.returnAnimationFrameworkLongLived;
 import static com.android.window.flags.Flags.ensureWallpaperInTransitions;
@@ -51,7 +49,6 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityTaskManager;
 import android.app.AppGlobals;
-import android.app.IApplicationThread;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.pm.PackageManager;
@@ -511,10 +508,10 @@ public class Transitions implements RemoteCallable<Transitions>,
     }
 
     /** Boosts the process priority of remote animation player. */
-    public static void setRunningRemoteTransitionDelegate(IApplicationThread appThread) {
-        if (appThread == null) return;
+    public static void setRunningRemoteTransitionDelegate(IBinder transitionToken) {
+        if (transitionToken == null) return;
         try {
-            ActivityTaskManager.getService().setRunningRemoteTransitionDelegate(appThread);
+            ActivityTaskManager.getService().setRunningRemoteTransitionDelegate(transitionToken);
         } catch (SecurityException e) {
             Log.e(TAG, "Unable to boost animation process. This should only happen"
                     + " during unit tests");
@@ -629,7 +626,6 @@ public class Transitions implements RemoteCallable<Transitions>,
         final boolean isClosing = isClosingType(transitType);
         final int mode = change.getMode();
         // Put all the OPEN/SHOW on top
-// QTI_BEGIN: 2024-07-09: Display: wm: Keep Wallpaper always at the bottom
         if ((change.getFlags() & FLAG_IS_WALLPAPER) != 0) {
             // Wallpaper is always at the bottom, opening wallpaper on top of closing one.
             if (mode == TRANSIT_OPEN || mode == TRANSIT_TO_FRONT) {
@@ -638,7 +634,6 @@ public class Transitions implements RemoteCallable<Transitions>,
                 return -zSplitLine - i;
             }
         } else if (mode == TRANSIT_OPEN || mode == TRANSIT_TO_FRONT) {
-// QTI_END: 2024-07-09: Display: wm: Keep Wallpaper always at the bottom
             if (isOpening) {
                 // put on top
                 return zSplitLine + numChanges - i;
