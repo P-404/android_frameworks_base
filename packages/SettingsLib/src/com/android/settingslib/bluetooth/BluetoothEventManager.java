@@ -559,6 +559,17 @@ public class BluetoothEventManager {
             }
             CachedBluetoothDevice activeDevice = mDeviceManager.findDevice(device);
             if (activeDevice == null) {
+                if (device.getBondState() == BluetoothDevice.BOND_NONE) {
+                    // An unsolicited BOND_NONE incoming ACL (e.g. a peer bonded to a different
+                    // adapter connecting spontaneously) must not be added to the device cache.
+                    // Adding it - even without dispatching onDeviceAdded - still inserts it into
+                    // mCachedDevices, causing it to appear in the UI when any other onDeviceAdded
+                    // triggers a getCachedDevicesCopy() refresh. Skip entirely; DeviceFoundHandler
+                    // is the correct path to surface new devices to the pairing list.
+                    Log.d(TAG, "AclStateChangedHandler: skip BOND_NONE device "
+                            + device.getAnonymizedAddress() + ", action=" + action);
+                    return;
+                }
                 activeDevice = mDeviceManager.addDevice(device);
                 Log.d(
                         TAG,
