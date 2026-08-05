@@ -759,6 +759,11 @@ public final class SmsApplication {
     /**
      * Assign WRITE_SMS AppOps permission to some special system apps.
      *
+     * AppOps modes are tracked per (uid, user), and the uid resolved from {@code packageManager}
+     * only covers the caller's own user. On headless-system-user devices these exclusive apps
+     * (e.g. Bluetooth, Mms) actually run under a different user's uid, so the grant must be
+     * applied for every user on the device, not just the caller's.
+     *
      * @param context The context
      * @param packageManager The package manager instance
      * @param appOps The AppOps manager instance
@@ -781,20 +786,32 @@ public final class SmsApplication {
             }
         }
 
-        try {
-            PackageInfo info = packageManager.getPackageInfo(packageName, 0);
-            int mode = appOps.unsafeCheckOp(AppOpsManager.OPSTR_WRITE_SMS, info.applicationInfo.uid,
-                    packageName);
-            if (mode != AppOpsManager.MODE_ALLOWED) {
-                Log.w(LOG_TAG, packageName + " does not have OP_WRITE_SMS:  (fixing)");
-                setExclusiveAppops(packageName, appOps, info.applicationInfo.uid,
-                        AppOpsManager.MODE_ALLOWED);
+        UserManager userManager = context.getSystemService(UserManager.class);
+        List<UserHandle> userHandles = userManager != null
+                ? userManager.getUserHandles(/* excludeDying= */ true)
+                : List.of(getIncomingUserHandle());
+        boolean foundForAnyUser = false;
+        for (UserHandle userHandle : userHandles) {
+            try {
+                PackageInfo info = packageManager.getPackageInfoAsUser(packageName, 0,
+                        userHandle.getIdentifier());
+                foundForAnyUser = true;
+                int mode = appOps.unsafeCheckOp(AppOpsManager.OPSTR_WRITE_SMS,
+                        info.applicationInfo.uid, packageName);
+                if (mode != AppOpsManager.MODE_ALLOWED) {
+                    Log.w(LOG_TAG, packageName + " does not have OP_WRITE_SMS for user "
+                            + userHandle.getIdentifier() + ":  (fixing)");
+                    setExclusiveAppops(packageName, appOps, info.applicationInfo.uid,
+                            AppOpsManager.MODE_ALLOWED);
+                }
+            } catch (NameNotFoundException e) {
+                // Not installed for this particular user; keep checking the rest.
             }
-        } catch (NameNotFoundException e) {
+        }
+        if (!foundForAnyUser) {
             // No whitelisted system app on this device
             Log.e(LOG_TAG, "Package not found: " + packageName);
         }
-
     }
 
     private static void setExclusiveAppops(String pkg, AppOpsManager appOpsManager, int uid,
