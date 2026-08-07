@@ -3748,7 +3748,7 @@ public class AppOpsService extends IAppOpsService.Stub {
             // Test if the proxied operation will succeed before starting the proxy operation
             final SyncNotedAppOp testProxiedOp = startOperationDryRun(code,
                     proxiedUid, resolvedProxiedPackageName, proxiedAttributionTag,
-                    proxiedVirtualDeviceId, resolvedProxyPackageName, proxiedFlags,
+                    proxiedVirtualDeviceId, proxyUid, resolvedProxyPackageName, proxiedFlags,
                     startIfModeDefault);
 
             if (!shouldStartForMode(testProxiedOp.getOpMode(), startIfModeDefault)) {
@@ -3917,12 +3917,12 @@ public class AppOpsService extends IAppOpsService.Stub {
      */
     private SyncNotedAppOp startOperationDryRun(int code, int uid,
             @NonNull String packageName, @Nullable String attributionTag, int virtualDeviceId,
-            String proxyPackageName, @OpFlags int flags,
+            int proxyUid, String proxyPackageName, @OpFlags int flags,
             boolean startIfModeDefault) {
         PackageVerificationResult pvr;
         boolean proxyTrusted = (flags & OP_FLAG_UNTRUSTED_PROXIED) == 0;
         try {
-            pvr = verifyAndGetBypass(uid, packageName, attributionTag, virtualDeviceId, proxyPackageName,
+            pvr = verifyAndGetBypass(uid, packageName, attributionTag, proxyUid, proxyPackageName,
                     proxyTrusted);
             if (!pvr.isAttributionTagValid) {
                 attributionTag = null;
@@ -6633,8 +6633,8 @@ public class AppOpsService extends IAppOpsService.Stub {
                 } else if (attrOp.isPaused()) {
                     RestrictionBypass bypass = verifyAndGetBypass(uid, ops.packageName, attrOp.tag)
                             .bypass;
-                    if (!isOpRestrictedLocked(uid, code, ops.packageName, attrOp.tag, uid,
-                            bypass, false)) {
+                    if (!isOpRestrictedLocked(uid, code, ops.packageName, attrOp.tag,
+                            Context.DEVICE_ID_DEFAULT, bypass, false)) {
                         // Only resume if there are no other restrictions remaining on this op
                         attrOp.resume();
                     }
