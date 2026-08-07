@@ -169,7 +169,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
         if (isSyntheticRequest) {
             return startSyntheticRecentsTransition(listener);
         } else {
-            return startRealRecentsTransition(intent, fillIn, options, listener);
+            return startRealRecentsTransition(intent, fillIn, options, listener, appThread);
         }
     }
 
@@ -198,7 +198,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
      * Starts a real WM-backed recents transition.
      */
     private IBinder startRealRecentsTransition(PendingIntent intent, Intent fillIn, Bundle options,
-            IRecentsAnimationRunner listener) {
+            IRecentsAnimationRunner listener, IApplicationThread appThread) {
         ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                 "RecentsTransitionHandler.startRecentsTransition");
 
@@ -208,6 +208,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
         // Find the mixed handler which should handle this request (if we are in a state where a
         // mixed handler is needed).  This is slightly convoluted because starting the transition
         // requires the handler, but the mixed handler also needs a reference to the transition.
+        wct.setAnimationDelegate(appThread.asBinder());
         RecentsMixedHandler mixer = null;
         Consumer<IBinder> setTransitionForMixer = null;
         for (int i = 0; i < mMixers.size(); ++i) {
@@ -287,7 +288,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                     "RecentsTransitionHandler.startAnimation: failed to start animation");
             return false;
         }
-        Transitions.setRunningRemoteTransitionDelegate(animApp);
+        Transitions.setRunningRemoteTransitionDelegate(transition);
         return true;
     }
 
