@@ -97,8 +97,8 @@ final class WiredAccessoryManager implements WiredAccessoryCallbacks {
     private String mDetectedIntf = INTF_DP;
     private static final String NAME_DP_AUDIO = "soc:qcom,msm-ext-disp";
     private static final String[] DP_AUDIO_CONNS = {
-                                                     NAME_DP_AUDIO + "/3/0",
-                                                     NAME_DP_AUDIO + "/2/0",
+                                                     NAME_DP_AUDIO + "/1/1",
+                                                     NAME_DP_AUDIO + "/0/1",
                                                      NAME_DP_AUDIO + "/1/0",
                                                      NAME_DP_AUDIO + "/0/0"
                                                    };
@@ -509,14 +509,10 @@ final class WiredAccessoryManager implements WiredAccessoryCallbacks {
                 }
             }
 
-
-            int streamIndex = MAX_DP_COUNT - 1;
             for (String conn : DP_AUDIO_CONNS) {
                 // Monitor DisplayPort
                 uei = new UEventInfo(conn, BIT_HDMI_AUDIO, 0, 0);
                 if (uei.checkSwitchExists()) {
-                    uei.setStreamIndex(streamIndex);
-                    streamIndex--;
                     Slog.i(TAG, "Adding " + conn + " with " + uei.toString() + " to monitor list");
                     retVal.add(uei);
                 }
