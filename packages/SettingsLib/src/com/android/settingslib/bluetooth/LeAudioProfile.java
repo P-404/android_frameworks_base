@@ -23,6 +23,7 @@ import static android.bluetooth.BluetoothProfile.CONNECTION_POLICY_FORBIDDEN;
 
 import android.annotation.CallbackExecutor;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothAdapterUtil;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothCsipSetCoordinator;
 import android.bluetooth.BluetoothDevice;
@@ -161,7 +162,7 @@ public class LeAudioProfile implements LocalBluetoothProfile {
         mDeviceManager = deviceManager;
         mProfileManager = profileManager;
 
-        mBluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
+        mBluetoothAdapter = BluetoothAdapterUtil.getAdapter();
         mBluetoothAdapter.getProfileProxy(
                 context, new LeAudioServiceListener(), BluetoothProfile.LE_AUDIO);
     }
@@ -448,8 +449,7 @@ public class LeAudioProfile implements LocalBluetoothProfile {
         }
         if (mService != null) {
             try {
-                BluetoothAdapter.getDefaultAdapter()
-                        .closeProfileProxy(BluetoothProfile.LE_AUDIO, mService);
+                mBluetoothAdapter.closeProfileProxy(BluetoothProfile.LE_AUDIO, mService);
                 mService = null;
             } catch (Throwable t) {
                 Log.w(TAG, "Error cleaning up LeAudio proxy", t);
