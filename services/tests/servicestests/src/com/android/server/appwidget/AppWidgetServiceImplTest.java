@@ -22,7 +22,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -36,6 +38,7 @@ import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetManagerInternal;
 import android.appwidget.AppWidgetProviderInfo;
 import android.appwidget.PendingHostUpdate;
+import android.appwidget.flags.Flags;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.ContextWrapper;
@@ -43,9 +46,14 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.LauncherApps;
 import android.content.pm.PackageManagerInternal;
+import android.content.pm.ParceledListSlice;
 import android.content.pm.ShortcutServiceInternal;
+import android.net.Uri;
+import android.os.Bundle;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.UserHandle;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.test.InstrumentationTestCase;
 import android.util.ArraySet;
 import android.util.AtomicFile;
@@ -57,6 +65,7 @@ import androidx.test.filters.SmallTest;
 
 import com.android.frameworks.servicestests.R;
 import com.android.internal.appwidget.IAppWidgetHost;
+import com.android.internal.os.BackgroundThread;
 import com.android.modules.utils.TypedXmlPullParser;
 import com.android.modules.utils.TypedXmlSerializer;
 import com.android.server.LocalServices;
@@ -69,13 +78,18 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Tests for {@link AppWidgetManager} and {@link AppWidgetServiceImpl}.
@@ -90,6 +104,8 @@ import java.util.concurrent.CountDownLatch;
 public class AppWidgetServiceImplTest extends InstrumentationTestCase {
 
     private static final int HOST_ID = 42;
+
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     private TestContext mTestContext;
     private String mPkgName;
@@ -581,16 +597,118 @@ public class AppWidgetServiceImplTest extends InstrumentationTestCase {
         }
     }
 
+    private void flushBackgroundThread() throws Exception {
+        final CountDownLatch latch = new CountDownLatch(1);
+        Handler handler = new Handler(BackgroundThread.get().getLooper());
+        handler.post(latch::countDown);
+        if (!latch.await(10, TimeUnit.SECONDS)) {
+            throw new TimeoutException("BackgroundThread timed out");
+        }
+    }
+
+    private void flushServiceThread() throws Exception {
+        final CountDownLatch latch = new CountDownLatch(1);
+        Handler handler = mService.getServiceThread().getThreadHandler();
+        handler.post(latch::countDown);
+        if (!latch.await(10, TimeUnit.SECONDS)) {
+            throw new TimeoutException("ServiceThread timed out");
+        }
+    }
+
+    private void setPendingResult(BroadcastReceiver receiver, int sendingUserId) {
+        try {
+            Constructor<BroadcastReceiver.PendingResult> constructor =
+                    BroadcastReceiver.PendingResult.class.getDeclaredConstructor(
+                            int.class,
+                            String.class,
+                            Bundle.class,
+                            int.class,
+                            boolean.class,
+                            boolean.class,
+                            IBinder.class,
+                            int.class,
+                            int.class);
+            constructor.setAccessible(true);
+            BroadcastReceiver.PendingResult pendingResult =
+                    constructor.newInstance(0, null, null, 0, false, false, null, sendingUserId, 0);
+
+            Method setPendingResult =
+                    BroadcastReceiver.class.getDeclaredMethod(
+                            "setPendingResult", BroadcastReceiver.PendingResult.class);
+            setPendingResult.setAccessible(true);
+            setPendingResult.invoke(receiver, pendingResult);
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to set pending result for testing", e);
+        }
+    }
+
+
+    public void testDeleteWidgets_flagDisabled_sendsNullUpdateAndRemoved() throws Exception {
+        mSetFlagsRule.disableFlags(Flags.FLAG_DELETE_WIDGET_SKIP_NULL_UPDATE);
+        int widgetId = setupHostAndWidget();
+        RemoteViews view = new RemoteViews(mPkgName, android.R.layout.simple_list_item_1);
+        mManager.updateAppWidget(widgetId, view);
+        flushMainThread();
+        verify(mMockHost, times(1)).updateAppWidget(eq(widgetId), any(RemoteViews.class));
+
+        int userId = mTestContext.getUserId();
+        Intent intent = new Intent(Intent.ACTION_PACKAGE_REMOVED);
+        intent.setData(Uri.parse("package:" + mPkgName));
+        intent.putExtra(Intent.EXTRA_USER_HANDLE, userId);
+
+        BroadcastReceiver receiver = mTestContext.getCapturedReceiver();
+        assertNotNull("Receiver not registered", receiver);
+        setPendingResult(receiver, userId);
+        receiver.onReceive(mTestContext, intent);
+        flushBackgroundThread();
+        flushServiceThread();
+        flushMainThread();
+
+        verify(mMockHost, times(1)).updateAppWidget(eq(widgetId), isNull());
+        verify(mMockHost, times(1)).appWidgetRemoved(eq(widgetId));
+    }
+
+    public void testDeleteWidgets_flagEnabled_skipsNullUpdate() throws Exception {
+        mSetFlagsRule.enableFlags(Flags.FLAG_DELETE_WIDGET_SKIP_NULL_UPDATE);
+        int widgetId = setupHostAndWidget();
+        RemoteViews view = new RemoteViews(mPkgName, android.R.layout.simple_list_item_1);
+        mManager.updateAppWidget(widgetId, view);
+        flushMainThread();
+        verify(mMockHost, times(1)).updateAppWidget(eq(widgetId), any(RemoteViews.class));
+
+        int userId = mTestContext.getUserId();
+        Intent intent = new Intent(Intent.ACTION_PACKAGE_REMOVED);
+        intent.setData(Uri.parse("package:" + mPkgName));
+        intent.putExtra(Intent.EXTRA_USER_HANDLE, userId);
+
+        BroadcastReceiver receiver = mTestContext.getCapturedReceiver();
+        assertNotNull("Receiver not registered", receiver);
+        setPendingResult(receiver, userId);
+        receiver.onReceive(mTestContext, intent);
+        flushBackgroundThread();
+        flushServiceThread();
+        flushMainThread();
+
+        verify(mMockHost, never()).updateAppWidget(eq(widgetId), isNull());
+        verify(mMockHost, times(1)).appWidgetRemoved(eq(widgetId));
+    }
+
     private class TestContext extends ContextWrapper {
+        private @Nullable BroadcastReceiver mReceiver;
 
         public TestContext() {
             super(getInstrumentation().getContext());
         }
 
+        @Nullable
+        BroadcastReceiver getCapturedReceiver() {
+            return mReceiver;
+        }
+
         @Override
         public Intent registerReceiverAsUser(BroadcastReceiver receiver, UserHandle user,
                 IntentFilter filter, String broadcastPermission, Handler scheduler) {
-            // ignore.
+            mReceiver = receiver;
             return null;
         }
 
