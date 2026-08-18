@@ -67,7 +67,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import com.android.qcomfeatureconfig.QcomTelephonyFeatureListConfig;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -113,11 +115,9 @@ public class SystemConfig {
     // property for runtime configuration differentation in product
     private static final String PRODUCT_SKU_PROPERTY = "ro.boot.hardware.sku";
 
-// QTI_BEGIN: 2024-11-13: Telephony: Allow runtime configurations based on the baseband
     // property for runtime configuration differentiation based on baseband type
     private static final String NO_RIL_PROPERTY = "ro.radio.noril";
 
-// QTI_END: 2024-11-13: Telephony: Allow runtime configurations based on the baseband
     private static final ArrayMap<String, ArraySet<String>> EMPTY_PERMISSIONS =
             new ArrayMap<>();
 
@@ -704,6 +704,42 @@ public class SystemConfig {
         }
     }
 
+    private List<String> getTelephonyFeaturesDirectory() {
+        // Read as String instead of Int. Default to "FULL"
+        String deviceFeatures = SystemProperties.get(
+                "persist.vendor.telephony.feature_list", "FULL");
+
+        Slog.d(TAG, "Telephony device features: " + deviceFeatures);
+
+        // Accumulate the directories we need to read
+        List<String> dirsToRead = new ArrayList<>();
+
+        // Split the string by commas to handle combinations like "DATA,SMS"
+        List<String> featureList = Arrays.asList(deviceFeatures.split(","));
+
+        // If it's a fully-featured device, we don't disable any telephony features.
+        if (featureList.contains("FULL")) {
+            return dirsToRead;
+        }
+
+        // If it's completely modem-less, read the "noRil" directory which disables everything
+        if (featureList.contains("NONE")) {
+            dirsToRead.add("noRil");
+        } else {
+            // Otherwise, check for missing features
+            if (!featureList.contains("VOICE")) dirsToRead.add("noVoice");
+            if (!featureList.contains("DATA")) dirsToRead.add("noData");
+            if (!featureList.contains("SMS")) dirsToRead.add("noSms");
+            if (!featureList.contains("IMS")) dirsToRead.add("noIms");
+            if (!featureList.contains("ESIM")) dirsToRead.add("noEsim");
+            if (!featureList.contains("SAT")) dirsToRead.add("noSatellite");
+            if (!featureList.contains("UIMEXT")) dirsToRead.add("noUimExtension");
+        }
+
+        Slog.d(TAG, "Telephony feature directories to read: " + dirsToRead);
+        return dirsToRead;
+    }
+
     private void readAllPermissionsFromXml() {
         final XmlPullParser parser = Xml.newPullParser();
 
@@ -744,7 +780,6 @@ public class SystemConfig {
         }
 
 // QTI_END: 2020-03-09: Core: SystemConfig: Allow runtime differentiation of vendor configurations
-// QTI_BEGIN: 2024-11-13: Telephony: Allow runtime configurations based on the baseband
         boolean noRilSupport = SystemProperties.getBoolean(NO_RIL_PROPERTY, false);
         if (noRilSupport) {
             String noRilDir = "noRil";
@@ -754,9 +789,17 @@ public class SystemConfig {
             readPermissions(parser, Environment.buildPath(
                     Environment.getVendorDirectory(), "etc", "permissions", noRilDir),
                     vendorPermissionFlag);
+        } else if (QcomTelephonyFeatureListConfig.TELEPHONY_FEATURE_LIST_ENABLED) {
+            for (String noFeatureDir : getTelephonyFeaturesDirectory()) {
+                readPermissions(parser, Environment.buildPath(
+                        Environment.getVendorDirectory(), "etc", "sysconfig", noFeatureDir),
+                        vendorPermissionFlag);
+                readPermissions(parser, Environment.buildPath(
+                        Environment.getVendorDirectory(), "etc", "permissions", noFeatureDir),
+                        vendorPermissionFlag);
+            }
         }
 
-// QTI_END: 2024-11-13: Telephony: Allow runtime configurations based on the baseband
         // Allow ODM to customize system configs as much as Vendor, because /odm is another
         // vendor partition other than /vendor.
         int odmPermissionFlag = vendorPermissionFlag;

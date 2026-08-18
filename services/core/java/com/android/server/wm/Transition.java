@@ -192,6 +192,12 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
 
     private @Nullable ActivityRecord mPipActivity;
 
+    /**
+     * If this transition has a corresponding RemoteTransition, this tracks the process which will
+     * play the animation.
+     */
+    IApplicationThread mRemoteDelegate = null;
+
     /** Only use for clean-up after binder death! */
     private SurfaceControl.Transaction mStartTransaction = null;
     private SurfaceControl.Transaction mFinishTransaction = null;
@@ -760,9 +766,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
         }
         mState = STATE_STARTED;
 
-// QTI_BEGIN: 2023-07-03: Performance: perf: Add Transition Type check.
         if (mPerf != null && mType == TRANSIT_CHANGE) {
-// QTI_END: 2023-07-03: Performance: perf: Add Transition Type check.
 // QTI_BEGIN: 2023-05-15: Performance: perf: Add Rotation boosts, based on ShellTransitions.
             mPerf.perfHint(BoostFramework.VENDOR_HINT_ROTATION_ANIM_BOOST, null);
             mIsAnimationPerfLockAcquired = true;
