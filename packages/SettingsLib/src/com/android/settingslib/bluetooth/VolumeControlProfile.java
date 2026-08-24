@@ -28,6 +28,7 @@ import android.annotation.CallbackExecutor;
 import android.annotation.IntRange;
 import android.bluetooth.AudioInputControl;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothAdapterUtil;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothProfile;
@@ -111,7 +112,7 @@ public class VolumeControlProfile implements LocalBluetoothProfile {
         mDeviceManager = deviceManager;
         mProfileManager = profileManager;
 
-        BluetoothAdapter.getDefaultAdapter()
+        BluetoothAdapterUtil.getAdapter()
                 .getProfileProxy(
                         context,
                         new VolumeControlProfile.VolumeControlProfileServiceListener(),

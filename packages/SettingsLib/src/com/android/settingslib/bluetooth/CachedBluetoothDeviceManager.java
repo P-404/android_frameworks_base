@@ -137,7 +137,7 @@ public class CachedBluetoothDeviceManager {
      * @return the newly created CachedBluetoothDevice object
      */
     public CachedBluetoothDevice addDevice(BluetoothDevice device) {
-        return addDevice(device, /*leScanFilters=*/null);
+        return addDeviceInternal(device, /*leScanFilters=*/null, /*dispatchDeviceAdded=*/true);
     }
 
     /**
@@ -148,6 +148,20 @@ public class CachedBluetoothDeviceManager {
      * @return the newly created CachedBluetoothDevice object
      */
     public CachedBluetoothDevice addDevice(BluetoothDevice device, List<ScanFilter> leScanFilters) {
+        return addDeviceInternal(device, leScanFilters, /*dispatchDeviceAdded=*/true);
+    }
+
+    /**
+     * Add device to cache without firing {@link BluetoothCallback#onDeviceAdded}. Used when a
+     * BOND_NONE device initiates an incoming ACL connection - the device needs to be tracked
+     * internally but should not surface in the UI pairing list until discovery finds it.
+     */
+    CachedBluetoothDevice addDeviceWithoutDispatch(BluetoothDevice device) {
+        return addDeviceInternal(device, /*leScanFilters=*/null, /*dispatchDeviceAdded=*/false);
+    }
+
+    private CachedBluetoothDevice addDeviceInternal(BluetoothDevice device,
+            List<ScanFilter> leScanFilters, boolean dispatchDeviceAdded) {
         CachedBluetoothDevice newDevice;
         final LocalBluetoothProfileManager profileManager = mBtManager.getProfileManager();
         synchronized (this) {
@@ -159,7 +173,9 @@ public class CachedBluetoothDeviceManager {
                 if (!mCsipDeviceManager.setMemberDeviceIfNeeded(newDevice)
                         && !mHearingAidDeviceManager.setSubDeviceIfNeeded(newDevice)) {
                     mCachedDevices.add(newDevice);
-                    mBtManager.getEventManager().dispatchDeviceAdded(newDevice);
+                    if (dispatchDeviceAdded) {
+                        mBtManager.getEventManager().dispatchDeviceAdded(newDevice);
+                    }
                 }
             }
         }

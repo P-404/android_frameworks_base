@@ -21,6 +21,7 @@ import static android.bluetooth.BluetoothProfile.CONNECTION_POLICY_FORBIDDEN;
 
 import android.annotation.CallbackExecutor;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothAdapterUtil;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothLeBroadcastAssistant;
@@ -214,7 +215,7 @@ public class LocalBluetoothLeBroadcastAssistant implements LocalBluetoothProfile
         mProfileManager = profileManager;
         mDeviceManager = deviceManager;
         mExecutor = Executors.newSingleThreadExecutor();
-        BluetoothAdapter.getDefaultAdapter()
+        BluetoothAdapterUtil.getAdapter()
                 .getProfileProxy(
                         context, mServiceListener, BluetoothProfile.LE_AUDIO_BROADCAST_ASSISTANT);
         mBuilder = new BluetoothLeBroadcastMetadata.Builder();
@@ -241,7 +242,7 @@ public class LocalBluetoothLeBroadcastAssistant implements LocalBluetoothProfile
             // BT will check callback registration before add source.
             // If it throw callback exception when bt is disabled, then the failure is intended,
             // just catch it here.
-            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            BluetoothAdapter adapter = BluetoothAdapterUtil.getAdapter();
             if (adapter != null && adapter.isEnabled()) {
                 throw e;
             } else {
@@ -593,7 +594,7 @@ public class LocalBluetoothLeBroadcastAssistant implements LocalBluetoothProfile
         }
         if (mService != null) {
             try {
-                BluetoothAdapter.getDefaultAdapter()
+                BluetoothAdapterUtil.getAdapter()
                         .closeProfileProxy(BluetoothProfile.LE_AUDIO_BROADCAST_ASSISTANT, mService);
                 mService = null;
             } catch (Throwable t) {
