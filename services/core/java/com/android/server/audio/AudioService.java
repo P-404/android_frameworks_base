@@ -13,6 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+/*
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ */
 
 package com.android.server.audio;
 
@@ -1103,6 +1108,11 @@ public class AudioService extends IAudioService.Stub
 
     private final boolean mMonitorRotation;
 
+    // Cached from persist.vendor.audio.cape.enable (set by vendor_init via PRODUCT_VENDOR_PROPERTIES
+    // alongside TARGET_USES_CAPE_FOR_AUDIO). Available before AudioService starts — no timing gap.
+    // system_server has get_prop(system_server, vendor_audio_prop) in vendor sepolicy.
+    private boolean mCapeEnabled;
+
     private boolean mDockAudioMediaEnabled = true;
 
     /**
@@ -1703,6 +1713,9 @@ public class AudioService extends IAudioService.Stub
         mMonitorRotation = SystemProperties.getBoolean("ro.audio.monitorRotation", false);
 
         mHasSpatializerEffect = SystemProperties.getBoolean("ro.audio.spatializer_enabled", false);
+
+        mCapeEnabled = SystemProperties.getBoolean(
+                "persist.vendor.audio.cape.enable", false);
 
         // monitor routing updates coming from native
         mAudioSystem.setRoutingListener(this);
@@ -9624,7 +9637,7 @@ public class AudioService extends IAudioService.Stub
             boolean muted = false;
             if (mHasValidStreamType && isVssMuteBijective(mPublicStreamType)
                     && getVssForStreamOrDefault(mPublicStreamType).isFullyMuted()) {
-                if (ringMyCar()) {
+                if (ringMyCar() || mCapeEnabled) {
                     muted = true;
                 } else {
                     index = 0;
