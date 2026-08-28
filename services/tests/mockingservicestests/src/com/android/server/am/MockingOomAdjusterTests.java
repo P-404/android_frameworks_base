@@ -4019,7 +4019,7 @@ public class MockingOomAdjusterTests {
         }
 
         @Override
-        void setOomAdj(int pid, int uid, int adj) {
+        void setOomAdj(int pid, int uid, int adj, int procType) {
             if (pid <= 0) return;
             mLastSetOomAdj.put(pid, adj);
             mSetOomAdjAppliedAt.put(pid, mLastAppliedAt++);
