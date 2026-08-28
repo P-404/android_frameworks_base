@@ -35,6 +35,7 @@ import static com.android.server.wm.ActivityRecord.State.PAUSING;
 import static com.android.server.wm.ActivityRecord.State.RESUMED;
 import static com.android.server.wm.ActivityRecord.State.STARTED;
 import static com.android.server.wm.ActivityRecord.State.STOPPING;
+
 import static com.android.server.wm.ActivityTaskManagerDebugConfig.DEBUG_RELEASE;
 import static com.android.server.wm.ActivityTaskManagerDebugConfig.POSTFIX_CONFIGURATION;
 import static com.android.server.wm.ActivityTaskManagerDebugConfig.POSTFIX_RELEASE;
@@ -256,6 +257,8 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
     private boolean mRunningRemoteAnimation;
 
     // The bits used for mActivityStateFlags.
+    public static final int ACTIVITY_STATE_FLAG_HAS_VISIBLE_NOT_PINNED = 1 << 27;
+    public static final int ACTIVITY_STATE_FLAG_HAS_ACTIVITY_IN_VISIBLE_NOT_PINNED_TASK = 1 << 28;
     private static final int ACTIVITY_STATE_FLAG_IS_VISIBLE = 1 << 16;
     private static final int ACTIVITY_STATE_FLAG_IS_PAUSING_OR_PAUSED = 1 << 17;
     private static final int ACTIVITY_STATE_FLAG_IS_STOPPING = 1 << 18;
@@ -620,12 +623,13 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
                 false /* isCheckingForFgsStart */);
     }
 
+    @VisibleForTesting
     @BackgroundActivityStartController.BalCode
-    private int areBackgroundActivityStartsAllowed(int appSwitchState,
+    int areBackgroundActivityStartsAllowed(int appSwitchState,
             boolean isCheckingForFgsStart) {
         return mBgLaunchController.areBackgroundActivityStartsAllowed(mPid, mUid, mInfo.packageName,
                 appSwitchState, isCheckingForFgsStart, hasActivityInVisibleTask(),
-                inPinnedWindowingMode(),
+                isExclusivelyInPinnedVisibleTask(),
                 mInstrumentingWithBackgroundActivityStartPrivileges,
                 mAtm.getLastStopAppSwitchesTime(),
                 mLastActivityLaunchTime, mLastActivityFinishTime);
@@ -790,6 +794,18 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
         return (mActivityStateFlags & ACTIVITY_STATE_FLAG_HAS_ACTIVITY_IN_VISIBLE_TASK) != 0;
     }
 
+    boolean hasActivityInVisibleNotPinnedTask() {
+        return (mActivityStateFlags
+                & ACTIVITY_STATE_FLAG_HAS_ACTIVITY_IN_VISIBLE_NOT_PINNED_TASK) != 0;
+    }
+
+    /**
+     * Returns whether all visible tasks associated with this process are in PiP mode.
+     */
+    boolean isExclusivelyInPinnedVisibleTask() {
+        return hasActivityInVisibleTask() && !hasActivityInVisibleNotPinnedTask();
+    }
+
     @HotPath(caller = HotPath.LRU_UPDATE)
     public boolean hasActivitiesOrRecentTasks() {
         return mHasActivities || mHasRecentTasks;
@@ -799,15 +815,7 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
      * Check if any Activity is visible (or visibility requested) and not pinned.
      */
     boolean hasVisibleNotPinnedActivity() {
-        if (!hasVisibleActivities()) return false;
-        for (int i = mActivities.size() - 1; i >= 0; --i) {
-            final ActivityRecord activityRecord = mActivities.get(i);
-            if ((activityRecord.isVisible() || activityRecord.isVisibleRequested())
-                    && !activityRecord.inPinnedWindowingMode()) {
-                return true;
-            }
-        }
-        return false;
+        return (mActivityStateFlags & ACTIVITY_STATE_FLAG_HAS_VISIBLE_NOT_PINNED) != 0;
     }
 
     @Nullable
@@ -1196,9 +1204,15 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
             if (r.isVisible()) {
                 stateFlags |= ACTIVITY_STATE_FLAG_IS_WINDOW_VISIBLE;
             }
+            if ((r.isVisible() || r.isVisibleRequested()) && !r.inPinnedWindowingMode()) {
+                stateFlags |= ACTIVITY_STATE_FLAG_HAS_VISIBLE_NOT_PINNED;
+            }
             final Task task = r.getTask();
             if (task != null && task.mLayerRank != Task.LAYER_RANK_INVISIBLE) {
                 stateFlags |= ACTIVITY_STATE_FLAG_HAS_ACTIVITY_IN_VISIBLE_TASK;
+                if (!r.inPinnedWindowingMode()) {
+                    stateFlags |= ACTIVITY_STATE_FLAG_HAS_ACTIVITY_IN_VISIBLE_NOT_PINNED_TASK;
+                }
             }
             if (r.isVisibleRequested()) {
                 if (r.isState(RESUMED)) {
@@ -1228,9 +1242,13 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
             // Make this process have visible state if its organizer embeds visible activities of
             // other process, so this process can be responsive for the organizer events.
             for (int i = mRemoteActivities.size() - 1; i >= 0; i--) {
+                final ActivityRecord remoteActivity = mRemoteActivities.keyAt(i);
                 if ((mRemoteActivities.valueAt(i)[0] & REMOTE_ACTIVITY_FLAG_EMBEDDED_ACTIVITY) != 0
-                        && mRemoteActivities.keyAt(i).isVisibleRequested()) {
+                        && remoteActivity.isVisibleRequested()) {
                     stateFlags |= ACTIVITY_STATE_FLAG_IS_VISIBLE;
+                    if (!remoteActivity.inPinnedWindowingMode()) {
+                        stateFlags |= ACTIVITY_STATE_FLAG_HAS_VISIBLE_NOT_PINNED;
+                    }
                 }
             }
         }
@@ -1962,6 +1980,12 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
             }
             if ((stateFlags & ACTIVITY_STATE_FLAG_HAS_ACTIVITY_IN_VISIBLE_TASK) != 0) {
                 pw.print("VT|");
+            }
+            if ((stateFlags & ACTIVITY_STATE_FLAG_HAS_ACTIVITY_IN_VISIBLE_NOT_PINNED_TASK) != 0) {
+                pw.print("VTNP|");
+            }
+            if ((stateFlags & ACTIVITY_STATE_FLAG_HAS_VISIBLE_NOT_PINNED) != 0) {
+                pw.print("VNP|");
             }
             final int taskLayer = stateFlags & ACTIVITY_STATE_FLAG_MASK_MIN_TASK_LAYER;
             if (taskLayer != ACTIVITY_STATE_FLAG_MASK_MIN_TASK_LAYER) {
