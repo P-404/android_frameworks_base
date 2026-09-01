@@ -171,12 +171,6 @@ class AnrHelper {
                             "Skip duplicated ANR, pid=" + incomingPid);
                     return;
                 }
-                if (!mTempDumpedPids.add(incomingPid)) {
-                    Slog.i(TAG,
-                            "Skip ANR being predumped, pid=" + incomingPid + " "
-                            + anrRecord.mTimeoutRecord.mReason);
-                    return;
-                }
                 for (int i = mAnrRecords.size() - 1; i >= 0; i--) {
                     if (mAnrRecords.get(i).mPid == incomingPid) {
                         Slog.i(TAG,
@@ -193,6 +187,15 @@ class AnrHelper {
                       anrRecordPlacingOnQueueWithSize(mAnrRecords.size());
                 }
 
+                // Only reserve the pid in mTempDumpedPids once we are committed to submitting the
+                // early dump below; every successful add here is balanced by exactly one remove in
+                // the dump task's finally block, so a pid can never be permanently stranded.
+                if (!mTempDumpedPids.add(incomingPid)) {
+                    Slog.i(TAG,
+                            "Skip ANR being predumped, pid=" + incomingPid + " "
+                            + anrRecord.mTimeoutRecord.mReason);
+                    return;
+                }
                 // We dump the main process as soon as we can on a different thread,
                 // this is done as the main process's dump can go stale in a few hundred
                 // milliseconds and the average full ANR dump takes a few seconds.
@@ -201,10 +204,14 @@ class AnrHelper {
                 Future<File> firstPidDumpPromise = mEarlyDumpExecutor.submit(() -> {
                     // the class AnrLatencyTracker is not generally thread safe but the values
                     // recorded/touched by the Temporary dump thread(s) are all volatile/atomic.
-                    File tracesFile = StackTracesDumpHelper.dumpStackTracesTempFile(incomingPid,
-                            anrRecord.mTimeoutRecord.mLatencyTracker);
-                    mTempDumpedPids.remove(incomingPid);
-                    return tracesFile;
+                    // Always clear the reserved pid, even if the dump throws, so a pid can never
+                    // be permanently stranded in mTempDumpedPids.
+                    try {
+                        return StackTracesDumpHelper.dumpStackTracesTempFile(incomingPid,
+                                anrRecord.mTimeoutRecord.mLatencyTracker);
+                    } finally {
+                        mTempDumpedPids.remove(incomingPid);
+                    }
                 });
                 anrRecord.setFirstPidFilePromise(firstPidDumpPromise);
                 mAnrRecords.add(anrRecord);
