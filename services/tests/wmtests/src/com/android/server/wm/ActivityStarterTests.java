@@ -1124,7 +1124,7 @@ public class ActivityStarterTests extends WindowTestsBase {
                 .build();
 
         final int result = starter.recycleTask(task, null, null, null,
-                BalVerdict.ALLOW_PRIVILEGED);
+                null /* resolvedCallerInfo */);
         assertThat(result == START_SUCCESS).isTrue();
         assertThat(starter.mAddingToTask).isTrue();
     }
@@ -1442,7 +1442,7 @@ public class ActivityStarterTests extends WindowTestsBase {
         startActivityInner(starter, targetRecord, sourceRecord, null /* options */,
                 null /* inTask */, null /* inTaskFragment */);
         verify(sourceRecord).sendResult(anyInt(), any(), anyInt(), eq(RESULT_CANCELED), any(),
-                any(), any());
+                any(), any(), any());
     }
 
     @Test
@@ -1857,6 +1857,6 @@ public class ActivityStarterTests extends WindowTestsBase {
                 null /* voiceInteractor */, 0 /* startFlags */,
                 options, inTask, inTaskFragment,
                 BalVerdict.ALLOW_PRIVILEGED,
-                null /* intentGrants */, -1 /* realCallingUid */);
+                null /* intentGrants */, -1 /* realCallingUid */, null /* resolvedCallerInfo */);
     }
 }
