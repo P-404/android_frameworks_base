@@ -858,12 +858,6 @@ public final class DisplayManagerService extends SystemService {
     public void onUserSwitching(@Nullable TargetUser from, @NonNull TargetUser to) {
         final int newUserId = to.getUserIdentifier();
         final int userSerial = getUserManager().getUserSerialNumber(newUserId);
-        // Must run before the sync block so it writes the setting for the incoming user
-        // before updateMirrorBuiltInDisplaySettingLocked reads it (USER_CURRENT is already
-        // resolved to newUserId by the time this callback fires).
-        if (mFlags.isDisplayContentModeManagementEnabled()) {
-            mSecondaryDisplayPolicy.forceEnableMirrorBuiltInDisplaySettingIfNeeded();
-        }
         synchronized (mSyncRoot) {
             boolean userSwitching = mCurrentUserId != newUserId;
             if (userSwitching) {
@@ -7297,6 +7291,15 @@ public final class DisplayManagerService extends SystemService {
         @NonNull
         public ExternalDisplayStatsService getExternalDisplayStatsService() {
             return mExternalDisplayStatsService;
+        }
+
+        /**
+         * @return whether external displays should be auto-enabled on connect via config overlay.
+         */
+        @Override
+        public boolean isExternalDisplayAutoEnabled() {
+            return mContext.getResources().getBoolean(
+                    com.android.internal.R.bool.config_external_display_auto_enable);
         }
     }
 
