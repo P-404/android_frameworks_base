@@ -101,6 +101,11 @@ public class AppBackgroundManager {
     private static volatile boolean mUsePackageLevelFreezer = false;
     private static volatile boolean mUseRestrictBgAutoStart = false;
     private static volatile boolean mUseUiFluencyMode = false;
+    private static volatile boolean mEnableThpDefrag = true;
+    private static volatile boolean mEnableVmCompaction = true;
+    private static volatile int mFluencyPerfLockHandle = -1;
+    private static final int MAX_FLUENCY_PERF_LOCK_RETRIES = 5;
+    private static final long FLUENCY_PERF_LOCK_RETRY_DELAY_MS = 10000;
     private static volatile boolean mUseAppKeepaliveManager = false;
     private static volatile boolean mUseUIRTSettings = false;
     private static volatile boolean mUseUIAffinitySettings = false;
@@ -113,10 +118,16 @@ public class AppBackgroundManager {
 
     private final Freezer mFreezer;
     private static ContentResolver mContentResolver;
+    private int mFluencyPerfLockRetryCount = 0;
     private PackageLevelFreezer mPackageFreezerManager;
     private AutoStartManagement mAutoStartManagement;
     private UiFluencyModeMonitor mUiFluencyModeMonitor;
     private ActivityManagerService mAm;
+    private final Runnable mRetryFluencyPerfLock = () -> {
+        if (mUseUiFluencyMode && mFluencyPerfLockHandle < 0) {
+            acquireFluencyModePerfLocks();
+        }
+    };
 
     private void updateLmkLazyKillFLag(boolean enabled) {
         if (mUseAppKeepaliveManager) {
@@ -154,12 +165,57 @@ public class AppBackgroundManager {
         }
     }
 
+    private void acquireFluencyModePerfLocks() {
+        if (mFluencyPerfLockHandle >= 0) {
+            return;
+        }
+
+        final int[] args;
+        if (mEnableThpDefrag
+                && mEnableVmCompaction) {
+            args = new int[] {
+                BoostFramework.MPCTLV3_THP_DEFRAG, 0,
+                BoostFramework.MPCTLV3_VM_COMPACTION_PROACTIVENESS, 0
+            };
+        } else if (mEnableThpDefrag) {
+            args = new int[] { BoostFramework.MPCTLV3_THP_DEFRAG, 0 };
+        } else if (mEnableVmCompaction) {
+            args = new int[] { BoostFramework.MPCTLV3_VM_COMPACTION_PROACTIVENESS, 0 };
+        } else {
+            return;
+        }
+
+        mFluencyPerfLockHandle = mPerf.perfLockAcquire(0, args);
+        if (mFluencyPerfLockHandle >= 0) {
+            Slog.i(TAG, "Successfully acquired UI fluency memory perf lock, handle: "
+                    + mFluencyPerfLockHandle);
+            mFluencyPerfLockRetryCount = 0;
+            mHandler.removeCallbacks(mRetryFluencyPerfLock);
+        } else {
+            Slog.w(TAG, "Failed to acquire UI fluency memory perf lock");
+            if (mUseUiFluencyMode
+                    && ++mFluencyPerfLockRetryCount <= MAX_FLUENCY_PERF_LOCK_RETRIES) {
+                mHandler.postDelayed(mRetryFluencyPerfLock,
+                        FLUENCY_PERF_LOCK_RETRY_DELAY_MS);
+            }
+        }
+    }
+
+    private void releaseFluencyModePerfLocks() {
+        mHandler.removeCallbacks(mRetryFluencyPerfLock);
+        mFluencyPerfLockRetryCount = 0;
+        if (mFluencyPerfLockHandle >= 0) {
+            mPerf.perfLockReleaseHandler(mFluencyPerfLockHandle);
+            mFluencyPerfLockHandle = -1;
+        }
+    }
+
     public class UiFluencyModeMonitor {
         public UiFluencyModeMonitor() {
             if (mContentResolver == null) {
                 return;
             }
-            loadUiFluencyModeFlag();
+            initializeUiFluencyModeFromSetting();
 
             mContentResolver.registerContentObserver(
                 Settings.Global.getUriFor(SETTINGS_UI_FLUENCY_MODE),
@@ -167,26 +223,56 @@ public class AppBackgroundManager {
                 new UiFluencyModeObserver(mHandler));
         }
 
-        private void loadUiFluencyModeFlag() {
+        /**
+         * Initialize UI Fluency Mode once during system boot from the
+         * persisted setting.
+         */
+        private void initializeUiFluencyModeFromSetting() {
             try {
-                boolean oldUiFluencyMode = mUseUiFluencyMode;
-                boolean newValue = Settings.Global.getInt(
+                boolean enabled = Settings.Global.getInt(
                             mContentResolver,
                             SETTINGS_UI_FLUENCY_MODE,
                             0) == 1;
-                Slog.d(TAG, "Loaded UI Fluency Mode: " + newValue);
-                mUseUiFluencyMode = newValue;
+                Slog.d(TAG, "Initialized UI Fluency Mode from setting: " + enabled);
+                mUseUiFluencyMode = enabled;
 
-                // handle ui fluency mode disabled
-                if (oldUiFluencyMode == true && newValue == false) {
-                    handleUIFluencyModeDisabled();
+                if (enabled) {
+                    acquireFluencyModePerfLocks();
                 }
-                updateLmkLazyKillFLag(newValue);
+                updateLmkLazyKillFLag(enabled);
                 syncAppFreezerStateWithUiFluencyMode();
             } catch (Exception e) {
                 // If setting doesn't exist, assume it's disabled for ui fluency mode
                 mUseUiFluencyMode = false;
-                Slog.d(TAG, "Setting not found, using default: " + mUseUiFluencyMode);
+                Slog.d(TAG, "UI Fluency Mode setting not found during boot, using default: false");
+            }
+        }
+
+        /**
+         * Apply a user change to UI Fluency Mode after boot.
+         */
+        private void updateUiFluencyModeFromSetting() {
+            try {
+                boolean oldValue = mUseUiFluencyMode;
+                boolean newValue = Settings.Global.getInt(
+                            mContentResolver,
+                            SETTINGS_UI_FLUENCY_MODE,
+                            0) == 1;
+                Slog.d(TAG, "UI Fluency Mode setting changed: " + oldValue + " -> " + newValue);
+                mUseUiFluencyMode = newValue;
+
+                if (newValue) {
+                    // Retry a previous failed acquire when the setting is reloaded.
+                    acquireFluencyModePerfLocks();
+                } else if (oldValue) {
+                    handleUIFluencyModeDisabled();
+                    releaseFluencyModePerfLocks();
+                }
+                updateLmkLazyKillFLag(newValue);
+                syncAppFreezerStateWithUiFluencyMode();
+            } catch (Exception e) {
+                mUseUiFluencyMode = false;
+                Slog.d(TAG, "Failed to read UI Fluency Mode setting, using default: false", e);
             }
         }
 
@@ -199,7 +285,7 @@ public class AppBackgroundManager {
             public void onChange(boolean selfChange, Uri uri) {
                 super.onChange(selfChange, uri);
                 Slog.d(TAG, "UI fluency mode setting changed, reloading...");
-                loadUiFluencyModeFlag();
+                updateUiFluencyModeFromSetting();
             }
         }
     }
@@ -348,6 +434,11 @@ public class AppBackgroundManager {
                 "ro.vendor.perf.app_bg_manager.enable_bg_malloc_purge", "true"));
         mUseIdleMallocPurge = Boolean.valueOf(mPerf.perfGetProp(
                 "ro.vendor.perf.app_bg_manager.enable_idle_malloc_purge", "false"));
+        mEnableThpDefrag = Boolean.valueOf(mPerf.perfGetProp(
+                "ro.vendor.perf.app_bg_manager.enable_thp_defrag", "false"));
+        mEnableVmCompaction = Boolean.valueOf(mPerf.perfGetProp(
+                "ro.vendor.perf.app_bg_manager.enable_vm_compaction",
+                "false"));
     }
 
     public class CpuLoadMonitor {
@@ -1972,6 +2063,8 @@ public class AppBackgroundManager {
         pw.println("  app_bg_manager.enable: " + mUseAppBgManager);
         pw.println("  app_bg_manager.enable_bg_malloc_purge: " + mUseBgMallocPurge);
         pw.println("  app_bg_manager.enable_idle_malloc_purge: " + mUseIdleMallocPurge);
+        pw.println("  app_bg_manager.enable_thp_defrag: " + mEnableThpDefrag);
+        pw.println("  app_bg_manager.enable_vm_compaction: " + mEnableVmCompaction);
         pw.println("  app_bg_manager.enable_restrict_auto_start: " + mUseRestrictBgAutoStart);
         pw.println("  app_bg_manager.enable_process_level_freezer: " + mUseProcessLevelFreezer);
         pw.println("  app_bg_manager.enable_package_level_freezer: " + mUsePackageLevelFreezer);
