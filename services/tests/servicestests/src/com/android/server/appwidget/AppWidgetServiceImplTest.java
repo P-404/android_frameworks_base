@@ -22,7 +22,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -36,6 +38,7 @@ import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetManagerInternal;
 import android.appwidget.AppWidgetProviderInfo;
 import android.appwidget.PendingHostUpdate;
+import android.appwidget.flags.Flags;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.ContextWrapper;
@@ -43,9 +46,14 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.LauncherApps;
 import android.content.pm.PackageManagerInternal;
+import android.content.pm.ParceledListSlice;
 import android.content.pm.ShortcutServiceInternal;
+import android.net.Uri;
+import android.os.Bundle;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.UserHandle;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.test.InstrumentationTestCase;
 import android.util.ArraySet;
 import android.util.AtomicFile;
@@ -57,6 +65,7 @@ import androidx.test.filters.SmallTest;
 
 import com.android.frameworks.servicestests.R;
 import com.android.internal.appwidget.IAppWidgetHost;
+import com.android.internal.os.BackgroundThread;
 import com.android.modules.utils.TypedXmlPullParser;
 import com.android.modules.utils.TypedXmlSerializer;
 import com.android.server.LocalServices;
@@ -66,16 +75,25 @@ import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserException;
 
 import java.io.File;
+import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Tests for {@link AppWidgetManager} and {@link AppWidgetServiceImpl}.
@@ -86,10 +104,13 @@ import java.util.concurrent.CountDownLatch;
  adb shell am instrument -e class com.android.server.appwidget.AppWidgetServiceImplTest \
  -w com.android.frameworks.servicestests/androidx.test.runner.AndroidJUnitRunner
  */
+@Presubmit
 @SmallTest
 public class AppWidgetServiceImplTest extends InstrumentationTestCase {
 
     private static final int HOST_ID = 42;
+
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     private TestContext mTestContext;
     private String mPkgName;
@@ -100,6 +121,7 @@ public class AppWidgetServiceImplTest extends InstrumentationTestCase {
     private PackageManagerInternal mMockPackageManager;
     private AppOpsManagerInternal mMockAppOpsManagerInternal;
     private IAppWidgetHost mMockHost;
+    private IBinder mMockHostBinder;
 
     @Override
     protected void setUp() throws Exception {
@@ -119,6 +141,8 @@ public class AppWidgetServiceImplTest extends InstrumentationTestCase {
         mMockPackageManager = mock(PackageManagerInternal.class);
         mMockAppOpsManagerInternal = mock(AppOpsManagerInternal.class);
         mMockHost = mock(IAppWidgetHost.class);
+        mMockHostBinder = mock(IBinder.class);
+        when(mMockHost.asBinder()).thenReturn(mMockHostBinder);
         LocalServices.addService(ShortcutServiceInternal.class, mMockShortcutService);
         LocalServices.addService(PackageManagerInternal.class, mMockPackageManager);
         LocalServices.addService(AppOpsManagerInternal.class, mMockAppOpsManagerInternal);
@@ -211,6 +235,189 @@ public class AppWidgetServiceImplTest extends InstrumentationTestCase {
         verify(mMockHost, times(1)).viewDataChanged(eq(widgetId), eq(22));
     }
 
+    public void testUpdateAppWidget_transactionTooLarge_doesNotClearCallbacks() throws Exception {
+        int widgetId = setupHostAndWidget();
+        RemoteViews view = new RemoteViews(mPkgName, android.R.layout.simple_list_item_1);
+
+        doThrow(new TransactionTooLargeException())
+                .doNothing()
+                .when(mMockHost)
+                .updateAppWidget(eq(widgetId), any(RemoteViews.class));
+
+        // First update fails due to TransactionTooLargeException
+        mManager.updateAppWidget(widgetId, view);
+        flushMainThread();
+
+        // Second update should succeed because callback is not set to null
+        mManager.updateAppWidget(widgetId, view);
+        flushMainThread();
+
+        verify(mMockHost, times(2)).updateAppWidget(eq(widgetId), any(RemoteViews.class));
+    }
+
+    public void testUpdateAppWidget_deadObject_keepsCallbacks_untilBinderDied() throws Exception {
+        int widgetId = setupHostAndWidget();
+        RemoteViews view = new RemoteViews(mPkgName, android.R.layout.simple_list_item_1);
+
+        // Capture the death recipient registered on the mock binder
+        ArgumentCaptor<IBinder.DeathRecipient> recipientCaptor =
+                ArgumentCaptor.forClass(IBinder.DeathRecipient.class);
+        verify(mMockHostBinder).linkToDeath(recipientCaptor.capture(), eq(0));
+        IBinder.DeathRecipient recipient = recipientCaptor.getValue();
+        assertNotNull(recipient);
+
+        // Configure the mock host to throw DeadObjectException on the first call
+        doThrow(new DeadObjectException())
+                .doNothing()
+                .when(mMockHost)
+                .updateAppWidget(eq(widgetId), any(RemoteViews.class));
+
+        // First update fails due to DeadObjectException
+        mManager.updateAppWidget(widgetId, view);
+        flushMainThread();
+
+        // Second update should STILL be sent to the host mock because callbacks
+        // are not cleared synchronously
+        mManager.updateAppWidget(widgetId, view);
+        flushMainThread();
+
+        verify(mMockHost, times(2)).updateAppWidget(eq(widgetId), any(RemoteViews.class));
+
+        // Now trigger binder death
+        recipient.binderDied(mMockHostBinder);
+
+        // Third update should NOT be sent because callbacks were cleared by binderDied
+        mManager.updateAppWidget(widgetId, view);
+        flushMainThread();
+
+        // Total calls to mock host should remain 2 (not 3)
+        verify(mMockHost, times(2)).updateAppWidget(eq(widgetId), any(RemoteViews.class));
+    }
+
+    public void testUpdateAppWidget_remoteException_binderAlive_keepsCallbacks() throws Exception {
+        int widgetId = setupHostAndWidget();
+        RemoteViews view = new RemoteViews(mPkgName, android.R.layout.simple_list_item_1);
+
+        doThrow(new RemoteException("Temporary failure"))
+                .doNothing()
+                .when(mMockHost)
+                .updateAppWidget(eq(widgetId), any(RemoteViews.class));
+
+        // First update fails due to RemoteException
+        mManager.updateAppWidget(widgetId, view);
+        flushMainThread();
+
+        // Second update should succeed because callback is not set to null (binder is alive)
+        mManager.updateAppWidget(widgetId, view);
+        flushMainThread();
+
+        verify(mMockHost, times(2)).updateAppWidget(eq(widgetId), any(RemoteViews.class));
+    }
+
+    public void testHostBinderDied_clearsCallbacks() throws Exception {
+        int widgetId = setupHostAndWidget();
+        RemoteViews view = new RemoteViews(mPkgName, android.R.layout.simple_list_item_1);
+
+        // Capture the death recipient registered on the mock binder
+        ArgumentCaptor<IBinder.DeathRecipient> recipientCaptor =
+                ArgumentCaptor.forClass(IBinder.DeathRecipient.class);
+        verify(mMockHostBinder).linkToDeath(recipientCaptor.capture(), eq(0));
+        IBinder.DeathRecipient recipient = recipientCaptor.getValue();
+        assertNotNull(recipient);
+
+        // Trigger binder death
+        recipient.binderDied(mMockHostBinder);
+
+        // Update should NOT be sent to the host mock because callbacks were cleared by binderDied
+        mManager.updateAppWidget(widgetId, view);
+        flushMainThread();
+
+        verify(mMockHost, times(0)).updateAppWidget(eq(widgetId), any(RemoteViews.class));
+    }
+
+    public void testStopListening_unlinkToDeath_throwsNoSuchElementException_doesNotCrash()
+            throws Exception {
+        setupHostAndWidget();
+        doThrow(new NoSuchElementException())
+                .when(mMockHostBinder)
+                .unlinkToDeath(any(IBinder.DeathRecipient.class), eq(0));
+
+        // stopListening should handle NoSuchElementException gracefully without crashing
+        mService.stopListening(mPkgName, HOST_ID);
+    }
+
+    public void testStartListening_linkToDeath_remoteException_keepsCallbacksNull()
+            throws Exception {
+        doThrow(new RemoteException("Binder dead"))
+                .when(mMockHostBinder)
+                .linkToDeath(any(IBinder.DeathRecipient.class), eq(0));
+
+        mService.startListening(mMockHost, mPkgName, HOST_ID, new int[0]);
+        int widgetId = bindNewWidget();
+        RemoteViews view = new RemoteViews(mPkgName, android.R.layout.simple_list_item_1);
+        mManager.updateAppWidget(widgetId, view);
+        flushMainThread();
+
+        verify(mMockHost, times(0)).updateAppWidget(eq(widgetId), any(RemoteViews.class));
+    }
+
+    public void testHost_binderDied_fallback_clearsCallbacks() throws Exception {
+        int widgetId = setupHostAndWidget();
+        RemoteViews view = new RemoteViews(mPkgName, android.R.layout.simple_list_item_1);
+
+        ArgumentCaptor<IBinder.DeathRecipient> recipientCaptor =
+                ArgumentCaptor.forClass(IBinder.DeathRecipient.class);
+        verify(mMockHostBinder).linkToDeath(recipientCaptor.capture(), eq(0));
+        IBinder.DeathRecipient recipient = recipientCaptor.getValue();
+        assertNotNull(recipient);
+
+        // Trigger 0-arg binderDied fallback
+        recipient.binderDied();
+
+        mManager.updateAppWidget(widgetId, view);
+        flushMainThread();
+
+        verify(mMockHost, times(0)).updateAppWidget(eq(widgetId), any(RemoteViews.class));
+    }
+
+    public void testHost_binderDied_mismatchedBinder_doesNotClearCallbacks() throws Exception {
+        int widgetId = setupHostAndWidget();
+        RemoteViews view = new RemoteViews(mPkgName, android.R.layout.simple_list_item_1);
+
+        ArgumentCaptor<IBinder.DeathRecipient> recipientCaptor =
+                ArgumentCaptor.forClass(IBinder.DeathRecipient.class);
+        verify(mMockHostBinder).linkToDeath(recipientCaptor.capture(), eq(0));
+        IBinder.DeathRecipient recipient = recipientCaptor.getValue();
+        assertNotNull(recipient);
+
+        IBinder differentBinder = mock(IBinder.class);
+        // Trigger binderDied with a different binder
+        recipient.binderDied(differentBinder);
+
+        mManager.updateAppWidget(widgetId, view);
+        flushMainThread();
+
+        verify(mMockHost, times(1)).updateAppWidget(eq(widgetId), any(RemoteViews.class));
+    }
+
+    public void testDump_withActiveAndStoppedHosts() throws Exception {
+        setupHostAndWidget();
+        StringWriter sw = new StringWriter();
+        PrintWriter pw = new PrintWriter(sw);
+
+        mService.dump(new FileDescriptor(), pw, new String[0]);
+        String dumpOutput = sw.toString();
+        assertTrue(dumpOutput.contains("hostId="));
+        assertTrue(dumpOutput.contains("callbacks="));
+
+        // Stop host and dump again to cover callbacks=null in dumpHost
+        mService.stopListening(mPkgName, HOST_ID);
+        sw = new StringWriter();
+        pw = new PrintWriter(sw);
+        mService.dump(new FileDescriptor(), pw, new String[0]);
+        dumpOutput = sw.toString();
+        assertTrue(dumpOutput.contains("callbacks=null"));
+    }
     public void testProviderUpdatesNotReceived() throws Exception {
         int widgetId = setupHostAndWidget();
         mService.stopListening(mPkgName, HOST_ID);
@@ -581,16 +788,157 @@ public class AppWidgetServiceImplTest extends InstrumentationTestCase {
         }
     }
 
+    private void flushBackgroundThread() throws Exception {
+        final CountDownLatch latch = new CountDownLatch(1);
+        Handler handler = new Handler(BackgroundThread.get().getLooper());
+        handler.post(latch::countDown);
+        if (!latch.await(10, TimeUnit.SECONDS)) {
+            throw new TimeoutException("BackgroundThread timed out");
+        }
+    }
+
+    private void flushServiceThread() throws Exception {
+        final CountDownLatch latch = new CountDownLatch(1);
+        Handler handler = mService.getServiceThread().getThreadHandler();
+        handler.post(latch::countDown);
+        if (!latch.await(10, TimeUnit.SECONDS)) {
+            throw new TimeoutException("ServiceThread timed out");
+        }
+    }
+
+    public void testCallbackHandler_usesCurrentCallbacks() throws Exception {
+        int widgetId = setupHostAndWidget();
+
+        Field handlerField = AppWidgetServiceImpl.class.getDeclaredField("mCallbackHandler");
+        handlerField.setAccessible(true);
+        Handler handler = (Handler) handlerField.get(mService);
+
+        // Block the callback handler thread
+        CountDownLatch blockLatch = new CountDownLatch(1);
+        handler.post(
+                () -> {
+                    try {
+                        blockLatch.await();
+                    } catch (InterruptedException e) {
+                        // Ignore
+                    }
+                });
+
+        // Trigger update (message is queued behind the blocked runnable)
+        RemoteViews views = new RemoteViews(mPkgName, android.R.layout.simple_list_item_1);
+        mManager.updateAppWidget(widgetId, views);
+
+        // Register Callback B (runs synchronously on test thread, updates host.callbacks)
+        IAppWidgetHost mockHost2 = mock(IAppWidgetHost.class);
+        IBinder mockHost2Binder = mock(IBinder.class);
+        when(mockHost2.asBinder()).thenReturn(mockHost2Binder);
+        mService.startListening(mockHost2, mPkgName, HOST_ID, new int[0]);
+
+        // Unblock the callback handler
+        blockLatch.countDown();
+
+        // Flush threads to let the update be processed
+        flushBackgroundThread();
+        flushServiceThread();
+
+        // The latest callback B must have received the update (not Callback A)
+        verify(mockHost2, times(1)).updateAppWidget(eq(widgetId), any(RemoteViews.class));
+        verify(mMockHost, never()).updateAppWidget(eq(widgetId), any(RemoteViews.class));
+    }
+    private void setPendingResult(BroadcastReceiver receiver, int sendingUserId) {
+        try {
+            Constructor<BroadcastReceiver.PendingResult> constructor =
+                    BroadcastReceiver.PendingResult.class.getDeclaredConstructor(
+                            int.class,
+                            String.class,
+                            Bundle.class,
+                            int.class,
+                            boolean.class,
+                            boolean.class,
+                            IBinder.class,
+                            int.class,
+                            int.class);
+            constructor.setAccessible(true);
+            BroadcastReceiver.PendingResult pendingResult =
+                    constructor.newInstance(0, null, null, 0, false, false, null, sendingUserId, 0);
+
+            Method setPendingResult =
+                    BroadcastReceiver.class.getDeclaredMethod(
+                            "setPendingResult", BroadcastReceiver.PendingResult.class);
+            setPendingResult.setAccessible(true);
+            setPendingResult.invoke(receiver, pendingResult);
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to set pending result for testing", e);
+        }
+    }
+
+
+    public void testDeleteWidgets_flagDisabled_sendsNullUpdateAndRemoved() throws Exception {
+        mSetFlagsRule.disableFlags(Flags.FLAG_DELETE_WIDGET_SKIP_NULL_UPDATE);
+        int widgetId = setupHostAndWidget();
+        RemoteViews view = new RemoteViews(mPkgName, android.R.layout.simple_list_item_1);
+        mManager.updateAppWidget(widgetId, view);
+        flushMainThread();
+        verify(mMockHost, times(1)).updateAppWidget(eq(widgetId), any(RemoteViews.class));
+
+        int userId = mTestContext.getUserId();
+        Intent intent = new Intent(Intent.ACTION_PACKAGE_REMOVED);
+        intent.setData(Uri.parse("package:" + mPkgName));
+        intent.putExtra(Intent.EXTRA_USER_HANDLE, userId);
+
+        BroadcastReceiver receiver = mTestContext.getCapturedReceiver();
+        assertNotNull("Receiver not registered", receiver);
+        setPendingResult(receiver, userId);
+        receiver.onReceive(mTestContext, intent);
+        flushBackgroundThread();
+        flushServiceThread();
+        flushMainThread();
+
+        verify(mMockHost, times(1)).updateAppWidget(eq(widgetId), isNull());
+        verify(mMockHost, times(1)).appWidgetRemoved(eq(widgetId));
+    }
+
+    public void testDeleteWidgets_flagEnabled_skipsNullUpdate() throws Exception {
+        mSetFlagsRule.enableFlags(Flags.FLAG_DELETE_WIDGET_SKIP_NULL_UPDATE);
+        int widgetId = setupHostAndWidget();
+        RemoteViews view = new RemoteViews(mPkgName, android.R.layout.simple_list_item_1);
+        mManager.updateAppWidget(widgetId, view);
+        flushMainThread();
+        verify(mMockHost, times(1)).updateAppWidget(eq(widgetId), any(RemoteViews.class));
+
+        int userId = mTestContext.getUserId();
+        Intent intent = new Intent(Intent.ACTION_PACKAGE_REMOVED);
+        intent.setData(Uri.parse("package:" + mPkgName));
+        intent.putExtra(Intent.EXTRA_USER_HANDLE, userId);
+
+        BroadcastReceiver receiver = mTestContext.getCapturedReceiver();
+        assertNotNull("Receiver not registered", receiver);
+        setPendingResult(receiver, userId);
+        receiver.onReceive(mTestContext, intent);
+        flushBackgroundThread();
+        flushServiceThread();
+        flushMainThread();
+
+        verify(mMockHost, never()).updateAppWidget(eq(widgetId), isNull());
+        verify(mMockHost, times(1)).appWidgetRemoved(eq(widgetId));
+    }
+
     private class TestContext extends ContextWrapper {
+        private @Nullable BroadcastReceiver mReceiver;
 
         public TestContext() {
             super(getInstrumentation().getContext());
         }
 
+        @Nullable
+        BroadcastReceiver getCapturedReceiver() {
+            return mReceiver;
+        }
+
         @Override
         public Intent registerReceiverAsUser(BroadcastReceiver receiver, UserHandle user,
                 IntentFilter filter, String broadcastPermission, Handler scheduler) {
-            // ignore.
+            mReceiver = receiver;
             return null;
         }
 
