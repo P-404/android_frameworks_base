@@ -98,7 +98,7 @@ public class CachedBluetoothDeviceManager {
      *   not been previously seen
      */
     private static boolean sameAdapter(BluetoothDevice a, BluetoothDevice b) {
-        return CachedBluetoothDevice.adapterOf(a) == CachedBluetoothDevice.adapterOf(b);
+        return a.getAdapterIndex() == b.getAdapterIndex();
     }
 
     public synchronized CachedBluetoothDevice findDevice(BluetoothDevice device) {
