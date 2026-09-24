@@ -245,6 +245,16 @@ public class OverviewProxyService extends CurrentUserTracker implements
         }
 
         @Override
+        public void onKeyEvent(int keycode) {
+            verifyCallerAndClearCallingIdentityPostMain(
+                    "onKeyEvent " + KeyEvent.keyCodeToString(keycode),
+                    () -> {
+                        sendEvent(KeyEvent.ACTION_DOWN, keycode);
+                        sendEvent(KeyEvent.ACTION_UP, keycode);
+                    });
+        }
+
+        @Override
         public void onImeSwitcherPressed() throws RemoteException {
             // TODO(b/204901476) We're intentionally using DEFAULT_DISPLAY for now since
             // Launcher/Taskbar isn't display aware.

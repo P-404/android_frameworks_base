@@ -227,6 +227,11 @@ public class TaskFragmentOrganizerController extends ITaskFragmentOrganizerContr
                 throw new IllegalStateException(
                         "Replacing existing organizer currently unsupported");
             }
+
+            if (pid <= 0) {
+                throw new IllegalStateException("Cannot register from invalid pid: " + pid);
+            }
+
             mTaskFragmentOrganizerState.put(organizer.asBinder(),
                     new TaskFragmentOrganizerState(organizer));
         }

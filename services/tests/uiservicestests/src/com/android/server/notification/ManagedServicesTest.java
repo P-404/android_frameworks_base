@@ -907,6 +907,26 @@ public class ManagedServicesTest extends UiServiceTestCase {
     }
 
     @Test
+    public void testPackageUninstall_componentNoLongerUserSetList() throws Exception {
+        final String pkg = "this.is.a.package.name";
+        final String component = pkg + "/Ba";
+        for (int approvalLevel : new int[] { APPROVAL_BY_COMPONENT, APPROVAL_BY_PACKAGE}) {
+            ManagedServices service = new TestManagedServices(getContext(), mLock, mUserProfiles,
+                    mIpm, approvalLevel);
+            writeExpectedValuesToSettings(approvalLevel);
+            service.migrateToXml();
+
+            final String verifyValue = (approvalLevel == APPROVAL_BY_COMPONENT) ? component : pkg;
+
+            assertTrue(service.isPackageOrComponentAllowed(verifyValue, 0));
+            assertTrue(service.isPackageOrComponentUserSet(verifyValue, 0));
+
+            service.onPackagesChanged(true, new String[]{pkg}, new int[]{103});
+            assertFalse(service.isPackageOrComponentUserSet(verifyValue, 0));
+        }
+    }
+
+    @Test
     public void testIsPackageAllowed() {
         for (int approvalLevel : new int[] {APPROVAL_BY_COMPONENT, APPROVAL_BY_PACKAGE}) {
             ManagedServices service = new TestManagedServices(getContext(), mLock, mUserProfiles,
@@ -1766,6 +1786,65 @@ public class ManagedServicesTest extends UiServiceTestCase {
                 }
             }
         }
+    }
+
+    @Test
+    public void setPackageOrComponentEnabled_tooManyPackages_stopsAdding() {
+        ManagedServices service = new TestManagedServices(getContext(), mLock, mUserProfiles,
+                mIpm, APPROVAL_BY_PACKAGE);
+        int userId = 0;
+
+        for (int i = 1; i <= 100; i++) {
+            assertTrue("Trying pkg" + i,
+                    service.setPackageOrComponentEnabled("pkg" + i, userId, true, true));
+            assertTrue(service.isPackageAllowed("pkg" + i, userId));
+        }
+
+        // And finally, monsieur, a wafer-thin mint.
+        assertFalse(service.setPackageOrComponentEnabled("toomany", userId, true, true));
+        assertFalse(service.isPackageAllowed("toomany", userId));
+
+        // We can still DISABLE packages though.
+        assertTrue(service.isPackageAllowed("pkg33", userId));
+        assertTrue(service.setPackageOrComponentEnabled("pkg33", userId, true, false));
+        assertFalse(service.isPackageAllowed("pkg33", userId));
+
+        // And that allows adding new ones.
+        assertTrue(service.setPackageOrComponentEnabled("onemore", userId, true, true));
+        assertTrue(service.isPackageAllowed("onemore", userId));
+    }
+
+    @Test
+    public void setPackageOrComponentEnabled_tooManyChanges_stopsAddingToUserSet() {
+        ManagedServices service = new TestManagedServices(getContext(), mLock, mUserProfiles,
+                mIpm, APPROVAL_BY_PACKAGE);
+        int userId = 0;
+
+        for (int i = 1; i <= 100; i++) {
+            assertTrue("Enabling pkg" + i,
+                    service.setPackageOrComponentEnabled("pkg" + i, userId, true, true));
+            assertTrue("Disabling pkg" + i,
+                    service.setPackageOrComponentEnabled("pkg" + i, userId, true, false));
+            assertFalse(service.isPackageAllowed("pkg" + i, userId));
+            assertTrue(service.isPackageOrComponentUserSet("pkg" + i, userId));
+        }
+
+        // Too many disabled services.
+        assertTrue(service.setPackageOrComponentEnabled("toomany", userId, true, true));
+        assertTrue(service.isPackageAllowed("toomany", userId));
+        assertFalse(service.isPackageOrComponentUserSet("toomany", userId));
+        assertTrue(service.setPackageOrComponentEnabled("toomany", userId, true, false));
+        assertFalse(service.isPackageAllowed("toomany", userId));
+        assertFalse(service.isPackageOrComponentUserSet("toomany", userId));
+
+        // We make space only when packages are uninstalled.
+        service.onPackagesChanged(/* removingPackage= */ true, new String[] { "pkg22" },
+                new int[] { 22 });
+
+        // And that allows tracking new ones.
+        assertTrue(service.setPackageOrComponentEnabled("onemore", userId, true, true));
+        assertTrue(service.setPackageOrComponentEnabled("onemore", userId, true, false));
+        assertTrue(service.isPackageOrComponentUserSet("onemore", userId));
     }
 
     private void writeExpectedValuesToSettings(int approvalLevel) {

@@ -33,6 +33,12 @@ public class LocalImageResolver {
     private static final int MAX_SAFE_ICON_SIZE_PX = 480;
 
     /**
+     * If an image is larger than this, we won't even attempt to decode it, as we risk taking up all
+     * of the device memory.
+     */
+    private static final int DEFAULT_DECODE_HARD_LIMIT_PX = 4096;
+
+    /**
      * Resolve an image from the given Uri using {@link ImageDecoder}
      */
     public static Drawable resolveImage(Uri uri, Context context) throws IOException {
@@ -68,6 +74,16 @@ public class LocalImageResolver {
                 ImageDecoder.createSource(context.getContentResolver(), uri);
         return ImageDecoder.decodeDrawable(source, (decoder, info, unused) -> {
             final Size size = info.getSize();
+
+            if (size.getWidth() > DEFAULT_DECODE_HARD_LIMIT_PX
+                    || size.getHeight() > DEFAULT_DECODE_HARD_LIMIT_PX) {
+                // The image is larger than what we can reasonably expect to decode without filling up
+                // the device memory, so let's bail.
+                throw new RuntimeException(
+                        "Image dimensions (" + size.getWidth() + "x" + size.getHeight()
+                                + ") exceed the maximum allowed size.");
+            }
+
             if (size.getWidth() > size.getHeight()) {
                 if (size.getWidth() > maxWidth) {
                     final int targetHeight = size.getHeight() * maxWidth / size.getWidth();
