@@ -153,6 +153,9 @@ public class PhoneWindow extends Window implements MenuBuilder.Callback {
 
     private final static String TAG = "PhoneWindow";
 
+    // [CR 4682841] Defines the feature string for QC LAW watch devices.
+    private static final String FEATURE_QC_WATCH = "com.qualcomm.hardware.type.watch";
+
     /**
      * @see Window#setDecorFitsSystemWindows
      */
@@ -528,7 +531,10 @@ public class PhoneWindow extends Window implements MenuBuilder.Callback {
 
         if (featureId == FEATURE_INDETERMINATE_PROGRESS &&
                 getContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_WATCH)) {
-            throw new AndroidRuntimeException("You cannot use indeterminate progress on a watch.");
+            // [CR 4682841] Bypass the indeterminate progress restriction for QC LAW watch devices.
+            if (!getContext().getPackageManager().hasSystemFeature(FEATURE_QC_WATCH)) {
+                throw new AndroidRuntimeException("You cannot use indeterminate progress on a watch.");
+            }
         }
         return super.requestFeature(featureId);
     }
