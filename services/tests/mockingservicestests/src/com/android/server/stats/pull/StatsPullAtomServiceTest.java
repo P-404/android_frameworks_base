@@ -84,11 +84,11 @@ public class StatsPullAtomServiceTest {
         TestableSystemProperties.set("ro.boot.gbl.fw.api_level", "2");
         TestableSystemProperties.set("ro.boot.gbl.perf.boot_time", "500000");
         TestableSystemProperties.set("ro.boot.gbl.perf.avb", "100000");
-        TestableSystemProperties.set("ro.boot.gbl.fw_version.os_config", "1.0");
-        TestableSystemProperties.set("ro.boot.gbl.fw_version.boot_control", "1.1");
-        TestableSystemProperties.set("ro.boot.gbl.fw_version.boot_memory", "0.2");
-        TestableSystemProperties.set("ro.boot.gbl.fw_version.avb", "1.0");
-        TestableSystemProperties.set("ro.boot.gbl.fw_version.avf", "1.0");
+        TestableSystemProperties.set("ro.boot.gbl.fw_version.gbl_os_config", "1.0");
+        TestableSystemProperties.set("ro.boot.gbl.fw_version.gbl_boot_control", "1.1");
+        TestableSystemProperties.set("ro.boot.gbl.fw_version.gbl_boot_memory", "0.2");
+        TestableSystemProperties.set("ro.boot.gbl.fw_version.gbl_avb", "1.0");
+        TestableSystemProperties.set("ro.boot.gbl.fw_version.gbl_avf", "1.0");
 
         List<StatsEvent> data = new ArrayList<>();
         int result = mService.pullGblBootStatsLocked(FrameworkStatsLog.GBL_BOOT_STATS, data);

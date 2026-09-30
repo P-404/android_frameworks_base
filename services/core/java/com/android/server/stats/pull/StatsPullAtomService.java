@@ -3794,11 +3794,13 @@ public class StatsPullAtomService extends SystemService {
             return StatsManager.PULL_SKIP;
         }
 
-        String osConfigVersion = SystemProperties.get("ro.boot.gbl.fw_version.os_config", "");
-        String bootControlVersion = SystemProperties.get("ro.boot.gbl.fw_version.boot_control", "");
-        String bootMemoryVersion = SystemProperties.get("ro.boot.gbl.fw_version.boot_memory", "");
-        String avbVersion = SystemProperties.get("ro.boot.gbl.fw_version.avb", "");
-        String avfVersion = SystemProperties.get("ro.boot.gbl.fw_version.avf", "");
+        String osConfigVersion = SystemProperties.get("ro.boot.gbl.fw_version.gbl_os_config", "");
+        String bootControlVersion =
+                SystemProperties.get("ro.boot.gbl.fw_version.gbl_boot_control", "");
+        String bootMemoryVersion =
+                SystemProperties.get("ro.boot.gbl.fw_version.gbl_boot_memory", "");
+        String avbVersion = SystemProperties.get("ro.boot.gbl.fw_version.gbl_avb", "");
+        String avfVersion = SystemProperties.get("ro.boot.gbl.fw_version.gbl_avf", "");
 
         pulledData.add(FrameworkStatsLog.buildStatsEvent(
                 atomTag,
