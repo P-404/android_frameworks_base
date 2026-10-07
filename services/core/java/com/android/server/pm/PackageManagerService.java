@@ -3891,6 +3891,25 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
         Arrays.fill(updateAllowed, true);
 
         final Map<String, PackageSetting> pkgSettings = new ArrayMap<>(targetSize);
+        // Evaluate device admin status outside the lock to prevent lock inversion.
+        // Clear calling identity as isPackageDeviceAdmin queries DPM, which requires
+        // MANAGE_USERS or MANAGE_PROFILE_AND_DEVICE_OWNERS that callers holding only
+        // CHANGE_COMPONENT_ENABLED_STATE on the same user may not have. Restore the
+        // calling identity after the evaluation.
+        final String[] callerPackages = preLockSnapshot.getPackagesForUid(callingUid);
+        final ArraySet<String> checkedPackages = new ArraySet<>(targetSize);
+        final ArraySet<String> deviceAdminPackages = new ArraySet<>();
+        for (int i = 0; i < targetSize; i++) {
+            final String packageName = settings.get(i).getPackageName();
+            if (allowedByPermission
+                    && checkedPackages.add(packageName)
+                    && !ArrayUtils.contains(callerPackages, packageName)
+                    && Binder.withCleanCallingIdentity(
+                            () -> isPackageDeviceAdmin(packageName, userId))) {
+                deviceAdminPackages.add(packageName);
+            }
+        }
+
         // reader
         synchronized (mLock) {
             final Computer snapshot = snapshotComputer();
@@ -3922,7 +3941,8 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
                 }
                 // Don't allow changing protected packages.
                 if (!isCallerTargetApp
-                        && mProtectedPackages.isPackageStateProtected(userId, packageName)) {
+                        && (mProtectedPackages.isPackageStateProtected(userId, packageName)
+                                || deviceAdminPackages.contains(packageName))) {
                     throw new SecurityException(
                             "Cannot disable a protected package: " + packageName);
                 }
