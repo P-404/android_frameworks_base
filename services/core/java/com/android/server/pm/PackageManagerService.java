@@ -3874,7 +3874,23 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
 
         final Map<String, PackageSetting> pkgSettings = new ArrayMap<>(targetSize);
         // reader
+        // Evaluate device admin status outside the lock to prevent lock inversion.
+        final String[] callerPackages = preLockSnapshot.getPackagesForUid(callingUid);
+        final ArraySet<String> checkedPackages = new ArraySet<>(targetSize);
+        final ArraySet<String> deviceAdminPackages = new ArraySet<>();
+        for (int i = 0; i < targetSize; i++) {
+            final String packageName = settings.get(i).getPackageName();
+            if (allowedByPermission
+                    && checkedPackages.add(packageName)
+                    && !ArrayUtils.contains(callerPackages, packageName)
+                    && Binder.withCleanCallingIdentity(
+                            () -> isPackageDeviceAdmin(packageName, userId))) {
+                deviceAdminPackages.add(packageName);
+            }
+        }
+
         synchronized (mLock) {
+
             final Computer snapshot = snapshotComputer();
             // Checks for target packages
             for (int i = 0; i < targetSize; i++) {
@@ -3904,7 +3920,8 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
                 }
                 // Don't allow changing protected packages.
                 if (!isCallerTargetApp
-                        && mProtectedPackages.isPackageStateProtected(userId, packageName)) {
+                        && (mProtectedPackages.isPackageStateProtected(userId, packageName)
+                                || deviceAdminPackages.contains(packageName))) {
                     throw new SecurityException(
                             "Cannot disable a protected package: " + packageName);
                 }
