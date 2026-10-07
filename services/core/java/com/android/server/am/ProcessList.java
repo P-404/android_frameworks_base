@@ -378,6 +378,14 @@ public final class ProcessList {
     static final byte LMK_PROCS_PRIO = 11;  // Batch option for LMK_PROCPRIO
     static final byte LMK_UPDATE_LAZY_KILL_FLAG = 12;
 
+    // Process types passed to lmkd in the LMK_PROCPRIO / LMK_PROCS_PRIO payload.
+    // These must be kept in sync with enum proc_type in lmkd.h.
+    static final int PROC_TYPE_APP = 0;
+    static final int PROC_TYPE_SERVICE = 1;
+    static final int PROC_TYPE_HOME = 2;
+    static final int PROC_TYPE_TOP = 3;
+    static final int PROC_TYPE_TOP_BOUND = 4;
+
     // Low Memory Killer Daemon command codes.
     // These must be kept in sync with async_event_type definitions in lmkd.h
     //
@@ -1553,7 +1561,7 @@ public final class ProcessList {
      *
      * {@hide}
      */
-    public static void setOomAdj(int pid, int uid, int amt) {
+    public static void setOomAdj(int pid, int uid, int amt, int procType) {
         // This indicates that the process is not started yet and so no need to proceed further.
         if (pid <= 0) {
             return;
@@ -1562,11 +1570,12 @@ public final class ProcessList {
             return;
 
         long start = SystemClock.elapsedRealtime();
-        ByteBuffer buf = ByteBuffer.allocate(4 * 4);
+        ByteBuffer buf = ByteBuffer.allocate(4 * 5);
         buf.putInt(LMK_PROCPRIO);
         buf.putInt(pid);
         buf.putInt(uid);
         buf.putInt(amt);
+        buf.putInt(procType);
         writeLmkd(buf, null);
         long now = SystemClock.elapsedRealtime();
         if ((now-start) > 250) {
@@ -1583,10 +1592,11 @@ public final class ProcessList {
      * @param uid The uid of the app
      * @param amt Adjustment value -- lmkd allows -1000 to +1000
      * @param weight Process weight
+     * @param procType Process type passed to lmkd (see PROC_TYPE_* constants)
      *
      * {@hide}
      */
-    public static void setOomAdjExt(int pid, int uid, int amt, int weight) {
+    public static void setOomAdjExt(int pid, int uid, int amt, int weight, int procType) {
         // This indicates that the process is not started yet and so no need to proceed further.
         if (pid <= 0) {
             return;
@@ -1595,18 +1605,41 @@ public final class ProcessList {
             return;
 
         long start = SystemClock.elapsedRealtime();
-        ByteBuffer buf = ByteBuffer.allocate(4 * 5);
+        ByteBuffer buf = ByteBuffer.allocate(4 * 6);
         buf.putInt(LMK_PROCPRIO);
         buf.putInt(pid);
         buf.putInt(uid);
         buf.putInt(amt);
         buf.putInt(weight);
+        buf.putInt(procType);
         writeLmkd(buf, null);
         long now = SystemClock.elapsedRealtime();
         if ((now-start) > 250) {
             Slog.w("ActivityManager", "SLOW OOM ADJ: " + (now-start) + "ms for pid " + pid
                     + " = " + amt);
         }
+    }
+
+    static int getLmkProcType(ProcessRecord app) {
+        final ProcessStateRecord state = app.mState;
+        final int schedGroup = state.getCurrentSchedulingGroup();
+        final int curAdj = state.getCurAdj();
+        if (curAdj == FOREGROUND_APP_ADJ && schedGroup == SCHED_GROUP_TOP_APP) {
+            Slog.i(TAG, "LMKD proc type top: pid=" + app.getPid() + " uid=" + app.uid
+                    + " adj=" + curAdj + " schedGroup=" + schedGroup
+                    + " name=" + app.processName);
+            return PROC_TYPE_TOP;
+        }
+        if (curAdj == FOREGROUND_APP_ADJ + 1 && schedGroup == SCHED_GROUP_TOP_APP) {
+            Slog.i(TAG, "LMKD proc type top_bound: pid=" + app.getPid() + " uid=" + app.uid
+                    + " adj=" + curAdj + " schedGroup=" + schedGroup
+                    + " name=" + app.processName);
+            return PROC_TYPE_TOP_BOUND;
+        }
+        if (app.getWindowProcessController().isHomeProcess()) {
+            return PROC_TYPE_HOME;
+        }
+        return PROC_TYPE_APP;
     }
 
 
@@ -1647,7 +1680,7 @@ public final class ProcessList {
             buf.putInt(pid);
             buf.putInt(uid);
             buf.putInt(amt);
-            buf.putInt(0);  // Default proc type to PROC_TYPE_APP
+            buf.putInt(getLmkProcType(apps.get(i)));
             total_procs_in_buf++;
         }
         writeLmkd(buf, null);
@@ -1689,7 +1722,7 @@ public final class ProcessList {
             buf.putInt(uid);
             buf.putInt(amt);
             buf.putInt(weight);
-            buf.putInt(0);  // Default proc type to PROC_TYPE_APP
+            buf.putInt(getLmkProcType(apps.get(i)));
             total_procs_in_buf++;
         }
         writeLmkd(buf, null);
