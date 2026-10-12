@@ -1841,7 +1841,7 @@ public final class SystemServer implements Dumpable {
                 t.traceEnd();
             }
             if (QcomQRSConfig.QRS_IS_ENABLED) {
-                if(context.getPackageManager().hasSystemFeature("android.hardware.qrs")) {
+                if(context.getPackageManager().hasSystemFeature("vendor.qti.hardware.qrs")) {
                     t.traceBegin("StartQRSService");
                     try {
                         String myClassPath = "/system_ext/framework/qrs_service.jar";
