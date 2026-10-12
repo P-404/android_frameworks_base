@@ -5436,25 +5436,6 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
             }
         }
 
-        /**
-         * Logs process start information (including base APK hash) to the security log.
-         * @hide
-         */
-        @Override
-        public void logAppProcessStartIfNeeded(String packageName, String processName, int uid,
-                String seinfo, String apkFile, int pid) {
-            final Computer snapshot = snapshotComputer();
-            if (snapshot.getInstantAppPackageName(Binder.getCallingUid()) != null) {
-                return;
-            }
-            if (!SecurityLog.isLoggingEnabled()) {
-                return;
-            }
-            mProcessLoggingHandler.logAppProcessStart(mContext,
-                    LocalServices.getService(PackageManagerInternal.class), apkFile, packageName,
-                    processName, uid, seinfo, pid);
-        }
-
         @Override
         public int movePackage(final String packageName, final String volumeUuid) {
             mContext.enforceCallingOrSelfPermission(Manifest.permission.MOVE_PACKAGE, null);
@@ -6443,6 +6424,19 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
                     getPerUidReadTimeouts(snapshot), mSnapshotStatistics
             ).doDump(snapshot, fd, pw, args);
         }
+    }
+
+    /**
+     * Logs process start information (including base APK hash) to the security log.
+     */
+    void logAppProcessStartIfNeeded(@NonNull String packageName, @NonNull String processName,
+            int uid, @Nullable String seinfo, @Nullable String apkFile, int pid) {
+        if (!SecurityLog.isLoggingEnabled()) {
+            return;
+        }
+        mProcessLoggingHandler.logAppProcessStart(mContext,
+                LocalServices.getService(PackageManagerInternal.class), apkFile, packageName,
+                processName, uid, seinfo, pid);
     }
 
     private class PackageManagerInternalImpl extends PackageManagerInternalBase {
