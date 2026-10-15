@@ -120,6 +120,10 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
         }
     }
 
+    protected Context getContext() {
+        return mContext;
+    }
+
     private boolean isDualBtI2sEnabled() {
         if (mAudioManager == null) {
             mAudioManager = mContext.getSystemService(AudioManager.class);

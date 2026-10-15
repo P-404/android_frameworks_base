@@ -24,6 +24,7 @@ import android.media.AudioManager;
 import android.media.IAudioFocusDispatcher;
 import android.os.IBinder;
 import android.util.Log;
+import android.provider.Settings;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.server.audio.MediaFocusControl.AudioFocusDeathHandler;
@@ -41,6 +42,7 @@ public class FocusRequester {
     // on purpose not using this classe's name, as it will only be used from MediaFocusControl
     private static final String TAG = "MediaFocusControl";
     private static final boolean DEBUG = false;
+    private static final String PROP_NO_DEV_CONNECTED = "secondaryBT_no_dev_connected";
 
     private AudioFocusDeathHandler mDeathHandler; // may be null
     private IAudioFocusDispatcher mFocusDispatcher; // may be null
@@ -330,7 +332,16 @@ public class FocusRequester {
     @GuardedBy("MediaFocusControl.mAudioFocusLock")
     boolean handleFocusLossFromGain(int focusGain, final FocusRequester frWinner, boolean forceDuck, boolean dualBtI2sEnabled)
     {
-        if (dualBtI2sEnabled && (focusGain == AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+        boolean devConnectedThroughSecondaryBT = !Boolean.parseBoolean(Settings.Global.getString(
+                mFocusController.getContext().getContentResolver(),
+                PROP_NO_DEV_CONNECTED));
+        final int winnerUsage = frWinner.getAudioAttributes().getUsage();
+        if (dualBtI2sEnabled && devConnectedThroughSecondaryBT
+            && winnerUsage != AudioAttributes.USAGE_MEDIA
+            && winnerUsage != AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+            && winnerUsage != AudioAttributes.USAGE_NOTIFICATION
+            && winnerUsage != AudioAttributes.USAGE_NOTIFICATION_EVENT
+            && (focusGain == AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
             || focusGain == AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)) {
                 Log.d("FocusRequester", "handleFocusLossFromGain: dual-BT I2S enabled, "
                 + "skipping focus loss for client=" + mClientId
