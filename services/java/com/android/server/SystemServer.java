@@ -2097,17 +2097,19 @@ public final class SystemServer implements Dumpable {
                         "MusicRecognitionManagerService not defined by OEM or disabled by flag");
             }
 
-            startContentCaptureService(context, t);
-            startAttentionService(context, t);
-            startRotationResolverService(context, t);
-            startSystemCaptionsManagerService(context, t);
-            startTextToSpeechManagerService(context, t);
-            if (!isWatch || !android.server.Flags.removeWearableSensingServiceFromWear()) {
-                startWearableSensingService(t);
-            } else {
-                Slog.d(TAG, "Not starting WearableSensingService");
+            if (!QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
+                startContentCaptureService(context, t);
+                startAttentionService(context, t);
+                startRotationResolverService(context, t);
+                startSystemCaptionsManagerService(context, t);
+                startTextToSpeechManagerService(context, t);
+                if (!isWatch || !android.server.Flags.removeWearableSensingServiceFromWear()) {
+                    startWearableSensingService(t);
+                } else {
+                    Slog.d(TAG, "Not starting WearableSensingService");
+                }
+                startOnDeviceIntelligenceService(t);
             }
-            startOnDeviceIntelligenceService(t);
 
             if (deviceHasConfigString(
                     context, R.string.config_defaultAmbientContextDetectionService)) {
@@ -2119,9 +2121,11 @@ public final class SystemServer implements Dumpable {
             }
 
             // System Speech Recognition Service
-            t.traceBegin("StartSpeechRecognitionManagerService");
-            mSystemServiceManager.startService(SpeechRecognitionManagerService.class);
-            t.traceEnd();
+            if (!QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
+                t.traceBegin("StartSpeechRecognitionManagerService");
+                mSystemServiceManager.startService(SpeechRecognitionManagerService.class);
+                t.traceEnd();
+            }
 
             // App prediction manager service
             if (deviceHasConfigString(context, R.string.config_defaultAppPredictionService)) {
@@ -2204,8 +2208,10 @@ public final class SystemServer implements Dumpable {
 
             if (!disableSystemTextClassifier) {
                 t.traceBegin("StartTextClassificationManagerService");
-                mSystemServiceManager
-                        .startService(TextClassificationManagerService.Lifecycle.class);
+                if (!QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
+                    mSystemServiceManager
+                            .startService(TextClassificationManagerService.Lifecycle.class);
+                }
                 t.traceEnd();
             }
 
@@ -2503,7 +2509,8 @@ public final class SystemServer implements Dumpable {
             mSystemServiceManager.startService(SoundTriggerMiddlewareService.Lifecycle.class);
             t.traceEnd();
 
-            if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_BROADCAST_RADIO)) {
+            if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_BROADCAST_RADIO)
+                    && !QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
                 t.traceBegin("StartBroadcastRadioService");
                 mSystemServiceManager.startService(BroadcastRadioService.class);
                 t.traceEnd();
@@ -2626,7 +2633,8 @@ public final class SystemServer implements Dumpable {
                 t.traceEnd();
             }
 
-            if (GestureLauncherService.isGestureLauncherEnabled(context.getResources())) {
+            if (GestureLauncherService.isGestureLauncherEnabled(context.getResources())
+                    && !QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
                 t.traceBegin("StartGestureLauncher");
                 mSystemServiceManager.startService(GestureLauncherService.class);
                 t.traceEnd();
@@ -2635,7 +2643,8 @@ public final class SystemServer implements Dumpable {
             mSystemServiceManager.startService(SensorNotificationService.class);
             t.traceEnd();
 
-            if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_CONTEXT_HUB)) {
+            if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_CONTEXT_HUB)
+                    && !QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
                 t.traceBegin("StartContextHubSystemService");
                 mSystemServiceManager.startService(ContextHubSystemService.class);
                 t.traceEnd();
@@ -2676,7 +2685,7 @@ public final class SystemServer implements Dumpable {
             }
             t.traceEnd();
 
-            if (EmergencyAffordanceManager.ENABLED) {
+            if (EmergencyAffordanceManager.ENABLED && !QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
                 // EmergencyMode service
                 t.traceBegin("StartEmergencyAffordanceService");
                 mSystemServiceManager.startService(EmergencyAffordanceService.class);
@@ -2761,13 +2770,17 @@ public final class SystemServer implements Dumpable {
 
             if (mediaQualityFw() && isTv) {
                 t.traceBegin("StartMediaQuality");
-                mSystemServiceManager.startService(MediaQualityService.class);
+                if (!QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
+                    mSystemServiceManager.startService(MediaQualityService.class);
+                }
                 t.traceEnd();
             }
 
             if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
                 t.traceBegin("StartMediaResourceMonitor");
-                mSystemServiceManager.startService(MediaResourceMonitorService.class);
+                if (!QcomLowRamConfig.TARGET_QCOM_IOT_LOW_RAM) {
+                    mSystemServiceManager.startService(MediaResourceMonitorService.class);
+                }
                 t.traceEnd();
             }
 
