@@ -26,6 +26,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.util.AttributeSet;
+import android.util.Log;
 import android.widget.ImageView;
 import android.widget.RemoteViews;
 
@@ -101,10 +102,14 @@ public class BigPictureNotificationImageView extends ImageView {
 
     private Drawable loadImage(Icon icon) {
         if (icon == null) return null;
-        Drawable drawable = LocalImageResolver.resolveImage(icon, mContext, mMaximumDrawableWidth,
-                mMaximumDrawableHeight);
+
+        // Don't fall back to Icon#loadDrawable if this fails: LocalImageResolver already falls back
+        // to it where appropriate (e.g. for non-bitmap resources), and doing it here would decode
+        // images that were rejected (e.g. for being too large) without any size restrictions.
+        final Drawable drawable = LocalImageResolver.resolveImage(icon, mContext,
+                mMaximumDrawableWidth, mMaximumDrawableHeight);
         if (drawable == null) {
-            return icon.loadDrawable(mContext);
+            Log.e(TAG, "Couldn't load drawable for icon: " + icon);
         }
         return drawable;
     }
