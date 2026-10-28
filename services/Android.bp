@@ -310,6 +310,7 @@ java_library {
     defaults: [
         "ondeviceintelligence_conditionally",
         "services_anomaly_detector_stubs_conditionally",
+        "qcomfeatureconfig_java_defaults",
     ],
 
     exclude_kotlinc_generated_files: true,
