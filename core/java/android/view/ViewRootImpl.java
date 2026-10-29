@@ -409,6 +409,15 @@ public final class ViewRootImpl implements ViewParent,
     private static final String PROPERTY_PROFILE_RENDERING = "viewroot.profile_rendering";
 
     /**
+     * Set this system property to false to disable vrr to meet power expectations.
+     * VRR wakes up the idle device after 750ms timeout. This bounds Display and GPU to
+     * wake up as well,leading to higher power consumption during idling.
+     * Disable VRR to avoid this extra wakeup call as it can cause power regression.
+     * Google bug: https://partnerissuetracker.corp.google.com/u/0/issues/409971466
+     */
+    private static final String PROPERTY_DEBUG_SF_VRR_ENABLED = "debug.sf.vrr_enabled";
+
+    /**
      * Maximum time we allow the user to roll the trackball enough to generate
      * a key event, before resetting the counters.
      */
@@ -1380,7 +1389,9 @@ public final class ViewRootImpl implements ViewParent,
     private static boolean sToolkitSetFrameRateReadOnlyFlagValue;
     private static boolean sToolkitMetricsForFrameRateDecisionFlagValue;
 
-    private static final boolean sEnableVrr = ViewProperties.vrr_enabled().orElse(true);
+    private static final boolean sEnableVrr =
+            ViewProperties.vrr_enabled().orElse(true) &&
+            SystemProperties.getBoolean(PROPERTY_DEBUG_SF_VRR_ENABLED, true);
     private static final boolean sToolkitInitialTouchBoostFlagValue = toolkitInitialTouchBoost();
     private static boolean sToolkitFrameRateDebugFlagValue =  toolkitFrameRateDebug();
     private static boolean sToolkitDisableCategoryOnMrrFlagValue =  toolkitDisableCategoryOnMrr();
