@@ -154,6 +154,8 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
      * The value is reset if a manual disconnection happens.
      */
     private long mConnectAttempted = -1;
+    private boolean mIsAclConnectedBrEdr = false;
+    private boolean mIsAclConnectedLe = false;
 
     // Active device state
     private boolean mIsActiveDeviceA2dp = false;
@@ -1176,6 +1178,58 @@ public class CachedBluetoothDevice implements Comparable<CachedBluetoothDevice> 
             HearingAidStatsLogUtils.addToJustBonded(getAddress());
         }
     }
+
+void onAclStateChanged(int state, int transport) {
+      if (BluetoothUtils.D) {
+          Log.d(
+                  TAG,
+                  "onAclStateChanged: device "
+                          + mDevice.getAnonymizedAddress()
+                          + ", state "
+                          + state
+                          + ", transport "
+                          + transport);
+      }
+      boolean isUpdatedToConnected = state == BluetoothAdapter.STATE_CONNECTED;
+      if (isUpdatedToConnected) {
+          // Only update timestamp for the first ACL connection
+          if (!mIsAclConnectedLe && !mIsAclConnectedBrEdr) {
+              mConnectAttempted = SystemClock.elapsedRealtime();
+              if (BluetoothUtils.D) {
+                  Log.d(
+                          TAG,
+                          "onAclStateChanged: device "
+                                  + mDevice.getAnonymizedAddress()
+                                  + ", connect time is updated: "
+                                  + mConnectAttempted
+                                  + ", le connection status: "
+                                  + mIsAclConnectedLe
+                                  + ", br/edr connection status: DLKCP checking logs from 17 to 16 "
+                                  + mIsAclConnectedBrEdr);
+              }
+          }
+      }
+
+      if (transport == BluetoothDevice.TRANSPORT_LE) {
+          mIsAclConnectedLe = isUpdatedToConnected;
+      } else {
+          mIsAclConnectedBrEdr = isUpdatedToConnected;
+      }
+
+      if (!isUpdatedToConnected) {
+          // Reset the connection time if both classic and LE are disconnected.
+          if (!mIsAclConnectedLe && !mIsAclConnectedBrEdr) {
+              mConnectAttempted = -1;
+              if (BluetoothUtils.D) {
+                  Log.d(
+                          TAG,
+                          "onAclStateChanged: device "
+                                  + mDevice.getAnonymizedAddress()
+                                  + ", connect time is reset DLKCP checking logs from 17 to 16");
+              }
+          }
+      }
+  }
 
     public Timestamp getBondTimestamp() {
         return mBondTimestamp;
