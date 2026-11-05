@@ -309,14 +309,16 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
     private volatile boolean mWasStoppedLogged;
 
     // The bits used for mActivityStateFlags.
-    private static final int ACTIVITY_STATE_FLAG_IS_VISIBLE = 1 << 16;
-    private static final int ACTIVITY_STATE_FLAG_IS_PAUSING_OR_PAUSED = 1 << 17;
-    private static final int ACTIVITY_STATE_FLAG_IS_STOPPING = 1 << 18;
-    private static final int ACTIVITY_STATE_FLAG_IS_STOPPING_FINISHING = 1 << 19;
-    private static final int ACTIVITY_STATE_FLAG_IS_WINDOW_VISIBLE = 1 << 20;
-    private static final int ACTIVITY_STATE_FLAG_HAS_RESUMED = 1 << 21;
-    private static final int ACTIVITY_STATE_FLAG_HAS_ACTIVITY_IN_VISIBLE_TASK = 1 << 22;
-    private static final int ACTIVITY_STATE_FLAG_MASK_MIN_TASK_LAYER = 0x0000ffff;
+    public static final int ACTIVITY_STATE_FLAG_IS_VISIBLE = 1 << 16;
+    public static final int ACTIVITY_STATE_FLAG_IS_PAUSING_OR_PAUSED = 1 << 17;
+    public static final int ACTIVITY_STATE_FLAG_IS_STOPPING = 1 << 18;
+    public static final int ACTIVITY_STATE_FLAG_IS_STOPPING_FINISHING = 1 << 19;
+    public static final int ACTIVITY_STATE_FLAG_IS_WINDOW_VISIBLE = 1 << 20;
+    public static final int ACTIVITY_STATE_FLAG_HAS_RESUMED = 1 << 21;
+    public static final int ACTIVITY_STATE_FLAG_HAS_ACTIVITY_IN_VISIBLE_TASK = 1 << 22;
+    public static final int ACTIVITY_STATE_FLAG_HAS_VISIBLE_NOT_PINNED = 1 << 27;
+    public static final int ACTIVITY_STATE_FLAG_HAS_ACTIVITY_IN_VISIBLE_NOT_PINNED_TASK = 1 << 28;
+    public static final int ACTIVITY_STATE_FLAG_MASK_MIN_TASK_LAYER = 0x0000ffff;
 
     /**
      * The state for oom-adjustment calculation. The higher 16 bits are the activity states, and the
@@ -697,11 +699,13 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
                 false /* isCheckingForFgsStart */);
     }
 
-    private BackgroundActivityStartController.BalVerdict areBackgroundActivityStartsAllowed(
+    @VisibleForTesting
+    BackgroundActivityStartController.BalVerdict areBackgroundActivityStartsAllowed(
             int appSwitchState, boolean isCheckingForFgsStart) {
         return mBgLaunchController.areBackgroundActivityStartsAllowed(mPid, mUid,
                 mInfo.packageName, appSwitchState, isCheckingForFgsStart,
-                hasActivityInVisibleTask(), inPinnedWindowingMode(),
+                hasActivityInVisibleTask(),
+                isExclusivelyInPinnedVisibleTask(),
                 mInstrumentingWithBackgroundActivityStartPrivileges,
                 mAtm.getLastStopAppSwitchesTime(),
                 mLastActivityLaunchTime, mLastActivityFinishTime);
@@ -866,6 +870,18 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
         return (mActivityStateFlags & ACTIVITY_STATE_FLAG_HAS_ACTIVITY_IN_VISIBLE_TASK) != 0;
     }
 
+    boolean hasActivityInVisibleNotPinnedTask() {
+        return (mActivityStateFlags
+                & ACTIVITY_STATE_FLAG_HAS_ACTIVITY_IN_VISIBLE_NOT_PINNED_TASK) != 0;
+    }
+
+    /**
+     * Returns whether all visible tasks associated with this process are in PiP mode.
+     */
+    boolean isExclusivelyInPinnedVisibleTask() {
+        return hasActivityInVisibleTask() && !hasActivityInVisibleNotPinnedTask();
+    }
+
     @HotPath(caller = HotPath.LRU_UPDATE)
     public boolean hasActivitiesOrRecentTasks() {
         return mHasActivities || mHasRecentTasks;
@@ -875,15 +891,7 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
      * Check if any Activity is visible (or visibility requested) and not pinned.
      */
     boolean hasVisibleNotPinnedActivity() {
-        if (!hasVisibleActivities()) return false;
-        for (int i = mActivities.size() - 1; i >= 0; --i) {
-            final ActivityRecord activityRecord = mActivities.get(i);
-            if ((activityRecord.isVisible() || activityRecord.isVisibleRequested())
-                    && !activityRecord.inPinnedWindowingMode()) {
-                return true;
-            }
-        }
-        return false;
+        return (mActivityStateFlags & ACTIVITY_STATE_FLAG_HAS_VISIBLE_NOT_PINNED) != 0;
     }
 
     @Nullable
@@ -1272,9 +1280,15 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
             if (r.isVisible()) {
                 stateFlags |= ACTIVITY_STATE_FLAG_IS_WINDOW_VISIBLE;
             }
+            if ((r.isVisible() || r.isVisibleRequested()) && !r.inPinnedWindowingMode()) {
+                stateFlags |= ACTIVITY_STATE_FLAG_HAS_VISIBLE_NOT_PINNED;
+            }
             final Task task = r.getTask();
             if (task != null && task.mLayerRank != Task.LAYER_RANK_INVISIBLE) {
                 stateFlags |= ACTIVITY_STATE_FLAG_HAS_ACTIVITY_IN_VISIBLE_TASK;
+                if (!r.inPinnedWindowingMode()) {
+                    stateFlags |= ACTIVITY_STATE_FLAG_HAS_ACTIVITY_IN_VISIBLE_NOT_PINNED_TASK;
+                }
             }
             if (r.isVisibleRequested()) {
                 if (r.isState(RESUMED)) {
@@ -1304,9 +1318,13 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
             // Make this process have visible state if its organizer embeds visible activities of
             // other process, so this process can be responsive for the organizer events.
             for (int i = mRemoteActivities.size() - 1; i >= 0; i--) {
+                final ActivityRecord remoteActivity = mRemoteActivities.keyAt(i);
                 if ((mRemoteActivities.valueAt(i)[0] & REMOTE_ACTIVITY_FLAG_EMBEDDED_ACTIVITY) != 0
-                        && mRemoteActivities.keyAt(i).isVisibleRequested()) {
+                        && remoteActivity.isVisibleRequested()) {
                     stateFlags |= ACTIVITY_STATE_FLAG_IS_VISIBLE;
+                    if (!remoteActivity.inPinnedWindowingMode()) {
+                        stateFlags |= ACTIVITY_STATE_FLAG_HAS_VISIBLE_NOT_PINNED;
+                    }
                 }
             }
         }
@@ -2151,6 +2169,12 @@ public class WindowProcessController extends ConfigurationContainer<Configuratio
             }
             if ((stateFlags & ACTIVITY_STATE_FLAG_HAS_ACTIVITY_IN_VISIBLE_TASK) != 0) {
                 pw.print("VT|");
+            }
+            if ((stateFlags & ACTIVITY_STATE_FLAG_HAS_ACTIVITY_IN_VISIBLE_NOT_PINNED_TASK) != 0) {
+                pw.print("VTNP|");
+            }
+            if ((stateFlags & ACTIVITY_STATE_FLAG_HAS_VISIBLE_NOT_PINNED) != 0) {
+                pw.print("VNP|");
             }
             final int taskLayer = stateFlags & ACTIVITY_STATE_FLAG_MASK_MIN_TASK_LAYER;
             if (taskLayer != ACTIVITY_STATE_FLAG_MASK_MIN_TASK_LAYER) {
