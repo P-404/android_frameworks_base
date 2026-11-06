@@ -170,4 +170,7 @@
 
     <!-- Button to restart SystemUI, within the Restart Options dialog -->
     <string name="global_action_restart_systemui">SystemUI</string>
+
+    <!-- Per app volume -->
+    <string name="volume_panel_app_volume_title">App volume</string>
 </resources>
