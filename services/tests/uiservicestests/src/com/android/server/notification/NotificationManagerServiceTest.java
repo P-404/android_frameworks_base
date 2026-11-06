@@ -3915,12 +3915,12 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 updatedNotificationChannel.getAudioAttributes());
 
         mBinderService.updateNotificationChannelFromPrivilegedListener(
-                null, PKG, Process.myUserHandle(), updatedNotificationChannel);
+                null, mPkg, Process.myUserHandle(), updatedNotificationChannel);
 
         verify(mPreferencesHelper, times(1)).updateNotificationChannel(
                 anyString(), anyInt(), any(), anyBoolean(),  anyInt(), anyBoolean());
 
-        verify(mListeners, never()).notifyNotificationChannelChanged(eq(PKG),
+        verify(mListeners, never()).notifyNotificationChannelChanged(eq(mPkg),
                 eq(Process.myUserHandle()), eq(mTestNotificationChannel),
                 eq(NotificationListenerService.NOTIFICATION_CHANNEL_OR_GROUP_UPDATED));
     }
@@ -4535,6 +4535,18 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         UserHandle user = UserHandle.of(mContext.getUserId() + 10);
         ComponentName c = new ComponentName("com.example.package",
                 com.google.common.base.Strings.repeat("Blah", 150));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> mBinderService.setNotificationListenerAccessGrantedForUser(
+                        c, user.getIdentifier(), /* enabled= */ true, true));
+    }
+
+    @Test
+    public void testSetListenerAccessForUser_grantWithByteLengthTooLong_throws() {
+        UserHandle user = UserHandle.of(mContext.getUserId() + 10);
+        // "中" (U+4E2D) is 3 bytes in UTF-8. 180 characters = 540 bytes.
+        ComponentName c = new ComponentName("com.example.package",
+                com.google.common.base.Strings.repeat("\u4e2d", 180));
 
         assertThrows(IllegalArgumentException.class,
                 () -> mBinderService.setNotificationListenerAccessGrantedForUser(

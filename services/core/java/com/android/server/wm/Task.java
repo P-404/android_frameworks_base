@@ -70,6 +70,7 @@ import static com.android.internal.protolog.ProtoLogGroup.WM_DEBUG_LOCKTASK;
 import static com.android.internal.protolog.ProtoLogGroup.WM_DEBUG_RECENTS_ANIMATIONS;
 import static com.android.internal.protolog.ProtoLogGroup.WM_DEBUG_STATES;
 import static com.android.internal.protolog.ProtoLogGroup.WM_DEBUG_TASKS;
+import static com.android.server.wm.ActivityRecord.shouldSkipSavingToXml;
 import static com.android.server.wm.ActivityRecord.State.PAUSED;
 import static com.android.server.wm.ActivityRecord.State.PAUSING;
 import static com.android.server.wm.ActivityRecord.State.RESUMED;
@@ -422,6 +423,12 @@ class Task extends TaskFragment {
     // The content overlay to be applied with mLastRecentsAnimationTransaction
     // TODO: remove this once the recents animation is moved to the Shell
     SurfaceControl mLastRecentsAnimationOverlay;
+
+    // A surface that could intercept touches to avoid cross-Task passthrough. This is applied to
+    // non-organizer-created Task only and created when the first TaskFragment is added to the
+    // children of this Task.
+    @Nullable
+    TaskInputSink mTaskInputSink = null;
 
     static final int LAYER_RANK_INVISIBLE = -1;
     // Ranking (from top) of this task among all visible tasks. (-1 means it's not visible)
@@ -1436,6 +1443,11 @@ class Task extends TaskFragment {
         final TaskFragment childTaskFrag = child.asTaskFragment();
         if (childTaskFrag != null && childTaskFrag.asTask() == null) {
             childTaskFrag.setMinDimensions(mMinWidth, mMinHeight);
+            if (!mCreatedByOrganizer && mTaskInputSink == null) {
+                // The TaskInputSink is created for the Task when the first TaskFragment is added
+                // to the Task's children and the Task is not created by an organizer.
+                mTaskInputSink = new TaskInputSink(this);
+            }
 
             // The starting window should keep covering its task when a pure TaskFragment is added
             // because its bounds may not fill the task.
@@ -2607,6 +2619,9 @@ class Task extends TaskFragment {
         }
         // If applicable let the TaskOrganizer know the Task is vanishing.
         setTaskOrganizer(null);
+        if (mTaskInputSink != null) {
+            mTaskInputSink.releaseSurfaceControl();
+        }
 
         super.removeImmediately();
         mRemoving = false;
@@ -3277,6 +3292,11 @@ class Task extends TaskFragment {
     @Override
     void prepareSurfaces() {
         mDimmer.resetDimStates();
+        // Input sink surface is not a part of animation, so apply in a steady state
+        // (non-sync) with pending transaction.
+        if (mTaskInputSink != null && isVisible() && mSyncState == SYNC_STATE_NONE) {
+            mTaskInputSink.applyChangesToSurfaceIfChanged(getPendingTransaction());
+        }
         super.prepareSurfaces();
 
         final Rect dimBounds = mDimmer.getDimBounds();
@@ -3350,7 +3370,6 @@ class Task extends TaskFragment {
         super.dump(pw, prefix, dumpAll);
         mAnimatingActivityRegistry.dump(pw, "AnimatingApps:", prefix);
     }
-
 
     /**
      * Fills in a {@link TaskInfo} with information from this task. Note that the base intent in the
@@ -3524,6 +3543,9 @@ class Task extends TaskFragment {
             info.topActivityInfo.applicationInfo.taskAffinity = "";
             info.topActivityInfo.applicationInfo.name = "";
             info.topActivityInfo.applicationInfo.packageName = "";
+            info.pictureInPictureParams = null;
+            info.mTopActivityLocusId = null;
+            info.taskDescription = new ActivityManager.TaskDescription();
         }
 
         if (task.effectiveUid != baseActivityUid) {
@@ -3909,12 +3931,8 @@ class Task extends TaskFragment {
     }
 
     private static boolean saveActivityToXml(
-            ActivityRecord r, ActivityRecord first, TypedXmlSerializer out) {
-        if (r.info.persistableMode == ActivityInfo.PERSIST_ROOT_ONLY || !r.isPersistable()
-                || ((r.intent.getFlags() & FLAG_ACTIVITY_NEW_DOCUMENT
-                | FLAG_ACTIVITY_RETAIN_IN_RECENTS) == FLAG_ACTIVITY_NEW_DOCUMENT)
-                && r != first) {
-            // Stop at first non-persistable or first break in task (CLEAR_WHEN_TASK_RESET).
+            ActivityRecord r, ActivityRecord bottomMostActivity, TypedXmlSerializer out) {
+        if (shouldSkipSavingToXml(r, bottomMostActivity)) {
             return true;
         }
         try {

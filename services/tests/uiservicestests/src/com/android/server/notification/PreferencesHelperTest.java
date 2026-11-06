@@ -151,6 +151,7 @@ import com.android.modules.utils.TypedXmlSerializer;
 import com.android.os.AtomsProto.PackageNotificationPreferences;
 import com.android.server.UiServiceTestCase;
 import com.android.server.notification.PermissionHelper.PackagePermission;
+import com.android.server.uri.UriGrantsManagerInternal;
 
 import com.google.common.collect.ImmutableList;
 
@@ -2706,6 +2707,38 @@ public class PreferencesHelperTest extends UiServiceTestCase {
     }
 
     @Test
+    public void testCreateChannel_hasSoundUriPermission_useCustomSound() {
+        final Uri sound = Uri.parse(SCHEME_CONTENT + "://media/test/sound/uri");
+
+        final NotificationChannel channel = new NotificationChannel("id2", "name2",
+                NotificationManager.IMPORTANCE_DEFAULT);
+        channel.setSound(sound, mAudioAttributes);
+        mHelper.createNotificationChannel(PKG_N_MR1, UID_N_MR1, channel, true, false, UID_N_MR1,
+                false);
+        assertThat(mHelper.getNotificationChannel(PKG_N_MR1, UID_N_MR1, channel.getId(), true)
+                .getSound()).isEqualTo(sound);
+    }
+
+    @Test
+    public void testCreateChannel_noSoundUriPermission_replaceWithDefaultSound() {
+        final Uri sound = Uri.parse(SCHEME_CONTENT + "://media/test/sound/uri");
+
+        doThrow(new SecurityException("no access")).when(mUgmInternal)
+                .checkGrantUriPermission(eq(UID_N_MR1), any(), eq(sound),
+                    anyInt(), eq(Process.myUserHandle().getIdentifier()));
+
+        final NotificationChannel channel = new NotificationChannel("id2", "name2",
+                NotificationManager.IMPORTANCE_DEFAULT);
+        channel.setSound(sound, mAudioAttributes);
+        mHelper.createNotificationChannel(PKG_N_MR1, UID_N_MR1, channel, true, false, UID_N_MR1,
+                false);
+        assertThat(mHelper.getNotificationChannel(PKG_N_MR1, UID_N_MR1, channel.getId(), true))
+                .isNotNull();
+        assertThat(mHelper.getNotificationChannel(PKG_N_MR1, UID_N_MR1, channel.getId(), true)
+                .getSound()).isEqualTo(Settings.System.DEFAULT_NOTIFICATION_URI);
+    }
+
+    @Test
     public void testCreateChannel_noSoundUriPermission_contentSchemeVerified() {
         final Uri sound = Uri.parse(SCHEME_CONTENT + "://media/test/sound/uri");
 
@@ -4305,8 +4338,96 @@ public class PreferencesHelperTest extends UiServiceTestCase {
                 IMPORTANCE_LOW);
         mHelper.updateNotificationChannel(PKG_O, UID_O, updateImportanceLow, true,
                 SYSTEM_UID, true);
-        assertEquals(IMPORTANCE_LOW,
+        assertEquals(IMPORTANCE_HIGH,
                 mHelper.getNotificationChannel(PKG_O, UID_O, a.getId(), false).getImportance());
+    }
+
+    @Test
+    public void testUpdateNotificationChannel_preservesLockAndBlockable() {
+        NotificationChannel channel = new NotificationChannel("a", "a", IMPORTANCE_HIGH);
+        ArraySet<Pair<String, Integer>> toAdd = new ArraySet<>();
+        toAdd.add(new Pair<>(PKG_O, UID_O));
+        mHelper.updateDefaultApps(UserHandle.getUserId(UID_O), null, toAdd);
+        channel.setBlockable(false);
+        mHelper.createNotificationChannel(PKG_O, UID_O, channel, true, false, UID_O, false);
+
+        // Verify it is locked and not blockable initially
+        NotificationChannel createdChannel = mHelper.getNotificationChannel(PKG_O, UID_O, "a",
+                    false);
+        assertTrue(createdChannel.isImportanceLockedByCriticalDeviceFunction());
+        assertFalse(createdChannel.isBlockable());
+
+        // Prepare an update (importance LOW, default blockable/locked to false in the new object)
+        NotificationChannel update = new NotificationChannel("a", "a", IMPORTANCE_LOW);
+        mHelper.updateNotificationChannel(PKG_O, UID_O, update, true, UID_O, false);
+
+        // Verify importance was NOT changed (stayed HIGH because it is locked and not blockable)
+        NotificationChannel resultingChannel = mHelper.getNotificationChannel(PKG_O, UID_O, "a",
+                    false);
+        assertEquals(IMPORTANCE_HIGH, resultingChannel.getImportance());
+        // Verify lock and blockable were preserved
+        assertTrue(resultingChannel.isImportanceLockedByCriticalDeviceFunction());
+        assertFalse(resultingChannel.isBlockable());
+    }
+
+    @Test
+    public void testUpdateNotificationChannel_preservesLockAndBlockable_whenBlockable() {
+        NotificationChannel channel = new NotificationChannel("a", "a", IMPORTANCE_HIGH);
+        ArraySet<Pair<String, Integer>> toAdd = new ArraySet<>();
+        toAdd.add(new Pair<>(PKG_O, UID_O));
+        mHelper.updateDefaultApps(UserHandle.getUserId(UID_O), null, toAdd);
+        channel.setBlockable(true);
+
+        mHelper.createNotificationChannel(PKG_O, UID_O, channel, true, false, UID_O, false);
+
+        // Verify it is locked and blockable initially
+        NotificationChannel createdChannel = mHelper.getNotificationChannel(PKG_O, UID_O, "a",
+                    false);
+        assertTrue(createdChannel.isImportanceLockedByCriticalDeviceFunction());
+        assertTrue(createdChannel.isBlockable());
+
+        // Prepare an update (importance LOW)
+        NotificationChannel update = new NotificationChannel("a", "a", IMPORTANCE_LOW);
+
+        mHelper.updateNotificationChannel(PKG_O, UID_O, update, true, UID_O, false);
+
+        // Verify importance WAS changed to LOW (allowed because it is blockable)
+        NotificationChannel resultingChannel = mHelper.getNotificationChannel(PKG_O, UID_O, "a",
+                    false);
+        assertEquals(IMPORTANCE_LOW, resultingChannel.getImportance());
+        // Verify lock and blockable were preserved
+        assertTrue(resultingChannel.isImportanceLockedByCriticalDeviceFunction());
+        assertTrue(resultingChannel.isBlockable());
+    }
+
+    @Test
+    public void testUpdateNotificationChannel_updatesImportance_whenNone() {
+        NotificationChannel channel = new NotificationChannel("a", "a", IMPORTANCE_NONE);
+        ArraySet<Pair<String, Integer>> toAdd = new ArraySet<>();
+        toAdd.add(new Pair<>(PKG_O, UID_O));
+        mHelper.updateDefaultApps(UserHandle.getUserId(UID_O), null, toAdd);
+        channel.setBlockable(false);
+
+        mHelper.createNotificationChannel(PKG_O, UID_O, channel, true, false, UID_O, false);
+
+        // Verify it is locked and blockable initially
+        NotificationChannel createdChannel = mHelper.getNotificationChannel(PKG_O, UID_O, "a",
+                    false);
+        assertTrue(createdChannel.isImportanceLockedByCriticalDeviceFunction());
+        assertFalse(createdChannel.isBlockable());
+
+        // Prepare an update (importance LOW)
+        NotificationChannel update = new NotificationChannel("a", "a", IMPORTANCE_LOW);
+
+        mHelper.updateNotificationChannel(PKG_O, UID_O, update, true, UID_O, false);
+
+        // Verify importance WAS changed to LOW (allowed because it is blockable)
+        NotificationChannel resultingChannel = mHelper.getNotificationChannel(PKG_O, UID_O, "a",
+                    false);
+        assertEquals(IMPORTANCE_LOW, resultingChannel.getImportance());
+        // Verify lock and blockable were preserved
+        assertTrue(resultingChannel.isImportanceLockedByCriticalDeviceFunction());
+        assertFalse(resultingChannel.isBlockable());
     }
 
     @Test

@@ -1050,7 +1050,13 @@ public class PreferencesHelper implements RankingConfig {
                 // Verify that the app has permission to read the sound Uri
                 // Only check for new channels, as regular apps can only set sound
                 // before creating. See: {@link NotificationChannel#setSound}
-                PermissionHelper.grantUriPermission(mUgmInternal, channel.getSound(), uid);
+                try {
+                    PermissionHelper.grantUriPermission(mUgmInternal, channel.getSound(), uid);
+                } catch (SecurityException e) {
+                    // Fallback to default Uri to prevent app crashes
+                    channel.setSound(Settings.System.DEFAULT_NOTIFICATION_URI,
+                            Notification.AUDIO_ATTRIBUTES_DEFAULT);
+                }
 
                 channel.setImportanceLockedByCriticalDeviceFunction(
                         r.defaultAppLockedImportance || r.fixedImportance);
@@ -1129,9 +1135,12 @@ public class PreferencesHelper implements RankingConfig {
                 updatedChannel.unlockFields(updatedChannel.getUserLockedFields());
             }
 
-            if (channel.isImportanceLockedByCriticalDeviceFunction()
-                    && !(channel.isBlockable() || channel.getImportance() == IMPORTANCE_NONE)) {
-                updatedChannel.setImportance(channel.getImportance());
+            if (channel.isImportanceLockedByCriticalDeviceFunction()) {
+                updatedChannel.setImportanceLockedByCriticalDeviceFunction(true);
+                if (!(channel.isBlockable() || channel.getImportance() == IMPORTANCE_NONE)) {
+                    updatedChannel.setImportance(channel.getImportance());
+                }
+                updatedChannel.setBlockable(channel.isBlockable());
             }
 
             r.channels.put(updatedChannel.getId(), updatedChannel);
