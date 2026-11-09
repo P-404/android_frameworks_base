@@ -5,3 +5,5 @@ include /services/core/java/com/android/server/wm/OWNERS
 per-file *Assist* = file:/core/java/android/service/voice/OWNERS
 
 natanieljr@google.com
+
+per-file ActivityCallerStateTest.java = file:/core/java/android/app/COMPONENT_CALLER_OWNERS

@@ -39,7 +39,6 @@ import static android.app.ActivityTaskManager.INVALID_TASK_ID;
 import static android.app.ActivityTaskManager.RESIZE_MODE_PRESERVE_WINDOW;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_DREAM;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
-import static android.content.Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS;
 import static android.content.Intent.FLAG_ACTIVITY_NEW_TASK;
 import static android.content.pm.ActivityInfo.RESIZE_MODE_UNRESIZEABLE;
 import static android.content.pm.ConfigurationInfo.GL_ES_VERSION_UNDEFINED;
@@ -6474,12 +6473,31 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                 }
             }
 
-            // Carefully collect grants without holding lock
+            // Carefully collect grants and compute caller info without holding lock.
             final NeededUriGrants dataGrants = collectGrants(data, r);
+            final IBinder callerToken = new Binder();
+            final ActivityCallerState.CallerInfo callerInfo;
+            if (android.security.Flags.contentUriPermissionApis()) {
+                final int filterCallingUid = callingUid > 0 ? callingUid : Binder.getCallingUid();
+                // Result callers cannot share their identity via
+                // {@link ActivityOptions#setShareIdentityEnabled(boolean)} since
+                // {@link android.app.Activity#setResult} doesn't have a
+                // {@link android.os.Bundle}.
+                try {
+                    callerInfo = ActivityCallerState.computeCallerInfo(
+                            ActivityTaskManagerService.this, data, filterCallingUid,
+                            getPackageManager().getNameForUid(filterCallingUid),
+                            /* isCallerShareIdentityEnabled */ false);
+                } catch (RemoteException e) {
+                    throw new RuntimeException(e);
+                }
+            } else {
+                callerInfo = null;
+            }
 
             synchronized (mGlobalLock) {
-                r.sendResult(callingUid, resultWho, requestCode, resultCode, data, new Binder(),
-                        dataGrants);
+                r.sendResult(callingUid, resultWho, requestCode, resultCode, data, callerToken,
+                        dataGrants, callerInfo);
             }
         }
 
@@ -6779,24 +6797,6 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                         maybeHideLockedProfileActivityLocked();
                         mRootWindowContainer.lockAllProfileTasks(userId);
                     }
-                } finally {
-                    Binder.restoreCallingIdentity(ident);
-                }
-            }
-        }
-
-        @Override
-        public void startConfirmDeviceCredentialIntent(Intent intent, Bundle options) {
-            enforceTaskPermission("startConfirmDeviceCredentialIntent");
-
-            synchronized (mGlobalLock) {
-                final long ident = Binder.clearCallingIdentity();
-                try {
-                    intent.addFlags(FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
-                    final ActivityOptions activityOptions = options != null
-                            ? new ActivityOptions(options) : ActivityOptions.makeBasic();
-                    mContext.startActivityAsUser(intent, activityOptions.toBundle(),
-                            UserHandle.CURRENT);
                 } finally {
                     Binder.restoreCallingIdentity(ident);
                 }
