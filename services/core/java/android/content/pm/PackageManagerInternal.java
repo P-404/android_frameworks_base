@@ -1453,4 +1453,11 @@ public abstract class PackageManagerInternal {
      * Returns true if the device is upgrading from an SDK version lower than the one specified.
      */
     public abstract boolean isUpgradingFromLowerThan(int sdkVersion);
+
+    /**
+     * Logs process start information (including base APK hash) to the security log.
+     */
+    public abstract void logAppProcessStartIfNeeded(@NonNull String packageName,
+            @NonNull String processName, int uid, @Nullable String seinfo, @Nullable String apkFile,
+            int pid);
 }

@@ -22,6 +22,7 @@ import static android.app.CameraCompatTaskInfo.CAMERA_COMPAT_CONTROL_DISMISSED;
 import static android.app.CameraCompatTaskInfo.CAMERA_COMPAT_CONTROL_HIDDEN;
 import static android.app.CameraCompatTaskInfo.CAMERA_COMPAT_CONTROL_TREATMENT_APPLIED;
 import static android.app.CameraCompatTaskInfo.CAMERA_COMPAT_CONTROL_TREATMENT_SUGGESTED;
+import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
@@ -139,6 +140,7 @@ import android.graphics.Rect;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.IBinder;
 import android.os.PersistableBundle;
 import android.os.Process;
 import android.os.RemoteException;
@@ -885,6 +887,18 @@ public class ActivityRecordTests extends WindowTestsBase {
         assertThat(chooserActivity.canLaunchHomeActivity(NOBODY_UID, chooserActivity)).isTrue();
     }
 
+    @Test
+    public void testIsDefaultHome() {
+        final ComponentName homeComponent = new ComponentName("com.test.home",
+                "com.test.home.HomeActivity");
+        doReturn(true).when(mRootWindowContainer).isDefaultHome(eq(homeComponent), anyInt());
+
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setComponent(
+                homeComponent).build();
+        assertTrue(activity.isDefaultHome());
+        assertEquals(ACTIVITY_TYPE_HOME, activity.getActivityType());
+    }
+
     /**
      * Verify that an {@link ActivityRecord} reports that it has saved state after creation, and
      * that it is cleared after activity is resumed.
@@ -1036,7 +1050,8 @@ public class ActivityRecordTests extends WindowTestsBase {
 
         activity.setState(RESUMED, "test");
         activity.finishIfPossible(0 /* resultCode */, null /* resultData */,
-                null /* resultGrants */, "test", false /* oomAdj */);
+                null /* resultGrants */, "test", false /* oomAdj */,
+                null /* resultCallerInfo */);
 
         assertTrue(task1.isTopRootTaskInDisplayArea());
     }
@@ -1065,7 +1080,8 @@ public class ActivityRecordTests extends WindowTestsBase {
         // Finish top activity and verify the next focusable rootable task has adjusted to top.
         topActivity.setState(RESUMED, "test");
         topActivity.finishIfPossible(0 /* resultCode */, null /* resultData */,
-                null /* resultGrants */, "test", false /* oomAdj */);
+                null /* resultGrants */, "test", false /* oomAdj */,
+                null /* resultCallerInfo */);
         assertEquals(rootableTask, rootTask.getTopMostTask());
     }
 
@@ -1099,7 +1115,8 @@ public class ActivityRecordTests extends WindowTestsBase {
         // on default display has changed.
         topActivityOnNonTopDisplay.setState(RESUMED, "test");
         topActivityOnNonTopDisplay.finishIfPossible(0 /* resultCode */, null /* resultData */,
-                null /* resultGrants */, "test", false /* oomAdj */);
+                null /* resultGrants */, "test", false /* oomAdj */,
+                null /* resultCallerInfo */);
         assertEquals(task, task.getTopMostTask());
         assertEquals(task, activity.getDisplayArea().mPreferredTopFocusableRootTask);
     }
@@ -1283,7 +1300,8 @@ public class ActivityRecordTests extends WindowTestsBase {
 
         clearInvocations(mClientLifecycleManager);
 
-        targetActivity.finishIfPossible(0, new Intent(), null, "test", false /* oomAdj */);
+        targetActivity.finishIfPossible(0, new Intent(), null, "test", false /* oomAdj */,
+                null /* resultCallerInfo */);
 
         verify(mClientLifecycleManager, atLeastOnce()).scheduleTransactionItem(
                 any(), any(ClientTransactionItem.class));
@@ -1302,11 +1320,12 @@ public class ActivityRecordTests extends WindowTestsBase {
         targetActivity.resultTo = resultToActivity;
 
         clearInvocations(mClientLifecycleManager);
-        targetActivity.finishIfPossible(0, new Intent(), null, "test", false /* oomAdj */);
+        targetActivity.finishIfPossible(0, new Intent(), null, "test", false /* oomAdj */,
+                null /* resultCallerInfo */);
         waitUntilHandlersIdle();
 
         verify(resultToActivity).sendResult(anyInt(), eq(null), anyInt(), anyInt(), any(), any(),
-                eq(null), anyBoolean());
+                eq(null), anyBoolean(), any());
     }
 
     /**
@@ -3815,5 +3834,67 @@ public class ActivityRecordTests extends WindowTestsBase {
         atoken.forAllWindows(windowState -> {
             assertFalse(windowState.getBaseType() == TYPE_APPLICATION_STARTING);
         }, true);
+    }
+
+    @Test
+    public void testValidateAndAddPrecomputedInitialCallerInfo_addsCallerInfoToState() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm)
+                .setLaunchedFromUid(1000).build();
+        final ActivityCallerState.CallerInfo callerInfo =
+                new ActivityCallerState.CallerInfo(1000, "com.example.caller", false);
+
+        activity.validateAndAddPrecomputedInitialCallerInfo(callerInfo);
+
+        assertThat(activity.mCallerState.hasCaller(
+                activity.initialCallerInfoAccessToken)).isTrue();
+        assertThat(activity.mCallerState.getUid(
+                activity.initialCallerInfoAccessToken)).isEqualTo(1000);
+        assertThat(activity.mCallerState.getPackage(activity.initialCallerInfoAccessToken))
+                .isEqualTo("com.example.caller");
+        assertThat(activity.mCallerState.isShareIdentityEnabled(
+                activity.initialCallerInfoAccessToken)).isFalse();
+    }
+
+    @Test
+    public void testValidateAndAddPrecomputedInitialCallerInfo_uidMismatch_rejectsCaller() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm)
+                .setLaunchedFromUid(2000).build();
+        final ActivityCallerState.CallerInfo callerInfo =
+                new ActivityCallerState.CallerInfo(1000, "com.example.caller", false);
+
+        activity.validateAndAddPrecomputedInitialCallerInfo(callerInfo);
+
+        assertThat(activity.mCallerState.hasCaller(
+                activity.initialCallerInfoAccessToken)).isFalse();
+    }
+
+    @Test
+    public void testValidateAndAddPrecomputedCallerInfo_addsCallerInfoToState() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm).build();
+        final IBinder callerToken = new Binder();
+        final ActivityCallerState.CallerInfo callerInfo =
+                new ActivityCallerState.CallerInfo(1000, "com.example.caller",
+                        true /* isShareIdentityEnabled */);
+
+        activity.validateAndAddPrecomputedCallerInfo(callerToken, callerInfo, new Intent(),
+                1000 /* callerUid */, true /* isShareIdentityEnabled */);
+
+        assertThat(activity.mCallerState.hasCaller(callerToken)).isTrue();
+        assertThat(activity.mCallerState.getUid(callerToken)).isEqualTo(1000);
+        assertThat(activity.mCallerState.getPackage(callerToken)).isEqualTo("com.example.caller");
+        assertThat(activity.mCallerState.isShareIdentityEnabled(callerToken)).isTrue();
+    }
+
+    @Test
+    public void testValidateAndAddPrecomputedCallerInfo_uidMismatch_rejectsCaller() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm).build();
+        final IBinder callerToken = new Binder();
+        final ActivityCallerState.CallerInfo callerInfo =
+                new ActivityCallerState.CallerInfo(1000, "com.example.caller", false);
+
+        activity.validateAndAddPrecomputedCallerInfo(callerToken, callerInfo, new Intent(),
+                2000 /* callerUid */, false /* isShareIdentityEnabled */);
+
+        assertThat(activity.mCallerState.hasCaller(callerToken)).isFalse();
     }
 }

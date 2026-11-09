@@ -729,6 +729,8 @@ public class ActivityStarterTests extends WindowTestsBase {
         // window visibility
         doReturn(false).when(mAtm).hasActiveVisibleWindow(UNIMPORTANT_UID);
         doReturn(false).when(mAtm).hasActiveVisibleWindow(UNIMPORTANT_UID2);
+        doReturn(false).when(mAtm).hasActiveVisibleNotPinnedWindow(UNIMPORTANT_UID);
+        doReturn(false).when(mAtm).hasActiveVisibleNotPinnedWindow(UNIMPORTANT_UID2);
         // process importance
         mAtm.mActiveUids.onUidActive(UNIMPORTANT_UID, PROCESS_STATE_BOUND_TOP);
         mAtm.mActiveUids.onUidActive(UNIMPORTANT_UID2, PROCESS_STATE_BOUND_TOP);
@@ -761,6 +763,9 @@ public class ActivityStarterTests extends WindowTestsBase {
 
         final ActivityRecord baseActivity = new ActivityBuilder(mAtm).setCreateTask(true).build();
         baseActivity.getRootTask().setWindowingMode(WINDOWING_MODE_PINNED);
+        if (baseActivity.app != null) {
+            baseActivity.app.computeProcessActivityState();
+        }
         doReturn(baseActivity).when(mRootWindowContainer).findTask(any(), any(), anyBoolean());
 
         ActivityOptions rawOptions = ActivityOptions.makeBasic()
@@ -1124,7 +1129,7 @@ public class ActivityStarterTests extends WindowTestsBase {
                 .build();
 
         final int result = starter.recycleTask(task, null, null, null,
-                BalVerdict.ALLOW_PRIVILEGED);
+                null /* resolvedCallerInfo */);
         assertThat(result == START_SUCCESS).isTrue();
         assertThat(starter.mAddingToTask).isTrue();
     }
@@ -1442,7 +1447,7 @@ public class ActivityStarterTests extends WindowTestsBase {
         startActivityInner(starter, targetRecord, sourceRecord, null /* options */,
                 null /* inTask */, null /* inTaskFragment */);
         verify(sourceRecord).sendResult(anyInt(), any(), anyInt(), eq(RESULT_CANCELED), any(),
-                any(), any());
+                any(), any(), any());
     }
 
     @Test
@@ -1857,6 +1862,6 @@ public class ActivityStarterTests extends WindowTestsBase {
                 null /* voiceInteractor */, 0 /* startFlags */,
                 options, inTask, inTaskFragment,
                 BalVerdict.ALLOW_PRIVILEGED,
-                null /* intentGrants */, -1 /* realCallingUid */);
+                null /* intentGrants */, -1 /* realCallingUid */, null /* resolvedCallerInfo */);
     }
 }
