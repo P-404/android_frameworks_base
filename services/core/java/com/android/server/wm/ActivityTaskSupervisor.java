@@ -97,6 +97,8 @@ import android.app.ProfilerInfo;
 import android.app.ResultInfo;
 import android.app.TaskInfo;
 import android.app.WaitResult;
+import android.app.role.OnRoleHoldersChangedListener;
+import android.app.role.RoleManager;
 import android.app.servertransaction.ActivityLifecycleItem;
 import android.app.servertransaction.ClientTransaction;
 import android.app.servertransaction.LaunchActivityItem;
@@ -179,7 +181,7 @@ import vendor.qti.hardware.servicetracker.V1_2.IServicetracker;
 // - Move things relating to activity life cycles to maybe a new class called ActivityLifeCycler
 // - Move interface things to ActivityTaskManagerService.
 // - All other little things to other files.
-public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
+public class ActivityTaskSupervisor implements RecentTasks.Callbacks, OnRoleHoldersChangedListener {
     private static final String TAG = TAG_WITH_CLASS_NAME ? "ActivityTaskSupervisor" : TAG_ATM;
     private static final String TAG_IDLE = TAG + POSTFIX_IDLE;
     private static final String TAG_PAUSE = TAG + POSTFIX_PAUSE;
@@ -487,6 +489,28 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
 
     void onSystemReady() {
         mLaunchParamsPersister.onSystemReady();
+        registerHomeRoleObserver();
+    }
+
+    private void registerHomeRoleObserver() {
+        RoleManager rm = mService.mContext.getSystemService(RoleManager.class);
+        if (rm != null) {
+            rm.addOnRoleHoldersChangedListenerAsUser(
+                    mService.mContext.getMainExecutor(), this, UserHandle.ALL);
+        }
+    }
+
+    @Override
+    public void onRoleHoldersChanged(@NonNull String roleName, @NonNull UserHandle user) {
+        if (RoleManager.ROLE_HOME.equals(roleName)) {
+            final int userId = user.getIdentifier();
+            if (mService.getUserManager().isProfile(userId)) {
+                return;
+            }
+            synchronized (mService.mGlobalLock) {
+                mRootWindowContainer.clearCachedDefaultHomeComponent(userId);
+            }
+        }
     }
 
     public IServicetracker getServicetrackerInstance() {
