@@ -1060,6 +1060,9 @@ public class ActivityStarterTests extends WindowTestsBase {
                     new ActivityBuilder(mAtm).setCreateTask(true).build();
             baseActivity.getRootTask()
                     .setWindowingMode(WINDOWING_MODE_PINNED);
+            if (baseActivity.app != null) {
+                baseActivity.app.computeProcessActivityState();
+            }
             doReturn(baseActivity).when(mRootWindowContainer).findTask(any(), any());
             launchMode = LAUNCH_SINGLE_INSTANCE;
         }
