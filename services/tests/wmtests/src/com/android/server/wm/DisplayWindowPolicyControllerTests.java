@@ -189,7 +189,8 @@ public class DisplayWindowPolicyControllerTests extends WindowTestsBase {
                 /* inTaskFragment */ null,
                 BalVerdict.ALLOW_PRIVILEGED,
                 /* intentGrants */null,
-                /* realCaiingUid */ -1);
+                /* realCallingUid */ -1,
+                /* resolvedCallerInfo */ null);
 
         assertEquals(result, START_ABORTED);
     }
@@ -219,7 +220,8 @@ public class DisplayWindowPolicyControllerTests extends WindowTestsBase {
                 /* inTaskFragment= */ null,
                 BalVerdict.ALLOW_PRIVILEGED,
                 /* intentGrants= */null,
-                /* realCaiingUid */ -1);
+                /* realCallingUid */ -1,
+                /* resolvedCallerInfo */ null);
 
         assertEquals(result, START_ABORTED);
     }

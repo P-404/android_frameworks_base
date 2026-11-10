@@ -2871,12 +2871,8 @@ public final class ProcessList {
                 app.processName, app.getHostingRecord().getType(),
                 app.getHostingRecord().getName() != null ? app.getHostingRecord().getName() : "");
 
-        try {
-            AppGlobals.getPackageManager().logAppProcessStartIfNeeded(app.info.packageName,
-                    app.processName, app.uid, app.getSeInfo(), app.info.sourceDir, pid);
-        } catch (RemoteException ex) {
-            // Ignore
-        }
+        mService.getPackageManagerInternal().logAppProcessStartIfNeeded(app.info.packageName,
+                app.processName, app.uid, app.getSeInfo(), app.info.sourceDir, pid);
 
         Watchdog.getInstance().processStarted(app.processName, pid);
 
