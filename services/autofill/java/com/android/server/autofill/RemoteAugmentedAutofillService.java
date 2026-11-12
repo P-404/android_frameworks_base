@@ -123,10 +123,6 @@ final class RemoteAugmentedAutofillService
         return mComponentName;
     }
 
-    public AutofillUriGrantsManager getAutofillUriGrantsManager() {
-        return mUriGrantsManager;
-    }
-
     @Override // from ServiceConnector.Impl
     protected void onServiceConnectionStatusChanged(
             IAugmentedAutofillService service, boolean connected) {

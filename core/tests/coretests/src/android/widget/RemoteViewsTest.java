@@ -50,7 +50,6 @@ import androidx.test.filters.SmallTest;
 import androidx.test.runner.AndroidJUnit4;
 
 import com.android.frameworks.coretests.R;
-import org.junit.Ignore;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -656,7 +655,6 @@ public class RemoteViewsTest {
         return createRemoteViewsWithClobberedCheckedListener(R.layout.radiogroup_checkedchild);
     }
 
-    @Ignore("b/529138788")
     @Test
     public void setCompoundButtonChecked_doesNotFireListenerWhenClobbered() throws Exception {
         RemoteViews views = createRemoteViewsWithClobberedCheckedListener();

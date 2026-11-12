@@ -229,6 +229,30 @@ public class CameraPrivacyLightControllerTest {
     }
 
     @Test
+    public void testWillStayOpenWhenSamePackageActiveInMultipleUids() {
+        mLights.add(getNextLight(true));
+
+        createCameraPrivacyLightController();
+
+        verify(mAppOpsManager).startWatchingActive(any(), any(), mAppOpsListenerCaptor.capture());
+
+        AppOpsManager.OnOpActiveChangedListener listener = mAppOpsListenerCaptor.getValue();
+        listener.onOpActiveChanged(OPSTR_CAMERA, 10101, "pkg1", true);
+        verify(mLightsManager, times(1)).openSession(anyInt());
+        verify(mLightsSession, times(0)).close();
+
+        listener.onOpActiveChanged(OPSTR_CAMERA, 20101, "pkg1", true);
+        verify(mLightsManager, times(1)).openSession(anyInt());
+        verify(mLightsSession, times(0)).close();
+
+        listener.onOpActiveChanged(OPSTR_CAMERA, 10101, "pkg1", false);
+        verify(mLightsSession, times(0)).close();
+
+        listener.onOpActiveChanged(OPSTR_CAMERA, 20101, "pkg1", false);
+        verify(mLightsSession, times(1)).close();
+    }
+
+    @Test
     public void testWillCloseOnFinishOpForAllPackages() {
         mLights.add(getNextLight(true));
 
