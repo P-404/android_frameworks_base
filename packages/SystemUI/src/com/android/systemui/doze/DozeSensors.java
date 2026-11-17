@@ -218,7 +218,8 @@ public class DozeSensors {
                 new TriggerSensor(
                         findSensors(config.tapSensorTypeMapping()),
                         Settings.Secure.DOZE_TAP_SCREEN_GESTURE,
-                        true /* settingDef */,
+                        resources.getBoolean(
+                                R.bool.config_dozeTapGestureEnabled) /* settingDef */,
                         true /* configured */,
                         DozeLog.REASON_SENSOR_TAP,
                         true /* reports touch coordinates */,
