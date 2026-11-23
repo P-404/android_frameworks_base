@@ -1551,11 +1551,13 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
         mWindowManagerInternal.setOnImeRequestedChangedListener(
                 (windowToken, imeVisible, statsToken) -> {
                     if (Flags.refactorInsetsController()) {
-                        if (imeVisible) {
-                            showCurrentInputInternal(windowToken, statsToken);
-                        } else {
-                            hideCurrentInputInternal(windowToken, statsToken);
-                        }
+                        mHandler.post(() -> {
+                            if (imeVisible) {
+                                showCurrentInputInternal(windowToken, statsToken);
+                            } else {
+                                hideCurrentInputInternal(windowToken, statsToken);
+                            }
+                        });
                     }
                 });
     }

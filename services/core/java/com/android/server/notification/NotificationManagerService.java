@@ -6953,7 +6953,7 @@ public class NotificationManagerService extends SystemService {
                 return;
             }
             checkNotificationListenerAccess();
-            if (granted && listener.flattenToString().length()
+            if (granted && listener.flattenToString().getBytes().length
                     > NotificationManager.MAX_SERVICE_COMPONENT_NAME_LENGTH) {
                 throw new IllegalArgumentException(
                         "Component name too long: " + listener.flattenToString());
@@ -7097,7 +7097,7 @@ public class NotificationManagerService extends SystemService {
             ManagedServiceInfo nlsInfo = verifyPrivilegedListener(token, user, true);
             if (!nlsInfo.isSystemUi()
                     && !isNotificationAssistant(nlsInfo.service)
-                    && !mNotificationListenerStats.isAllowedToCreateChannel(nlsInfo)) {
+                    && !mNotificationListenerStats.isAllowedToCreateChannel(nlsInfo, pkg)) {
                 Slog.e(TAG, "NLS " + nlsInfo + " has created too many channels already! "
                         + "Rejecting " + pkg + "/" + user + "/" + parentId + "/" + conversationId);
                 return null;
@@ -7129,7 +7129,7 @@ public class NotificationManagerService extends SystemService {
             NotificationChannel created = mPreferencesHelper.getConversationNotificationChannel(
                     pkg, uid, parentId, conversationId, false, false);
             if (created != null) {
-                mNotificationListenerStats.logCreatedChannels(nlsInfo, /* increase= */ 1);
+                mNotificationListenerStats.logCreatedChannels(nlsInfo, pkg, /* increase= */ 1);
                 handleSavePolicyFile();
             }
 
