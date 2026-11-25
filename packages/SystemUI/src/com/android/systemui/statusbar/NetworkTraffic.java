@@ -112,6 +112,7 @@ public class NetworkTraffic extends TextView implements TunerService.Tunable {
 
     private boolean mAttached;
     private boolean mHideArrows;
+    private boolean mAllowedVisible = true;
 
     private ConnectivityManager mConnectivityManager;
     private final Handler mTrafficHandler;
@@ -427,8 +428,14 @@ public class NetworkTraffic extends TextView implements TunerService.Tunable {
         updateViews();
     }
 
+    public void setAllowedVisible(boolean allowed) {
+        if (mAllowedVisible == allowed) return;
+        mAllowedVisible = allowed;
+        updateVisibility();
+    }
+
     private void updateVisibility() {
-        boolean visible = mEnabled && mIsActive
+        boolean visible = mEnabled && mIsActive && mAllowedVisible
                 && !TextUtils.isEmpty(getText());
 
         setVisibility(visible ? View.VISIBLE : View.GONE);
