@@ -71,7 +71,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Consumer;
-import org.junit.Ignore;
 
 /**
  * Tests for RemoteViews.
@@ -664,7 +663,6 @@ public class RemoteViewsTest {
         return createRemoteViewsWithClobberedCheckedListener(R.layout.radiogroup_checkedchild);
     }
 
-    @Ignore("b/529138788")
     @Test
     public void setCompoundButtonChecked_doesNotFireListenerWhenClobbered() throws Exception {
         RemoteViews views = createRemoteViewsWithClobberedCheckedListener();
