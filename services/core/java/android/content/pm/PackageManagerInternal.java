@@ -1364,4 +1364,11 @@ public abstract class PackageManagerInternal {
     @Deprecated
     public abstract void legacyReconcileSecondaryDexFiles(String packageName)
             throws LegacyDexoptDisabledException;
+
+    /**
+     * Logs process start information (including base APK hash) to the security log.
+     */
+    public abstract void logAppProcessStartIfNeeded(@NonNull String packageName,
+            @NonNull String processName, int uid, @Nullable String seinfo, @Nullable String apkFile,
+            int pid);
 }

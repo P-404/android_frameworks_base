@@ -18,6 +18,7 @@ package com.android.server.wm;
 
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_UNDEFINED;
+import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
 import static android.content.res.Configuration.GRAMMATICAL_GENDER_NOT_SPECIFIED;
 import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
 import static android.content.res.Configuration.ORIENTATION_PORTRAIT;
@@ -32,6 +33,9 @@ import static com.android.server.wm.ActivityRecord.State.RESUMED;
 import static com.android.server.wm.ActivityRecord.State.STARTED;
 import static com.android.server.wm.ActivityRecord.State.STOPPED;
 import static com.android.server.wm.ActivityRecord.State.STOPPING;
+import static com.android.server.wm.ActivityTaskManagerService.APP_SWITCH_ALLOW;
+import static com.android.server.wm.BackgroundActivityStartController.BAL_ALLOW_VISIBLE_WINDOW;
+import static com.android.server.wm.BackgroundActivityStartController.BAL_BLOCK;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -481,6 +485,170 @@ public class WindowProcessControllerTests extends WindowTestsBase {
         mWpc.addActivityIfNeeded(bottomRecord);
 
         assertEquals(topDisplayArea, mWpc.getTopActivityDisplayArea());
+    }
+
+    @Test
+    public void testComputeProcessActivityState_hasVisibleNotPinnedActivity() {
+        // 1. Initial state: no activities
+        mWpc.computeProcessActivityState();
+        assertFalse(mWpc.hasVisibleNotPinnedActivity());
+
+        // 2. Add an activity that is visibleRequested and not pinned
+        final ActivityRecord r = createActivityRecord(mWpc);
+        r.setVisibleRequested(true);
+        mWpc.computeProcessActivityState();
+
+        assertTrue(mWpc.hasVisibleNotPinnedActivity());
+
+        // 3. Put activity into PiP mode
+        r.setWindowingMode(WINDOWING_MODE_PINNED);
+        mWpc.computeProcessActivityState();
+
+        assertFalse(mWpc.hasVisibleNotPinnedActivity());
+
+        // 4. Add a second activity that is not pinned and visible
+        final ActivityRecord r2 = createActivityRecord(mWpc);
+        r2.setVisibleRequested(true);
+        mWpc.computeProcessActivityState();
+
+        assertTrue(mWpc.hasVisibleNotPinnedActivity());
+    }
+
+    @Test
+    public void testComputeProcessActivityState_hasActivityInVisibleNotPinnedTask() {
+        // 1. Initial state: no activities
+        mWpc.computeProcessActivityState();
+        assertFalse(mWpc.hasActivityInVisibleNotPinnedTask());
+
+        // 2. PiP activity in a visible task
+        final Task task = new TaskBuilder(mSupervisor).build();
+        task.mLayerRank = 1;
+        final ActivityRecord pipActivity = new ActivityBuilder(mAtm)
+                .setTask(task)
+                .setUseProcess(mWpc)
+                .build();
+        pipActivity.setWindowingMode(WINDOWING_MODE_PINNED);
+        mWpc.computeProcessActivityState();
+
+        assertFalse(mWpc.hasActivityInVisibleNotPinnedTask());
+
+        // 3. Add a non-pinned activity in a visible task
+        final Task task2 = new TaskBuilder(mSupervisor).build();
+        task2.mLayerRank = 1;
+        new ActivityBuilder(mAtm)
+                .setTask(task2)
+                .setUseProcess(mWpc)
+                .build();
+        mWpc.computeProcessActivityState();
+
+        assertTrue(mWpc.hasActivityInVisibleNotPinnedTask());
+    }
+
+    @Test
+    public void testIsExclusivelyInPinnedVisibleTask() {
+        // 1. Initial state: no activities
+        mWpc.computeProcessActivityState();
+        assertFalse(mWpc.isExclusivelyInPinnedVisibleTask());
+
+        // 2. PiP activity in a visible task
+        final Task task = new TaskBuilder(mSupervisor).build();
+        task.mLayerRank = 1;
+        final ActivityRecord pipActivity = new ActivityBuilder(mAtm)
+                .setTask(task)
+                .setUseProcess(mWpc)
+                .build();
+        pipActivity.setWindowingMode(WINDOWING_MODE_PINNED);
+        mWpc.computeProcessActivityState();
+
+        assertTrue(mWpc.isExclusivelyInPinnedVisibleTask());
+
+        // 3. Add a non-pinned activity in a visible task
+        final Task task2 = new TaskBuilder(mSupervisor).build();
+        task2.mLayerRank = 1;
+        new ActivityBuilder(mAtm)
+                .setTask(task2)
+                .setUseProcess(mWpc)
+                .build();
+        mWpc.computeProcessActivityState();
+
+        assertFalse(mWpc.isExclusivelyInPinnedVisibleTask());
+    }
+
+    @Test
+    public void testBalInPinnedWindowingMode_withA11yService_blocksActivityStart() {
+        // Start an accessibility service in the process
+        final ServiceInfo a11yService = new ServiceInfo();
+        a11yService.permission = Manifest.permission.BIND_ACCESSIBILITY_SERVICE;
+        a11yService.applicationInfo = mWpc.mInfo;
+        mWpc.onServiceStarted(a11yService);
+
+        // Add a PiP activity in a visible task
+        final Task task = new TaskBuilder(mSupervisor).build();
+        task.mLayerRank = 1; // Visible task
+        final ActivityRecord pipActivity = new ActivityBuilder(mAtm)
+                .setTask(task)
+                .setUseProcess(mWpc)
+                .build();
+        pipActivity.setWindowingMode(WINDOWING_MODE_PINNED);
+        pipActivity.setVisibleRequested(true);
+        mWpc.computeProcessActivityState();
+
+        // Verify that the BAL check evaluates inPinnedWindow as true
+        // (blocking BAL for activity starts)
+        assertEquals(BAL_BLOCK, mWpc.areBackgroundActivityStartsAllowed(
+                APP_SWITCH_ALLOW, false /* isCheckingForFgsStart */));
+    }
+
+    @Test
+    public void testBalInPinnedWindowingMode_withA11yAndFullscreenActivity_allowsLaunch() {
+        // Start an accessibility service in the process
+        final ServiceInfo a11yService = new ServiceInfo();
+        a11yService.permission = Manifest.permission.BIND_ACCESSIBILITY_SERVICE;
+        a11yService.applicationInfo = mWpc.mInfo;
+        mWpc.onServiceStarted(a11yService);
+
+        // Add a PiP activity
+        final ActivityRecord pipActivity = new ActivityBuilder(mAtm)
+                .setCreateTask(true)
+                .setUseProcess(mWpc)
+                .build();
+        pipActivity.setWindowingMode(WINDOWING_MODE_PINNED);
+        pipActivity.setVisibleRequested(true);
+
+        // Add a visible fullscreen activity
+        final ActivityRecord fsActivity = new ActivityBuilder(mAtm)
+                .setCreateTask(true)
+                .setUseProcess(mWpc)
+                .build();
+        fsActivity.setVisibleRequested(true);
+        mWpc.computeProcessActivityState();
+
+        // Verify that the BAL check evaluates inPinnedWindow as false (allowing BAL)
+        assertEquals(BAL_ALLOW_VISIBLE_WINDOW, mWpc.areBackgroundActivityStartsAllowed(
+                APP_SWITCH_ALLOW, true /* isCheckingForFgsStart */));
+    }
+
+    @Test
+    public void testBalInPinnedWindowingMode_withOccludedActivity_blocksLaunch() {
+        // Start an accessibility service in the process
+        final ServiceInfo a11yService = new ServiceInfo();
+        a11yService.permission = Manifest.permission.BIND_ACCESSIBILITY_SERVICE;
+        a11yService.applicationInfo = mWpc.mInfo;
+        mWpc.onServiceStarted(a11yService);
+
+        // Add an activity in a task, but make it not visible requested (occluded)
+        final Task task = new TaskBuilder(mSupervisor).build();
+        task.mLayerRank = 1;
+        final ActivityRecord occludedActivity = new ActivityBuilder(mAtm)
+                .setTask(task)
+                .setUseProcess(mWpc)
+                .build();
+        occludedActivity.setVisibleRequested(false);
+        mWpc.computeProcessActivityState();
+
+        // Verify that because the activity is occluded and its task is invisible, BAL is blocked
+        assertEquals(BAL_BLOCK, mWpc.areBackgroundActivityStartsAllowed(
+                APP_SWITCH_ALLOW, true /* isCheckingForFgsStart */));
     }
 
     private TestDisplayContent createTestDisplayContentInContainer() {

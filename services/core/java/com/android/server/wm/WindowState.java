@@ -19,6 +19,7 @@ package com.android.server.wm;
 import static android.app.ActivityTaskManager.INVALID_TASK_ID;
 import static android.app.AppOpsManager.MODE_ALLOWED;
 import static android.app.AppOpsManager.MODE_DEFAULT;
+import static android.app.AppOpsManager.OP_SYSTEM_ALERT_WINDOW;
 import static android.app.AppOpsManager.OP_NONE;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_DREAM;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
@@ -182,6 +183,7 @@ import static com.android.server.wm.WindowStateProto.VIEW_VISIBILITY;
 import static com.android.server.wm.WindowStateProto.WINDOW_CONTAINER;
 import static com.android.server.wm.WindowStateProto.WINDOW_FRAMES;
 
+import android.Manifest;
 import android.annotation.CallSuper;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -189,6 +191,7 @@ import android.app.ActivityTaskManager;
 import android.app.AppOpsManager;
 import android.app.admin.DevicePolicyCache;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Matrix;
 import android.graphics.PixelFormat;
@@ -204,10 +207,12 @@ import android.os.DeviceIntegrationUtils;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.PowerManager.WakeReason;
+import android.os.Process;
 import android.os.RemoteCallbackList;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.Trace;
+import android.os.UserHandle;
 import android.os.WorkSource;
 import android.provider.Settings;
 import android.util.ArraySet;
@@ -1214,10 +1219,18 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         if (WindowManager.LayoutParams.isSystemAlertWindowType(mAttrs.type)) {
             return TouchOcclusionMode.USE_OPACITY;
         }
-        if (isAnimating(PARENTS | TRANSITION, ANIMATION_TYPE_ALL) || inTransition()) {
+        if (isAnimating(PARENTS | TRANSITION, ANIMATION_TYPE_ALL)
+                || inTransition()
+                || inInsetsAnimation()) {
             return TouchOcclusionMode.USE_OPACITY;
         }
         return TouchOcclusionMode.BLOCK_UNTRUSTED;
+    }
+
+    private boolean inInsetsAnimation() {
+        // We don't know if the control target is animating this window or not. But it should
+        // be safe to use opacity to decide if the insets source window can be touched.
+        return mControllableInsetProvider != null;
     }
 
     void attach() {
@@ -2854,8 +2867,10 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             boolean allowTheaterMode = mWmService.mAllowTheaterModeWakeFromLayout
                     || Settings.Global.getInt(mWmService.mContext.getContentResolver(),
                             Settings.Global.THEATER_MODE_ON, 0) == 0;
-            boolean canTurnScreenOn = mActivityRecord == null || mActivityRecord.currentLaunchCanTurnScreenOn();
-
+            final boolean canTurnScreenOn =
+                    getDisplayContent() != null && getDisplayContent().isTrusted()
+                            && (mActivityRecord == null
+                                    || mActivityRecord.currentLaunchCanTurnScreenOn());
             if (allowTheaterMode && canTurnScreenOn
                         && (mWmService.mAtmService.isDreaming()
                         || !mPowerManagerWrapper.isInteractive())) {
@@ -3254,18 +3269,56 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         if (mAppOpVisibility) {
             // There is a race between the check and the finish calls but this is fine
             // as this would mean we will get another change callback and will reconcile.
-            int mode = mWmService.mAppOps.checkOpNoThrow(mAppOp, uid, packageName);
-            if (mode != MODE_ALLOWED && mode != MODE_DEFAULT) {
+            final int mode = mWmService.mAppOps.checkOpNoThrow(mAppOp, uid, packageName);
+            if (!isAppOpAllowed(mode, isDefaultModeAllowed())) {
                 mWmService.mAppOps.finishOp(mAppOp, uid, packageName, null /* featureId */);
                 setAppOpVisibilityLw(false);
             }
         } else {
+            final boolean defaultModeAllowed = isDefaultModeAllowed();
             final int mode = mWmService.mAppOps.startOpNoThrow(mAppOp, uid, packageName,
-                    true /* startIfModeDefault */, null /* featureId */, "attempt-to-be-visible");
-            if (mode == MODE_ALLOWED || mode == MODE_DEFAULT) {
+                    defaultModeAllowed, null /* featureId */, "attempt-to-be-visible");
+            if (isAppOpAllowed(mode, defaultModeAllowed)) {
                 setAppOpVisibilityLw(true);
             }
         }
+    }
+
+    /**
+     * Returns whether this window may be visible while its app op is in the given mode.
+     */
+    private static boolean isAppOpAllowed(int mode, boolean defaultModeAllowed) {
+        return mode == MODE_ALLOWED || (mode == MODE_DEFAULT && defaultModeAllowed);
+    }
+
+    /**
+     * Returns whether this window is entitled to be visible when its app op is in
+     * {@link AppOpsManager#MODE_DEFAULT}.
+     *
+     * <p>{@link AppOpsManager#OP_SYSTEM_ALERT_WINDOW} defaults to
+     * {@link AppOpsManager#MODE_DEFAULT}, so in that mode the op carries no decision and the
+     * caller's entitlement has to be re-derived. {@code PhoneWindowManager#checkAddPermission}
+     * stamps the op on every alert window before testing its privileged branches, so a
+     * privileged caller that was admitted without the op ever being consulted is still tagged
+     * with it. Those branches are mirrored below; without them such a window would be hidden the
+     * first time any unrelated package's app op changed.
+     */
+    private boolean isDefaultModeAllowed() {
+        if (mAppOp != OP_SYSTEM_ALERT_WINDOW) {
+            // Other ops are not gated on a permission at admission time, so MODE_DEFAULT keeps
+            // meaning "allowed" for them.
+            return true;
+        }
+        final int uid = getOwningUid();
+        return UserHandle.getAppId(uid) == Process.SYSTEM_UID
+                || mSession.mCanAddInternalSystemWindow
+                || hasPermission(Manifest.permission.SYSTEM_APPLICATION_OVERLAY, uid)
+                || hasPermission(Manifest.permission.SYSTEM_ALERT_WINDOW, uid);
+    }
+
+    private boolean hasPermission(@NonNull String permission, int uid) {
+        return mWmService.mContext.checkPermission(permission, getPid(), uid)
+                == PackageManager.PERMISSION_GRANTED;
     }
 
     public void hidePermanentlyLw() {

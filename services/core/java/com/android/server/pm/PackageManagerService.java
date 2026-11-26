@@ -3919,6 +3919,25 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
         Arrays.fill(updateAllowed, true);
 
         final Map<String, PackageSetting> pkgSettings = new ArrayMap<>(targetSize);
+        // Evaluate device admin status outside the lock to prevent lock inversion.
+        // Clear calling identity as isPackageDeviceAdmin queries DPM, which requires
+        // MANAGE_USERS or MANAGE_PROFILE_AND_DEVICE_OWNERS that callers holding only
+        // CHANGE_COMPONENT_ENABLED_STATE on the same user may not have. Restore the
+        // calling identity after the evaluation.
+        final String[] callerPackages = preLockSnapshot.getPackagesForUid(callingUid);
+        final ArraySet<String> checkedPackages = new ArraySet<>(targetSize);
+        final ArraySet<String> deviceAdminPackages = new ArraySet<>();
+        for (int i = 0; i < targetSize; i++) {
+            final String packageName = settings.get(i).getPackageName();
+            if (allowedByPermission
+                    && checkedPackages.add(packageName)
+                    && !ArrayUtils.contains(callerPackages, packageName)
+                    && Binder.withCleanCallingIdentity(
+                            () -> isPackageDeviceAdmin(packageName, userId))) {
+                deviceAdminPackages.add(packageName);
+            }
+        }
+
         // reader
         synchronized (mLock) {
             final Computer snapshot = snapshotComputer();
@@ -3950,7 +3969,8 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
                 }
                 // Don't allow changing protected packages.
                 if (!isCallerTargetApp
-                        && mProtectedPackages.isPackageStateProtected(userId, packageName)) {
+                        && (mProtectedPackages.isPackageStateProtected(userId, packageName)
+                                || deviceAdminPackages.contains(packageName))) {
                     throw new SecurityException(
                             "Cannot disable a protected package: " + packageName);
                 }
@@ -5445,25 +5465,6 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
             }
         }
 
-        /**
-         * Logs process start information (including base APK hash) to the security log.
-         * @hide
-         */
-        @Override
-        public void logAppProcessStartIfNeeded(String packageName, String processName, int uid,
-                String seinfo, String apkFile, int pid) {
-            final Computer snapshot = snapshotComputer();
-            if (snapshot.getInstantAppPackageName(Binder.getCallingUid()) != null) {
-                return;
-            }
-            if (!SecurityLog.isLoggingEnabled()) {
-                return;
-            }
-            mProcessLoggingHandler.logAppProcessStart(mContext,
-                    LocalServices.getService(PackageManagerInternal.class), apkFile, packageName,
-                    processName, uid, seinfo, pid);
-        }
-
         @Override
         public int movePackage(final String packageName, final String volumeUuid) {
             mContext.enforceCallingOrSelfPermission(Manifest.permission.MOVE_PACKAGE, null);
@@ -6452,6 +6453,19 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
                     getPerUidReadTimeouts(snapshot), mSnapshotStatistics
             ).doDump(snapshot, fd, pw, args);
         }
+    }
+
+    /**
+     * Logs process start information (including base APK hash) to the security log.
+     */
+    void logAppProcessStartIfNeeded(@NonNull String packageName, @NonNull String processName,
+            int uid, @Nullable String seinfo, @Nullable String apkFile, int pid) {
+        if (!SecurityLog.isLoggingEnabled()) {
+            return;
+        }
+        mProcessLoggingHandler.logAppProcessStart(mContext,
+                LocalServices.getService(PackageManagerInternal.class), apkFile, packageName,
+                processName, uid, seinfo, pid);
     }
 
     private class PackageManagerInternalImpl extends PackageManagerInternalBase {

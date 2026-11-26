@@ -54,7 +54,9 @@ import static android.content.Intent.CATEGORY_HOME;
 import static android.content.Intent.CATEGORY_LAUNCHER;
 import static android.content.Intent.CATEGORY_SECONDARY_HOME;
 import static android.content.Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS;
+import static android.content.Intent.FLAG_ACTIVITY_NEW_DOCUMENT;
 import static android.content.Intent.FLAG_ACTIVITY_NO_HISTORY;
+import static android.content.Intent.FLAG_ACTIVITY_RETAIN_IN_RECENTS;
 import static android.content.pm.ActivityInfo.CONFIG_ORIENTATION;
 import static android.content.pm.ActivityInfo.CONFIG_SCREEN_LAYOUT;
 import static android.content.pm.ActivityInfo.CONFIG_SCREEN_SIZE;
@@ -3017,11 +3019,30 @@ public final class ActivityRecord extends WindowToken implements WindowManagerSe
         return false;
     }
 
+    @VisibleForTesting
+    boolean isDefaultHome() {
+        if (mRootWindowContainer == null || mActivityComponent == null) {
+            return false;
+        }
+        return mRootWindowContainer.isDefaultHome(mActivityComponent, mUserId);
+    }
+
+    private boolean shouldSetHomeActivityType(boolean componentSpecified, int launchedFromUid,
+            Intent intent, ActivityRecord sourceRecord) {
+        if (isResolverOrDelegateActivity()) {
+            return false;
+        }
+        if (isDefaultHome()) {
+            return true;
+        }
+        return isHomeIntent(intent)
+                && (!componentSpecified || canLaunchHomeActivity(launchedFromUid, sourceRecord));
+    }
+
     private void setActivityType(boolean componentSpecified, int launchedFromUid, Intent intent,
             ActivityOptions options, ActivityRecord sourceRecord) {
         int activityType = ACTIVITY_TYPE_UNDEFINED;
-        if ((!componentSpecified || canLaunchHomeActivity(launchedFromUid, sourceRecord))
-                && isHomeIntent(intent) && !isResolverOrDelegateActivity()) {
+        if (shouldSetHomeActivityType(componentSpecified, launchedFromUid, intent, sourceRecord)) {
             // This sure looks like a home activity!
             activityType = ACTIVITY_TYPE_HOME;
 
@@ -10986,6 +11007,22 @@ public final class ActivityRecord extends WindowToken implements WindowManagerSe
         } else {
             mCustomCloseTransition = null;
         }
+    }
+
+    /**
+     * Determines whether the given activity should be skipped when saving the task to XML.
+     * Stop at first non-persistable or first break in task (CLEAR_WHEN_TASK_RESET).
+     *
+     * @param r The activity record to check.
+     * @param bottomMostActivity The bottom-most activity in the task.
+     * @return {@code true} if the activity should be skipped, {@code false} otherwise.
+     */
+    static boolean shouldSkipSavingToXml(@NonNull ActivityRecord r,
+            @NonNull ActivityRecord bottomMostActivity) {
+        return r.info.persistableMode == ActivityInfo.PERSIST_ROOT_ONLY || !r.isPersistable()
+                || ((r.intent.getFlags() & (FLAG_ACTIVITY_NEW_DOCUMENT
+                | FLAG_ACTIVITY_RETAIN_IN_RECENTS)) == FLAG_ACTIVITY_NEW_DOCUMENT)
+                && r != bottomMostActivity;
     }
 
     CustomAppTransition getCustomAnimation(boolean open) {

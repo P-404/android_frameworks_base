@@ -665,6 +665,17 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
             }
         }
 
+        if ((params.installFlags & PackageManager.INSTALL_ENABLE_ROLLBACK) != 0) {
+            if (mContext.checkCallingOrSelfPermission(Manifest.permission.MANAGE_ROLLBACKS)
+                    != PackageManager.PERMISSION_GRANTED &&
+                    mContext.checkCallingOrSelfPermission(Manifest.permission.TEST_MANAGE_ROLLBACKS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                throw new SecurityException(
+                        "INSTALL_ENABLE_ROLLBACK requires the MANAGE_ROLLBACKS permission or the "
+                                + "TEST_MANAGE_ROLLBACKS permission");
+            }
+        }
+
         // App package name and label length is restricted so that really long strings aren't
         // written to disk.
         if (params.appPackageName != null && !isValidPackageName(params.appPackageName)) {
@@ -802,13 +813,13 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
 
         if (params.isStaged && !PackageManagerServiceUtils.isSystemOrRootOrShell(callingUid)) {
             if (!mBypassNextStagedInstallerCheck
-                    && !isStagedInstallerAllowed(requestedInstallerPackageName)) {
+                    && !isStagedInstallerAllowed(installerPackageName)) {
                 throw new SecurityException("Installer not allowed to commit staged install");
             }
         }
         if (isApex && !PackageManagerServiceUtils.isSystemOrRootOrShell(callingUid)) {
             if (!mBypassNextStagedInstallerCheck
-                    && !isStagedInstallerAllowed(requestedInstallerPackageName)) {
+                    && !isStagedInstallerAllowed(installerPackageName)) {
                 throw new SecurityException(
                         "Installer not allowed to commit non-staged APEX install");
             }
@@ -894,6 +905,11 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                 } finally {
                     Binder.restoreCallingIdentity(ident);
                 }
+            }
+            if (params.volumeUuid != null && params.appPackageName != null
+                    && mPm.isPackageDeviceAdmin(params.appPackageName, userId)) {
+                throw new IllegalArgumentException(
+                        "Device Admin can only be installed on internal storage.");
             }
         }
 
