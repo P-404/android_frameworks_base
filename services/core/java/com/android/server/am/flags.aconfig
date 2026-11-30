@@ -430,3 +430,13 @@ flag {
        purpose: PURPOSE_BUGFIX
     }
 }
+
+flag {
+    name: "fix_service_restart_deferral"
+    namespace: "backstage_power"
+    description: "Exempt persistent apps from service restart deferral and fix unscheduling checks for restarting services."
+    bug: "543052093"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}

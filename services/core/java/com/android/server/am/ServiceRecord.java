@@ -2025,4 +2025,13 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
         }
         return false;
     }
+
+    /**
+     * @return true if this service belongs to a persistent process.
+     */
+    boolean isPersistent() {
+        return appInfo != null
+                && (appInfo.flags & ActivityManagerService.PERSISTENT_MASK)
+                        == ActivityManagerService.PERSISTENT_MASK;
+    }
 }
