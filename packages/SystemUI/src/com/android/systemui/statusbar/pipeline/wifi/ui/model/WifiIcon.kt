@@ -31,6 +31,7 @@ import com.android.systemui.res.R
 import com.android.systemui.statusbar.connectivity.WifiIcons
 import com.android.systemui.statusbar.pipeline.wifi.shared.model.WifiNetworkModel
 import android.net.wifi.ScanResult
+import com.android.settingslib.wifi.WifiUtils
 
 /** Represents the various states of the wifi icon. */
 sealed interface WifiIcon : Diffable<WifiIcon> {
@@ -144,7 +145,10 @@ sealed interface WifiIcon : Diffable<WifiIcon> {
             val isWifiStandardDisplaySupported = mIsWifiStandardDisplaySupported ?: false
 
             return if (!this.showExclamation) {
-                val icon = when (wifiStandard) {
+                // Wi-Fi 8 takes precedence: a UHR link also reports WIFI_STANDARD_11BN.
+                val icon = if (this.qcaWifiStandard == WifiUtils.QCA_WIFI_STANDARD_11BN) {
+                    WifiIcons.WIFI_8_FULL_ICONS[this.level]
+                } else when (wifiStandard) {
                     ScanResult.WIFI_STANDARD_11N -> WifiIcons.WIFI_4_FULL_ICONS[this.level]
                     ScanResult.WIFI_STANDARD_11AC -> WifiIcons.WIFI_5_FULL_ICONS[this.level]
                     ScanResult.WIFI_STANDARD_11AX -> WifiIcons.WIFI_6_FULL_ICONS[this.level]
@@ -158,7 +162,9 @@ sealed interface WifiIcon : Diffable<WifiIcon> {
                     ContentDescription.Loaded(levelDesc))
                 }
             } else {
-                val icon = when (wifiStandard) {
+                val icon = if (this.qcaWifiStandard == WifiUtils.QCA_WIFI_STANDARD_11BN) {
+                    WifiIcons.WIFI_8_NO_INTERNET_ICONS[this.level]
+                } else when (wifiStandard) {
                     ScanResult.WIFI_STANDARD_11N -> WifiIcons.WIFI_4_NO_INTERNET_ICONS[this.level]
                     ScanResult.WIFI_STANDARD_11AC -> WifiIcons.WIFI_5_NO_INTERNET_ICONS[this.level]
                     ScanResult.WIFI_STANDARD_11AX -> WifiIcons.WIFI_6_NO_INTERNET_ICONS[this.level]
