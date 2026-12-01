@@ -161,6 +161,23 @@ public class WifiIcons {
             R.drawable.ic_qs_wifi_7_4
     };
 
+    /** Wi-Fi 8/UHR signal icons. */
+    public static final int[] WIFI_8_FULL_ICONS = {
+            com.android.internal.R.drawable.ic_wifi_8_signal_0,
+            com.android.internal.R.drawable.ic_wifi_8_signal_1,
+            com.android.internal.R.drawable.ic_wifi_8_signal_2,
+            com.android.internal.R.drawable.ic_wifi_8_signal_3,
+            com.android.internal.R.drawable.ic_wifi_8_signal_4
+    };
+
+    public static final int[] WIFI_8_NO_INTERNET_ICONS = {
+            R.drawable.ic_qs_wifi_8_0,
+            R.drawable.ic_qs_wifi_8_1,
+            R.drawable.ic_qs_wifi_8_2,
+            R.drawable.ic_qs_wifi_8_3,
+            R.drawable.ic_qs_wifi_8_4
+    };
+
 // QTI_END: 2023-02-17: Core: wifi: Display Wi-Fi standard in signal icons for Wi-Fi 7 APs
     public static final int[][] QS_WIFI_SIGNAL_STRENGTH = {
             WIFI_NO_INTERNET_ICONS,

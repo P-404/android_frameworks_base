@@ -21,6 +21,7 @@ import android.net.wifi.WifiManager.UNKNOWN_SSID
 import android.net.wifi.sharedconnectivity.app.NetworkProviderInfo
 import android.telephony.SubscriptionManager
 import androidx.annotation.VisibleForTesting
+import com.android.settingslib.wifi.WifiUtils
 import com.android.systemui.log.table.Diffable
 import com.android.systemui.log.table.TableRowLogger
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.MobileConnectionRepository
@@ -248,6 +249,15 @@ sealed class WifiNetworkModel : Diffable<WifiNetworkModel> {
 // QTI_BEGIN: 2025-02-26: Data: SystemUI: Show wifistandard in SystemUI.
         val wifiStandard: Int?,
 // QTI_END: 2025-02-26: Data: SystemUI: Show wifistandard in SystemUI.
+
+        /**
+         * QCA vendor WiFi standard from connection info.
+         * [WifiUtils.QCA_WIFI_STANDARD_LEGACY]=0 or
+         * [WifiUtils.QCA_WIFI_STANDARD_11BN]=1 (WiFi 8/UHR).
+         * Kept separate from [wifiStandard] because Wi-Fi 8 is not a
+         * ScanResult standard value.
+         */
+        val qcaWifiStandard: Int = WifiUtils.QCA_WIFI_STANDARD_LEGACY,
     ) : WifiNetworkModel() {
         companion object {
             /**
@@ -263,11 +273,19 @@ sealed class WifiNetworkModel : Diffable<WifiNetworkModel> {
 // QTI_BEGIN: 2025-02-26: Data: SystemUI: Show wifistandard in SystemUI.
                 wifiStandard: Int? = 0,
 // QTI_END: 2025-02-26: Data: SystemUI: Show wifistandard in SystemUI.
+                qcaWifiStandard: Int = WifiUtils.QCA_WIFI_STANDARD_LEGACY,
             ): WifiNetworkModel {
                 if (!level.isValid()) {
                     return Inactive(getInvalidLevelErrorString(level))
                 }
-                return Active(showExclamation, level, ssid, hotspotDeviceType, wifiStandard)
+                return Active(
+                    showExclamation,
+                    level,
+                    ssid,
+                    hotspotDeviceType,
+                    wifiStandard,
+                    qcaWifiStandard,
+                )
             }
 
             private fun Int.isValid(): Boolean {
