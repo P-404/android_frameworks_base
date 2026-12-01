@@ -2564,6 +2564,12 @@ class Task extends TaskFragment {
         mLastSurfaceSize.x = 0;
         mLastSurfaceSize.y = 0;
         updateSurfaceSize(t);
+        if (mTaskInputSink != null) {
+            // The sink surface is not a WindowContainer child, so it is not migrated with the
+            // children and would be left under the removed surface. Let it be re-created under
+            // the new surface.
+            mTaskInputSink.onSurfaceMigrated(t);
+        }
     }
 
     void updateSurfaceSize(SurfaceControl.Transaction transaction) {
@@ -5896,7 +5902,7 @@ class Task extends TaskFragment {
 
     boolean navigateUpTo(ActivityRecord srec, Intent destIntent, String resolvedType,
             NeededUriGrants destGrants, int resultCode, Intent resultData,
-            NeededUriGrants resultGrants) {
+            NeededUriGrants resultGrants, ActivityCallerState.CallerInfo resultCallerInfo) {
         if (!srec.attachedToProcess()) {
             // Nothing to do if the caller is not attached, because this method should be called
             // from an alive activity.
@@ -5949,19 +5955,24 @@ class Task extends TaskFragment {
         resultDataHolder[0] = resultData;
         final NeededUriGrants[] resultGrantsHolder = new NeededUriGrants[1];
         resultGrantsHolder[0] = resultGrants;
+        final ActivityCallerState.CallerInfo[] resultCallerInfoHolder =
+                new ActivityCallerState.CallerInfo[1];
+        resultCallerInfoHolder[0] = resultCallerInfo;
         final ActivityRecord finalParent = parent;
         task.forAllActivities((ar) -> {
             if (ar == finalParent) return true;
 
             ar.finishIfPossible(resultCodeHolder[0], resultDataHolder[0], resultGrantsHolder[0],
-                    "navigate-up", true /* oomAdj */);
+                    "navigate-up", true /* oomAdj */, resultCallerInfoHolder[0]);
             // Only return the supplied result for the first activity finished
             resultCodeHolder[0] = Activity.RESULT_CANCELED;
             resultDataHolder[0] = null;
+            resultCallerInfoHolder[0] = null;
             return false;
         }, srec, true, true);
         resultCode = resultCodeHolder[0];
         resultData = resultDataHolder[0];
+        resultCallerInfo = resultCallerInfoHolder[0];
 
         if (parent != null && foundParentInTask) {
             final int callingUid = srec.info.getUid();
@@ -5984,7 +5995,7 @@ class Task extends TaskFragment {
             foundParentInTask = isStartResultSuccessful(res);
             if (res == ActivityManager.START_SUCCESS) {
                 parent.finishIfPossible(resultCode, resultData, resultGrants,
-                        "navigate-top", true /* oomAdj */);
+                        "navigate-top", true /* oomAdj */, resultCallerInfo);
             }
         }
         Binder.restoreCallingIdentity(origId);

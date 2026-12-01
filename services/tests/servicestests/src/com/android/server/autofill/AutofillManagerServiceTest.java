@@ -19,14 +19,72 @@ import static com.android.server.autofill.AutofillManagerService.getAllowedCompa
 
 import static com.google.common.truth.Truth.assertThat;
 
+import static org.junit.Assert.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import android.Manifest;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.content.pm.ServiceInfo;
+import android.content.pm.UserInfo;
+import android.os.Binder;
+import android.os.test.FakePermissionEnforcer;
+import android.service.autofill.AutofillService;
+import android.view.autofill.AutofillId;
+import android.view.autofill.AutofillValue;
+
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import com.android.server.LocalServices;
+import com.android.server.pm.UserManagerInternal;
+
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
+import org.mockito.Mock;
+import org.mockito.MockitoAnnotations;
 
+import java.util.Collections;
 import java.util.Map;
 
 @RunWith(JUnit4.class)
 public class AutofillManagerServiceTest {
+
+    private AutoCloseable mMockitoSession;
+
+    @Mock
+    private UserManagerInternal mMockUserManagerInternal;
+    private AutofillManagerService mService;
+
+    @Before
+    public void setUp() {
+        mMockitoSession = MockitoAnnotations.openMocks(this);
+
+        LocalServices.removeAllServicesForTest();
+        LocalServices.addService(UserManagerInternal.class, mMockUserManagerInternal);
+        when(mMockUserManagerInternal.getUserInfos()).thenReturn(new UserInfo[0]);
+
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        mService = new AutofillManagerService(context);
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        LocalServices.removeServiceForTest(UserManagerInternal.class);
+        if (mMockitoSession != null) {
+            mMockitoSession.close();
+        }
+    }
 
     @Test
     public void testGetAllowedCompatModePackages_null() {
@@ -90,5 +148,246 @@ public class AutofillManagerServiceTest {
         assertThat(result).hasSize(2);
         assertThat(result.get("p1")).asList().containsExactly("p1u1");
         assertThat(result.get("p3")).asList().containsExactly("p3u1", "p3u2");
+    }
+
+    @Test
+    public void testAutofillRemoteApp_withoutStatusBarServicePermission_throwsSecurityException() {
+        FakePermissionEnforcer permissionEnforcer = new FakePermissionEnforcer();
+        AutofillManagerService.AutoFillManagerServiceStub stub =
+                mService.new AutoFillManagerServiceStub(permissionEnforcer);
+
+        assertThrows(
+                SecurityException.class,
+                () -> stub.autofillRemoteApp(
+                        new Binder(),
+                        /* taskId= */ 1,
+                        new AutofillId(1),
+                        AutofillValue.forText("injected"),
+                        /* userId= */ 0));
+    }
+
+    @Test
+    public void testAutofillRemoteApp_nullToken_throwsNullPointerException() {
+        FakePermissionEnforcer permissionEnforcer = new FakePermissionEnforcer();
+        permissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
+        AutofillManagerService.AutoFillManagerServiceStub stub =
+                mService.new AutoFillManagerServiceStub(permissionEnforcer);
+
+        assertThrows(
+                NullPointerException.class,
+                () -> stub.autofillRemoteApp(
+                        /* shareableActivityToken= */ null,
+                        /* taskId= */ 1,
+                        new AutofillId(1),
+                        AutofillValue.forText("injected"),
+                        /* userId= */ 0));
+    }
+
+    @Test
+    public void testAutofillRemoteApp_nullAutofillId_throwsNullPointerException() {
+        FakePermissionEnforcer permissionEnforcer = new FakePermissionEnforcer();
+        permissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
+        AutofillManagerService.AutoFillManagerServiceStub stub =
+                mService.new AutoFillManagerServiceStub(permissionEnforcer);
+
+        assertThrows(
+                NullPointerException.class,
+                () -> stub.autofillRemoteApp(
+                        new Binder(),
+                        /* taskId= */ 1,
+                        /* autofillId= */ null,
+                        AutofillValue.forText("injected"),
+                        /* userId= */ 0));
+    }
+
+    @Test
+    public void testAutofillRemoteApp_nullAutofillValue_throwsNullPointerException() {
+        FakePermissionEnforcer permissionEnforcer = new FakePermissionEnforcer();
+        permissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
+        AutofillManagerService.AutoFillManagerServiceStub stub =
+                mService.new AutoFillManagerServiceStub(permissionEnforcer);
+
+        assertThrows(
+                NullPointerException.class,
+                () -> stub.autofillRemoteApp(
+                        new Binder(),
+                        /* taskId= */ 1,
+                        new AutofillId(1),
+                        /* autofillValue= */ null,
+                        /* userId= */ 0));
+    }
+
+    @Test
+    public void testNotifySystemInlineSuggestions_withoutPermission_throwsSecurityException() {
+        FakePermissionEnforcer permissionEnforcer = new FakePermissionEnforcer();
+        AutofillManagerService.AutoFillManagerServiceStub stub =
+                mService.new AutoFillManagerServiceStub(permissionEnforcer);
+
+        assertThrows(
+                SecurityException.class,
+                () -> stub.notifySystemInlineSuggestions(
+                        /* sessionId= */ 1,
+                        Collections.emptyList(),
+                        /* userId= */ 0));
+    }
+
+    @Test
+    public void testDefaultConstructor_createsStub() {
+        AutofillManagerService.AutoFillManagerServiceStub stub =
+                mService.new AutoFillManagerServiceStub();
+
+        assertThat(stub).isNotNull();
+    }
+
+    @Test
+    public void testAutofillRemoteApp_withPermissionAndValidArgs_succeeds() {
+        FakePermissionEnforcer permissionEnforcer = new FakePermissionEnforcer();
+        permissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
+        AutofillManagerService.AutoFillManagerServiceStub stub =
+                mService.new AutoFillManagerServiceStub(permissionEnforcer);
+
+        stub.autofillRemoteApp(
+                new Binder(),
+                /* taskId= */ 1,
+                new AutofillId(1),
+                AutofillValue.forText("injected"),
+                /* userId= */ 0);
+    }
+
+    @Test
+    public void testNotifySystemInlineSuggestions_withPermission_succeeds() {
+        FakePermissionEnforcer permissionEnforcer = new FakePermissionEnforcer();
+        permissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
+        AutofillManagerService.AutoFillManagerServiceStub stub =
+                mService.new AutoFillManagerServiceStub(permissionEnforcer);
+
+        stub.notifySystemInlineSuggestions(
+                /* sessionId= */ 1,
+                Collections.emptyList(),
+                /* userId= */ 0);
+    }
+
+    /**
+     * Verifies that {@link AutofillManagerServiceImpl#newServiceInfoLocked} throws {@link
+     * SecurityException} when the service does not declare the {@link
+     * AutofillService#SERVICE_INTERFACE} intent filter.
+     */
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testNewServiceInfoLocked_missingIntentFilter_throwsSecurityException() {
+        PackageManager mockPm = mock(PackageManager.class);
+        Context testContext =
+                new ContextWrapper(
+                        InstrumentationRegistry.getInstrumentation().getTargetContext()) {
+                    @Override
+                    public PackageManager getPackageManager() {
+                        return mockPm;
+                    }
+                };
+
+        AutofillManagerService service = new AutofillManagerService(testContext);
+        // Pass disabled=true to avoid binding the background augmented autofill service.
+        AutofillManagerServiceImpl serviceImpl = service.newServiceLocked(0, true);
+
+        ComponentName comp =
+                new ComponentName("com.example.autofill", "com.example.autofill.MyAutofillService");
+        when(mockPm.queryIntentServicesAsUser(any(Intent.class), anyInt(), eq(0)))
+                .thenReturn(Collections.emptyList());
+
+        SecurityException ex =
+                assertThrows(SecurityException.class, () -> serviceImpl.newServiceInfoLocked(comp));
+        assertThat(ex.getMessage())
+                .contains(
+                        "Service does not declare intent filter "
+                                + AutofillService.SERVICE_INTERFACE);
+    }
+
+    /**
+     * Verifies that {@link AutofillManagerServiceImpl#newServiceInfoLocked} throws {@link
+     * SecurityException} when the resolved {@link ServiceInfo} does not require {@link
+     * Manifest.permission#BIND_AUTOFILL_SERVICE} or {@link Manifest.permission#BIND_AUTOFILL}.
+     */
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testNewServiceInfoLocked_missingPermission_throwsSecurityException() {
+        PackageManager mockPm = mock(PackageManager.class);
+        Context testContext =
+                new ContextWrapper(
+                        InstrumentationRegistry.getInstrumentation().getTargetContext()) {
+                    @Override
+                    public PackageManager getPackageManager() {
+                        return mockPm;
+                    }
+                };
+
+        AutofillManagerService service = new AutofillManagerService(testContext);
+        // Pass disabled=true to avoid binding the background augmented autofill service.
+        AutofillManagerServiceImpl serviceImpl = service.newServiceLocked(0, true);
+
+        ComponentName comp =
+                new ComponentName("com.example.autofill", "com.example.autofill.MyAutofillService");
+        ResolveInfo resolveInfo = new ResolveInfo();
+        resolveInfo.serviceInfo = new ServiceInfo();
+        resolveInfo.serviceInfo.packageName = comp.getPackageName();
+        resolveInfo.serviceInfo.name = comp.getClassName();
+        resolveInfo.serviceInfo.permission = "android.permission.BIND_AUTOFILL_SERVICE_NONO";
+        when(mockPm.queryIntentServicesAsUser(any(Intent.class), anyInt(), eq(0)))
+                .thenReturn(Collections.singletonList(resolveInfo));
+
+        SecurityException ex =
+                assertThrows(SecurityException.class, () -> serviceImpl.newServiceInfoLocked(comp));
+        assertThat(ex.getMessage())
+                .contains(
+                        "Service does not require permission "
+                                + Manifest.permission.BIND_AUTOFILL_SERVICE);
+
+        resolveInfo.serviceInfo.permission = null;
+        ex = assertThrows(SecurityException.class, () -> serviceImpl.newServiceInfoLocked(comp));
+        assertThat(ex.getMessage())
+                .contains(
+                        "Service does not require permission "
+                                + Manifest.permission.BIND_AUTOFILL_SERVICE);
+    }
+
+    /**
+     * Verifies that {@link AutofillManagerServiceImpl#newServiceInfoLocked} passes permission
+     * validation when the resolved {@link ServiceInfo} requires {@link
+     * Manifest.permission#BIND_AUTOFILL_SERVICE} or {@link Manifest.permission#BIND_AUTOFILL}.
+     */
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testNewServiceInfoLocked_validPermission_passesPermissionCheck() {
+        PackageManager mockPm = mock(PackageManager.class);
+        Context testContext =
+                new ContextWrapper(
+                        InstrumentationRegistry.getInstrumentation().getTargetContext()) {
+                    @Override
+                    public PackageManager getPackageManager() {
+                        return mockPm;
+                    }
+                };
+
+        AutofillManagerService service = new AutofillManagerService(testContext);
+        // Pass disabled=true to avoid binding the background augmented autofill service.
+        AutofillManagerServiceImpl serviceImpl = service.newServiceLocked(0, true);
+
+        ComponentName comp =
+                new ComponentName("com.example.autofill", "com.example.autofill.MyAutofillService");
+        ResolveInfo resolveInfo = new ResolveInfo();
+        resolveInfo.serviceInfo = new ServiceInfo();
+        resolveInfo.serviceInfo.packageName = comp.getPackageName();
+        resolveInfo.serviceInfo.name = comp.getClassName();
+        resolveInfo.serviceInfo.permission = Manifest.permission.BIND_AUTOFILL_SERVICE;
+        when(mockPm.queryIntentServicesAsUser(any(Intent.class), anyInt(), eq(0)))
+                .thenReturn(Collections.singletonList(resolveInfo));
+
+        assertThrows(
+                PackageManager.NameNotFoundException.class,
+                () -> serviceImpl.newServiceInfoLocked(comp));
+
+        resolveInfo.serviceInfo.permission = Manifest.permission.BIND_AUTOFILL;
+        assertThrows(
+                PackageManager.NameNotFoundException.class,
+                () -> serviceImpl.newServiceInfoLocked(comp));
     }
 }

@@ -539,6 +539,7 @@ public class StatsPullAtomService extends SystemService {
     private final Object mDebugElapsedClockLock = new Object();
     private final Object mDebugFailingElapsedClockLock = new Object();
     private final Object mBuildInformationLock = new Object();
+    private final Object mGblBootStatsLock = new Object();
     private final Object mRoleHolderLock = new Object();
     private final Object mTimeZoneDataInfoLock = new Object();
     private final Object mTimeZoneDetectionInfoLock = new Object();
@@ -782,6 +783,10 @@ public class StatsPullAtomService extends SystemService {
                     case FrameworkStatsLog.BUILD_INFORMATION:
                         synchronized (mBuildInformationLock) {
                             return pullBuildInformationLocked(atomTag, data);
+                        }
+                    case FrameworkStatsLog.GBL_BOOT_STATS:
+                        synchronized (mGblBootStatsLock) {
+                            return pullGblBootStatsLocked(atomTag, data);
                         }
                     case FrameworkStatsLog.ROLE_HOLDER:
                         synchronized (mRoleHolderLock) {
@@ -1065,6 +1070,7 @@ public class StatsPullAtomService extends SystemService {
         registerDebugElapsedClock();
         registerDebugFailingElapsedClock();
         registerBuildInformation();
+        registerGblBootStats();
         registerRoleHolder();
         registerTimeZoneDataInfo();
         registerTimeZoneDetectorState();
@@ -3687,6 +3693,7 @@ public class StatsPullAtomService extends SystemService {
         );
     }
 
+    @GuardedBy("mDebugElapsedClockLock")
     int pullDebugElapsedClockLocked(int atomTag, List<StatsEvent> pulledData) {
         final long elapsedMillis = SystemClock.elapsedRealtime();
         final long clockDiffMillis = mDebugElapsedClockPreviousValue == 0
@@ -3722,6 +3729,7 @@ public class StatsPullAtomService extends SystemService {
         );
     }
 
+    @GuardedBy("mDebugFailingElapsedClockLock")
     int pullDebugFailingElapsedClockLocked(int atomTag, List<StatsEvent> pulledData) {
         final long elapsedMillis = SystemClock.elapsedRealtime();
         // Fails every 5 buckets.
@@ -3757,6 +3765,58 @@ public class StatsPullAtomService extends SystemService {
         pulledData.add(FrameworkStatsLog.buildStatsEvent(atomTag, Build.FINGERPRINT, Build.BRAND,
                 Build.PRODUCT, Build.DEVICE, Build.VERSION.RELEASE_OR_CODENAME, Build.ID,
                 Build.VERSION.INCREMENTAL, Build.TYPE, Build.TAGS));
+        return StatsManager.PULL_SUCCESS;
+    }
+
+    private void registerGblBootStats() {
+        int tagId = FrameworkStatsLog.GBL_BOOT_STATS;
+        mStatsManager.setPullAtomCallback(
+                tagId,
+                null, // use default PullAtomMetadata values
+                DIRECT_EXECUTOR,
+                mStatsCallbackImpl
+        );
+    }
+
+    @GuardedBy("mGblBootStatsLock")
+    int pullGblBootStatsLocked(int atomTag, List<StatsEvent> pulledData) {
+        String version = SystemProperties.get("ro.boot.gbl.version", "");
+        String buildNumber = SystemProperties.get("ro.boot.gbl.build_number", "");
+        String fingerprint = SystemProperties.get("ro.boot.gbl.fingerprint", "");
+        String vcs = SystemProperties.get("ro.boot.gbl.vcs", "");
+        long fwApiLevel = SystemProperties.getLong("ro.boot.gbl.fw.api_level", -1L);
+        long bootDurationUs = SystemProperties.getLong("ro.boot.gbl.perf.boot_time", -1L);
+        long avbDurationUs = SystemProperties.getLong("ro.boot.gbl.perf.avb", -1L);
+
+        // If none of the GBL properties are set, GBL was not used on this device.
+        if (version.isEmpty() && buildNumber.isEmpty() && fingerprint.isEmpty() && vcs.isEmpty()
+                && fwApiLevel == -1L && bootDurationUs == -1L && avbDurationUs == -1L) {
+            return StatsManager.PULL_SKIP;
+        }
+
+        String osConfigVersion = SystemProperties.get("ro.boot.gbl.fw_version.gbl_os_config", "");
+        String bootControlVersion =
+                SystemProperties.get("ro.boot.gbl.fw_version.gbl_boot_control", "");
+        String bootMemoryVersion =
+                SystemProperties.get("ro.boot.gbl.fw_version.gbl_boot_memory", "");
+        String avbVersion = SystemProperties.get("ro.boot.gbl.fw_version.gbl_avb", "");
+        String avfVersion = SystemProperties.get("ro.boot.gbl.fw_version.gbl_avf", "");
+
+        pulledData.add(FrameworkStatsLog.buildStatsEvent(
+                atomTag,
+                bootDurationUs,
+                avbDurationUs,
+                version,
+                buildNumber,
+                fingerprint,
+                vcs,
+                fwApiLevel,
+                osConfigVersion,
+                bootControlVersion,
+                bootMemoryVersion,
+                avbVersion,
+                avfVersion
+        ));
         return StatsManager.PULL_SUCCESS;
     }
 
@@ -4301,6 +4361,7 @@ public class StatsPullAtomService extends SystemService {
         );
     }
 
+    @GuardedBy("mAttributedAppOpsLock")
     int pullAttributedAppOpsLocked(int atomTag, List<StatsEvent> pulledData) {
         if (enableAllSqliteAppopsAccesses()) {
             return StatsManager.PULL_SKIP;
