@@ -25,6 +25,7 @@ import android.net.Uri;
 import android.util.Size;
 
 import java.io.IOException;
+import java.util.Locale;
 
 /** A class to extract Drawables from a MessagingStyle/ConversationStyle message. */
 public class LocalImageResolver {
@@ -74,6 +75,28 @@ public class LocalImageResolver {
                 ImageDecoder.createSource(context.getContentResolver(), uri);
         return ImageDecoder.decodeDrawable(source, (decoder, info, unused) -> {
             final Size size = info.getSize();
+
+            final String mimeType = info.getMimeType();
+            boolean isAllowedCodec = false;
+            if (mimeType != null) {
+                switch (mimeType.toLowerCase(Locale.US)) {
+                    case "image/png":
+                    case "image/jpeg":
+                    case "image/webp":
+                    case "image/gif":
+                    case "image/bmp":
+                    case "image/x-ico":
+                    case "image/vnd.wap.wbmp":
+                    case "image/heif":
+                    case "image/heic":
+                    case "image/avif":
+                        isAllowedCodec = true;
+                        break;
+                }
+            }
+            if (!isAllowedCodec) {
+                throw new RuntimeException("Image mime type (" + mimeType + ") is not allowed.");
+            }
 
             if (size.getWidth() > DEFAULT_DECODE_HARD_LIMIT_PX
                     || size.getHeight() > DEFAULT_DECODE_HARD_LIMIT_PX) {
