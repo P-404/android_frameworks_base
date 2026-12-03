@@ -26,6 +26,7 @@ import android.content.IntentFilter;
 import android.hardware.PowerShareManager;
 import android.hardware.IPowerShareManager;
 import android.os.BatteryManager;
+import android.os.Binder;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -124,11 +125,21 @@ public class PowerShareService extends SystemService {
             .setPriority(Notification.PRIORITY_HIGH)
             .setAutoCancel(false)
             .build();
-        mNotificationManager.notify(NOTIFICATION_ID, notification);
+        final long ident = Binder.clearCallingIdentity();
+        try {
+            mNotificationManager.notify(NOTIFICATION_ID, notification);
+        } finally {
+            Binder.restoreCallingIdentity(ident);
+        }
     }
 
     private void cancelNotification() {
-        mNotificationManager.cancel(NOTIFICATION_ID);
+        final long ident = Binder.clearCallingIdentity();
+        try {
+            mNotificationManager.cancel(NOTIFICATION_ID);
+        } finally {
+            Binder.restoreCallingIdentity(ident);
+        }
     }
 
     private void disablePowerShare() {
