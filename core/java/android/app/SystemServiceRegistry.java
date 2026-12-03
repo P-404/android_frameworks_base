@@ -345,8 +345,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 
-import vendor.lineage.powershare.IPowerShare;
-
 /**
  * Manages all of the system services that can be returned by {@link Context#getSystemService}.
  * Used by {@link ContextImpl}.
@@ -1278,11 +1276,10 @@ public final class SystemServiceRegistry {
                 new CachedServiceFetcher<PowerShareManager>() {
                     @Override
                     public PowerShareManager createService(ContextImpl ctx) throws ServiceNotFoundException {
-                        if (IPowerShare.Stub.asInterface(ServiceManager.
-                                getService("vendor.lineage.powershare.IPowerShare/default")) == null) {
+                        IBinder b = ServiceManager.getService(Context.POWER_SHARE_SERVICE);
+                        if (b == null) {
                             return null;
                         }
-                        IBinder b = ServiceManager.getServiceOrThrow(Context.POWER_SHARE_SERVICE);
                         IPowerShareManager service = IPowerShareManager.Stub.asInterface(b);
                         return new PowerShareManager(service);
                     }});

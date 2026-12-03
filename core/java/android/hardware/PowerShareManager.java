@@ -18,6 +18,8 @@ package android.hardware;
 
 import android.content.Context;
 import android.annotation.SystemService;
+import android.annotation.SdkConstant;
+import android.annotation.SdkConstant.SdkConstantType;
 import android.os.RemoteException;
 
 /**
@@ -27,6 +29,19 @@ import android.os.RemoteException;
 @SystemService(Context.POWER_SHARE_SERVICE)
 public class PowerShareManager {
     private static final String TAG = "PowerShareManager";
+
+    /** Broadcast Action: The PowerShare state has changed.
+     * <p>Include extra {@link #EXTRA_POWER_SHARE_ENABLED} for the new state.
+     * @hide
+     */
+    @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
+    public static final String ACTION_POWER_SHARE_CHANGED =
+            "com.android.server.p404.action.POWER_SHARE_CHANGED";
+
+    /** Broadcast extra: The new PowerShare enabled state (boolean).
+     * @hide
+     */
+    public static final String EXTRA_POWER_SHARE_ENABLED = "enabled";
 
     private IPowerShareManager mService;
 

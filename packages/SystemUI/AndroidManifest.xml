@@ -235,6 +235,9 @@
     <!-- Access battery information -->
     <uses-permission android:name="android.permission.BATTERY_STATS" />
 
+    <!-- Receive PowerShare state change broadcasts -->
+    <uses-permission android:name="com.android.p404.permission.POWER_SHARE_STATE_CHANGED" />
+
     <!-- DevicePolicyManager get user restrictions -->
     <uses-permission android:name="android.permission.MANAGE_PROFILE_AND_DEVICE_OWNERS" />
 

@@ -49,7 +49,6 @@ public class PowerShareService extends SystemService {
     private static final String CHANNEL_ID = "powershare_notification_channel";
     private static final int NOTIFICATION_ID = 1001;
 
-    private final IPowerShare mPowerShare;
     private final Context mContext;
     private final Handler mHandler;
     private final ServiceThread mHandlerThread;
@@ -58,10 +57,19 @@ public class PowerShareService extends SystemService {
     private BatteryManager mBatteryManager;
     private PowerManager mPowerManager;
     private NotificationManager mNotificationManager;
+    private IPowerShare mPowerShare;
+    private volatile Boolean mLastKnownState;
+    private volatile boolean mIsPluggedIn;
+
+    private final IBinder.DeathRecipient mDeathRecipient = () -> {
+        synchronized (PowerShareService.this) {
+            mPowerShare = null;
+            mLastKnownState = null;
+        }
+    };
 
     public PowerShareService(Context context) {
         super(context);
-        mPowerShare = getPowerShare();
         mContext = context;
         mHandlerThread = new ServiceThread(TAG, Process.THREAD_PRIORITY_DEFAULT, false);
         mHandlerThread.start();
@@ -71,19 +79,36 @@ public class PowerShareService extends SystemService {
     }
 
     private synchronized IPowerShare getPowerShare() {
-        return IPowerShare.Stub.asInterface(ServiceManager.getService(POWERSHARE_SERVICE_NAME));
+        if (mPowerShare != null && mPowerShare.asBinder().isBinderAlive()) {
+            return mPowerShare;
+        }
+        IBinder binder = ServiceManager.getService(POWERSHARE_SERVICE_NAME);
+        if (binder != null) {
+            mPowerShare = IPowerShare.Stub.asInterface(binder);
+            try {
+                binder.linkToDeath(mDeathRecipient, 0);
+            } catch (RemoteException e) {
+                mPowerShare = null;
+            }
+        } else {
+            mPowerShare = null;
+        }
+        return mPowerShare;
     }
 
     private final BroadcastReceiver mBatteryLevelReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (intent.getAction().equals(Intent.ACTION_BATTERY_CHANGED)) {
-                if (shouldTurnOffBatteryShare()) {
-                    disablePowerShare();
+            if (Intent.ACTION_BATTERY_CHANGED.equals(intent.getAction())) {
+                mIsPluggedIn = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+                if (mIsPluggedIn) {
+                    disablePowerShare(false);
+                } else if (shouldTurnOffBatteryShare()) {
+                    disablePowerShare(true);
                 }
             } else if (PowerManager.ACTION_POWER_SAVE_MODE_CHANGED.equals(intent.getAction())) {
                 if (mPowerManager.isPowerSaveMode()) {
-                    disablePowerShare();
+                    disablePowerShare(true);
                 }
             }
         }
@@ -142,11 +167,31 @@ public class PowerShareService extends SystemService {
         }
     }
 
-    private void disablePowerShare() {
+    private void sendPowerShareChangedBroadcast(boolean enabled) {
+        final long ident = Binder.clearCallingIdentity();
         try {
-            if (mPowerShare != null && mPowerShare.isEnabled()) {
-                mPowerShare.setEnabled(false);
-                showNotification();
+            Intent intent = new Intent(PowerShareManager.ACTION_POWER_SHARE_CHANGED);
+            intent.putExtra(PowerShareManager.EXTRA_POWER_SHARE_ENABLED, enabled);
+            intent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY);
+            mContext.sendBroadcastAsUser(intent, UserHandle.ALL,
+                    "com.android.p404.permission.POWER_SHARE_STATE_CHANGED");
+        } finally {
+            Binder.restoreCallingIdentity(ident);
+        }
+    }
+
+    private void disablePowerShare(boolean notifyUser) {
+        try {
+            IPowerShare powerShare = getPowerShare();
+            if (powerShare != null && powerShare.isEnabled()) {
+                boolean newState = powerShare.setEnabled(false);
+                mLastKnownState = newState;
+                if (!newState) {
+                    if (notifyUser) {
+                        showNotification();
+                    }
+                    sendPowerShareChangedBroadcast(false);
+                }
             }
         } catch (RemoteException e) {
             e.printStackTrace();
@@ -157,7 +202,12 @@ public class PowerShareService extends SystemService {
         @Override
         public boolean isEnabled() {
             try {
-                return mPowerShare.isEnabled();
+                IPowerShare powerShare = getPowerShare();
+                if (powerShare != null) {
+                    boolean enabled = powerShare.isEnabled();
+                    mLastKnownState = enabled;
+                    return enabled;
+                }
             } catch (RemoteException e) {
                 e.printStackTrace();
             }
@@ -166,21 +216,23 @@ public class PowerShareService extends SystemService {
 
         @Override
         public boolean setEnabled(boolean enable) {
+            if (enable && (mIsPluggedIn
+                    || (mPowerManager != null && mPowerManager.isPowerSaveMode()))) {
+                return false;
+            }
             try {
-                boolean currentState = mPowerShare.isEnabled();
-                if (currentState == enable) {
-                    return true;
-                }
-
-                boolean result = mPowerShare.setEnabled(enable);
-                if (result) {
-                    if (enable) {
-                        cancelNotification();
-                    } else {
-                        showNotification();
+                IPowerShare powerShare = getPowerShare();
+                if (powerShare != null) {
+                    boolean newState = powerShare.setEnabled(enable);
+                    if (mLastKnownState == null || newState != mLastKnownState) {
+                        mLastKnownState = newState;
+                        if (newState) {
+                            cancelNotification();
+                        }
+                        sendPowerShareChangedBroadcast(newState);
                     }
+                    return newState;
                 }
-                return result;
             } catch (RemoteException e) {
                 e.printStackTrace();
             }
@@ -190,7 +242,10 @@ public class PowerShareService extends SystemService {
         @Override
         public int getMinBattery() {
             try {
-                return mPowerShare.getMinBattery();
+                IPowerShare powerShare = getPowerShare();
+                if (powerShare != null) {
+                    return powerShare.getMinBattery();
+                }
             } catch (RemoteException e) {
                 e.printStackTrace();
             }
@@ -200,7 +255,10 @@ public class PowerShareService extends SystemService {
         @Override
         public int setMinBattery(int minBattery) {
             try {
-                return mPowerShare.setMinBattery(minBattery);
+                IPowerShare powerShare = getPowerShare();
+                if (powerShare != null) {
+                    return powerShare.setMinBattery(minBattery);
+                }
             } catch (RemoteException e) {
                 e.printStackTrace();
             }
@@ -211,8 +269,14 @@ public class PowerShareService extends SystemService {
     @Override
     public void onStart() {
         Log.v(TAG, "Starting PowerShareService");
-        publishBinderService(Context.POWER_SHARE_SERVICE, mService);
-        publishLocalService(PowerShareService.class, this);
+        // Only publish the binder if vendor HAL is available
+        if (getPowerShare() != null) {
+            publishBinderService(Context.POWER_SHARE_SERVICE, mService);
+            publishLocalService(PowerShareService.class, this);
+            Log.d(TAG, "PowerShare vendor HAL found, service published");
+        } else {
+            Log.w(TAG, "PowerShare vendor HAL not found, service not published");
+        }
     }
 
     @Override
@@ -228,7 +292,10 @@ public class PowerShareService extends SystemService {
             IntentFilter filter = new IntentFilter();
             filter.addAction(Intent.ACTION_BATTERY_CHANGED);
             filter.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
-            mContext.registerReceiver(mBatteryLevelReceiver, filter);
+            Intent stickyBattery = mContext.registerReceiver(mBatteryLevelReceiver, filter, null, mHandler);
+            if (stickyBattery != null) {
+                mIsPluggedIn = stickyBattery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+            }
         }
     }
 }
