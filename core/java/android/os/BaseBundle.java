@@ -58,6 +58,12 @@ public class BaseBundle {
     private static final int BUNDLE_MAGIC_NATIVE = 0x4C444E44; // 'B' 'N' 'D' 'N'
 
     /**
+     * Maximum recursion depth for nested bundles allowed during copying or serialization.
+     * @hide
+     */
+    static final int MAX_NESTED_BUNDLE_DEPTH = 100;
+
+    /**
      * Flag indicating that this Bundle is okay to "defuse", see {@link #setShouldDefuse(boolean)}
      * for more details.
      * <p>
@@ -216,6 +222,18 @@ public class BaseBundle {
      * @hide
      */
     BaseBundle(BaseBundle from, boolean deep) {
+        this(from, deep, /* depth */ 0);
+    }
+
+    /**
+     * Constructs a {@link BaseBundle} containing a copy of {@code from}.
+     *
+     * @param from The bundle to be copied.
+     * @param deep Whether is a deep or shallow copy.
+     * @param depth The current recursion depth when performing a deep copy.
+     * @hide
+     */
+    BaseBundle(BaseBundle from, boolean deep, int depth) {
         synchronized (from) {
             mClassLoader = from.mClassLoader;
 
@@ -230,7 +248,7 @@ public class BaseBundle {
                     final int n = fromMap.size();
                     mMap = new ArrayMap<>(n);
                     for (int i = 0; i < n; i++) {
-                        mMap.append(fromMap.keyAt(i), deepCopyValue(fromMap.valueAt(i)));
+                        mMap.append(fromMap.keyAt(i), deepCopyValue(fromMap.valueAt(i), depth));
                     }
                 }
             } else {
@@ -656,16 +674,20 @@ public class BaseBundle {
         mMap.clear();
     }
 
-    private Object deepCopyValue(Object value) {
+    private Object deepCopyValue(Object value, int depth) {
         if (value == null) {
             return null;
         }
+        if (depth > MAX_NESTED_BUNDLE_DEPTH) {
+            Log.w(TAG, "Deep copy failed due to max depth reached");
+            return null;
+        }
         if (value instanceof Bundle) {
-            return ((Bundle)value).deepCopy();
+            return ((Bundle) value).deepCopy(depth + 1);
         } else if (value instanceof PersistableBundle) {
-            return ((PersistableBundle)value).deepCopy();
+            return ((PersistableBundle) value).deepCopy(depth + 1);
         } else if (value instanceof ArrayList) {
-            return deepcopyArrayList((ArrayList) value);
+            return deepcopyArrayList((ArrayList) value, depth + 1);
         } else if (value.getClass().isArray()) {
             if (value instanceof int[]) {
                 return ((int[])value).clone();
@@ -688,11 +710,11 @@ public class BaseBundle {
         return value;
     }
 
-    private ArrayList deepcopyArrayList(ArrayList from) {
+    private ArrayList deepcopyArrayList(ArrayList from, int depth) {
         final int N = from.size();
         ArrayList out = new ArrayList(N);
         for (int i=0; i<N; i++) {
-            out.add(deepCopyValue(from.get(i)));
+            out.add(deepCopyValue(from.get(i), depth));
         }
         return out;
     }

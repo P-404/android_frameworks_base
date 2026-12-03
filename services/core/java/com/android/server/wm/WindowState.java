@@ -207,10 +207,12 @@ import android.os.DeviceIntegrationUtils;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.PowerManager.WakeReason;
+import android.os.Process;
 import android.os.RemoteCallbackList;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.Trace;
+import android.os.UserHandle;
 import android.os.WorkSource;
 import android.provider.Settings;
 import android.util.ArraySet;
@@ -3267,28 +3269,56 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         if (mAppOpVisibility) {
             // There is a race between the check and the finish calls but this is fine
             // as this would mean we will get another change callback and will reconcile.
-            // OP_SYSTEM_ALERT_WINDOW defaults to MODE_DEFAULT. If the app has the static
-            // SYSTEM_ALERT_WINDOW permission, it is allowed to draw overlays. Otherwise,
-            // we must revoke visibility (e.g. when a temporary grant like MediaProjection ends
-            // and the AppOp reverts to MODE_DEFAULT).
             final int mode = mWmService.mAppOps.checkOpNoThrow(mAppOp, uid, packageName);
-            final boolean allowed = (mode == MODE_ALLOWED)
-                    || (mAppOp != OP_SYSTEM_ALERT_WINDOW && mode == MODE_DEFAULT)
-                    || (mAppOp == OP_SYSTEM_ALERT_WINDOW && mode == MODE_DEFAULT
-                            && mWmService.mContext.checkPermission(
-                                    Manifest.permission.SYSTEM_ALERT_WINDOW, getPid(), uid)
-                            == PackageManager.PERMISSION_GRANTED);
-            if (!allowed) {
+            if (!isAppOpAllowed(mode, isDefaultModeAllowed())) {
                 mWmService.mAppOps.finishOp(mAppOp, uid, packageName, null /* featureId */);
                 setAppOpVisibilityLw(false);
             }
         } else {
+            final boolean defaultModeAllowed = isDefaultModeAllowed();
             final int mode = mWmService.mAppOps.startOpNoThrow(mAppOp, uid, packageName,
-                    true /* startIfModeDefault */, null /* featureId */, "attempt-to-be-visible");
-            if (mode == MODE_ALLOWED || mode == MODE_DEFAULT) {
+                    defaultModeAllowed, null /* featureId */, "attempt-to-be-visible");
+            if (isAppOpAllowed(mode, defaultModeAllowed)) {
                 setAppOpVisibilityLw(true);
             }
         }
+    }
+
+    /**
+     * Returns whether this window may be visible while its app op is in the given mode.
+     */
+    private static boolean isAppOpAllowed(int mode, boolean defaultModeAllowed) {
+        return mode == MODE_ALLOWED || (mode == MODE_DEFAULT && defaultModeAllowed);
+    }
+
+    /**
+     * Returns whether this window is entitled to be visible when its app op is in
+     * {@link AppOpsManager#MODE_DEFAULT}.
+     *
+     * <p>{@link AppOpsManager#OP_SYSTEM_ALERT_WINDOW} defaults to
+     * {@link AppOpsManager#MODE_DEFAULT}, so in that mode the op carries no decision and the
+     * caller's entitlement has to be re-derived. {@code PhoneWindowManager#checkAddPermission}
+     * stamps the op on every alert window before testing its privileged branches, so a
+     * privileged caller that was admitted without the op ever being consulted is still tagged
+     * with it. Those branches are mirrored below; without them such a window would be hidden the
+     * first time any unrelated package's app op changed.
+     */
+    private boolean isDefaultModeAllowed() {
+        if (mAppOp != OP_SYSTEM_ALERT_WINDOW) {
+            // Other ops are not gated on a permission at admission time, so MODE_DEFAULT keeps
+            // meaning "allowed" for them.
+            return true;
+        }
+        final int uid = getOwningUid();
+        return UserHandle.getAppId(uid) == Process.SYSTEM_UID
+                || mSession.mCanAddInternalSystemWindow
+                || hasPermission(Manifest.permission.SYSTEM_APPLICATION_OVERLAY, uid)
+                || hasPermission(Manifest.permission.SYSTEM_ALERT_WINDOW, uid);
+    }
+
+    private boolean hasPermission(@NonNull String permission, int uid) {
+        return mWmService.mContext.checkPermission(permission, getPid(), uid)
+                == PackageManager.PERMISSION_GRANTED;
     }
 
     public void hidePermanentlyLw() {
