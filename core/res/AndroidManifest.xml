@@ -922,6 +922,9 @@
     <protected-broadcast android:name="android.app.action.DYNAMIC_BUNDLE_MODIFIED" />
     <protected-broadcast android:name="android.app.action.BRIDGED_NOTIFICATION_PREFERENCES" />
 
+    <!-- PowerShare -->
+    <protected-broadcast android:name="com.android.server.p404.action.POWER_SHARE_CHANGED" />
+
     <!-- ====================================================================== -->
     <!--                          RUNTIME PERMISSIONS                           -->
     <!-- ====================================================================== -->
@@ -7912,6 +7915,11 @@
     <permission android:name="android.permission.BATTERY_STATS"
         android:protectionLevel="signature|privileged|development"
         android:permissionFlags="allowedInPrivateComputeCore" />
+
+    <!-- @hide Allows an application to receive PowerShare state change broadcasts
+         <p>Protection level: normal -->
+    <permission android:name="com.android.p404.permission.POWER_SHARE_STATE_CHANGED"
+        android:protectionLevel="normal" />
 
     <!-- @SystemApi @hide Allows an application to collect high-precision PowerMonitor readings
          <p>Protection level: signature|privileged|development

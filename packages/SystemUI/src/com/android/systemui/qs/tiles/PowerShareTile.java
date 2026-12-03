@@ -16,14 +16,16 @@
 
 package com.android.systemui.qs.tiles;
 
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.hardware.PowerShareManager;
 import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.ServiceManager;
+import android.os.PowerManager;
 import android.service.quicksettings.Tile;
 
 import androidx.annotation.Nullable;
@@ -53,8 +55,33 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
     public static final String TILE_SPEC = "powershare";
 
     private BatteryController mBatteryController;
-
+    private final BatteryManager mBatteryManager;
     private final PowerShareManager mPowerShareManager;
+    private final int mMinBatteryLevel;
+
+    private boolean mListening;
+    private boolean mPluggedIn;
+
+    private final BroadcastReceiver mReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            String action = intent.getAction();
+            if (action != null) {
+                if (action.equals(Intent.ACTION_BATTERY_CHANGED) ||
+                        action.equals(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)) {
+                    refreshState();
+                } else if (action.equals(PowerShareManager.ACTION_POWER_SHARE_CHANGED)) {
+                    if (intent.hasExtra(PowerShareManager.EXTRA_POWER_SHARE_ENABLED)) {
+                        boolean enabled = intent.getBooleanExtra(
+                                PowerShareManager.EXTRA_POWER_SHARE_ENABLED, false);
+                        refreshState(enabled);
+                    } else {
+                        refreshState();
+                    }
+                }
+            }
+        }
+    };
 
     @Inject
     public PowerShareTile(
@@ -73,9 +100,23 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
                 statusBarStateController, activityStarter, qsLogger);
 
         mPowerShareManager = (PowerShareManager) mContext.getSystemService(Context.POWER_SHARE_SERVICE);
-        if (mPowerShareManager == null) return;
+        mBatteryManager = mContext.getSystemService(BatteryManager.class);
+        if (mPowerShareManager == null) {
+            mMinBatteryLevel = 0;
+            return;
+        }
+        mMinBatteryLevel = mPowerShareManager.getMinBattery();
         mBatteryController = batteryController;
-        batteryController.addCallback(this);
+        mPluggedIn = batteryController != null && batteryController.isPluggedIn();
+        batteryController.observe(getLifecycle(), this);
+    }
+
+    @Override
+    public void onBatteryLevelChanged(int level, boolean pluggedIn, boolean charging) {
+        if (mPluggedIn != pluggedIn) {
+            mPluggedIn = pluggedIn;
+            refreshState();
+        }
     }
 
     @Override
@@ -84,22 +125,21 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
     }
 
     @Override
-    public void refreshState() {
-        updatePowerShareState();
-
-        super.refreshState();
-    }
-
-    private void updatePowerShareState() {
-        if (!isAvailable()) {
+    public void handleSetListening(boolean listening) {
+        super.handleSetListening(listening);
+        if (mListening == listening) {
             return;
         }
-
-        if (mBatteryController.isPowerSave()) {
-            mPowerShareManager.setEnabled(false);
+        mListening = listening;
+        if (listening) {
+            final IntentFilter filter = new IntentFilter();
+            filter.addAction(Intent.ACTION_BATTERY_CHANGED);
+            filter.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+            filter.addAction(PowerShareManager.ACTION_POWER_SHARE_CHANGED);
+            mContext.registerReceiver(mReceiver, filter, null, mHandler, Context.RECEIVER_EXPORTED);
+        } else {
+            mContext.unregisterReceiver(mReceiver);
         }
-
-        mPowerShareManager.isEnabled();
     }
 
     @Override
@@ -109,16 +149,25 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
 
     @Override
     public BooleanState newTileState() {
-        BooleanState state = new BooleanState();
-        return state;
+        return new BooleanState();
+    }
+
+    private boolean isUnavailable() {
+        return mBatteryController != null && (mBatteryController.isPowerSave()
+                || mPluggedIn || mBatteryController.isPluggedIn()
+                || getBatteryLevel() < getMinBatteryLevel());
     }
 
     @Override
     public void handleClick(@Nullable Expandable expandable) {
-        boolean powerShareEnabled = mPowerShareManager.isEnabled();
+        if (!isAvailable() || isUnavailable()) {
+            return;
+        }
 
-        if (mPowerShareManager.setEnabled(!powerShareEnabled) != powerShareEnabled) {
-            refreshState();
+        boolean powerShareEnabled = mState != null ? mState.value : mPowerShareManager.isEnabled();
+        boolean newState = mPowerShareManager.setEnabled(!powerShareEnabled);
+        if (mState == null || mState.value != newState) {
+            refreshState(newState);
         }
     }
 
@@ -135,6 +184,10 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
 
     @Override
     public CharSequence getTileLabel() {
+        if (mBatteryController == null) {
+            return mContext.getString(R.string.quick_settings_powershare_label);
+        }
+
         if (mBatteryController.isPowerSave()) {
             return mContext.getString(R.string.quick_settings_powershare_off_powersave_label);
         } else {
@@ -152,16 +205,22 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
             return;
         }
 
+        boolean powerShareEnabled;
+        if (arg instanceof Boolean) {
+            powerShareEnabled = (Boolean) arg;
+        } else {
+            powerShareEnabled = mPowerShareManager.isEnabled();
+        }
+
         state.icon = ResourceIcon.get(com.android.internal.R.drawable.ic_qs_powershare);
-        state.value = mPowerShareManager.isEnabled();
         state.label = mContext.getString(R.string.quick_settings_powershare_label);
 
-        if (mBatteryController.isPowerSave() || getBatteryLevel() < getMinBatteryLevel()) {
+        if (isUnavailable()) {
+            state.value = false;
             state.state = Tile.STATE_UNAVAILABLE;
-        } else if (!state.value) {
-            state.state = Tile.STATE_INACTIVE;
         } else {
-            state.state = Tile.STATE_ACTIVE;
+            state.value = powerShareEnabled;
+            state.state = powerShareEnabled ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE;
         }
     }
 
@@ -170,16 +229,13 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
         return MetricsEvent.P404;
     }
 
-    @Override
-    public void handleSetListening(boolean listening) {
-    }
-
     private int getMinBatteryLevel() {
-        return mPowerShareManager.getMinBattery();
+        return mMinBatteryLevel;
     }
 
     private int getBatteryLevel() {
-        BatteryManager bm = mContext.getSystemService(BatteryManager.class);
-        return bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+        return mBatteryManager != null
+                ? mBatteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                : 0;
     }
 }
