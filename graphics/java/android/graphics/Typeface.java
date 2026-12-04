@@ -173,6 +173,7 @@ public class Typeface {
     }
 
     // For dynamic default font styles
+    @GuardedBy("SYSTEM_FONT_MAP_LOCK")
     private static final HashMap<String, Typeface> sSystemFontOverrides = new HashMap<>();
     @GuardedBy("SYSTEM_FONT_MAP_LOCK")
     private static String sAppliedFontKey;
@@ -1382,8 +1383,10 @@ public class Typeface {
     }
 
     private static Typeface getSystemOverrideTypeface(@NonNull String familyName) {
-        Typeface tf = sSystemFontOverrides.get(familyName);
-        return tf == null ? getSystemDefaultTypeface(familyName) : tf;
+        synchronized (SYSTEM_FONT_MAP_LOCK) {
+            Typeface tf = sSystemFontOverrides.get(familyName);
+            return tf == null ? getSystemDefaultTypeface(familyName) : tf;
+        }
     }
 
     private static Typeface getSystemDefaultTypeface(@NonNull String familyName) {
@@ -1637,7 +1640,7 @@ public class Typeface {
             sSystemFontOverrides.put("google-sans", headlineTypeface);
             sSystemFontOverrides.put("google-sans-medium", create(headlineTypeface, 500, false));
 
-            // Replace Google Sans Flex M3 type scale families
+            // Apply the selected fonts to the Material 3 Expressive type scale.
             for (String role : new String[] {"display", "headline", "title", "body", "label"}) {
                 for (String size : new String[] {"large", "medium", "small"}) {
                     boolean isHeadline = role.equals("display") || role.equals("headline")
@@ -1646,17 +1649,32 @@ public class Typeface {
                             || (role.equals("title") && !size.equals("large"));
                     Typeface base = isHeadline ? headlineTypeface : typeface;
                     String name = "variable-" + role + "-" + size;
-                    sSystemFontOverrides.put(name, create(base, isMedium ? 500 : 400, false));
-                    sSystemFontOverrides.put(name + "-emphasized",
-                            create(base, isMedium ? 600 : 500, false));
+                    updateExpressiveFontOverride(name, base, isMedium ? 500 : 400);
+                    updateExpressiveFontOverride(name + "-emphasized", base, isMedium ? 600 : 500);
                 }
             }
+            updateExpressiveFontOverride("variable-display-small-emphasized-light",
+                    headlineTypeface, 300);
 
             sAppliedFontKey = fontKey;
             sFontGeneration++;
         }
         synchronized (sDynamicCacheLock) {
             sDynamicTypefaceCache.evictAll();
+        }
+    }
+
+    @GuardedBy("SYSTEM_FONT_MAP_LOCK")
+    private static void updateExpressiveFontOverride(String name, Typeface base, int weight) {
+        if (base == sSystemFontMap.get("google-sans-flex") && sSystemFontMap.containsKey(name)) {
+            // Use the installed preset, including its optical size, roundness and heavier faces.
+            sSystemFontOverrides.remove(name);
+        } else {
+            // A weight alias makes this weight the family's NORMAL, even at 600 and above.
+            Typeface normal = create(base, NORMAL);
+            sSystemFontOverrides.put(name, new Typeface(
+                    nativeCreateWeightAlias(normal.getNativeInstance(), weight),
+                    base.getSystemFontFamilyName()));
         }
     }
 
