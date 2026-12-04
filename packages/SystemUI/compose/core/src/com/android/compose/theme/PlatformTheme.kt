@@ -19,6 +19,7 @@
 package com.android.compose.theme
 
 import android.content.Context
+import android.graphics.Typeface
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -62,7 +63,8 @@ fun PlatformTheme(isDarkTheme: Boolean = isSystemInDarkTheme(), content: @Compos
         }
 
     val typefaceNames = remember(context, currentAssetsSeq) { TypefaceNames.get(context) }
-    val typefaceTokens = remember(typefaceNames) { TypefaceTokens(typefaceNames) }
+    val typefaceTokens =
+        remember(typefaceNames, Typeface.getFontGeneration()) { TypefaceTokens(typefaceNames) }
     val typography =
         remember(typefaceTokens) {
             platformTypography(
