@@ -454,7 +454,7 @@ public class DozeMachine {
                         MinModeManagerUtilsKt.isMinModeAvailable(mMinModeManager.get())) {
                     nextState = State.DOZE_AOD_MINMODE;
                 } else if (state != State.INITIALIZED && (wakefulness == WAKEFULNESS_AWAKE
-                        || wakefulness == WAKEFULNESS_WAKING)) {
+                        || wakefulness == WAKEFULNESS_WAKING || !mDozeHost.isDozing())) {
                     nextState = State.FINISH;
                 } else if (mDockManager.isDocked()) {
                     nextState = mDockManager.isHidden() ? State.DOZE : State.DOZE_AOD_DOCKED;
