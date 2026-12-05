@@ -106,6 +106,11 @@ public interface DozeHost {
      * wake-up gestures. */
     boolean isAlwaysOnSuppressed();
 
+    /** Whether the status bar is still dozing. */
+    default boolean isDozing() {
+        return true;
+    }
+
     interface Callback {
         /**
          * Called when a high priority notification is added.

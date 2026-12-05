@@ -600,6 +600,11 @@ public final class DozeServiceHost implements DozeHost {
         return mAlwaysOnSuppressed;
     }
 
+    @Override
+    public boolean isDozing() {
+        return mStatusBarStateController.isDozing();
+    }
+
     private boolean listenForScreenOffFingerprintPulseEvents() {
         return mDeviceEntryFingerprintAuthInteractor.isSensorUnderDisplay().getValue()
                 && mAmbientDisplayConfiguration.screenOffUdfpsEnabled(
