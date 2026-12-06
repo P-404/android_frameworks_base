@@ -17,6 +17,7 @@
 #define ATRACE_TAG ATRACE_TAG_VIEW
 #include <gui/TraceUtils.h>
 #include <hwui/Typeface.h>
+#include <minikin/Font.h>
 #include <minikin/FontCollection.h>
 #include <minikin/FontFamily.h>
 #include <minikin/FontFileParser.h>
@@ -28,7 +29,9 @@
 #include <utils/TypefaceUtils.h>
 
 #include <mutex>
+#include <string_view>
 #include <unordered_map>
+#include <utility>
 
 #include "FontUtils.h"
 #include "GraphicsJNI.h"
@@ -391,6 +394,64 @@ static jboolean Typeface_setFontRenderingBackend(CRITICAL_JNI_PARAMS_COMMA jint 
     return setFontRenderingBackend(static_cast<uirenderer::SkTypefaceBackend>(type));
 }
 
+static std::pair<std::string_view, int> getFontIdentity(const minikin::Font* font) {
+    if (font == nullptr) {
+        return {{}, -1};
+    }
+    minikin::BufferReader reader = font->typefaceMetadataReader();
+    if (reader.current() != nullptr) {
+        std::string_view path = reader.readString();
+        int index = reader.read<int>();
+        return {path, index};
+    }
+    const std::shared_ptr<minikin::MinikinFont>& minikinFont = font->baseTypeface();
+    if (minikinFont == nullptr) {
+        return {{}, -1};
+    }
+    return {minikinFont->GetFontPath(), minikinFont->GetFontIndex()};
+}
+
+static jboolean Typeface_hasSamePrimaryFont(JNIEnv*, jobject, jlong handleA, jlong handleB) {
+    if (handleA == 0 || handleB == 0) {
+        return JNI_FALSE;
+    }
+    if (handleA == handleB) {
+        return JNI_TRUE;
+    }
+    const auto& fcA = toTypeface(handleA)->getFontCollection();
+    const auto& fcB = toTypeface(handleB)->getFontCollection();
+    if (!fcA || !fcB) {
+        return JNI_FALSE;
+    }
+    if (fcA == fcB) {
+        return JNI_TRUE;
+    }
+    if (fcA->getFamilyCount() == 0 || fcB->getFamilyCount() == 0) {
+        return JNI_FALSE;
+    }
+    const auto& famA = fcA->getFamilyAt(0);
+    const auto& famB = fcB->getFamilyAt(0);
+    if (!famA || !famB) {
+        return JNI_FALSE;
+    }
+    if (famA == famB) {
+        return JNI_TRUE;
+    }
+    if (famA->getNumFonts() == 0 || famB->getNumFonts() == 0) {
+        return JNI_FALSE;
+    }
+    const auto target = getFontIdentity(famB->getFont(0));
+    if (target.first.empty()) {
+        return JNI_FALSE;
+    }
+    for (size_t i = 0; i < famA->getNumFonts(); i++) {
+        if (getFontIdentity(famA->getFont(i)) == target) {
+            return JNI_TRUE;
+        }
+    }
+    return JNI_FALSE;
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 
 static const JNINativeMethod gTypefaceMethods[] = {
@@ -416,6 +477,7 @@ static const JNINativeMethod gTypefaceMethods[] = {
         {"nativeAddFontCollections", "(J)V", (void*)Typeface_addFontCollection},
         {"nativeRegisterLocaleList", "(Ljava/lang/String;)V", (void*)Typeface_registerLocaleList},
         {"nativeSetFontRenderingBackend", "(I)Z", (void*)Typeface_setFontRenderingBackend},
+        {"nativeHasSamePrimaryFont", "(JJ)Z", (void*)Typeface_hasSamePrimaryFont},
 };
 
 int register_android_graphics_Typeface(JNIEnv* env)

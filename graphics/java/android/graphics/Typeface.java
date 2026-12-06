@@ -1666,7 +1666,9 @@ public class Typeface {
 
     @GuardedBy("SYSTEM_FONT_MAP_LOCK")
     private static void updateExpressiveFontOverride(String name, Typeface base, int weight) {
-        if (base == sSystemFontMap.get("google-sans-flex") && sSystemFontMap.containsKey(name)) {
+        Typeface preset = sSystemFontMap.get(name);
+        if (preset != null && nativeHasSamePrimaryFont(
+                base.getNativeInstance(), preset.getNativeInstance())) {
             // Use the installed preset, including its optical size, roundness and heavier faces.
             sSystemFontOverrides.remove(name);
         } else {
@@ -2000,4 +2002,6 @@ public class Typeface {
 
     @CriticalNative
     private static native boolean nativeSetFontRenderingBackend(int type);
+
+    private static native boolean nativeHasSamePrimaryFont(long nativePtrA, long nativePtrB);
 }
