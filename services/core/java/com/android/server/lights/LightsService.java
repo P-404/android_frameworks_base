@@ -35,10 +35,12 @@ import android.os.Binder;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.Parcel;
 import android.os.PermissionEnforcer;
 import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.os.Trace;
+import android.os.UserHandle;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.IntArray;
@@ -330,6 +332,9 @@ public class LightsService extends SystemService {
                 for (int i = 0; i < mLightsById.size(); i++) {
                     LightImpl light = mLightsById.valueAt(i);
                     if (!light.isSystemLight()) {
+                        if (isCameraExemptLightId(light.mHwLight.id)) {
+                            continue;
+                        }
                         // All user lights mute/unmute through session priority.
                         mSystemOverrideSession.setRequest(light.mHwLight.id, state);
                     } else if (!light.isCriticalLight()) {
@@ -404,7 +409,12 @@ public class LightsService extends SystemService {
                 if (!light.isSystemLight()) {
                     LightState state = states.get(light.mHwLight.id);
                     if (state != null) {
-                        light.setColor(state.getColor());
+                        int[] frameColors = state.getFrameColors();
+                        if (frameColors != null) {
+                            light.setFrameColors(state.getColor(), frameColors);
+                        } else {
+                            light.setColor(state.getColor());
+                        }
                     } else {
                         light.turnOff();
                     }
@@ -641,7 +651,13 @@ public class LightsService extends SystemService {
             }
 
             if (!mConfiguration.isDynamic()) {
-                setColor(mConfiguration.getState().getColor());
+                LightState state = mConfiguration.getState();
+                int[] frameColors = state.getFrameColors();
+                if (frameColors != null) {
+                    setFrameColors(state.getColor(), frameColors);
+                } else {
+                    setColor(state.getColor());
+                }
                 return false;
             }
 
@@ -682,7 +698,46 @@ public class LightsService extends SystemService {
         @Override
         public void setColor(int color) {
             synchronized (this) {
+                if (mFrameActive) {
+                    setLightFrameExt(mHwLight.id, false, EMPTY_FRAME, 0);
+                    mFrameActive = false;
+                }
                 setLightLocked(color, LIGHT_FLASH_NONE, 0, 0, 0);
+            }
+        }
+
+        private void setFrameColors(int color, int[] frameColors) {
+            synchronized (this) {
+                mInitialized = true;
+                mLastColor = mColor;
+                mColor = color;
+                if (mMuted) {
+                    return;
+                }
+                final long token = Binder.clearCallingIdentity();
+                boolean enabled;
+                int brightness;
+                try {
+                    boolean matrixEnabled = Settings.Global.getInt(
+                            getContext().getContentResolver(),
+                            SETTING_GLYPH_MATRIX_ENABLE, 1) != 0;
+                    enabled = (color != 0) && matrixEnabled;
+                    brightness = Settings.Secure.getIntForUser(
+                            getContext().getContentResolver(),
+                            SETTING_GLYPH_MATRIX_BRIGHTNESS,
+                            DEFAULT_MATRIX_BRIGHTNESS,
+                            UserHandle.USER_CURRENT);
+                    brightness = Math.max(1, Math.min(MAX_MATRIX_BRIGHTNESS, brightness));
+                } finally {
+                    Binder.restoreCallingIdentity(token);
+                }
+                if (enabled) {
+                    setLightFrameExt(mHwLight.id, true, frameColors, brightness);
+                    mFrameActive = true;
+                } else if (mFrameActive) {
+                    setLightFrameExt(mHwLight.id, false, EMPTY_FRAME, 0);
+                    mFrameActive = false;
+                }
             }
         }
 
@@ -713,6 +768,10 @@ public class LightsService extends SystemService {
         @Override
         public void turnOff() {
             synchronized (this) {
+                if (mFrameActive) {
+                    setLightFrameExt(mHwLight.id, false, EMPTY_FRAME, 0);
+                    mFrameActive = false;
+                }
                 setLightLocked(0, LIGHT_FLASH_NONE, 0, 0, 0);
             }
         }
@@ -883,6 +942,80 @@ public class LightsService extends SystemService {
         private boolean mUseLowPersistenceForVR;
         private boolean mInitialized;
         private boolean mMuted;
+        private boolean mFrameActive;
+    }
+
+    private static final String LIGHTS_EXT_SERVICE =
+            "vendor.hardware.light.ILightsExtension/default";
+    private static final String LIGHTS_EXT_DESCRIPTOR =
+            "vendor.hardware.light.ILightsExtension";
+    private static final int TRANSACTION_SET_LIGHT_FRAME =
+            IBinder.FIRST_CALL_TRANSACTION + 1;
+    private static final String SETTING_GLYPH_MATRIX_ENABLE = "led_effect_enable";
+    private static final String SETTING_GLYPH_MATRIX_BRIGHTNESS = "glyph_matrix_brightness";
+    private static final int DEFAULT_MATRIX_BRIGHTNESS = 4095;
+    private static final int MAX_MATRIX_BRIGHTNESS = 4096;
+    private static final int LIGHT_ID_VIDEO = 105;
+    private static final int LIGHT_ID_TOY_MIRROR = 120;
+    private static final int[] EMPTY_FRAME = new int[0];
+
+    private static boolean isCameraExemptLightId(int lightId) {
+        return lightId == LIGHT_ID_VIDEO || lightId == LIGHT_ID_TOY_MIRROR;
+    }
+
+    private final Object mLightsExtLock = new Object();
+    @Nullable private IBinder mLightsExtensionBinder;
+
+    @Nullable
+    private IBinder getLightsExtensionBinder() {
+        synchronized (mLightsExtLock) {
+            if (mLightsExtensionBinder != null && mLightsExtensionBinder.isBinderAlive()) {
+                return mLightsExtensionBinder;
+            }
+            mLightsExtensionBinder = ServiceManager.checkService(LIGHTS_EXT_SERVICE);
+            return mLightsExtensionBinder;
+        }
+    }
+
+    private void setLightFrameExt(int lightId, boolean enable, int[] frame, int brightness) {
+        final long token = Binder.clearCallingIdentity();
+        try {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                IBinder binder = getLightsExtensionBinder();
+                if (binder == null) {
+                    return;
+                }
+                Parcel data = Parcel.obtain(binder);
+                Parcel reply = Parcel.obtain();
+                try {
+                    data.writeInterfaceToken(LIGHTS_EXT_DESCRIPTOR);
+                    data.writeInt(lightId);
+                    data.writeBoolean(enable);
+                    data.writeIntArray(frame != null ? frame : EMPTY_FRAME);
+                    data.writeInt(brightness);
+                    if (!binder.transact(TRANSACTION_SET_LIGHT_FRAME, data, reply, 0)) {
+                        Slog.w(TAG, "ILightsExtension.setLightFrame unimplemented");
+                        return;
+                    }
+                    reply.readException();
+                    return;
+                } catch (RemoteException ex) {
+                    synchronized (mLightsExtLock) {
+                        if (mLightsExtensionBinder == binder) {
+                            mLightsExtensionBinder = null;
+                        }
+                    }
+                    if (attempt == 1) {
+                        Slog.e(TAG, "Failed issuing ILightsExtension.setLightFrame", ex);
+                    }
+                } finally {
+                    reply.recycle();
+                    data.recycle();
+                }
+            }
+        } finally {
+            Binder.restoreCallingIdentity(token);
+        }
     }
 
     public LightsService(Context context) {
