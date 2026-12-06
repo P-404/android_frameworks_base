@@ -18,6 +18,7 @@ package android.hardware.lights;
 
 import android.annotation.ColorInt;
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.os.Parcel;
@@ -37,6 +38,7 @@ import android.os.Parcelable;
 public final class LightState implements Parcelable {
     private final int mColor;
     private final int mPlayerId;
+    private final @Nullable int[] mFrameColors;
 
     /**
      * Creates a new LightState with the desired color and intensity, for a light type
@@ -49,7 +51,7 @@ public final class LightState implements Parcelable {
     @Deprecated
     @SystemApi
     public LightState(@ColorInt int color) {
-        this(color, 0);
+        this(color, 0, null);
     }
 
     /**
@@ -61,8 +63,18 @@ public final class LightState implements Parcelable {
      * @hide
      */
     public LightState(@ColorInt int color, int playerId) {
+        this(color, playerId, null);
+    }
+
+    /**
+     * Creates a new LightState with optional per-LED matrix frame colors.
+     *
+     * @hide
+     */
+    public LightState(@ColorInt int color, int playerId, @Nullable int[] frameColors) {
         mColor = color;
         mPlayerId = playerId;
+        mFrameColors = frameColors;
     }
 
     /**
@@ -71,11 +83,13 @@ public final class LightState implements Parcelable {
     public static final class Builder {
         private int mValue;
         private boolean mIsForPlayerId;
+        private @Nullable int[] mFrameColors;
 
         /** Creates a new {@link LightState.Builder}. */
         public Builder() {
             mValue = 0;
             mIsForPlayerId = false;
+            mFrameColors = null;
         }
 
         /**
@@ -109,6 +123,19 @@ public final class LightState implements Parcelable {
         }
 
         /**
+         * Set per-LED frame colors for a matrix light.
+         *
+         * @param frameColors array of per-LED color/brightness values.
+         * @return The {@link LightState.Builder} object.
+         * @hide
+         */
+        @NonNull
+        public Builder setFrameColors(@Nullable int[] frameColors) {
+            mFrameColors = frameColors;
+            return this;
+        }
+
+        /**
          * Create a LightState object used to control lights on the device.
          *
          * <p>The generated {@link LightState} should be used in
@@ -116,9 +143,9 @@ public final class LightState implements Parcelable {
          */
         public @NonNull LightState build() {
             if (!mIsForPlayerId) {
-                return new LightState(mValue, 0);
+                return new LightState(mValue, 0, mFrameColors);
             } else {
-                return new LightState(0, mValue);
+                return new LightState(0, mValue, mFrameColors);
             }
         }
     }
@@ -129,6 +156,7 @@ public final class LightState implements Parcelable {
     private LightState(@NonNull Parcel in) {
         mColor = in.readInt();
         mPlayerId = in.readInt();
+        mFrameColors = in.createIntArray();
     }
 
     /**
@@ -151,10 +179,20 @@ public final class LightState implements Parcelable {
         return mPlayerId;
     }
 
+    /**
+     * Returns the per-LED matrix frame colors associated with this LightState, or null.
+     * @hide
+     */
+    @Nullable
+    public int[] getFrameColors() {
+        return mFrameColors;
+    }
+
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeInt(mColor);
         dest.writeInt(mPlayerId);
+        dest.writeIntArray(mFrameColors);
     }
 
     @Override
