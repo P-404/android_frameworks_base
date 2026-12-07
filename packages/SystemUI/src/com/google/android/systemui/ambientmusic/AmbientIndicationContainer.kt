@@ -109,6 +109,7 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
     var mIndicationTextMode: Int = 0
     var mIsCurrentlyInExpandedState: Boolean = false
     var mKeyguardUpdateMonitor: KeyguardUpdateMonitor? = null
+    private var mBelowLockIcon = false
     var mMainDelayableExecutor: DelayableExecutor? = null
     var mMediaPlaybackState: Int = 0
     val mMusicAppIconCache: LruCache<String, Drawable>
@@ -133,6 +134,38 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
         mHandler = Handler(Looper.getMainLooper())
         mMusicAppIconCache = LruCache(5)
         mEnabledExtendedInteraction = true
+    }
+
+    fun setBelowLockIcon(below: Boolean) {
+        if (mBelowLockIcon == below) return
+        mBelowLockIcon = below
+        if (::mDockedTopIcon.isInitialized) applyInnerConstraints()
+    }
+
+    private fun applyInnerConstraints() {
+        val constraintSet = ConstraintSet()
+        if (mBelowLockIcon) {
+            constraintSet.load(context, R.xml.ambient_indication_inner_downwards)
+        } else {
+            constraintSet.load(context, R.xml.ambient_indication_inner_upwards)
+        }
+        if (mEnabledExtendedInteraction && mDockedTopIcon.visibility == View.GONE) {
+            constraintSet.clear(R.id.ambient_indication_info_container, ConstraintSet.TOP)
+            constraintSet.clear(R.id.ambient_indication_info_container, ConstraintSet.BOTTOM)
+            constraintSet.connect(
+                R.id.ambient_indication_info_container,
+                ConstraintSet.TOP,
+                ConstraintSet.PARENT_ID,
+                ConstraintSet.TOP,
+            )
+            constraintSet.connect(
+                R.id.ambient_indication_info_container,
+                ConstraintSet.BOTTOM,
+                ConstraintSet.PARENT_ID,
+                ConstraintSet.BOTTOM,
+            )
+        }
+        constraintSet.applyTo(mAmbientIndicationContainer)
     }
 
     fun initializeView(child: View? = null) {
@@ -168,30 +201,7 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
         mTempTextView = findViewById(R.id.ambient_indication_text_temp)
         mTempTextViewExtended = findViewById(R.id.ambient_indication_text_extended_temp)
 
-        val constraintSet = ConstraintSet()
-        val isUdfpsSupported = mKeyguardUpdateMonitor?.isUdfpsSupported() ?: false
-        if (isUdfpsSupported) {
-            constraintSet.load(context, R.xml.ambient_indication_inner_downwards)
-        } else {
-            constraintSet.load(context, R.xml.ambient_indication_inner_upwards)
-        }
-        if (mEnabledExtendedInteraction && mDockedTopIcon.visibility == View.GONE) {
-            constraintSet.clear(R.id.ambient_indication_info_container, ConstraintSet.TOP)
-            constraintSet.clear(R.id.ambient_indication_info_container, ConstraintSet.BOTTOM)
-            constraintSet.connect(
-                R.id.ambient_indication_info_container,
-                ConstraintSet.TOP,
-                ConstraintSet.PARENT_ID,
-                ConstraintSet.TOP,
-            )
-            constraintSet.connect(
-                R.id.ambient_indication_info_container,
-                ConstraintSet.BOTTOM,
-                ConstraintSet.PARENT_ID,
-                ConstraintSet.BOTTOM,
-            )
-        }
-        constraintSet.applyTo(mAmbientIndicationContainer)
+        applyInnerConstraints()
 
         mAmbientMusicAnimation = null
         mAmbientMusicNoteIcon = null

@@ -237,21 +237,7 @@ private fun LockscreenScope<ContentScope>.LockscreenSceneLayout(
                 constraints = Constraints.fixedWidth(constraints.maxWidth)
             )
 
-        val upperRegionMaxHeight =
-            lockIconBounds.top -
-                statusBarPlaceable.measuredHeight -
-                ambientIndicationPlaceable.measuredHeight
         val lowerRegionMaxHeight = constraints.maxHeight - lockIconBounds.bottom
-
-        val upperRegionPlaceable =
-            upperRegionMeasurable.measure(
-                Constraints(
-                    minWidth = 0,
-                    maxWidth = constraints.maxWidth.coerceAtLeast(0),
-                    minHeight = 0,
-                    maxHeight = upperRegionMaxHeight.coerceAtLeast(0),
-                )
-            )
 
         val lowerRegionPlaceable =
             lowerRegionMeasurable.measure(
@@ -263,6 +249,25 @@ private fun LockscreenScope<ContentScope>.LockscreenSceneLayout(
                 )
             )
 
+        val ambientIndicationBelowLockIcon =
+            lowerRegionMaxHeight - lowerRegionPlaceable.measuredHeight >=
+                ambientIndicationPlaceable.measuredHeight
+
+        val upperRegionMaxHeight =
+            lockIconBounds.top -
+                statusBarPlaceable.measuredHeight -
+                if (ambientIndicationBelowLockIcon) 0 else ambientIndicationPlaceable.measuredHeight
+
+        val upperRegionPlaceable =
+            upperRegionMeasurable.measure(
+                Constraints(
+                    minWidth = 0,
+                    maxWidth = constraints.maxWidth.coerceAtLeast(0),
+                    minHeight = 0,
+                    maxHeight = upperRegionMaxHeight.coerceAtLeast(0),
+                )
+            )
+
         val settingsMenuPlaceable = settingsMenuMeasurable.measure(constraints)
 
         layout(constraints.maxWidth, constraints.maxHeight) {
@@ -270,10 +275,13 @@ private fun LockscreenScope<ContentScope>.LockscreenSceneLayout(
             upperRegionPlaceable.placeRelative(0, statusBarPlaceable.measuredHeight)
             lockIconPlaceable.place(lockIconBounds.left, lockIconBounds.top)
 
-            // Place above lock icon.
             ambientIndicationPlaceable.placeRelative(
                 0,
-                lockIconBounds.top - ambientIndicationPlaceable.measuredHeight,
+                if (ambientIndicationBelowLockIcon) {
+                    lockIconBounds.bottom
+                } else {
+                    lockIconBounds.top - ambientIndicationPlaceable.measuredHeight
+                },
             )
 
             lowerRegionPlaceable.place(
