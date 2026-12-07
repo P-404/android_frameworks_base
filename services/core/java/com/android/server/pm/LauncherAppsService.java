@@ -403,8 +403,7 @@ public class LauncherAppsService extends SystemService {
             final long token = Binder.clearCallingIdentity();
             try {
                 for (int userId : userIds) {
-                    sessionInfos.addAll(getPackageInstallerService()
-                            .getAllSessions(userId, callingUid)
+                    sessionInfos.addAll(getPackageInstallerService().getAllSessions(userId)
                             .getList());
                 }
             } finally {
