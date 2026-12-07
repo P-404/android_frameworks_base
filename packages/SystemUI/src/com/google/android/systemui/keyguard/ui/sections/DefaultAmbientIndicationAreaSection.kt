@@ -2,6 +2,7 @@ package com.google.android.systemui.keyguard.ui.sections
 
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewTreeObserver
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import com.android.keyguard.KeyguardUpdateMonitor
@@ -19,6 +20,7 @@ import com.android.systemui.power.domain.interactor.PowerInteractor
 import com.android.systemui.res.R
 import com.android.systemui.util.concurrency.DelayableExecutor
 import com.android.systemui.util.wakelock.DelayedWakeLock
+import com.google.android.systemui.ambientmusic.AmbientIndicationContainer
 import com.google.android.systemui.keyguard.ui.binder.KeyguardAmbientIndicationAreaViewBinder
 import com.google.android.systemui.keyguard.ui.viewmodel.KeyguardAmbientIndicationViewModel
 import java.util.concurrent.Executor
@@ -44,6 +46,8 @@ constructor(
 ) : KeyguardSection() {
 
     private var ambientIndicationAreaHandle: DisposableHandle? = null
+    private var belowLockIcon = false
+    private var layoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
 
     override fun addViews(constraintLayout: ConstraintLayout) {
         val view =
@@ -57,59 +61,65 @@ constructor(
             R.id.ambient_indication_container,
             ConstraintLayout.LayoutParams.MATCH_PARENT,
         )
-        if (keyguardUpdateMonitor.isUdfpsSupported()) {
-            constraintSet.constrainHeight(R.id.ambient_indication_container, 0)
+        constraintSet.constrainHeight(
+            R.id.ambient_indication_container,
+            ConstraintSet.WRAP_CONTENT,
+        )
+        if (belowLockIcon) {
             constraintSet.connect(
                 R.id.ambient_indication_container,
                 ConstraintSet.TOP,
                 R.id.device_entry_icon_view,
                 ConstraintSet.BOTTOM,
-            )
-            constraintSet.connect(
-                R.id.ambient_indication_container,
-                ConstraintSet.BOTTOM,
-                R.id.keyguard_indication_area,
-                ConstraintSet.TOP,
-            )
-            constraintSet.connect(
-                R.id.ambient_indication_container,
-                ConstraintSet.START,
-                ConstraintSet.PARENT_ID,
-                ConstraintSet.START,
-            )
-            constraintSet.connect(
-                R.id.ambient_indication_container,
-                ConstraintSet.END,
-                ConstraintSet.PARENT_ID,
-                ConstraintSet.END,
             )
         } else {
-            constraintSet.constrainHeight(
-                R.id.ambient_indication_container,
-                ConstraintSet.WRAP_CONTENT,
-            )
             constraintSet.connect(
                 R.id.ambient_indication_container,
                 ConstraintSet.BOTTOM,
                 R.id.device_entry_icon_view,
                 ConstraintSet.TOP,
             )
-            constraintSet.connect(
-                R.id.ambient_indication_container,
-                ConstraintSet.START,
-                ConstraintSet.PARENT_ID,
-                ConstraintSet.START,
-            )
-            constraintSet.connect(
-                R.id.ambient_indication_container,
-                ConstraintSet.END,
-                ConstraintSet.PARENT_ID,
-                ConstraintSet.END,
-            )
         }
+        constraintSet.connect(
+            R.id.ambient_indication_container,
+            ConstraintSet.START,
+            ConstraintSet.PARENT_ID,
+            ConstraintSet.START,
+        )
+        constraintSet.connect(
+            R.id.ambient_indication_container,
+            ConstraintSet.END,
+            ConstraintSet.PARENT_ID,
+            ConstraintSet.END,
+        )
+    }
+
+    private fun updatePlacement(constraintLayout: ConstraintLayout) {
+        val container =
+            constraintLayout.findViewById<AmbientIndicationContainer>(
+                R.id.ambient_indication_container
+            ) ?: return
+        val lockIcon = constraintLayout.findViewById<View>(R.id.device_entry_icon_view) ?: return
+        val indicationArea =
+            constraintLayout.findViewById<View>(R.id.keyguard_indication_area) ?: return
+        if (container.height == 0) return
+        val below = lockIcon.bottom + container.height <= indicationArea.top
+        container.setBelowLockIcon(below)
+        if (below == belowLockIcon) return
+        belowLockIcon = below
+        val constraintSet = ConstraintSet()
+        constraintSet.clone(constraintLayout)
+        constraintSet.clear(R.id.ambient_indication_container, ConstraintSet.TOP)
+        constraintSet.clear(R.id.ambient_indication_container, ConstraintSet.BOTTOM)
+        applyConstraints(constraintSet)
+        constraintSet.applyTo(constraintLayout)
     }
 
     override fun bindData(constraintLayout: ConstraintLayout) {
+        layoutListener?.let { constraintLayout.viewTreeObserver.removeOnGlobalLayoutListener(it) }
+        layoutListener =
+            ViewTreeObserver.OnGlobalLayoutListener { updatePlacement(constraintLayout) }
+                .also { constraintLayout.viewTreeObserver.addOnGlobalLayoutListener(it) }
         ambientIndicationAreaHandle =
             KeyguardAmbientIndicationAreaViewBinder.bind(
                 viewGroup = constraintLayout,
@@ -129,6 +139,8 @@ constructor(
     }
 
     override fun removeViews(constraintLayout: ConstraintLayout) {
+        layoutListener?.let { constraintLayout.viewTreeObserver.removeOnGlobalLayoutListener(it) }
+        layoutListener = null
         ambientIndicationAreaHandle?.dispose()
         ambientIndicationAreaHandle = null
         val view = constraintLayout.findViewById<View>(R.id.ambient_indication_container)
