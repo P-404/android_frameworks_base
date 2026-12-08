@@ -72,6 +72,7 @@ import android.app.admin.DevicePolicyManagerInternal;
 import android.companion.virtual.VirtualDeviceManager;
 import android.content.ComponentName;
 import android.content.ContentProvider;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -422,6 +423,7 @@ public class ComputerEngine implements Computer {
     private final ComponentResolverApi mComponentResolver;
     private final InstantAppResolverConnection mInstantAppResolverConnection;
     private final DefaultAppProvider mDefaultAppProvider;
+    private final ContentResolver mContentResolver;
     private final DomainVerificationManagerInternal mDomainVerificationManager;
     private final PackageManagerInternal.ExternalSourcesPolicy mExternalSourcesPolicy;
     private final CrossProfileIntentResolverEngine mCrossProfileIntentResolverEngine;
@@ -467,6 +469,7 @@ public class ComputerEngine implements Computer {
         mPermissionManager = args.service.mPermissionManager;
         mUserManager = args.service.mUserManager;
         mContext = args.service.mContext;
+        mContentResolver = mContext.getContentResolver();
         mInjector = args.service.mInjector;
         mApexManager = args.service.mApexManager;
         mInstantAppResolverConnection = args.service.mInstantAppResolverConnection;
@@ -583,7 +586,11 @@ public class ComputerEngine implements Computer {
                                 && shouldFilterApplication(
                                 getPackageStateInternal(ai.applicationInfo.packageName,
                                         Process.SYSTEM_UID), filterCallingUid, userId);
-                if (!blockInstantResolution && !blockNormalResolution) {
+                final boolean blockHiddenRomResolution = !isCallerInstantApp
+                        && AppsFilterBase.shouldHideFromUid(
+                                this, filterCallingUid, comp.getPackageName(), mContentResolver);
+                if (!blockInstantResolution && !blockNormalResolution
+                        && !blockHiddenRomResolution) {
                     final ResolveInfo ri = new ResolveInfo();
                     ri.activityInfo = ai;
                     ri.userHandle = UserHandle.of(userId);
@@ -704,7 +711,11 @@ public class ComputerEngine implements Computer {
                         && shouldFilterApplication(
                         getPackageStateInternal(si.applicationInfo.packageName,
                                 Process.SYSTEM_UID), callingUid, userId);
-                if (!blockInstantResolution && !blockNormalResolution) {
+                final boolean blockHiddenRomResolution = !isCallerInstantApp
+                        && AppsFilterBase.shouldHideFromUid(
+                                this, callingUid, comp.getPackageName(), mContentResolver);
+                if (!blockInstantResolution && !blockNormalResolution
+                        && !blockHiddenRomResolution) {
                     final ResolveInfo ri = new ResolveInfo();
                     ri.serviceInfo = si;
                     list = new ArrayList<>(1);
@@ -799,8 +810,10 @@ public class ComputerEngine implements Computer {
             final PackageStateInternal setting =
                     getPackageStateInternal(pkgName, Process.SYSTEM_UID);
 
-            if (setting != null && setting.getAndroidPackage() != null && (resolveForStart
-                    || !shouldFilterApplication(setting, filterCallingUid, userId))) {
+            if (setting != null && setting.getAndroidPackage() != null
+                    && ((resolveForStart && !AppsFilterBase.shouldHideFromUid(
+                                    this, filterCallingUid, pkgName, mContentResolver))
+                            || !shouldFilterApplication(setting, filterCallingUid, userId))) {
                 final List<ResolveInfo> queryResult = mComponentResolver.queryActivities(this,
                         intent, resolvedType, flags, setting.getAndroidPackage().getActivities(),
                         userId);
@@ -1032,7 +1045,8 @@ public class ComputerEngine implements Computer {
             if (filterSharedLibPackage(ps, filterCallingUid, userId, flags)) {
                 return null;
             }
-            if (shouldFilterApplication(ps, filterCallingUid, userId)) {
+            if (shouldFilterApplication(ps, filterCallingUid, userId)
+                    || AppsFilterBase.shouldHideFromUid(this, filterCallingUid, packageName, mContentResolver)) {
                 return null;
             }
             // Note: isEnabledLP() does not apply here - always return info
@@ -1084,6 +1098,12 @@ public class ComputerEngine implements Computer {
             }
         }
         return lastComponent;
+    }
+
+    @Nullable
+    @Override
+    public final String getDefaultHome(@UserIdInt int userId) {
+        return mDefaultAppProvider.getDefaultHome(userId);
     }
 
     public final ComponentName getHomeActivitiesAsUser(List<ResolveInfo> allHomeCandidates,
@@ -1291,6 +1311,11 @@ public class ComputerEngine implements Computer {
                     != 0)
                     && !info.activityInfo.applicationInfo.isInstantApp()) {
                 // allow activities that have been explicitly exposed to ephemeral apps
+                continue;
+            }
+            if (info.activityInfo != null && AppsFilterBase.shouldHideFromUid(
+                    this, filterCallingUid, info.activityInfo.packageName, mContentResolver)) {
+                resolveInfos.remove(i);
                 continue;
             }
             resolveInfos.remove(i);
@@ -2542,33 +2567,6 @@ public class ComputerEngine implements Computer {
         return android.os.SystemProperties.getBoolean("sys.boot_completed", false);
     }
 
-    /**
-     * Returns whether caller is home.
-     */
-    private final boolean isCallerHome(int callingUid, int userId) {
-        final String home = mDefaultAppProvider.getDefaultHome(userId);
-        if (home == null) return false;
-        return isCallerSameApp(home, callingUid);
-    }
-
-    /**
-     * Returns whether caller is system, root, shell, or updated system app.
-     */
-    private final boolean isCallerSystem(int callingUid) {
-        if (isSystemOrRootOrShell(callingUid)) {
-            return true;
-        }
-        final SettingBase callingPs = mSettings.getSettingBase(UserHandle.getAppId(callingUid));
-        if (callingPs == null) return false;
-        final int callingFlags = callingPs.getFlags();
-        if (((callingFlags & ApplicationInfo.FLAG_SYSTEM) == ApplicationInfo.FLAG_SYSTEM)
-                || ((callingFlags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)
-                        == ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) {
-            return true;
-        }
-        return false;
-    }
-
     private final boolean shouldFilterApplicationCustom(
             @Nullable PackageStateInternal ps, int callingUid, int userId) {
         if (!isBootCompleted()) return false;
@@ -2577,21 +2575,9 @@ public class ComputerEngine implements Computer {
         final String packageName = ps.getPackageName();
         if (packageName == null) return false;
 
-        // if the target and caller are the same application, skip
-        if (isCallerSameApp(packageName, callingUid)
-                // if the caller is system, root, shell, or updated system app, skip
-                || isCallerSystem(callingUid)
-                // if the caller is the current default home, skip
-                || isCallerHome(callingUid, userId)) {
-            return false;
-        }
-        // if the target is included in Settings.Secure.HIDE_APPLIST, do filter
-        if (com.android.internal.util.p404.HideAppListUtils.shouldHideAppList(
-                mContext, packageName)) {
-            return true;
-        }
-
-        return false;
+        // Use the centralized hiding logic from AppsFilterBase which checks for
+        // privileged callers (system, privileged, updated system apps, default home, etc.)
+        return AppsFilterBase.shouldHideFromUid(this, callingUid, packageName, mContentResolver);
     }
 
     /**
@@ -5743,8 +5729,10 @@ public class ComputerEngine implements Computer {
     @Override
     public String[] getSharedUserPackagesForPackage(@NonNull String packageName,
             @UserIdInt int userId) {
+        final int callingUid = Binder.getCallingUid();
         final PackageStateInternal packageSetting = mSettings.getPackage(packageName);
-        if (packageSetting == null || mSettings.getSharedUserFromPackageName(packageName) == null) {
+        if (packageSetting == null || mSettings.getSharedUserFromPackageName(packageName) == null
+                || shouldFilterApplicationIncludingUninstalled(packageSetting, callingUid, userId)) {
             return EmptyArray.STRING;
         }
 
@@ -5755,7 +5743,8 @@ public class ComputerEngine implements Computer {
         int i = 0;
         for (int index = 0; index < numPackages; index++) {
             final PackageStateInternal ps = packages.valueAt(index);
-            if (ps.getUserStateOrDefault(userId).isInstalled()) {
+            if (ps.getUserStateOrDefault(userId).isInstalled()
+                    && !shouldFilterApplication(ps, callingUid, userId)) {
                 res[i++] = ps.getPackageName();
             }
         }

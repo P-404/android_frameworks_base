@@ -165,6 +165,14 @@ public interface Computer extends PackageDataSnapshot {
      * then reports the most likely home activity or null if there are more than one.
      */
     ComponentName getDefaultHomeActivity(int userId);
+
+    /**
+     * Returns the package name of the default home app for the given user.
+     * @return The package name of the default home app, or null if not set.
+     */
+    @Nullable
+    String getDefaultHome(@UserIdInt int userId);
+
     ComponentName getHomeActivitiesAsUser(List<ResolveInfo> allHomeCandidates, int userId);
     CrossProfileDomainInfo getCrossProfileDomainPreferredLpr(Intent intent, String resolvedType,
             long flags, int sourceUserId, int parentUserId);
