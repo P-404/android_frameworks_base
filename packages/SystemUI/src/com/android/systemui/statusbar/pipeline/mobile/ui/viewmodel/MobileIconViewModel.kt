@@ -299,14 +299,25 @@ private class CellularIconViewModel(
                 initialValue = false,
             )
             .stateIn(scope, SharingStarted.WhileSubscribed(), false)
+    private val showVoWifiIcon: Flow<Boolean> =
+        combine(
+                iconInteractor.voWifiAvailable,
+                iconInteractor.networkTypeIconCustomization,
+            ) { voWifiAvailable, networkTypeIconCustomization ->
+                // Use the default data subscription rather than mobileIsDefault: mobile is not
+                // the default connection while Wi-Fi (and therefore VoWiFi) is active.
+                voWifiAvailable && networkTypeIconCustomization.isDefaultDataSub
+            }
+            .distinctUntilChanged()
+
     override val networkTypeIcon: Flow<Icon.Resource?> =
         combine(
                 iconInteractor.networkTypeIconGroup,
                 showNetworkTypeIcon,
                 iconInteractor.networkTypeIconCustomization,
-                iconInteractor.voWifiAvailable,
+                showVoWifiIcon,
                 iconInteractor.isInService,
-            ) { networkTypeIconGroup, shouldShow, networkTypeIconCustomization, voWifiAvailable,
+            ) { networkTypeIconGroup, shouldShow, networkTypeIconCustomization, showVoWifiIcon,
                 isInService ->
                 val desc =
                     if (networkTypeIconGroup.contentDescription != 0)
@@ -315,7 +326,7 @@ private class CellularIconViewModel(
 // QTI_BEGIN: 2023-04-01: Data: SystemUI: Readapt VoWifi icon
                 val icon =
 // QTI_END: 2023-04-01: Data: SystemUI: Readapt VoWifi icon
-                    if (voWifiAvailable) {
+                    if (showVoWifiIcon) {
                         Icon.Resource(TelephonyIcons.VOWIFI.dataType, desc)
                     } else {
                         if (networkTypeIconGroup.iconId != 0)
@@ -323,7 +334,7 @@ private class CellularIconViewModel(
                         else null
                     }
                 return@combine when {
-                    voWifiAvailable -> icon
+                    showVoWifiIcon -> icon
                     networkTypeIconCustomization.isRatCustomization -> {
                         if (shouldShowNetworkTypeIcon(networkTypeIconCustomization)
                             && isInService) {
