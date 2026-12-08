@@ -24,6 +24,7 @@ import static com.android.server.pm.AppsFilterUtils.requestsQueryAllPackages;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.content.ContentResolver;
 import android.content.pm.SigningDetails;
 import android.os.Binder;
 import android.os.Handler;
@@ -33,11 +34,13 @@ import android.os.UserHandle;
 import android.text.TextUtils;
 import android.util.ArrayMap;
 import android.util.ArraySet;
+import android.util.Pair;
 import android.util.Slog;
 import android.util.SparseArray;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.function.QuadFunction;
+import com.android.internal.util.p404.HideAppListUtils;
 import com.android.server.om.OverlayReferenceMapper;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.pm.pkg.PackageStateInternal;
@@ -174,6 +177,8 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
     protected OverlayReferenceMapper mOverlayReferenceMapper;
     @Nullable
     protected SigningDetails mSystemSigningDetails;
+    @Nullable
+    protected android.content.ContentResolver mContentResolver;
 
     @NonNull
     @Watched
@@ -322,6 +327,96 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
         return targetUid == Process.getAppUidForSdkSandboxUid(callingUid);
     }
 
+    private static final String PACKAGE_SYSTEMUI = "com.android.systemui";
+
+    /**
+     * Checks if a package should be hidden based on the user-configured hidden app list.
+     */
+    public static boolean isHiddenPackage(@Nullable String packageName,
+            @Nullable ContentResolver contentResolver) {
+        return packageName != null
+                && HideAppListUtils.shouldHideAppList(contentResolver, packageName);
+    }
+
+    /**
+     * Checks if a hidden package should be hidden from the given calling UID.
+     * System apps, privileged apps, the default home app, and the calling app itself can see hidden packages.
+     */
+    public static boolean shouldHideFromUid(@NonNull Computer snapshot, int callingUid,
+            @Nullable String targetPackageName, @Nullable ContentResolver contentResolver) {
+        if (!isHiddenPackage(targetPackageName, contentResolver)) {
+            return false;
+        }
+        final int callingAppId = UserHandle.getAppId(callingUid);
+        if (callingAppId < Process.FIRST_APPLICATION_UID) {
+            return false;
+        }
+        // Allow the app to query itself
+        final PackageStateInternal targetPs = snapshot.getPackageStateInternal(targetPackageName);
+        if (targetPs != null && callingAppId == targetPs.getAppId()) {
+            return false;
+        }
+        final Pair<PackageStateInternal, SharedUserApi> p =
+                snapshot.getPackageOrSharedUser(callingAppId);
+        final Object callingSetting = p == null ? null
+                : (p.first != null ? p.first : p.second);
+        return !canAccessHiddenPackages(snapshot, callingUid, callingSetting, contentResolver);
+    }
+
+    private static boolean canAccessHiddenPackages(@NonNull Computer snapshot, int callingUid,
+            @Nullable Object callingSetting, @Nullable ContentResolver contentResolver) {
+        final int callingAppId = UserHandle.getAppId(callingUid);
+        if (callingAppId < Process.FIRST_APPLICATION_UID) {
+            return true;
+        }
+        if (callingSetting == null) {
+            return false;
+        }
+        final int userId = UserHandle.getUserId(callingUid);
+        if (callingSetting instanceof PackageStateInternal) {
+            final PackageStateInternal ps = (PackageStateInternal) callingSetting;
+            if (isPackagePrivileged(ps, snapshot, userId)) {
+                return true;
+            }
+            if (!ps.hasSharedUser()) {
+                return false;
+            }
+            final SharedUserApi sharedUser = snapshot.getSharedUser(ps.getSharedUserAppId());
+            return sharedUser != null && isSharedUserPrivileged(sharedUser, snapshot, userId);
+        }
+        if (callingSetting instanceof SharedUserApi) {
+            return isSharedUserPrivileged((SharedUserApi) callingSetting, snapshot, userId);
+        }
+        return false;
+    }
+
+    private static boolean isPackagePrivileged(@NonNull PackageStateInternal ps,
+            @NonNull Computer snapshot, int userId) {
+        if (ps.isSystem()
+                || ps.isPrivileged()
+                || ps.isUpdatedSystemApp()
+                || PACKAGE_SYSTEMUI.equals(ps.getPackageName())) {
+            return true;
+        }
+        final String defaultHome = snapshot.getDefaultHome(userId);
+        return defaultHome != null && defaultHome.equals(ps.getPackageName());
+    }
+
+    private static boolean isSharedUserPrivileged(@NonNull SharedUserApi sharedUser,
+            @NonNull Computer snapshot, int userId) {
+        if (sharedUser.isPrivileged() || sharedUser.getName().startsWith("android.uid.")) {
+            return true;
+        }
+        final ArraySet<? extends PackageStateInternal> packageStates =
+                sharedUser.getPackageStates();
+        for (int i = packageStates.size() - 1; i >= 0; i--) {
+            if (isPackagePrivileged(packageStates.valueAt(i), snapshot, userId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * See
      * {@link AppsFilterSnapshot#shouldFilterApplication(PackageDataSnapshot, int, Object,
@@ -364,6 +459,17 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
                 // if the caller is pcc uid, use the visibility of its app uid
                 callingUid = UserHandle.getUid(userId, packageSetting.getAppId());
             }
+
+            // Check if target package should be hidden from this caller
+            if (mContentResolver != null
+                    && shouldHideFromUid((Computer) snapshot, callingUid,
+                            targetPkgSetting.getPackageName(), mContentResolver)) {
+                if (DEBUG_LOGGING || mFeatureConfig.isLoggingEnabled(callingAppId)) {
+                    log(callingSetting, targetPkgSetting, "HIDDEN_APP");
+                }
+                return !DEBUG_ALLOW_ALL;
+            }
+
             // use cache
             if (mCacheReady && mCacheEnabled) {
                 if (!shouldFilterApplicationUsingCache(callingUid,

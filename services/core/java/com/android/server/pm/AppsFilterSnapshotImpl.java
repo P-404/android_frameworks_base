@@ -64,6 +64,7 @@ public final class AppsFilterSnapshotImpl extends AppsFilterBase {
         mFeatureConfig = orig.mFeatureConfig.snapshot();
         mOverlayReferenceMapper = orig.mOverlayReferenceMapper;
         mSystemSigningDetails = orig.mSystemSigningDetails;
+        mContentResolver = orig.mContentResolver;
 
         mCacheReady = orig.mCacheReady;
         if (mCacheReady) {
