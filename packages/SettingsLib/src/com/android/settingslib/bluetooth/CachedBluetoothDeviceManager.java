@@ -32,8 +32,11 @@ import com.android.settingslib.flags.Flags;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -57,6 +60,8 @@ public class CachedBluetoothDeviceManager {
     BluetoothDevice mOngoingSetMemberPair;
     boolean mIsLateBonding;
     int mGroupIdOfLateBonding;
+    @VisibleForTesting
+    final Map<BluetoothDevice, Integer> mPendingCsipPairs = new HashMap<>();
 
     public CachedBluetoothDeviceManager(Context context, LocalBluetoothManager localBtManager) {
         mContext = context;
@@ -252,6 +257,29 @@ public class CachedBluetoothDeviceManager {
      */
     public synchronized void updateCsipDevices() {
         mCsipDeviceManager.updateCsipDevices();
+        retryDeferredCsipPairs();
+    }
+
+    private void retryDeferredCsipPairs() {
+        if (mPendingCsipPairs.isEmpty()) return;
+        Iterator<Map.Entry<BluetoothDevice, Integer>> it =
+                mPendingCsipPairs.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<BluetoothDevice, Integer> entry = it.next();
+            BluetoothDevice device = entry.getKey();
+            int groupId = entry.getValue();
+            if (mCsipDeviceManager.isExistedGroupId(groupId)) {
+                it.remove();
+                if (device.getBondState() != BluetoothDevice.BOND_NONE) {
+                    Log.d(TAG, "retryDeferredCsipPair: skip " + device.getAnonymizedAddress()
+                            + " bondState=" + device.getBondState());
+                    continue;
+                }
+                Log.d(TAG, "retryDeferredCsipPair: " + device.getAnonymizedAddress()
+                        + " groupId=" + groupId);
+                pairDeviceByCsip(device, groupId);
+            }
+        }
     }
 
     /**
@@ -381,6 +409,7 @@ public class CachedBluetoothDeviceManager {
             mOngoingSetMemberPair = null;
             mIsLateBonding = false;
             mGroupIdOfLateBonding = BluetoothCsipSetCoordinator.GROUP_ID_INVALID;
+            mPendingCsipPairs.clear();
         }
     }
 
@@ -537,6 +566,13 @@ public class CachedBluetoothDeviceManager {
      */
     public synchronized void pairDeviceByCsip(BluetoothDevice device, int groupId) {
         if (!shouldPairByCsip(device, groupId)) {
+            if (mOngoingSetMemberPair == null
+                    && device.getBondState() == BluetoothDevice.BOND_NONE
+                    && !mCsipDeviceManager.isExistedGroupId(groupId)) {
+                Log.d(TAG, "deferCsipPair: " + device.getAnonymizedAddress()
+                        + " groupId=" + groupId + " (group not yet registered)");
+                mPendingCsipPairs.put(device, groupId);
+            }
             return;
         }
         Log.d(TAG, "Bond " + device.getAnonymizedAddress() + " groupId=" + groupId + " by CSIP ");
