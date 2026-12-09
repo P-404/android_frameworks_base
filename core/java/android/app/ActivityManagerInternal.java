@@ -1479,4 +1479,11 @@ public abstract class ActivityManagerInternal {
      * @param clientUid the UID that has a bound client
      */
     public abstract boolean hasServiceBindingOrProviderUse(int uid, int clientUid);
+
+    public static final int TOP_APP_GESTURE_START = 0;
+    public static final int TOP_APP_GESTURE_FLING = 1;
+    public static final int TOP_APP_GESTURE_END = 2;
+
+    /** Reports a scroll gesture on the top app so its UI threads can be boosted. */
+    public abstract void notifyTopAppGesture(int event, int durationMs);
 }
