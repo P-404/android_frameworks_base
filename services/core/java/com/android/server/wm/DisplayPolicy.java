@@ -107,6 +107,7 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.Px;
 import android.app.ActivityManager;
+import android.app.ActivityManagerInternal;
 import android.app.ActivityTaskManager;
 import android.app.ActivityThread;
 import android.app.LoadedApk;
@@ -658,6 +659,8 @@ public class DisplayPolicy {
 
                 @Override
                 public void onFling(int duration) {
+                    mService.mAmInternal.notifyTopAppGesture(
+                            ActivityManagerInternal.TOP_APP_GESTURE_FLING, duration);
                     if (mService.mPowerManagerInternal != null) {
                         mService.mPowerManagerInternal.setPowerBoost(
                                 Boost.INTERACTION, duration);
@@ -763,6 +766,10 @@ public class DisplayPolicy {
 
                     @Override
                     public void onScroll(boolean started) {
+                        if (started) {
+                            mService.mAmInternal.notifyTopAppGesture(
+                                    ActivityManagerInternal.TOP_APP_GESTURE_START, 0);
+                        }
 // QTI_END: 2019-01-29: Core: Revert "Temporarily revert am, wm, and policy servers to upstream QP1A.181202.001"
                         String currentPackage = getAppPackageName();
                         if (currentPackage == null) {
@@ -855,6 +862,8 @@ public class DisplayPolicy {
 // QTI_END: 2019-01-29: Core: Revert "Temporarily revert am, wm, and policy servers to upstream QP1A.181202.001"
                 @Override
                 public void onUpOrCancel() {
+                    mService.mAmInternal.notifyTopAppGesture(
+                            ActivityManagerInternal.TOP_APP_GESTURE_END, 0);
                     final WindowOrientationListener listener = getOrientationListener();
                     if (listener != null) {
                         listener.onTouchEnd();

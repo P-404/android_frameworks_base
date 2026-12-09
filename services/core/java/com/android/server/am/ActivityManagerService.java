@@ -17740,6 +17740,11 @@ public class ActivityManagerService extends IActivityManager.Stub
             implements ActivityManagerLocal {
 
         @Override
+        public void notifyTopAppGesture(int event, int durationMs) {
+            mTopAppGestureBooster.onGesture(event, durationMs);
+        }
+
+        @Override
         public void addFrozenProcessListener(int pid, @NonNull Executor executor,
                 @NonNull FrozenProcessListener listener) {
             Objects.requireNonNull(executor);
@@ -21521,5 +21526,61 @@ public class ActivityManagerService extends IActivityManager.Stub
     @Override
     public boolean shouldForceCutoutFullscreen(String packageName) {
         return mActivityTaskManager.shouldForceCutoutFullscreen(packageName);
+    }
+
+    private static final long SYSTEMUI_BOOST_TIMEOUT_MS = 10_000L;
+
+    private final UiThreadBooster mSystemUiAnimationBooster =
+            new UiThreadBooster("SysUiAnimBoost", "persist.sys.sysui_anim_boost", false);
+
+    private final TopAppGestureBooster mTopAppGestureBooster =
+            new TopAppGestureBooster(this::getTopAppUiThreads);
+
+    private int[] getTopAppUiThreads() {
+        final WindowProcessController wpc = mAtmInternal.getTopApp();
+        if (wpc == null) {
+            return null;
+        }
+        final int pid = wpc.getPid();
+        final ProcessRecord proc;
+        synchronized (mPidsSelfLocked) {
+            proc = mPidsSelfLocked.get(pid);
+        }
+        if (proc == null) {
+            return null;
+        }
+        final ApplicationInfo ai = proc.info;
+        if (ai == null || ai.category == ApplicationInfo.CATEGORY_GAME
+                || (ai.flags & ApplicationInfo.FLAG_IS_GAME) != 0) {
+            return null;
+        }
+        return new int[] {pid, proc.getRenderThreadTid()};
+    }
+
+    @Override
+    public void setSystemUiAnimationBoost(boolean enable) {
+        enforceCallingPermission(android.Manifest.permission.STATUS_BAR_SERVICE,
+                "setSystemUiAnimationBoost");
+        final int pid = Binder.getCallingPid();
+        int renderTid = 0;
+        if (enable) {
+            synchronized (mPidsSelfLocked) {
+                final ProcessRecord proc = mPidsSelfLocked.get(pid);
+                if (proc == null) {
+                    return;
+                }
+                renderTid = proc.getRenderThreadTid();
+            }
+        }
+        final long ident = Binder.clearCallingIdentity();
+        try {
+            if (enable) {
+                mSystemUiAnimationBooster.boost(pid, renderTid, SYSTEMUI_BOOST_TIMEOUT_MS);
+            } else {
+                mSystemUiAnimationBooster.release();
+            }
+        } finally {
+            Binder.restoreCallingIdentity(ident);
+        }
     }
 }

@@ -1076,4 +1076,9 @@ interface IActivityManager {
      *  Force full screen for devices with cutout
      */
     boolean shouldForceCutoutFullscreen(in String packageName);
+
+    /**
+     *  Boost the calling SystemUI process's main and render threads while it animates.
+     */
+    void setSystemUiAnimationBoost(boolean enable);
 }
