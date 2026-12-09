@@ -623,8 +623,7 @@ static void android_view_RenderNode_requestPositionUpdates(JNIEnv* env, jobject,
             } else {
                 info.damageAccumulator->computeCurrentTransform(&transform);
             }
-            bool useStretchShader =
-                    Properties::getStretchEffectBehavior() != StretchEffectBehavior::UniformScale;
+            bool useStretchShader = !Properties::isMatrixStretch();
             // Compute the transform bounds first before calculating the stretch
             uirenderer::Rect bounds(props.getWidth(), props.getHeight());
             transform.mapRect(bounds);

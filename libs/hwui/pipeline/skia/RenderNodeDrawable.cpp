@@ -329,7 +329,7 @@ void RenderNodeDrawable::drawContent(SkCanvas* canvas) const {
 
             const StretchEffect& stretch = properties.layerProperties().getStretchEffect();
             if (stretch.isEmpty() ||
-                Properties::getStretchEffectBehavior() == StretchEffectBehavior::UniformScale) {
+                Properties::isMatrixStretch()) {
                 // If we don't have any stretch effects, issue the filtered
                 // canvas draw calls to make sure we still punch a hole
                 // with the same canvas transformation + clip into the target
@@ -422,16 +422,31 @@ void RenderNodeDrawable::setViewProperties(const RenderNode* renderNode, SkCanva
             canvas->concat(*properties.getTransformMatrix());
         }
     }
-    if (Properties::getStretchEffectBehavior() == StretchEffectBehavior::UniformScale &&
+    bool bounceClipped = false;
+    if (Properties::isMatrixStretch() &&
         !ignoreLayer) {
         const StretchEffect& stretch = properties.layerProperties().getStretchEffect();
         if (!stretch.isEmpty()) {
+            if (Properties::getStretchEffectBehavior() == StretchEffectBehavior::Bounce) {
+                // Clip before translating so the view's bounds and clip bounds
+                // stay where they are while the content bounces underneath.
+                Rect clipRect(0, 0, properties.getWidth(), properties.getHeight());
+                if (properties.getClippingFlags() & CLIP_TO_CLIP_BOUNDS) {
+                    properties.getClippingRectForFlags(CLIP_TO_BOUNDS | CLIP_TO_CLIP_BOUNDS, &clipRect);
+                }
+                canvas->clipRect(SkRect::MakeLTRB(clipRect.left, clipRect.top, clipRect.right,
+                                                  clipRect.bottom));
+                bounceClipped = true;
+            }
             canvas->concat(
                     stretch.makeLinearStretch(properties.getWidth(), properties.getHeight()));
         }
     }
     const bool isLayer = properties.effectiveLayerType() != LayerType::None;
     int clipFlags = properties.getClippingFlags();
+    if (bounceClipped) {
+        clipFlags = 0;  // already clipped before the bounce translation
+    }
     if (properties.getAlpha() < 1) {
         if (isLayer && !ignoreLayer) {
             clipFlags &= ~CLIP_TO_BOUNDS;  // bounds clipping done by layer

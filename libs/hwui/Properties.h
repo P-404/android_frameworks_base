@@ -269,7 +269,8 @@ enum class RenderPipelineType { SkiaGL, SkiaVulkan, SkiaCpu, NotInitialized = 12
 enum class StretchEffectBehavior {
     ShaderHWUI,   // Stretch shader in HWUI only, matrix scale in SF
     Shader,       // Stretch shader in both HWUI and SF
-    UniformScale  // Uniform scale stretch everywhere
+    UniformScale, // Uniform scale stretch everywhere
+    Bounce        // Rubber band translation, no layer
 };
 
 enum class DrawingEnabled { NotInitialized, On, Off };
@@ -372,9 +373,20 @@ public:
 
     static void setIsHighEndGfx(bool isHighEndGfx) {
         Properties::isHighEndGfx = isHighEndGfx;
+        if (isOverscrollBounceEnabled()) {
+            stretchEffectBehavior = StretchEffectBehavior::Bounce;
+            return;
+        }
         stretchEffectBehavior = isHighEndGfx ?
             StretchEffectBehavior::ShaderHWUI :
             StretchEffectBehavior::UniformScale;
+    }
+
+    static bool isOverscrollBounceEnabled();
+
+    static bool isMatrixStretch() {
+        return stretchEffectBehavior == StretchEffectBehavior::UniformScale ||
+               stretchEffectBehavior == StretchEffectBehavior::Bounce;
     }
 
     static void setIsLowRam(bool isLowRam) { Properties::isLowRam = isLowRam; }

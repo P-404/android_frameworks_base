@@ -664,7 +664,7 @@ void RenderNode::applyViewPropertyTransforms(mat4& matrix, bool true3dTransform)
         }
     }
 
-    if (Properties::getStretchEffectBehavior() == StretchEffectBehavior::UniformScale) {
+    if (Properties::isMatrixStretch()) {
         const StretchEffect& stretch = properties().layerProperties().getStretchEffect();
         if (!stretch.isEmpty()) {
             matrix.multiply(

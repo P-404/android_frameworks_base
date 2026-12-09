@@ -95,6 +95,11 @@ bool Properties::bitmapAshmemLongName = false;
 
 StretchEffectBehavior Properties::stretchEffectBehavior = StretchEffectBehavior::ShaderHWUI;
 
+bool Properties::isOverscrollBounceEnabled() {
+    static const bool enabled = base::GetBoolProperty("debug.hwui.overscroll_bounce", true);
+    return enabled;
+}
+
 DrawingEnabled Properties::drawingEnabled = DrawingEnabled::NotInitialized;
 
 bool Properties::load() {

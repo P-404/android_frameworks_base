@@ -35,6 +35,7 @@ import android.graphics.RecordingCanvas;
 import android.graphics.Rect;
 import android.graphics.RenderNode;
 import android.os.Build;
+import android.os.SystemProperties;
 import android.util.AttributeSet;
 import android.view.animation.AnimationUtils;
 import android.view.animation.DecelerateInterpolator;
@@ -147,6 +148,11 @@ public class EdgeEffect {
 
     private static final float SCROLL_DIST_AFFECTED_BY_EXP_STRETCH = 0.33f;
 
+    private static final float RUBBER_BAND_COEFFICIENT = 0.55f;
+    private static final double BOUNCE_RELEASE_STIFFNESS = 215.0;
+    private static final double BOUNCE_FLING_OUT_STIFFNESS = 300.0;
+    private static final double BOUNCE_ABSORB_STIFFNESS = 120.0;
+
     @SuppressWarnings("UnusedDeclaration")
     private static final String TAG = "EdgeEffect";
 
@@ -183,6 +189,9 @@ public class EdgeEffect {
     private float mGlowScaleY;
     private float mDistance;
     private float mVelocity; // only for stretch animations
+    private double mBounceStiffness = BOUNCE_RELEASE_STIFFNESS;
+    private final boolean mBounce =
+            SystemProperties.getBoolean("debug.hwui.overscroll_bounce", true);
 
     private float mGlowAlphaStart;
     private float mGlowAlphaFinish;
@@ -476,6 +485,7 @@ public class EdgeEffect {
         mGlowAlphaFinish = 0.f;
         mGlowScaleYFinish = 0.f;
         mVelocity = 0.f;
+        mBounceStiffness = BOUNCE_RELEASE_STIFFNESS;
 
         mStartTime = AnimationUtils.currentAnimationTimeMillis();
         mDuration = RECEDE_TIME;
@@ -495,7 +505,20 @@ public class EdgeEffect {
         int edgeEffectBehavior = getCurrentEdgeEffectBehavior();
         if (edgeEffectBehavior == TYPE_STRETCH) {
             mState = STATE_RECEDE;
-            mVelocity = velocity * ON_ABSORB_VELOCITY_ADJUSTMENT;
+            if (mBounce) {
+                final double distancePx = mDistance * mHeight;
+                mVelocity = velocity;
+                if (distancePx <= 0) {
+                    mBounceStiffness = BOUNCE_ABSORB_STIFFNESS;
+                } else if (Math.abs(velocity)
+                        >= Math.sqrt(BOUNCE_FLING_OUT_STIFFNESS) * distancePx) {
+                    mBounceStiffness = BOUNCE_FLING_OUT_STIFFNESS;
+                } else {
+                    mBounceStiffness = BOUNCE_RELEASE_STIFFNESS;
+                }
+            } else {
+                mVelocity = velocity * ON_ABSORB_VELOCITY_ADJUSTMENT;
+            }
             mStartTime = AnimationUtils.currentAnimationTimeMillis();
         } else if (edgeEffectBehavior == TYPE_GLOW) {
             mState = STATE_ABSORB;
@@ -643,11 +666,11 @@ public class EdgeEffect {
                 // assume rotations of increments of 90 degrees
                 float x = mTmpPoints[10] - mTmpPoints[8];
                 float width = right - left;
-                float vecX = dampStretchVector(Math.max(-1f, Math.min(1f, x / width)));
+                float vecX = stretchVector(Math.max(-1f, Math.min(1f, x / width)));
 
                 float y = mTmpPoints[11] - mTmpPoints[9];
                 float height = bottom - top;
-                float vecY = dampStretchVector(Math.max(-1f, Math.min(1f, y / height)));
+                float vecY = stretchVector(Math.max(-1f, Math.min(1f, y / height)));
 
                 boolean hasValidVectors = Float.isFinite(vecX) && Float.isFinite(vecY);
                 if (right > left && bottom > top && mWidth > 0 && mHeight > 0 && hasValidVectors) {
@@ -754,7 +777,8 @@ public class EdgeEffect {
         }
         mStartTime = time;
 
-        if (Math.abs(mVelocity) <= LINEAR_VELOCITY_TAKE_OVER
+        if (!mBounce
+                && Math.abs(mVelocity) <= LINEAR_VELOCITY_TAKE_OVER
                 && Math.abs(mDistance * mHeight) < LINEAR_DISTANCE_TAKE_OVER
                 && Math.signum(mVelocity) == -Math.signum(mDistance)
         ) {
@@ -769,6 +793,23 @@ public class EdgeEffect {
                 mVelocity = 0;
             } else {
                 mDistance = targetDistance;
+            }
+            return;
+        }
+        if (mBounce) {
+            final double omega = Math.sqrt(mBounceStiffness);
+            final double x0 = mDistance * mHeight;
+            final double b = mVelocity + omega * x0;
+            final double decay = Math.exp(-omega * deltaT);
+            mDistance = (float) ((x0 + b * deltaT) * decay / mHeight);
+            mVelocity = (float) ((mVelocity - omega * b * deltaT) * decay);
+            if (mDistance > 1f) {
+                mDistance = 1f;
+                mVelocity = 0f;
+            }
+            if (isAtEquilibrium()) {
+                mDistance = 0;
+                mVelocity = 0;
             }
             return;
         }
@@ -826,6 +867,15 @@ public class EdgeEffect {
         // it gets very close to its destination.
         return displacement < 0 || (Math.abs(velocity) < VELOCITY_THRESHOLD
                 && displacement < VALUE_THRESHOLD);
+    }
+
+    private float stretchVector(float normalizedVec) {
+        if (!mBounce) {
+            return dampStretchVector(normalizedVec);
+        }
+        float overscroll = Math.abs(normalizedVec);
+        return Math.signum(normalizedVec)
+                * (1f - 1f / (overscroll * RUBBER_BAND_COEFFICIENT + 1f));
     }
 
     private float dampStretchVector(float normalizedVec) {

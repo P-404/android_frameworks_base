@@ -102,13 +102,18 @@ public:
     SkMatrix makeLinearStretch(float width, float height) const {
         SkMatrix matrix;
         auto [sX, sY] = getStretchDirection();
+        if (Properties::getStretchEffectBehavior() == StretchEffectBehavior::Bounce) {
+            matrix.setTranslate(sX * width, sY * height);
+            return matrix;
+        }
         matrix.setScale(1 + std::abs(sX), 1 + std::abs(sY), sX > 0 ? 0 : width,
                         sY > 0 ? 0 : height);
         return matrix;
     }
 
     bool requiresLayer() const {
-        return !isEmpty();
+        return !isEmpty() &&
+               Properties::getStretchEffectBehavior() != StretchEffectBehavior::Bounce;
     }
 
     void clear() {
