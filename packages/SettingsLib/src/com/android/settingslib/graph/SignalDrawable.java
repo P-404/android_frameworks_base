@@ -71,6 +71,11 @@ public class SignalDrawable extends DrawableWrapper {
     private static final int STATE_R = 4;
     private static final int STATE_CUT_AND_R = 5;
 
+    /** State representing VoLTE indicator without cutout */
+    public static final int STATE_VOLTE = STATE_R;
+    /** State representing VoLTE indicator with cutout (combined with attribution) */
+    public static final int STATE_VOLTE_CUTOUT = STATE_CUT_AND_R;
+
     private static final long DOT_DELAY = 1000;
 
     // Check the config for which icon we want to use
@@ -265,25 +270,28 @@ public class SignalDrawable extends DrawableWrapper {
             canvas.drawPath(mCutoutPath, mTransparentPaint);
             canvas.drawPath(mForegroundPath, mForegroundPaint);
         } else if (!newStatusBarIcons() && isInState(STATE_CUT_AND_R)) {
-            // Volte
+            // Volte - drawn at start|top (top-left in LTR) to match separate volteView position
             float cutWidth = mRCutoutWidthFraction;
             float cutHeight = mRCutoutHeightFraction;
             float cutX = (cutWidth * width / VIEWPORT);
             float cutY = (cutHeight * height / VIEWPORT);
-            float rIconOffset = -0.8f * (mCutoutWidthFraction * width / VIEWPORT);
-            mCutoutPath.moveTo(width + rIconOffset, height);
-            mCutoutPath.rLineTo(-cutX, 0);
-            mCutoutPath.rLineTo(0, -cutY);
+            float voltePadding = Math.round(PAD * width);
+            // Position at top-left (start|top) with small padding
+            float volteLeft = voltePadding;
+            float volteTop = voltePadding;
+            mCutoutPath.moveTo(volteLeft, volteTop);
             mCutoutPath.rLineTo(cutX, 0);
             mCutoutPath.rLineTo(0, cutY);
+            mCutoutPath.rLineTo(-cutX, 0);
+            mCutoutPath.rLineTo(0, -cutY);
             canvas.drawPath(mCutoutPath, mTransparentPaint);
-            // Adjust mScaledVoltePath
+            // Adjust mScaledVoltePath to top-left position
             Path adjustedVoltePath = new Path(mScaledVoltePath);
             Matrix matrix = new Matrix();
-            matrix.postTranslate(rIconOffset, 0);
+            matrix.postTranslate(volteLeft, volteTop);
             adjustedVoltePath.transform(matrix);
             canvas.drawPath(adjustedVoltePath, mForegroundPaint);
-            // Attribution
+            // Attribution at bottom-right
             mCutoutPath.reset();
             mCutoutPath.setFillType(FillType.WINDING);
             cutWidth = mCutoutWidthFraction;
@@ -303,11 +311,24 @@ public class SignalDrawable extends DrawableWrapper {
             float cutHeight = isVolte ? mRCutoutHeightFraction : mCutoutHeightFraction;
             float cutX = (cutWidth * width / VIEWPORT);
             float cutY = (cutHeight * height / VIEWPORT);
-            mCutoutPath.moveTo(width, height);
-            mCutoutPath.rLineTo(-cutX, 0);
-            mCutoutPath.rLineTo(0, -cutY);
-            mCutoutPath.rLineTo(cutX, 0);
-            mCutoutPath.rLineTo(0, cutY);
+            float iconPadding = Math.round(PAD * width);
+            if (isVolte) {
+                // Volte at start|top (top-left in LTR)
+                float volteLeft = iconPadding;
+                float volteTop = iconPadding;
+                mCutoutPath.moveTo(volteLeft, volteTop);
+                mCutoutPath.rLineTo(cutX, 0);
+                mCutoutPath.rLineTo(0, cutY);
+                mCutoutPath.rLineTo(-cutX, 0);
+                mCutoutPath.rLineTo(0, -cutY);
+            } else {
+                // Attribution at bottom-right
+                mCutoutPath.moveTo(width, height);
+                mCutoutPath.rLineTo(-cutX, 0);
+                mCutoutPath.rLineTo(0, -cutY);
+                mCutoutPath.rLineTo(cutX, 0);
+                mCutoutPath.rLineTo(0, cutY);
+            }
             canvas.drawPath(mCutoutPath, mTransparentPaint);
             canvas.drawPath(isVolte ? mScaledVoltePath : mScaledAttributionPath,
                     mForegroundPaint);

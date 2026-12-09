@@ -57,6 +57,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.systemui.common.ui.compose.load
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.pipeline.mobile.ui.model.DualSim
+import com.android.settingslib.graph.SignalDrawable
+import com.android.systemui.statusbar.core.NewStatusBarIcons
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.MobileIconViewModelCommon
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.StackedMobileIconViewModel
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StackedMobileIconDimensions.BarBaseHeightFiveBarsSp
@@ -209,10 +214,27 @@ private fun CustomMobileGroupIcon(viewModel: MobileIconViewModelCommon) {
     viewModel.activityContainerVisible.collectAsStateWithLifecycle(initialValue = false)
     val volteId by
     viewModel.volteId.collectAsStateWithLifecycle(initialValue = 0)
+    // Track volte state from signal icon for combined icon
+    val signalIconVolteState by
+    viewModel.icon
+        .map { icon ->
+            when (icon) {
+                is SignalIconModel.CellularTypeIconModel -> {
+                    val packedState = icon.toSignalDrawableState()
+                    val state = SignalDrawable.getState(packedState)
+                    state == SignalDrawable.STATE_VOLTE || state == SignalDrawable.STATE_VOLTE_CUTOUT
+                }
+                else -> false
+            }
+        }
+        .distinctUntilChanged()
+        .collectAsStateWithLifecycle(initialValue = false)
     val contentColor = LocalContentColor.current
 
     val height = with(LocalDensity.current) { IconHeightSp.toDp() }
-    if (volteId != 0) {
+    // Hide separate volteView when combined icon is used (signal has volte and newStatusBarIcons is disabled)
+    val useCombinedIcon = signalIconVolteState && !NewStatusBarIcons.isEnabled
+    if (volteId != 0 && !useCombinedIcon) {
         val volteHeight = with(LocalDensity.current) {
             StackedMobileIconDimensions.VolteIconHeightSp.toDp() }
         Image(
