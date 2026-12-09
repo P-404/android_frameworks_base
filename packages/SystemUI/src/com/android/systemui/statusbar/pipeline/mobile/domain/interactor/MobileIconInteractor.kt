@@ -574,6 +574,17 @@ class MobileIconInteractorImpl(
     private val showExclamationMarkForSatellite: StateFlow<Boolean> =
         isInService.map { !it }.stateIn(scope, SharingStarted.WhileSubscribed(), true)
 
+    /** Whether VoLTE is active for this connection */
+    private val volteActive: StateFlow<Boolean> =
+        combine(
+            showVolteIcon,
+            isInService,
+            imsInfo,
+        ) { showVolteIcon, isInService, imsInfo ->
+            showVolteIcon && isInService && ((imsInfo.voiceCapable || imsInfo.videoCapable) && imsInfo.imsRegistered)
+        }
+        .stateIn(scope, SharingStarted.WhileSubscribed(), false)
+
     private val cellularShownLevel: StateFlow<Int> =
         combine(level, isInService, connectionRepository.inflateSignalStrength) {
                 level,
@@ -609,12 +620,14 @@ class MobileIconInteractorImpl(
             numberOfLevels,
             showExclamationMarkForCellular,
             carrierNetworkChangeActive,
-        ) { cellularShownLevel, numberOfLevels, showExclamationMark, carrierNetworkChange ->
+            volteActive,
+        ) { cellularShownLevel, numberOfLevels, showExclamationMark, carrierNetworkChange, volte ->
             SignalIconModel.CellularTypeIconModel.Cellular(
                 cellularShownLevel,
                 numberOfLevels,
                 showExclamationMark,
                 carrierNetworkChange,
+                volte,
             )
         }
     private val satelliteIcon: Flow<SignalIconModel.Satellite> =
@@ -658,6 +671,7 @@ class MobileIconInteractorImpl(
                 numberOfLevels.value,
                 showExclamationMarkForCellular.value,
                 carrierNetworkChangeActive.value,
+                volte = false,
             )
         isNonTerrestrial
             .flatMapLatest { ntn ->

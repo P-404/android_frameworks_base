@@ -38,6 +38,7 @@ import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.settingslib.mobile.TelephonyIcons
 import com.android.settingslib.graph.SignalDrawable
 import com.android.systemui.common.ui.binder.IconViewBinder
+import kotlinx.coroutines.flow.combine
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.plugins.DarkIconDispatcher
 import com.android.systemui.res.R
@@ -91,6 +92,8 @@ object MobileIconBinder {
                 )
             )
         val decorTint: MutableStateFlow<Int> = MutableStateFlow(viewModel.defaultColor)
+        // Track whether the signal icon has volte state (for combined icon)
+        val signalIconVolteState: MutableStateFlow<Boolean> = MutableStateFlow(false)
         var isCollecting = false
         view.repeatWhenAttached {
             lifecycleScope.launch {
@@ -164,7 +167,12 @@ object MobileIconBinder {
                                         subId = viewModel.subscriptionId,
                                         unpackedLevel = mobileDrawable.unpackLevel(),
                                     )
+                                    // Track volte state from signal icon for combined icon
+                                    val signalState = SignalDrawable.getState(packedSignalDrawableState)
+                                    val hasVolteInSignalIcon = signalState == SignalDrawable.STATE_VOLTE || signalState == SignalDrawable.STATE_VOLTE_CUTOUT
+                                    signalIconVolteState.value = hasVolteInSignalIcon
                                 } else if (newIcon is SignalIconModel.Satellite) {
+                                    signalIconVolteState.value = false
                                     viewModel.verboseLogger?.logBinderReceivedSignalSatelliteIcon(
                                         parentView = view,
                                         subId = viewModel.subscriptionId,
@@ -263,15 +271,21 @@ object MobileIconBinder {
                     }
 
                     launch {
-                        viewModel.volteId.distinctUntilChanged().collect { volteId ->
-                            val prevVisibility = volteView.visibility;
+                        viewModel.volteId.distinctUntilChanged().combine(signalIconVolteState) { volteId, signalHasVolte ->
+                            // Hide separate volteView when combined icon is used (signal has volte and newStatusBarIcons is disabled)
+                            val useCombinedIcon = signalHasVolte && !NewStatusBarIcons.isEnabled
+                            Pair(volteId, useCombinedIcon)
+                        }.collect { (volteId, useCombinedIcon) ->
+                            val prevVisibility = volteView.visibility
                             if (volteId != 0 &&
-                                viewModel.location != StatusBarLocation.SHADE_CARRIER_GROUP) {
+                                viewModel.location != StatusBarLocation.SHADE_CARRIER_GROUP &&
+                                !useCombinedIcon) {
                                 volteView.visibility = VISIBLE
-                                volteSpace.visibility = VISIBLE 
+                                volteSpace.visibility = VISIBLE
                                 volteView.setImageResource(volteId)
                             } else {
                                 volteView.visibility = GONE
+                                volteSpace.visibility = GONE
                             }
                             if (prevVisibility != volteView.visibility) {
                                 view.requestLayout()

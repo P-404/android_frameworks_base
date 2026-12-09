@@ -37,10 +37,11 @@ internal class SignalIconModelParameterizedTest(private val testCase: TestCase) 
                 numberOfLevels = 4,
                 showExclamationMark = false,
                 carrierNetworkChange = false,
+                volte = false,
             )
 
         val expected =
-            SignalDrawable.getState(/* level= */ 0, /* numLevels= */ 4, /* cutOut= */ false)
+            SignalDrawable.getState(/* level= */ 0, /* numLevels= */ 4, /* cutOut= */ false, /* volte= */ false)
 
         assertThat(model.toSignalDrawableState()).isEqualTo(expected)
     }
@@ -56,6 +57,7 @@ internal class SignalIconModelParameterizedTest(private val testCase: TestCase) 
         val numberOfLevels: Int,
         val showExclamation: Boolean,
         val carrierNetworkChange: Boolean,
+        val volte: Boolean,
         val expected: Int,
     ) {
         fun toSignalIconModel() =
@@ -64,6 +66,7 @@ internal class SignalIconModelParameterizedTest(private val testCase: TestCase) 
                 numberOfLevels = numberOfLevels,
                 showExclamationMark = showExclamation,
                 carrierNetworkChange = carrierNetworkChange,
+                volte = volte,
             )
 
         override fun toString(): String =
@@ -83,13 +86,15 @@ internal class SignalIconModelParameterizedTest(private val testCase: TestCase) 
                     numberOfLevels = 4,
                     showExclamation = false,
                     carrierNetworkChange = false,
-                    expected = SignalDrawable.getState(0, 4, false),
+                    volte = false,
+                    expected = SignalDrawable.getState(0, 4, false, false),
                 ),
                 TestCase(
                     level = 0,
                     numberOfLevels = 4,
                     showExclamation = false,
                     carrierNetworkChange = true,
+                    volte = false,
                     expected = SignalDrawable.getCarrierChangeState(4),
                 ),
                 TestCase(
@@ -97,20 +102,23 @@ internal class SignalIconModelParameterizedTest(private val testCase: TestCase) 
                     numberOfLevels = 5,
                     showExclamation = false,
                     carrierNetworkChange = false,
-                    expected = SignalDrawable.getState(2, 5, false),
+                    volte = false,
+                    expected = SignalDrawable.getState(2, 5, false, false),
                 ),
                 TestCase(
                     level = 2,
                     numberOfLevels = 5,
                     showExclamation = true,
                     carrierNetworkChange = false,
-                    expected = SignalDrawable.getState(2, 5, true),
+                    volte = false,
+                    expected = SignalDrawable.getState(2, 5, true, false),
                 ),
                 TestCase(
                     level = 2,
                     numberOfLevels = 5,
                     showExclamation = true,
                     carrierNetworkChange = true,
+                    volte = false,
                     expected = SignalDrawable.getCarrierChangeState(5),
                 ),
             )

@@ -76,6 +76,7 @@ class FakeMobileIconInteractor(override val tableLogBuffer: TableLogBuffer) : Mo
                 numberOfLevels = 4,
                 showExclamationMark = false,
                 carrierNetworkChange = false,
+                volte = false,
             )
         )
 

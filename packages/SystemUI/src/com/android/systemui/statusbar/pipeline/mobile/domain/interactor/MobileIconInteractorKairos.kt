@@ -358,6 +358,7 @@ class MobileIconInteractorKairosImpl(
                 numberOfLevels,
                 showExclamationMark,
                 carrierNetworkChange,
+                volte = false,
             )
         }
 
