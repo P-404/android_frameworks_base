@@ -88,6 +88,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.android.compose.interaction.rememberCancellablePressInteractionSource
 import com.android.compose.modifiers.size
 import com.android.compose.modifiers.thenIf
 import com.android.compose.ui.graphics.painter.rememberDrawablePainter
@@ -132,6 +133,17 @@ fun LargeTileContent(
     onLongClick: (() -> Unit)? = null,
 ) {
     val isDualTarget = toggleClick != null
+    val toggleInteractionSource = rememberCancellablePressInteractionSource()
+    val toggleLongClick =
+        onLongClick?.let { onLongClick ->
+            {
+                onLongClick()
+                // The long click action may open a new window before the pointer is released,
+                // in which case the clickable never receives the up event and the ripple stays
+                // visible. End the press explicitly.
+                toggleInteractionSource.cancelActivePresses()
+            }
+        }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = tileHorizontalArrangement(),
@@ -152,9 +164,10 @@ fun LargeTileContent(
                         .verticalSquish(squishiness)
                         .combinedClickable(
                             onClick = toggleClick!!,
-                            onLongClick = onLongClick,
+                            onLongClick = toggleLongClick,
                             onLongClickLabel = longPressLabel,
                             hapticFeedbackEnabled = false, // Haptics handled separately
+                            interactionSource = toggleInteractionSource,
                         )
                         .thenIf(accessibilityUiState != null) {
                             Modifier.semantics {
