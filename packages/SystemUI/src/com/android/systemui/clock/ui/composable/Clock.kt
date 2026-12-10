@@ -34,7 +34,7 @@ fun Clock(
     clockViewModel: ClockViewModel,
     textColor: Color,
     modifier: Modifier = Modifier,
-    textStyle: TextStyle = MaterialTheme.typography.bodyMediumEmphasized,
+    textStyle: TextStyle = MaterialTheme.typography.labelLargeEmphasized,
 ) {
     Text(
         text = clockViewModel.clockText,
