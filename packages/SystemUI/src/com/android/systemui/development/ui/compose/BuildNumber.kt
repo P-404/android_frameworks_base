@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.android.compose.interaction.rememberCancellablePressInteractionSource
 import com.android.systemui.development.ui.viewmodel.BuildNumberViewModel
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.qs.footer.ui.viewmodel.FooterActionsDataUsageViewModel
@@ -66,6 +67,7 @@ fun BuildNumber(
 
         if (isVisible && dataUsageText != null) {
             val haptics = LocalHapticFeedback.current
+            val interactionSource = rememberCancellablePressInteractionSource()
 
             Text(
                 text = dataUsageText,
@@ -84,7 +86,11 @@ fun BuildNumber(
                             onLongClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 dataUsageViewModel.onDataUsageLongClick()
+                                // Starting Settings may prevent this clickable from receiving
+                                // the up event, leaving the ripple stuck in the pressed state.
+                                interactionSource.cancelActivePresses()
                             },
+                            interactionSource = interactionSource,
                         )
                         .semantics {
                             onLongClick("Open data usage settings") {

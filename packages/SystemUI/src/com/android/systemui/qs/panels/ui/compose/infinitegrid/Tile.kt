@@ -73,6 +73,7 @@ import com.android.compose.animation.Expandable
 import com.android.compose.animation.bounceable
 import com.android.compose.animation.rememberExpandableController
 import com.android.compose.animation.scene.ContentScope
+import com.android.compose.interaction.rememberCancellablePressInteractionSource
 import com.android.compose.modifiers.thenIf
 import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.mechanics.compose.modifier.verticalFadeContentReveal
@@ -179,7 +180,10 @@ fun ContentScope.Tile(
         val tileShape by TileDefaults.animateTileShapeAsState(uiState)
         val animatedColor by animateColorAsState(colors.background, label = "QSTileBackgroundColor")
         val isDualTarget = uiState.handlesToggleClick
-        val interactionSource = remember { MutableInteractionSource() }
+        val interactionSource = rememberCancellablePressInteractionSource()
+        // Bounce the tile's container if it is toggleable and is not a large
+        // dual target tile. These don't toggle on main click.
+        val bounceContainer = uiState.isToggleable && (iconOnly || !isDualTarget)
 
         val surfaceRevealModifier: Modifier
         val contentRevealModifier: Modifier
@@ -239,7 +243,7 @@ fun ContentScope.Tile(
                             currentBounceableInfo.nextTile,
                             orientation = Orientation.Horizontal,
                             bounceEnd = currentBounceableInfo.bounceEnd,
-                            interactionSource = interactionSource,
+                            interactionSource = interactionSource.takeIf { bounceContainer },
                         ),
             ) { expandable ->
                 // Use main click on long press for small, available dual target tiles.
@@ -261,14 +265,16 @@ fun ContentScope.Tile(
                                     tile.mainClick(expandable)
                                 }
                             }
+
+                            // The long click action may open a new window before the pointer is
+                            // released, in which case the clickable never receives the up event
+                            // and the ripple stays visible. End the press explicitly.
+                            interactionSource.cancelActivePresses()
                         }
                         .takeIf { !useLongClickToSettings || uiState.handlesSettingsClick }
 
-                // Bounce the tile's container if it is toggleable and is not a large
-                // dual target tile. These don't toggle on main click.
-                val bounceContainer = uiState.isToggleable && (iconOnly || !isDualTarget)
                 TileContainer(
-                    interactionSource = interactionSource.takeIf { bounceContainer },
+                    interactionSource = interactionSource,
                     onClick = onClick@{
                             if (!isClickable) return@onClick
 
