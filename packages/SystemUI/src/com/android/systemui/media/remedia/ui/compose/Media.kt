@@ -100,7 +100,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Brush
@@ -1001,21 +1001,21 @@ private fun CardBackground(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier =
-                    Modifier.fillMaxSize().drawWithContent {
-                        // Draw the content (loaded art).
-                        drawContent()
-
-                        if (image != null) {
-                            // Then draw the overlay.
-                            drawRect(
-                                brush =
-                                    Brush.radialGradient(
-                                        0f to gradientBaseColor.copy(alpha = 0.65f),
-                                        1f to gradientBaseColor.copy(alpha = 0.75f),
-                                        center = size.center,
-                                        radius = max(size.width, size.height) / 2,
-                                    )
-                            )
+                    Modifier.fillMaxSize().drawWithCache {
+                        val overlay =
+                            if (image != null) {
+                                Brush.radialGradient(
+                                    0f to gradientBaseColor.copy(alpha = 0.65f),
+                                    1f to gradientBaseColor.copy(alpha = 0.75f),
+                                    center = size.center,
+                                    radius = max(size.width, size.height) / 2,
+                                )
+                            } else {
+                                null
+                            }
+                        onDrawWithContent {
+                            drawContent()
+                            if (overlay != null) drawRect(brush = overlay)
                         }
                     },
             )
