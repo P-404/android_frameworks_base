@@ -92,6 +92,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -195,6 +196,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -336,6 +338,22 @@ private fun CardCarouselContent(
     }
     val isSwipingEnabled = behavior.isCarouselScrollingEnabled
 
+    // Shared target scene for all cards in the carousel.
+    // Determined once per carousel based on expansion, avoiding multiple
+    // simultaneous STL transitions during QS expansion.
+    val mediaTargetScene = remember { mutableStateOf<SceneKey>(Media.Scenes.Compressed) }
+    LaunchedEffect(presentationStyle) {
+        if (presentationStyle == MediaPresentationStyle.Compressed) {
+            // Observe expansion and update shared target scene
+            snapshotFlow { expansion() }
+                .collectLatest { progress: Float ->
+                    mediaTargetScene.value = if (progress > 0.5f) Media.Scenes.Default else Media.Scenes.Compressed
+                }
+        } else {
+            mediaTargetScene.value = if (presentationStyle == MediaPresentationStyle.Default) Media.Scenes.Default else Media.Scenes.Compressed
+        }
+    }
+
     val roundedCornerShape = remember { RoundedCornerShape(32.dp) }
 
     Box(
@@ -381,6 +399,7 @@ private fun CardCarouselContent(
                             carouselStyle = presentationStyle,
                             mediaSquishiness = mediaSquishiness,
                             expansion = expansion,
+                            mediaTargetScene = mediaTargetScene.value,
                             modifier =
                                 Modifier.maskClip(roundedCornerShape)
                                     .fillMaxWidth()
@@ -437,6 +456,7 @@ private fun Card(
     modifier: Modifier = Modifier,
     mediaSquishiness: () -> Float,
     expansion: () -> Float,
+    mediaTargetScene: SceneKey = Media.Scenes.Compressed,
 ) {
     val viewModel = mediaViewModel.cards[cardIndex]
     val stlState =
@@ -457,6 +477,14 @@ private fun Card(
     // Each time the presentation style changes, animate to the corresponding scene.
     LaunchedEffect(cardStyle) {
         stlState.setTargetScene(targetScene = cardStyle.toScene(), animationScope = this)
+    }
+
+    // Sync with shared carousel target scene when in Compressed style.
+    // Uses setTargetScene to animate properly instead of instant snapTo.
+    LaunchedEffect(mediaTargetScene) {
+        if (carouselStyle == MediaPresentationStyle.Compressed) {
+            stlState.setTargetScene(targetScene = mediaTargetScene, animationScope = this)
+        }
     }
 
     CompositionLocalProvider(LocalMediaTouchRippleController provides rippleController) {
@@ -560,19 +588,7 @@ private fun Card(
             }
 
             LaunchedEffect(cardStyle) {
-                launch {
-                    if (
-                        cardStyle != MediaPresentationStyle.Thumbnail &&
-                            carouselStyle == MediaPresentationStyle.Compressed
-                    ) {
-                        synchronizeMediaState(
-                            stlState,
-                            expansion,
-                            Media.Scenes.Compressed,
-                            Media.Scenes.Default,
-                        )
-                    }
-                }
+                stlState.setTargetScene(targetScene = cardStyle.toScene(), animationScope = this)
             }
         }
     }
