@@ -32,6 +32,9 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.VisibleForTesting
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -61,9 +64,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.approachLayout
 import androidx.compose.ui.layout.layout
@@ -87,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.util.fastRoundToInt
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -121,6 +127,7 @@ import com.android.systemui.dump.DumpManager
 import com.android.systemui.initOnBackPressedDispatcherOwner
 import com.android.systemui.keyboard.shortcut.ui.composable.InteractionsConfig
 import com.android.systemui.keyboard.shortcut.ui.composable.ProvideShortcutHelperIndication
+import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.lifecycle.setSnapshotBinding
 import com.android.systemui.log.table.TableLogBuffer
@@ -146,6 +153,8 @@ import com.android.systemui.qs.panels.shared.model.QSFragmentComposeClippingTabl
 import com.android.systemui.qs.panels.ui.compose.EditMode
 import com.android.systemui.qs.panels.ui.compose.QuickQuickSettings
 import com.android.systemui.qs.panels.ui.compose.TileGrid
+import com.android.systemui.qs.panels.ui.compose.toolbar.EditModeButton
+import com.android.systemui.qs.panels.ui.viewmodel.toolbar.EditModeButtonViewModel
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.qs.ui.composable.QuickSettingsShade.systemGestureExclusionInShade
@@ -165,6 +174,7 @@ import java.util.function.Consumer
 import javax.inject.Inject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -183,6 +193,7 @@ constructor(
     private val dumpManager: DumpManager,
     @Background private val backgroundDispatcher: CoroutineDispatcher,
     @ShadeDisplayAware private val configurationController: ConfigurationController,
+    private val editModeButtonViewModelFactory: EditModeButtonViewModel.Factory,
 ) : LifecycleFragment(), QS, Dumpable {
 
     private val scrollListener = MutableStateFlow<QS.ScrollListener?>(null)
@@ -191,6 +202,9 @@ constructor(
     private val heightListener = MutableStateFlow<QS.HeightListener?>(null)
     private val qqsHeightListener = MutableStateFlow<QS.QqsHeightListener?>(null)
     private val qsContainerController = MutableStateFlow<QSContainerController?>(null)
+
+    /** Whether the edit mode scene is showing; switches while the panel is faded out. */
+    private val editModeShowing = MutableStateFlow(false)
 
     private lateinit var viewModel: QSFragmentComposeViewModel
 
@@ -351,12 +365,16 @@ constructor(
                 },
             )
 
+        val editModeFade = remember { Animatable(1f) }
+
         LaunchedEffect(Unit) {
             launch {
                 synchronizeQsState(
                     sceneState,
                     viewModel.containerViewModel.editModeViewModel.isEditing,
                     snapshotFlow { viewModel.expansionState }.map { it.progress },
+                    editModeFade,
+                    editModeShowing,
                 )
             }
             // Normally, the Edit mode will stop if the composable leaves, but if the shade
@@ -381,7 +399,14 @@ constructor(
 
         SceneTransitionLayout(
             state = sceneState,
-            modifier = Modifier.fillMaxSize(),
+            modifier =
+                Modifier.fillMaxSize().graphicsLayer {
+                    alpha = editModeFade.value
+                    val scale = lerp(EDIT_MODE_SCALE, 1f, editModeFade.value)
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = EditModeTransformOrigin
+                },
             debugName = "QuickSettings",
         ) {
             scene(QuickSettings, alwaysCompose = true) {
@@ -647,19 +672,19 @@ constructor(
                     }
                 }
                 launch {
-                    setListenerJob(
-                        heightListener,
-                        viewModel.containerViewModel.editModeViewModel.isEditing,
-                    ) {
+                    setListenerJob(heightListener, editModeShowing) {
                         onQsHeightChanged()
                     }
                 }
                 launch {
-                    setListenerJob(
-                        qsContainerController,
-                        viewModel.containerViewModel.editModeViewModel.isEditing,
-                    ) {
-                        setCustomizerShowing(it, EDIT_MODE_TIME_MILLIS.toLong())
+                    setListenerJob(qsContainerController, editModeShowing) {
+                        // The header fades with the panel: out with QS on the way into edit mode,
+                        // back in with QS on the way out.
+                        setCustomizerShowing(
+                            it,
+                            (if (it) EDIT_MODE_FADE_OUT_MILLIS else EDIT_MODE_FADE_IN_MILLIS)
+                                .toLong(),
+                        )
                     }
                 }
                 launch {
@@ -917,12 +942,32 @@ constructor(
                         Elements.FooterActions,
                         Modifier.sysuiResTag(ResIdTags.qsFooterActions),
                     ) {
-                        FooterActions(viewModel = viewModel.footerActionsViewModel)
+                        FooterActions(
+                            viewModel = viewModel.footerActionsViewModel,
+                            editButton = {
+                                EditModeFooterButton(
+                                    isVisible =
+                                        viewModel.isQsFullyExpanded &&
+                                            !viewModel.isEditing &&
+                                            layoutState.transitionState is TransitionState.Idle
+                                )
+                            },
+                        )
                     }
                 }
             }
             Spacer(Modifier.height { bottomContentPadding }.fillMaxWidth())
         }
+    }
+
+    @Composable
+    private fun EditModeFooterButton(isVisible: Boolean) {
+        val editButtonViewModel =
+            rememberViewModel(traceName = "QSFragmentCompose-editButtonViewModel") {
+                editModeButtonViewModelFactory.create()
+            }
+        // The footer buttons keep 4dp around their circle to reach the minimum touch size.
+        EditModeButton(editButtonViewModel, Modifier.padding(4.dp), isVisible = isVisible)
     }
 
     @Composable
@@ -1093,22 +1138,62 @@ private suspend fun synchronizeQsState(
     state: MutableSceneTransitionLayoutState,
     editMode: Flow<Boolean>,
     expansion: Flow<Float>,
+    editModeFade: Animatable<Float, AnimationVector1D>,
+    editModeShowing: MutableStateFlow<Boolean>,
 ) {
     coroutineScope {
         val animationScope = this
 
         var currentTransition: ExpansionTransition? = null
+        var editModeFadeJob: Job? = null
 
         fun snapTo(scene: SceneKey) {
             state.snapTo(scene)
             currentTransition = null
+            editModeShowing.value = scene == SceneKeys.EditMode
+        }
+
+        /*
+         * Fade through: the panel shrinks slightly as it fades out, switches scenes while it is
+         * invisible and grows back in, the same way in both directions. Unlike a scene transition
+         * this only changes the layer, so the tiles of both scenes are not laid out again on every
+         * frame. The shade header leaves with QS and comes back with it: into edit mode it fades out
+         * with the panel, out of edit mode it waits for the scene switch (see snapTo) and fades in
+         * with QS. It runs in the animation scope so a new expansion value does not cancel it
+         * halfway.
+         */
+        suspend fun crossfadeTo(scene: SceneKey) {
+            editModeFadeJob =
+                animationScope.launch {
+                    if (scene == SceneKeys.EditMode) {
+                        editModeShowing.value = true
+                    }
+                    editModeFade.animateTo(
+                        0f,
+                        tween(EDIT_MODE_FADE_OUT_MILLIS, easing = EmphasizedAccelerate),
+                    )
+                    snapTo(scene)
+                    // Let the new scene compose and lay out before it starts fading in.
+                    withFrameNanos {}
+                    editModeFade.animateTo(
+                        1f,
+                        tween(EDIT_MODE_FADE_IN_MILLIS, easing = EmphasizedDecelerate),
+                    )
+                }
+            editModeFadeJob?.join()
         }
 
         editMode.combine(expansion, ::Pair).collectLatest { (editMode, progress) ->
+            editModeFadeJob?.join()
             if (editMode && state.currentScene != SceneKeys.EditMode) {
-                state.setTargetScene(SceneKeys.EditMode, animationScope)?.second?.join()
+                crossfadeTo(SceneKeys.EditMode)
             } else if (!editMode && state.currentScene == SceneKeys.EditMode) {
-                state.setTargetScene(SceneKeys.QuickSettings, animationScope)?.second?.join()
+                if (progress == 1f) {
+                    crossfadeTo(SceneKeys.QuickSettings)
+                } else {
+                    // The shade is closing, so follow it right away instead of fading.
+                    snapTo(SceneKeys.QuickSettings)
+                }
             }
             if (!editMode) {
                 when (progress) {
@@ -1171,6 +1256,12 @@ private class ExpansionTransition(currentProgress: Float) :
 }
 
 private const val EDIT_MODE_TIME_MILLIS = 500
+private const val EDIT_MODE_FADE_OUT_MILLIS = 120
+private const val EDIT_MODE_FADE_IN_MILLIS = 300
+private const val EDIT_MODE_SCALE = 0.95f
+private val EditModeTransformOrigin = TransformOrigin(0.5f, 0f)
+private val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 
 /**
  * Performs different touch handling based on the state of the ComposeView:

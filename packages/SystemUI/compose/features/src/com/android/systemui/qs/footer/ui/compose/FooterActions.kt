@@ -144,7 +144,11 @@ fun ContentScope.FooterActionsWithAnimatedVisibility(
 
 /** The Quick Settings footer actions row. */
 @Composable
-fun FooterActions(viewModel: FooterActionsViewModel, modifier: Modifier = Modifier) {
+fun FooterActions(
+    viewModel: FooterActionsViewModel,
+    modifier: Modifier = Modifier,
+    editButton: @Composable () -> Unit = {},
+) {
     val context = LocalContext.current
 
     // Collect alphas as soon as we are composed, even when not visible.
@@ -258,6 +262,7 @@ fun FooterActions(viewModel: FooterActionsViewModel, modifier: Modifier = Modifi
                 useModifierBasedExpandable,
                 Modifier.sysuiResTag("multi_user_switch"),
             )
+            editButton()
             IconButton(
                 { settings },
                 useModifierBasedExpandable,

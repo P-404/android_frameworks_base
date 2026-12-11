@@ -17,11 +17,14 @@
 package com.android.systemui.qs.panels.ui.compose.toolbar
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
@@ -58,6 +61,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import com.android.compose.lifecycle.DisposableEffectWithLifecycle
+import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.systemui.common.ui.icons.Edit
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.qs.panels.ui.compose.toolbar.EditModeButtonDefaults.SpacingBetweenTooltipAndAnchor
@@ -146,20 +150,28 @@ fun EditModeButton(
                 }
             },
         ) {
+            // Match the settings button in the footer actions.
             IconButton(
                 onClick = viewModel::onButtonClick,
-                shape = RoundedCornerShape(CornerSize(28.dp)),
+                shape = CircleShape,
+                colors =
+                    IconButtonDefaults.iconButtonColors(
+                        containerColor = LocalAndroidColorScheme.current.surfaceEffect1,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
                 modifier =
                     Modifier.sysuiResTag("qs_edit_mode_button")
+                        .size(40.dp)
                         .borderOnFocus(
                             color = MaterialTheme.colorScheme.secondary,
-                            cornerSize = CornerSize(24.dp),
+                            cornerSize = CornerSize(percent = 50),
                         ),
             ) {
                 Icon(
                     imageVector = Edit,
                     contentDescription =
                         stringResource(id = R.string.accessibility_quick_settings_edit),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
