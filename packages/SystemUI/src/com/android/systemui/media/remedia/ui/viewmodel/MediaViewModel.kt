@@ -67,9 +67,6 @@ constructor(
     private var isScrubbing: Boolean by mutableStateOf(false)
     /** The position of the thumb of the seek bar as the user is scrubbing it. */
     private var seekProgress: Float by mutableFloatStateOf(0f)
-    /** Whether the internal "guts" are visible. */
-    private val isGutsVisible: Boolean
-        get() = interactor.isGutsVisible
 
     /** The index of the currently-selected card. */
     private var selectedCardIndex: Int by mutableIntStateOf(interactor.currentCarouselIndex)
@@ -200,10 +197,12 @@ constructor(
                             }
                         }
 
+                    override val isGutsVisible: Boolean
+                        get() = interactor.isGutsVisible && isCurrentSession
+
                     override val guts: MediaCardGutsViewModel
                         get() {
                             return MediaCardGutsViewModel(
-                                isVisible = isGutsVisible && isCurrentSession,
                                 text =
                                     if (session.canBeHidden) {
                                         context.getString(

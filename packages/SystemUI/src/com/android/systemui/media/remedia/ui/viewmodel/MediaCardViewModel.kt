@@ -51,6 +51,8 @@ interface MediaCardViewModel {
 
     val additionalActions: List<MediaSecondaryActionViewModel>
 
+    val isGutsVisible: Boolean
+
     val guts: MediaCardGutsViewModel
 
     val outputSwitcherChip: MediaDeviceChipViewModel

@@ -17,7 +17,6 @@
 package com.android.systemui.media.remedia.ui.viewmodel
 
 data class MediaCardGutsViewModel(
-    val isVisible: Boolean,
     val text: String,
     val primaryAction: MediaGutsButtonViewModel,
     val secondaryAction: MediaGutsButtonViewModel? = null,

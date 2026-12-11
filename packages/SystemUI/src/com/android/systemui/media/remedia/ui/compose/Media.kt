@@ -88,6 +88,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -127,6 +128,8 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.Constraints
+import com.android.systemui.common.ui.compose.byLayoutId
 import androidx.compose.ui.node.Ref
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.LocalContext
@@ -137,7 +140,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -170,7 +172,6 @@ import com.android.systemui.animation.Expandable
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.common.shared.model.asImageBitmap
 import com.android.systemui.common.ui.compose.Icon
-import com.android.systemui.common.ui.compose.byLayoutId
 import com.android.systemui.common.ui.compose.load
 import com.android.systemui.common.ui.compose.singleton
 import com.android.systemui.compose.modifiers.sysuiResTag
@@ -620,15 +621,14 @@ private fun ContentScope.CardForeground(
     modifier: Modifier = Modifier,
 ) {
     val viewModel = mediaViewModel.cards[cardIndex]
-    // Can't use a Crossfade composable because of the custom layout logic below. Animate the alpha
-    // of the guts (and, indirectly, of the content) from here.
     val gutsAlphaAnimatable = remember { Animatable(0f) }
-    val isGutsVisible = viewModel.guts.isVisible
+    val isGutsVisible = viewModel.isGutsVisible
     LaunchedEffect(isGutsVisible) { gutsAlphaAnimatable.animateTo(if (isGutsVisible) 1f else 0f) }
+    val hasGutsAlpha by remember { derivedStateOf { gutsAlphaAnimatable.value > 0f } }
 
-    // Use a custom layout to measure the content even if the content is being hidden because the
-    // internal guts are showing. This is needed because only the content knows the size the of the
-    // card and the guts are set to be the same size of the content.
+    // Keep the foreground placed for sizing and pointer input throughout the crossfade.
+    // Use a custom layout to measure content first, then measure guts with content's size.
+    // This avoids the performance cost of propagateMinConstraints = true.
     Layout(
         content = {
             CardForegroundContent(
@@ -639,41 +639,47 @@ private fun ContentScope.CardForeground(
                 fillHeight = fillHeight,
                 colorScheme = colorScheme,
                 modifier =
-                    Modifier.layoutId(Media.LayoutId.CardForeground).graphicsLayer {
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
-                        alpha = 1f - gutsAlphaAnimatable.value
-                    },
+                    Modifier
+                        .layoutId(Media.LayoutId.CardForeground)
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                            alpha = 1f - gutsAlphaAnimatable.value
+                        },
             )
-
-            CardGuts(
-                viewModel = viewModel.guts,
-                colorScheme = colorScheme,
-                modifier =
-                    Modifier.layoutId(Media.LayoutId.CardGuts).graphicsLayer {
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
-                        alpha = gutsAlphaAnimatable.value
-                    },
-            )
+            if (isGutsVisible || hasGutsAlpha) {
+                CardGuts(
+                    viewModel = viewModel.guts,
+                    colorScheme = colorScheme,
+                    modifier =
+                        Modifier
+                            .layoutId(Media.LayoutId.CardGuts)
+                            .graphicsLayer {
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
+                                alpha = gutsAlphaAnimatable.value
+                            },
+                )
+            }
         },
         modifier = modifier,
     ) { measurables, constraints ->
-        val measurableByLayoutId = measurables.byLayoutId<Media.LayoutId>()
+        val measurableByLayoutId = measurables.toList().byLayoutId<Media.LayoutId>()
         val contentPlaceable =
             measurableByLayoutId[Media.LayoutId.CardForeground]!!.measure(constraints)
         // Guts should always have the exact dimensions as the content, even if we don't show the
         // content.
-        val gutsPlaceable =
+        val gutsPlaceable = if (isGutsVisible || hasGutsAlpha) {
             measurableByLayoutId[Media.LayoutId.CardGuts]!!.measure(
                 Constraints.fixed(contentPlaceable.width, contentPlaceable.height)
             )
+        } else {
+            null
+        }
 
         layout(contentPlaceable.measuredWidth, contentPlaceable.measuredHeight) {
             // Place content so its modifiers stay active and don't wait for previous pointer events
             // after the switch from guts to content.
             contentPlaceable.place(0, 0)
-            if (viewModel.guts.isVisible || gutsAlphaAnimatable.isRunning) {
-                gutsPlaceable.place(0, 0)
-            }
+            gutsPlaceable?.place(0, 0)
         }
     }
 }
