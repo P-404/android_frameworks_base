@@ -736,6 +736,8 @@ class MediaRepositoryTest : SysuiTestCase() {
             appUid = appUid,
             packageName = packageName,
             appName = app.toString(),
+            sourceAppIcon = appIcon,
+            sourceArtwork = artwork,
             appIcon = Icon.Loaded(drawable, null),
             background = null,
             title = song.toString(),

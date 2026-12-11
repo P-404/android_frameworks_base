@@ -1228,10 +1228,11 @@ private fun ContentScope.Navigation(
                             }
                         var isDrag by remember { mutableStateOf(false) }
                         var isDragStartedOnThumb by remember { mutableStateOf(false) }
-                        val currentProgress by rememberUpdatedState(viewModel.progress)
+                        val progress = viewModel.progress
+                        val currentProgress by rememberUpdatedState(progress)
                         Slider(
                             interactionSource = interactionSource,
-                            value = viewModel.progress,
+                            value = progress,
                             enabled = isEnabled,
                             onValueChange = { progress ->
                                 if (!isDrag || isDragStartedOnThumb) {

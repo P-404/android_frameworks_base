@@ -16,16 +16,13 @@
 
 package com.android.systemui.media.remedia.data.repository
 
-import android.content.Context
 import android.os.UserHandle
 import android.provider.Settings
 import com.android.internal.logging.InstanceId
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.media.controls.data.model.MediaSortKeyModel
-import com.android.systemui.media.controls.shared.areIconsEqual
 import com.android.systemui.media.controls.shared.model.MediaData
-import com.android.systemui.media.remedia.data.model.UpdateArtInfoModel
 import com.android.systemui.util.settings.SecureSettings
 import com.android.systemui.util.settings.SettingsProxyExt.observerFlow
 import kotlinx.coroutines.CoroutineDispatcher
@@ -44,7 +41,6 @@ import kotlinx.coroutines.withContext
 
 /** An abstract repository class that holds fields and functions called by media pipeline. */
 abstract class MediaPipelineRepository(
-    @Application private val applicationContext: Context,
     @Application applicationScope: CoroutineScope,
     @Background private val backgroundDispatcher: CoroutineDispatcher,
     private val secureSettings: SecureSettings,
@@ -98,13 +94,10 @@ abstract class MediaPipelineRepository(
         return mediaData
     }
 
-    /** @return the old existing media data. */
-    open fun addCurrentUserMediaEntry(data: MediaData): UpdateArtInfoModel? {
+    open fun addCurrentUserMediaEntry(data: MediaData) {
         val entries = LinkedHashMap<InstanceId, MediaData>(mutableUserEntries.value)
-        val existing = mutableUserEntries.value[data.instanceId]
         entries[data.instanceId] = data
         mutableUserEntries.value = entries
-        return existing?.let { getUpdateInfoModel(it, data) }
     }
 
     /**
@@ -139,13 +132,6 @@ abstract class MediaPipelineRepository(
     fun hasActiveMedia() = mutableUserEntries.value.any { it.value.active }
 
     abstract fun clearCurrentUserMedia()
-
-    private fun getUpdateInfoModel(old: MediaData, new: MediaData): UpdateArtInfoModel {
-        return UpdateArtInfoModel(
-            isBackgroundUpdated = !areIconsEqual(applicationContext, new.artwork, old.artwork),
-            isAppIconUpdated = !areIconsEqual(applicationContext, new.appIcon, old.appIcon),
-        )
-    }
 
     private fun listenForLockscreenSettingChanges(scope: CoroutineScope): Job {
         return scope.launch {

@@ -17,6 +17,7 @@
 package com.android.systemui.media.remedia.data.model
 
 import android.app.PendingIntent
+import android.graphics.drawable.Icon as FrameworkIcon
 import android.media.session.MediaSession
 import androidx.compose.runtime.MutableLongState
 import com.android.internal.logging.InstanceId
@@ -37,6 +38,8 @@ data class MediaDataModel(
     /** Package name of the app that's posting the media, used for logging. */
     val packageName: String,
     val appName: String,
+    val sourceAppIcon: FrameworkIcon?,
+    val sourceArtwork: FrameworkIcon?,
     val appIcon: Icon,
     val background: Icon?,
     val title: String,
