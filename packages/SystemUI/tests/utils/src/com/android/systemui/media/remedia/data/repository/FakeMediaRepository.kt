@@ -17,7 +17,6 @@
 package com.android.systemui.media.remedia.data.repository
 
 import android.annotation.SuppressLint
-import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -40,18 +39,12 @@ import kotlinx.coroutines.flow.emptyFlow
 class FakeMediaRepository
 @Inject
 constructor(
-    private val applicationContext: Context,
     private val applicationScope: CoroutineScope,
     val backgroundDispatcher: CoroutineDispatcher,
     private val fakeUserSettings: FakeSettings,
 ) :
     MediaRepository,
-    MediaPipelineRepository(
-        applicationContext,
-        applicationScope,
-        backgroundDispatcher,
-        fakeUserSettings,
-    ) {
+    MediaPipelineRepository(applicationScope, backgroundDispatcher, fakeUserSettings) {
 
     override var currentMedia by mutableStateOf(emptyList<MediaDataModel>())
     override val keysNeedRemoval = mutableStateListOf(InstanceId.fakeInstanceId(1))

@@ -54,7 +54,6 @@ val Kosmos.mediaRepository by
 val Kosmos.fakeMediaRepository by
     Kosmos.Fixture {
         FakeMediaRepository(
-            applicationContext = applicationContext,
             applicationScope = applicationCoroutineScope,
             backgroundDispatcher = testDispatcher,
             fakeUserSettings = fakeSettings,
@@ -68,6 +67,8 @@ val Kosmos.fakeActiveMedia by
             appUid = 1,
             packageName = "com.fake.music.app",
             appName = "Fake_Music_Player",
+            sourceAppIcon = null,
+            sourceArtwork = null,
             appIcon = Icon.Resource(resId = R.drawable.ic_cake, contentDescription = null),
             background = null,
             title = "Fake title",
