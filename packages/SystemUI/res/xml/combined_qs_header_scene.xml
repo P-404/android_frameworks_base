@@ -25,59 +25,15 @@
         app:constraintSetStart="@id/qqs_header_constraint"
         motion:layoutDuringTransition="honorRequest">
         <KeyFrameSet>
-            <!-- These positions are to prevent visual movement of @id/date -->
+            <!-- Arc the date down before it slides under the growing clock, so the two
+                 don't cross on the way. -->
             <KeyPosition
-                app:keyPositionType="deltaRelative"
-                app:percentX="0"
-                app:percentY="@dimen/percent_displacement_at_fade_out"
-                app:framePosition="@integer/fade_out_complete_frame"
-                app:sizePercent="0"
-                app:curveFit="linear"
-                app:motionTarget="@id/date" />
-            <KeyPosition
-                app:keyPositionType="deltaRelative"
-                app:percentX="1"
-                app:percentY="0.5"
-                app:sizePercent="1"
-                app:framePosition="50"
-                app:curveFit="linear"
-                app:motionTarget="@id/date" />
-            <KeyAttribute
                 app:motionTarget="@id/date"
-                app:framePosition="14"
-                android:alpha="0"
-                />
-            <KeyAttribute
-                app:motionTarget="@id/date"
-                app:framePosition="@integer/fade_in_start_frame"
-                android:alpha="0"
-                />
-            <KeyPosition
-                app:motionTarget="@id/shade_header_system_icons"
                 app:keyPositionType="deltaRelative"
-                app:percentX="0"
-                app:percentY="@dimen/percent_displacement_at_fade_out"
-                app:framePosition="@integer/fade_out_complete_frame"
-                app:sizePercent="0"
-                app:curveFit="linear" />
-            <KeyPosition
-                app:motionTarget="@id/shade_header_system_icons"
-                app:keyPositionType="deltaRelative"
-                app:percentX="1"
-                app:percentY="0.5"
+                app:percentX="0.3"
+                app:percentY="0.7"
                 app:framePosition="50"
-                app:sizePercent="1"
-                app:curveFit="linear" />
-            <KeyAttribute
-                app:motionTarget="@id/shade_header_system_icons"
-                app:framePosition="@integer/fade_out_complete_frame"
-                android:alpha="0"
-                />
-            <KeyAttribute
-                app:motionTarget="@id/shade_header_system_icons"
-                app:framePosition="@integer/fade_in_start_frame"
-                android:alpha="0"
-                />
+                app:curveFit="spline" />
             <KeyPosition
                 app:motionTarget="@id/carrier_group"
                 app:percentX="1"
