@@ -57,78 +57,53 @@ import com.android.systemui.qs.ui.viewmodel.QuickSettingsContainerViewModel
 import com.android.systemui.res.R
 import kotlinx.coroutines.flow.filterNotNull
 
+/**
+ * The brightness slider is always shown at the bottom of the QS panel and never in QQS; the only
+ * choice left is hiding it. [showSlider] is 0 when hidden and 1 when shown. Older values that
+ * also put it in QQS are read as shown.
+ */
 data class BrightnessSliderSettings(
     val showSlider: Int,
-    val sliderAtTop: Boolean,
+    val sliderAtTop: Boolean = false,
 )
 
 @Composable
 fun rememberBrightnessSliderSettings(): BrightnessSliderSettings {
     val context = LocalContext.current
-    var sliderAtTop by remember {
-        mutableStateOf(
-            Settings.System.getIntForUser(
-                context.contentResolver,
-                Settings.System.QS_BRIGHTNESS_POSITION_BOTTOM,
-                0,
-                UserHandle.USER_CURRENT,
-            ) == 0
-        )
-    }
-    var showSlider by remember {
-        mutableIntStateOf(
+    fun readShowSlider(): Int =
+        if (
             Settings.System.getIntForUser(
                 context.contentResolver,
                 Settings.System.QS_SHOW_BRIGHTNESS,
                 1,
                 UserHandle.USER_CURRENT,
-            )
-        )
-    }
+            ) == 0
+        ) {
+            0
+        } else {
+            1
+        }
+
+    var showSlider by remember { mutableIntStateOf(readShowSlider()) }
 
     DisposableEffect(context) {
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean, uri: Uri?) {
-                uri?.lastPathSegment?.let { key ->
-                    when (key) {
-                        Settings.System.QS_SHOW_BRIGHTNESS -> {
-                            showSlider = Settings.System.getIntForUser(
-                                context.contentResolver,
-                                Settings.System.QS_SHOW_BRIGHTNESS,
-                                1,
-                                UserHandle.USER_CURRENT,
-                            )
-                        }
-                        Settings.System.QS_BRIGHTNESS_POSITION_BOTTOM -> {
-                            sliderAtTop = Settings.System.getIntForUser(
-                                context.contentResolver,
-                                Settings.System.QS_BRIGHTNESS_POSITION_BOTTOM,
-                                0,
-                                UserHandle.USER_CURRENT,
-                            ) == 0
-                        }
-                    }
+        val observer =
+            object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean, uri: Uri?) {
+                    showSlider = readShowSlider()
                 }
             }
-        }
 
         context.contentResolver.registerContentObserver(
             Settings.System.getUriFor(Settings.System.QS_SHOW_BRIGHTNESS),
             false,
             observer,
         )
-        context.contentResolver.registerContentObserver(
-            Settings.System.getUriFor(Settings.System.QS_BRIGHTNESS_POSITION_BOTTOM),
-            false,
-            observer,
-        )
 
-        onDispose {
-            context.contentResolver.unregisterContentObserver(observer)
-        }
+        onDispose { context.contentResolver.unregisterContentObserver(observer) }
     }
 
-    return BrightnessSliderSettings(showSlider = showSlider, sliderAtTop = sliderAtTop)
+    return BrightnessSliderSettings(showSlider = showSlider)
 }
 
 @Composable
