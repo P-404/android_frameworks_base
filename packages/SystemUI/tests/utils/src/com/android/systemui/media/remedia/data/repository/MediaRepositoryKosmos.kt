@@ -18,6 +18,7 @@ package com.android.systemui.media.remedia.data.repository
 
 import android.content.applicationContext
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import com.android.internal.logging.InstanceId
 import com.android.systemui.common.shared.model.Icon
@@ -84,7 +85,7 @@ val Kosmos.fakeActiveMedia by
             clickIntent = null,
             state = MediaSessionState.Playing,
             durationMs = 60_000,
-            positionMs = 20_000,
+            playbackPositionMs = mutableLongStateOf(20_000),
             canShowSeekbar = true,
             canBeScrubbed = true,
             canBeDismissed = false,
@@ -200,6 +201,7 @@ val Kosmos.fakeDismissibleMedia by
         fakeActiveMedia.copy(
             instanceId = InstanceId.fakeInstanceId(3),
             appName = "Fake_Dismissible_Music_Player",
+            playbackPositionMs = mutableLongStateOf(fakeActiveMedia.playbackPositionMs.longValue),
             canBeDismissed = true,
             state = MediaSessionState.Paused,
         )

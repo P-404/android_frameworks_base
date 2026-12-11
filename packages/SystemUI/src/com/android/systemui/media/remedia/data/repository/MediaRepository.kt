@@ -29,6 +29,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -226,11 +227,8 @@ constructor(
             controller.transportControls.seekTo(to)
             applicationScope.launch {
                 mediaMutex.withLock {
-                    currentMedia
-                        .find { it.instanceId == sessionKey }
-                        ?.let { latestModel ->
-                            updateMediaModelInStateLocked(latestModel) { it.copy(positionMs = to) }
-                        }
+                    val model = currentMedia.find { it.instanceId == sessionKey }
+                    model?.playbackPositionMs?.longValue = to
                 }
             }
         }
@@ -239,8 +237,11 @@ constructor(
     override fun reorderMedia() {
         applicationScope.launch {
             mediaMutex.withLock {
-                currentMedia.clear()
-                currentMedia.addAll(sortedMedia.values.toList())
+                val orderedMedia = sortedMedia.values.toList()
+                if (orderedMedia != currentMedia) {
+                    currentMedia.clear()
+                    currentMedia.addAll(orderedMedia)
+                }
             }
         }
         currentCarouselIndex = 0
@@ -382,7 +383,7 @@ constructor(
                         else -> MediaSessionState.Paused
                     },
                 durationMs = duration,
-                positionMs = position,
+                playbackPositionMs = mutableLongStateOf(position),
                 canShowSeekbar = canShowSeekbar(currentPlaybackState, metadata),
                 canBeScrubbed = isSeekAvailable(currentPlaybackState),
                 canBeDismissed = isClearable,
@@ -619,12 +620,8 @@ constructor(
                     ?.let { latestModel ->
                         val newPosition =
                             playbackState?.computeActualPosition(latestModel.durationMs)
-                        updateMediaModelInStateLocked(latestModel) {
-                            if (newPosition != null && newPosition <= latestModel.durationMs) {
-                                it.copy(positionMs = newPosition)
-                            } else {
-                                it
-                            }
+                        if (newPosition != null && newPosition <= latestModel.durationMs) {
+                            latestModel.playbackPositionMs.longValue = newPosition
                         }
                     }
             }
