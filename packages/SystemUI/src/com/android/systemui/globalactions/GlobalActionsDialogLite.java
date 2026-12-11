@@ -75,6 +75,8 @@ import android.telecom.TelecomManager;
 import android.telephony.ServiceState;
 import android.telephony.TelephonyCallback;
 import android.telephony.TelephonyManager;
+import android.transition.ChangeBounds;
+import android.transition.TransitionManager;
 import android.util.Log;
 import android.util.ArraySet;
 import android.view.ContextThemeWrapper;
@@ -85,6 +87,7 @@ import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
@@ -101,6 +104,7 @@ import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
 import androidx.annotation.NonNull;
+import androidx.constraintlayout.helper.widget.Flow;
 import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.lifecycle.LifecycleRegistry;
@@ -2863,8 +2867,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             mOnBackInvokedCallback = () -> {
                 logOnBackInvocation();
                 if (mAdapter.isShowingRestartOptions()) {
-                    mAdapter.setShowingRestartOptions(false);
-                    mGlobalActionsLayout.updateList();
+                    switchRestartOptions(false);
                 } else {
                     dismiss();
                 }
@@ -2949,8 +2952,121 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         }
 
         public void showRestartOptionsMenu() {
-            mAdapter.setShowingRestartOptions(true);
-            mGlobalActionsLayout.updateList();
+            switchRestartOptions(true);
+        }
+
+        private static final long RESTART_OPTIONS_OUT_DURATION = 120;
+        private static final long RESTART_OPTIONS_IN_DURATION = 300;
+        private static final long RESTART_OPTIONS_BOUNDS_DURATION = 350;
+        private static final long RESTART_OPTIONS_STAGGER = 20;
+        private static final float RESTART_OPTIONS_SCALE = 0.9f;
+        private boolean mSwitchingRestartOptions;
+        @Nullable private ValueAnimator mRestartOptionsOutAnimator;
+
+        /**
+         * Swaps between the main actions and the restart options: the current items fade out,
+         * the card resizes to the new list and the new items fade in.
+         */
+        private void switchRestartOptions(boolean show) {
+            if (mSwitchingRestartOptions || mAdapter.isShowingRestartOptions() == show) {
+                return;
+            }
+            final ViewGroup list = mGlobalActionsLayout.findViewById(android.R.id.list);
+            final List<View> oldItems = getRestartOptionsItems(list);
+            if (list == null || oldItems.isEmpty() || !list.isAttachedToWindow()
+                    || !ValueAnimator.areAnimatorsEnabled()) {
+                mAdapter.setShowingRestartOptions(show);
+                mGlobalActionsLayout.updateList();
+                return;
+            }
+
+            mSwitchingRestartOptions = true;
+            // Start from wherever the items are, they may still be fading in.
+            final float[] startAlpha = new float[oldItems.size()];
+            final float[] startScale = new float[oldItems.size()];
+            for (int i = 0; i < oldItems.size(); i++) {
+                View v = oldItems.get(i);
+                v.animate().cancel();
+                startAlpha[i] = v.getAlpha();
+                startScale[i] = v.getScaleX();
+            }
+            ValueAnimator out = ValueAnimator.ofFloat(0f, 1f);
+            mRestartOptionsOutAnimator = out;
+            out.setDuration(RESTART_OPTIONS_OUT_DURATION);
+            out.setInterpolator(Interpolators.EMPHASIZED_ACCELERATE);
+            out.addUpdateListener(a -> {
+                float f = (float) a.getAnimatedValue();
+                for (int i = 0; i < oldItems.size(); i++) {
+                    View v = oldItems.get(i);
+                    float scale = startScale[i] + (RESTART_OPTIONS_SCALE - startScale[i]) * f;
+                    v.setAlpha(startAlpha[i] * (1f - f));
+                    v.setScaleX(scale);
+                    v.setScaleY(scale);
+                }
+            });
+            out.addListener(new AnimatorListenerAdapter() {
+                private boolean mCancelled;
+
+                @Override
+                public void onAnimationCancel(Animator animation) {
+                    mCancelled = true;
+                }
+
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    mSwitchingRestartOptions = false;
+                    mRestartOptionsOutAnimator = null;
+                    if (mCancelled) {
+                        // The dialog went away, restore the items for the next time it shows.
+                        for (View v : oldItems) {
+                            v.setAlpha(1f);
+                            v.setScaleX(1f);
+                            v.setScaleY(1f);
+                        }
+                        return;
+                    }
+                    ViewParent root = mGlobalActionsLayout.getParent();
+                    if (root instanceof ViewGroup && mGlobalActionsLayout.isAttachedToWindow()) {
+                        ChangeBounds bounds = new ChangeBounds();
+                        bounds.setDuration(RESTART_OPTIONS_BOUNDS_DURATION);
+                        bounds.setInterpolator(Interpolators.EMPHASIZED);
+                        TransitionManager.beginDelayedTransition((ViewGroup) root, bounds);
+                    }
+                    mAdapter.setShowingRestartOptions(show);
+                    mGlobalActionsLayout.updateList();
+
+                    List<View> newItems = getRestartOptionsItems(
+                            mGlobalActionsLayout.findViewById(android.R.id.list));
+                    for (int i = 0; i < newItems.size(); i++) {
+                        View v = newItems.get(i);
+                        v.setAlpha(0f);
+                        v.setScaleX(RESTART_OPTIONS_SCALE);
+                        v.setScaleY(RESTART_OPTIONS_SCALE);
+                        v.animate()
+                                .alpha(1f)
+                                .scaleX(1f)
+                                .scaleY(1f)
+                                .setStartDelay(i * RESTART_OPTIONS_STAGGER)
+                                .setDuration(RESTART_OPTIONS_IN_DURATION)
+                                .setInterpolator(Interpolators.EMPHASIZED_DECELERATE);
+                    }
+                }
+            });
+            out.start();
+        }
+
+        private List<View> getRestartOptionsItems(@Nullable ViewGroup list) {
+            List<View> items = new ArrayList<>();
+            if (list == null) {
+                return items;
+            }
+            for (int i = 0; i < list.getChildCount(); i++) {
+                View child = list.getChildAt(i);
+                if (!(child instanceof Flow)) {
+                    items.add(child);
+                }
+            }
+            return items;
         }
 
         private void showPowerOverflowMenu(@NonNull SystemUIDialog dialog) {
@@ -3115,6 +3231,9 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
         @Override
         public void onStop(@NonNull SystemUIDialog dialog) {
+            if (mRestartOptionsOutAnimator != null) {
+                mRestartOptionsOutAnimator.cancel();
+            }
             mLightBarController.setGlobalActionsVisible(false);
             mColorExtractor.removeOnColorsChangedListener(this);
             dialog.getOnBackInvokedDispatcher()
@@ -3270,6 +3389,9 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         }
 
         private void onDismiss() {
+            if (mRestartOptionsOutAnimator != null) {
+                mRestartOptionsOutAnimator.cancel();
+            }
             mAdapter.setShowingRestartOptions(false);
             dismissOverflow();
             dismissPowerOptions();
