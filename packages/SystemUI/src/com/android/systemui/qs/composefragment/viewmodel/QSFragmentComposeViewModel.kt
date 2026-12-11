@@ -452,7 +452,11 @@ constructor(
 
     private val alphaProgress by derivedStateOf {
         when {
-            isSmallScreen -> 1f
+            // Fade the panel along with the shade instead of sliding it in fully opaque. The
+            // lockscreen transitions keep their own handling.
+            isSmallScreen ->
+                if (isKeyguardState || isTransitioningToFullShade) 1f
+                else panelExpansionFraction.coerceIn(0f, 1f)
             isInSplitShade ->
                 if (isTransitioningToFullShade || isKeyguardState) {
                     lockscreenToShadeProgress
