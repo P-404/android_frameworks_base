@@ -92,7 +92,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -196,7 +195,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -339,18 +337,19 @@ private fun CardCarouselContent(
     val isSwipingEnabled = behavior.isCarouselScrollingEnabled
 
     // Shared target scene for all cards in the carousel.
-    // Determined once per carousel based on expansion, avoiding multiple
-    // simultaneous STL transitions during QS expansion.
-    val mediaTargetScene = remember { mutableStateOf<SceneKey>(Media.Scenes.Compressed) }
-    LaunchedEffect(presentationStyle) {
-        if (presentationStyle == MediaPresentationStyle.Compressed) {
-            // Observe expansion and update shared target scene
-            snapshotFlow { expansion() }
-                .collectLatest { progress: Float ->
-                    mediaTargetScene.value = if (progress > 0.5f) Media.Scenes.Default else Media.Scenes.Compressed
+    // Computed once per carousel from expansion, avoiding multiple
+    // simultaneous STL transitions during QS expansion/flings.
+    val mediaTargetScene: SceneKey by remember(presentationStyle, expansion) {
+        derivedStateOf {
+            when {
+                presentationStyle == MediaPresentationStyle.Default -> Media.Scenes.Default
+                presentationStyle == MediaPresentationStyle.Compressed -> {
+                    // Only compute expansion when actually in Compressed style
+                    val progress = expansion()
+                    if (progress > 0.5f) Media.Scenes.Default else Media.Scenes.Compressed
                 }
-        } else {
-            mediaTargetScene.value = if (presentationStyle == MediaPresentationStyle.Default) Media.Scenes.Default else Media.Scenes.Compressed
+                else -> Media.Scenes.Compressed
+            }
         }
     }
 
@@ -399,7 +398,7 @@ private fun CardCarouselContent(
                             carouselStyle = presentationStyle,
                             mediaSquishiness = mediaSquishiness,
                             expansion = expansion,
-                            mediaTargetScene = mediaTargetScene.value,
+                            mediaTargetScene = mediaTargetScene,
                             modifier =
                                 Modifier.maskClip(roundedCornerShape)
                                     .fillMaxWidth()
