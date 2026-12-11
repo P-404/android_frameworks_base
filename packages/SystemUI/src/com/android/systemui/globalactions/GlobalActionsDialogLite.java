@@ -3316,13 +3316,26 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
             Window window = dialog.getWindow();
             final int rotation = dialog.getContext().getDisplay().getRotation();
+            // Grow and shrink the blur behind together with the dim, instead of popping it in.
+            final WindowManager.LayoutParams attrs = window.getAttributes();
+            final int blurRadius =
+                    (attrs.flags & WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0
+                            ? dialog.getContext().getResources().getDimensionPixelSize(
+                                    com.android.systemui.res.R.dimen.global_actions_blur_radius)
+                            : 0;
 
             animator.addUpdateListener(valueAnimator -> {
                 float progress = (float) valueAnimator.getAnimatedValue();
 
                 float alpha = isEnter ? progress : 1 - progress;
                 mGlobalActionsLayout.setAlpha(alpha);
-                window.setDimAmount(mInitialWindowDimAmount * alpha);
+                if (blurRadius > 0) {
+                    attrs.dimAmount = mInitialWindowDimAmount * alpha;
+                    attrs.setBlurBehindRadius(Math.round(blurRadius * alpha));
+                    window.setAttributes(attrs);
+                } else {
+                    window.setDimAmount(mInitialWindowDimAmount * alpha);
+                }
 
                 // TODO(b/213872558): Support devices that don't have their power button on the
                 // right.
