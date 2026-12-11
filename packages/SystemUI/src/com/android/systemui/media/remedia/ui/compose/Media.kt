@@ -843,7 +843,7 @@ private fun ContentScope.CardForegroundContent(
                     val areActionsVisible =
                         viewModel.actionButtonLayout == MediaCardActionButtonLayout.WithPlayPause
                     Navigation(
-                        viewModel = viewModel.navigation,
+                        card = viewModel,
                         isSeekBarVisible = true,
                         isLeftActionVisible = areActionsVisible,
                         isRightActionVisible = areActionsVisible,
@@ -879,7 +879,7 @@ private fun ContentScope.CardForegroundContent(
                     val areActionsVisible =
                         viewModel.actionButtonLayout == MediaCardActionButtonLayout.WithPlayPause
                     Navigation(
-                        viewModel = viewModel.navigation,
+                        card = viewModel,
                         isSeekBarVisible = false,
                         isLeftActionVisible = false,
                         isRightActionVisible = areActionsVisible,
@@ -1169,13 +1169,13 @@ private fun MediaTouchRippleOverlay(
  */
 @Composable
 private fun ContentScope.Navigation(
-    viewModel: MediaNavigationViewModel,
+    card: MediaCardViewModel,
     isSeekBarVisible: Boolean,
     isLeftActionVisible: Boolean,
     isRightActionVisible: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    when (viewModel) {
+    when (val viewModel = card.navigation) {
         is MediaNavigationViewModel.Showing -> {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

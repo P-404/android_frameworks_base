@@ -43,6 +43,7 @@ import com.android.systemui.util.settings.fakeSettings
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -343,6 +344,48 @@ class MediaRepositoryTest : SysuiTestCase() {
             assertThat(entry.appIcon).isEqualTo(expectedIcon)
         }
     }
+
+    @Test
+    fun playbackPollAndUnchangedReorder_preserveCarouselList() =
+        testScope.runTest {
+            val controller = mock<MediaController>()
+            val state =
+                PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 100L, 0f).build()
+            whenever(controller.playbackState).thenReturn(state)
+            whenever(controller.metadata)
+                .thenReturn(
+                    MediaMetadata.Builder()
+                        .putLong(MediaMetadata.METADATA_KEY_DURATION, 1000L)
+                        .build()
+                )
+            kosmos.fakeMediaControllerFactory.setControllerForToken(
+                session.sessionToken,
+                controller,
+            )
+            val id = InstanceId.fakeInstanceId(123)
+            addCurrentUserMediaEntry(createMediaData("app", true, LOCAL, false, id))
+            val initialList = underTest.currentMedia.toList()
+            assertThat(initialList.single().playbackPositionMs.longValue).isEqualTo(100L)
+
+            whenever(controller.playbackState)
+                .thenReturn(
+                    PlaybackState.Builder(state)
+                        .setState(PlaybackState.STATE_PLAYING, 600L, 0f)
+                        .build()
+                )
+            advanceTimeBy(500)
+            runCurrent()
+
+            assertThat(initialList.single().playbackPositionMs.longValue).isEqualTo(600L)
+            assertThat(underTest.currentMedia.toList()).isSameInstanceAs(initialList)
+
+            underTest.reorderMedia()
+            runCurrent()
+
+            assertThat(underTest.currentMedia.toList()).isSameInstanceAs(initialList)
+            underTest.removeCurrentUserMediaEntry(id)
+            runCurrent()
+        }
 
     @Test
     fun metadataAndStateSupportSeeking() =
@@ -705,7 +748,7 @@ class MediaRepositoryTest : SysuiTestCase() {
             clickIntent = clickIntent,
             state = mediaModel.state,
             durationMs = mediaModel.durationMs,
-            positionMs = mediaModel.positionMs,
+            playbackPositionMs = mediaModel.playbackPositionMs,
             canShowSeekbar = mediaModel.canShowSeekbar,
             canBeScrubbed = mediaModel.canBeScrubbed,
             canBeDismissed = isClearable,
