@@ -62,6 +62,7 @@ import java.util.TreeMap
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
@@ -345,10 +346,12 @@ constructor(
         controller: MediaController?,
         previous: MediaDataModel?,
     ): MediaDataModel {
-        // Stay on backgroundDispatcher for both initial load and updates to avoid an extra
-        // coroutine yield that could cause a frame without artwork. The comparison with
-        // previous.sourceAppIcon/sourceArtwork naturally handles both cases (no previous = load).
-        return withContext(backgroundDispatcher) {
+        // For initial load (previous == null), use Dispatchers.Default to avoid waiting on
+        // the custom backgroundDispatcher which may be busy. For updates, use backgroundDispatcher
+        // to avoid blocking main thread with bitmap comparisons.
+        val isInitialLoad = previous == null
+        val dispatcher = if (isInitialLoad) Dispatchers.Default else backgroundDispatcher
+        return withContext(dispatcher) {
             // Compare against the sources of the published artwork. New notifications can arrive
             // while an older update is waiting for the media mutex.
             val sameApp = previous?.takeIf { it.appUid == appUid && it.packageName == packageName }
