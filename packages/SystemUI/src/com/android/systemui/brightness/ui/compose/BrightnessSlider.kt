@@ -22,30 +22,29 @@ import android.view.MotionEvent
 import android.widget.ImageView
 import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderColors
 import androidx.compose.material3.Icon as M3Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +67,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.ColorPainter
@@ -79,6 +79,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -188,10 +190,9 @@ fun BrightnessSlider(
     val hasAutoBrightness = context.resources.getBoolean(
         com.android.internal.R.bool.config_automatic_brightness_available)
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-    ) {
+    // The icon sits at the start of the track, over the active part which never gets
+    // narrower than it. With auto brightness available it toggles auto brightness.
+    Box(contentAlignment = Alignment.CenterStart, modifier = modifier) {
 		Slider(
 		    value = animatedValue,
 		    valueRange = floatValueRange,
@@ -216,7 +217,7 @@ fun BrightnessSlider(
 		    },
 		    modifier =
 		        Modifier
-                    .weight(1f)
+                    .fillMaxWidth()
 		            .sysuiResTag("slider")
 		            .semantics(mergeDescendants = true) {
 		                this.text = AnnotatedString(contentDescription)
@@ -251,21 +252,7 @@ fun BrightnessSlider(
 		                        .background(inactiveTrackColor)) // Inactive track
 		                Box(Modifier
 		                        .clip(RoundedCornerShape(SliderTrackRoundedCorner))
-		                        .background(activeTrackColor),
-		                    contentAlignment = Alignment.CenterEnd
-		                ) { // Active track with icon
-		                    Box(
-		                        modifier = Modifier.size(iconSize * 2f),
-		                        contentAlignment = Alignment.Center
-		                    ) {
-		                        M3Icon(
-		                            painter = painter,
-		                            contentDescription = null,
-		                            modifier = Modifier.size(iconSize),
-		                            tint = iconColor,
-		                        )
-		                    }
-		                }
+		                        .background(activeTrackColor)) // Active track
 		            },
 		            measurePolicy = { measurables, constraints ->
 		                val thumbWidthPx = with(density) { (iconSize * 2f).width.toPx().toInt() }
@@ -294,15 +281,26 @@ fun BrightnessSlider(
 		)
 
         if (hasAutoBrightness) {
-            Spacer(modifier = Modifier.width(8.dp))
-
-            drawAutoBrightnessButton(
+            AutoBrightnessIcon(
                 autoMode = autoMode,
+                enabled = enabled,
                 onIconClick = onIconClick,
-                colors = colors,
+                tint = iconColor,
                 dimensions = dimensions,
                 msdlPlayer = msdlPlayer,
             )
+        } else {
+            Box(
+                modifier = Modifier.size(dimensions.trackHeight),
+                contentAlignment = Alignment.Center,
+            ) {
+                M3Icon(
+                    painter = painter,
+                    contentDescription = null,
+                    modifier = Modifier.size(iconSize),
+                    tint = iconColor,
+                )
+            }
         }
     }
 
@@ -332,12 +330,12 @@ private fun Modifier.sliderBackground(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun drawAutoBrightnessButton(
+private fun AutoBrightnessIcon(
     autoMode: Boolean,
+    enabled: Boolean,
     onIconClick: suspend () -> Unit,
-    colors: SliderColors = SystemUISliderColors.Defaults,
+    tint: Color,
     dimensions: BrightnessSliderDimensions = BrightnessSliderDimensions.Default,
     msdlPlayer: MSDLPlayer? = null,
 ) {
@@ -348,41 +346,58 @@ private fun drawAutoBrightnessButton(
             ?: remember(context) {
                 MSDLPlayer.createPlayer(context.getSystemService(Vibrator::class.java))
             }
-    val backgroundColor by animateColorAsState(
-        targetValue = if (autoMode) colors.activeTrackColor else colors.inactiveTrackColor,
-        label = "autoBrightnessBg"
-    )
-    val iconTint by animateColorAsState(
-        targetValue = if (autoMode) colors.activeTickColor else colors.inactiveTickColor,
-        label = "autoBrightnessTint"
-    )
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by
+        animateFloatAsState(
+            targetValue = if (pressed) 0.85f else 1f,
+            animationSpec =
+                spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            label = "autoBrightnessPressScale",
+        )
+    val label = stringResource(R.string.accessibility_adaptive_brightness)
+    val iconState =
+        intArrayOf(if (autoMode) android.R.attr.state_checked else -android.R.attr.state_checked)
 
-    val iconState = intArrayOf(
-        if (autoMode) android.R.attr.state_checked else -android.R.attr.state_checked
-    )
-
-    FilledIconButton(
-        onClick = {
-            player.playToken(if (autoMode) MSDLToken.SWITCH_OFF else MSDLToken.SWITCH_ON)
-            coroutineScope.launch { onIconClick() }
-        },
-        modifier = Modifier.size(dimensions.trackHeight), // Match brightness bar height
-        shape = RoundedCornerShape(SliderTrackRoundedCorner), // Match brightness bar shape
-        colors = IconButtonDefaults.filledIconButtonColors(containerColor = backgroundColor),
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+            Modifier.size(dimensions.trackHeight)
+                .clip(CircleShape)
+                .toggleable(
+                    value = autoMode,
+                    enabled = enabled,
+                    role = Role.Switch,
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onValueChange = {
+                        player.playToken(if (autoMode) MSDLToken.SWITCH_OFF else MSDLToken.SWITCH_ON)
+                        coroutineScope.launch { onIconClick() }
+                    },
+                )
+                .semantics { contentDescription = label },
     ) {
+        // The drawable crossfades between the plain and the auto brightness icon.
         AndroidView(
-            modifier = Modifier.size(IconButtonDefaults.smallIconSize),
+            modifier =
+                Modifier.size(dimensions.iconSize).graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                },
             factory = { context ->
                 ImageView(context).apply {
-                    setImageResource(R.drawable.ic_qs_brightness_auto)
+                    setImageResource(R.drawable.ic_brightness_slider_auto)
                     setImageState(iconState, false)
                     drawable?.jumpToCurrentState() // start in the right state, no animation
                 }
             },
             update = { view ->
                 view.setImageState(iconState, false)
-                view.setColorFilter(iconTint.toArgb())
-            }
+                view.setColorFilter(tint.toArgb())
+            },
         )
     }
 }

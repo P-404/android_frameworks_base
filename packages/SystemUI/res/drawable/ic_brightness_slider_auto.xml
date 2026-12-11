@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto brightness icon inside the brightness slider; crossfades between its two states. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:enterFadeDuration="200"
+    android:exitFadeDuration="200">
+    <item
+        android:drawable="@drawable/ic_brightness_slider_auto_on"
+        android:state_checked="true" />
+    <item android:drawable="@drawable/ic_brightness_slider_auto_off" />
+</selector>
