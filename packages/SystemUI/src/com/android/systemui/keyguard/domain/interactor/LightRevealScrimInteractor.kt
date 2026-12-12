@@ -39,11 +39,14 @@ import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 
 @SysUISingleton
 class LightRevealScrimInteractor
@@ -65,7 +68,7 @@ constructor(
 
     private fun listenForStartedKeyguardTransitionStep() {
         scope.launch {
-            transitionInteractor.startedKeyguardTransitionStep.collect {
+            transitionInteractor.startedKeyguardTransitionStep.collectLatest {
                 scrimLogger.d(TAG, "listenForStartedKeyguardTransitionStep", it)
                 val animationDuration =
                     if (it.to == KeyguardState.AOD && isLastSleepDueToFold) {
@@ -80,10 +83,18 @@ constructor(
                         DEFAULT_REVEAL_DURATION
                     }
 
-                repository.startRevealAmountAnimator(
-                    willBeRevealedInState(it.to),
-                    duration = animationDuration,
-                )
+                val reveal = willBeRevealedInState(it.to)
+                if (reveal && !screenIsShowingContent()) {
+                    // Waking from a dark screen: the reveal's frames are dropped until the display
+                    // is on, and powering it on can take a good part of the animation. Start the
+                    // reveal once the screen shows it, so it plays in full.
+                    withTimeoutOrNull(SCREEN_ON_TIMEOUT_MS) {
+                        powerInteractor.get().screenPowerState.first { state ->
+                            state == ScreenPowerState.SCREEN_ON
+                        }
+                    }
+                }
+                repository.startRevealAmountAnimator(reveal, duration = animationDuration)
             }
         }
     }
@@ -181,5 +192,8 @@ constructor(
 
     companion object {
         val TAG = LightRevealScrimInteractor::class.simpleName!!
+
+        /** Longest wait for the display to turn on before revealing anyway. */
+        private const val SCREEN_ON_TIMEOUT_MS = 1000L
     }
 }
