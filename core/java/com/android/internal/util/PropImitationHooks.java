@@ -385,7 +385,11 @@ public class PropImitationHooks {
         if (!was) {
             dlog("Spoofing build for GMS / Finsky");
             for (Map.Entry<String, String> entry : sCertifiedProps.entrySet()) {
-                setPropValue(entry.getKey(), entry.getValue());
+                String key = entry.getKey();
+                if (!key.startsWith("*")
+                        && (!key.contains(".") || key.startsWith("VERSION."))) {
+                    setPropValue(key, entry.getValue());
+                }
             }
 
             if (!sNativePropsSpoofed) {
@@ -410,6 +414,13 @@ public class PropImitationHooks {
         Map<String, String> sysProps = new HashMap<>();
 
         sysProps.put("ro.board.first_api_level", "32");
+        sysProps.put("ro.debuggable", "0");
+
+        for (String partition : new String[] {"system", "system_ext", "product", "vendor", "odm"}) {
+            String prefix = "ro." + partition + ".build.";
+            putPropIfPresent(sysProps, prefix + "type", certifiedProps.get("TYPE"));
+            putPropIfPresent(sysProps, prefix + "tags", certifiedProps.get("TAGS"));
+        }
 
         putPropIfPresent(sysProps, "ro.build.fingerprint", certifiedProps.get("FINGERPRINT"));
         putPropIfPresent(sysProps, "ro.build.id", certifiedProps.get("ID"));
@@ -427,7 +438,7 @@ public class PropImitationHooks {
 
         for (Map.Entry<String, String> entry : certifiedProps.entrySet()) {
             String key = entry.getKey();
-            if (key.contains(".") || key.startsWith("*")) {
+            if ((key.contains(".") && !key.startsWith("VERSION.")) || key.startsWith("*")) {
                 sysProps.put(key, entry.getValue());
             }
         }
