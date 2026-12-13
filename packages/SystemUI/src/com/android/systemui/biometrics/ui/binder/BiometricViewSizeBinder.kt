@@ -68,14 +68,14 @@ object BiometricViewSizeBinder {
         val windowManager = WindowManagerUtils.getWindowManager(view.context)
 
         val panelView = view.requireViewById<View>(R.id.panel)
-        val cornerRadius = view.resources.getDimension(R.dimen.biometric_dialog_corner_size)
         val pxToDp =
             TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP,
                 1f,
                 view.resources.displayMetrics,
             )
-        val cornerRadiusPx = (pxToDp * cornerRadius).toInt()
+        val cornerRadiusPx =
+            view.resources.getDimensionPixelSize(R.dimen.biometric_dialog_corner_size)
 
         var currentPosition: PromptPosition = PromptPosition.Bottom
         var currentView: BiometricPromptView? = null
