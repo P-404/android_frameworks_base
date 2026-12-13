@@ -54,6 +54,24 @@ import com.android.systemui.qs.panels.ui.viewmodel.PaginatedGridViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.TileViewModel
 import com.android.systemui.res.R
 import javax.inject.Inject
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import com.android.systemui.qs.fresh.freshColors
+import com.android.systemui.qs.fresh.freshBelowTiles
+import com.android.systemui.qs.fresh.LocalShadeFractions
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.clickable
 
 class PaginatedGridLayout
 @Inject
@@ -159,7 +177,8 @@ constructor(
 }
 
 private object Dimensions {
-    val FooterHeight = 48.dp
+    // P404: the dots row is 32dp, directly above brightness.
+    val FooterHeight = 32.dp
     val InterPageSpacing = 16.dp
 }
 
@@ -179,7 +198,10 @@ private fun FooterBar(
     // * The end side is left empty so PagerDots stays centered; the edit mode button is in the
     //   footer actions, next to the settings button.
     Row(
-        modifier = Modifier.requiredHeight(FooterHeight).fillMaxWidth(),
+        modifier =
+            Modifier.requiredHeight(FooterHeight)
+                .fillMaxWidth()
+                .freshBelowTiles(LocalShadeFractions.current),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = spacedBy(8.dp),
     ) {
@@ -190,14 +212,64 @@ private fun FooterBar(
             )
             Spacer(modifier = Modifier.weight(1f))
         }
-        PagerDots(
-            pagerState = pagerState,
-            activeColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            nonActiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .5f),
-            modifier = Modifier.wrapContentWidth(),
-            showArrows = showArrowsInPager,
-            clickToCyclePages = !showArrowsInPager,
-        )
+        if (showArrowsInPager) {
+            PagerDots(
+                pagerState = pagerState,
+                activeColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                nonActiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .5f),
+                modifier = Modifier.wrapContentWidth(),
+                showArrows = true,
+                clickToCyclePages = false,
+            )
+        } else {
+            FreshPageDots(pagerState, freshColors().ink)
+        }
         Spacer(Modifier.weight(1f))
     }
 }
+
+/** P404: page dots, the active 16dp pill slides between 6dp dots; read in draw. */
+@Composable
+private fun FreshPageDots(pagerState: PagerState, ink: Color) {
+    val pages = pagerState.pageCount
+    if (pages < 2) return
+    val scope = rememberCoroutineScope()
+    val description = "Page ${pagerState.currentPage + 1} of $pages"
+    val nextPageLabel =
+        stringResource(R.string.accessibility_pager_dots_navigate_to_next_page_action)
+    Spacer(
+        Modifier.height(FooterHeight)
+            .width(6.dp * pages + 10.dp + 6.dp * (pages - 1))
+            .semantics { contentDescription = description }
+            .clickable(onClickLabel = nextPageLabel) {
+                scope.launch {
+                    pagerState.animateScrollToPage((pagerState.currentPage + 1) % pages)
+                }
+            }
+            .drawBehind {
+                val position =
+                    (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                        .coerceIn(0f, pages - 1f)
+                val d = 6.dp.toPx()
+                val stretch = 10.dp.toPx()
+                val y = (size.height - d) / 2
+                val radius = CornerRadius(d / 2)
+                val rtl = layoutDirection == LayoutDirection.Rtl
+                var x = 0f
+                repeat(pages) { page ->
+                    // 1 on the current page, sliding to the neighbour as the pager moves.
+                    val weight = (1f - abs(position - page)).coerceIn(0f, 1f)
+                    val width = d + stretch * weight
+                    val left = if (rtl) size.width - x - width else x
+                    drawRoundRect(
+                        ink.copy(alpha = ink.alpha * (.3f + .7f * weight)),
+                        Offset(left, y),
+                        Size(width, d),
+                        radius,
+                    )
+                    x += width + d
+                }
+            }
+    )
+}
+

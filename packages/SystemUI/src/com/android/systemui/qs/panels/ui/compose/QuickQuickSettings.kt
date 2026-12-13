@@ -16,6 +16,12 @@
 
 package com.android.systemui.qs.panels.ui.compose
 
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.LocalTileHeight
+import com.android.systemui.qs.fresh.spanRows
+import com.android.systemui.qs.fresh.freshTileMotion
+import com.android.systemui.qs.fresh.LocalShadeFractions
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -29,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ContentScope
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.grid.ui.compose.VerticalSpannedGrid
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.TileCellHeight
 import com.android.systemui.qs.composefragment.ui.GridAnchor
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.Tile
 import com.android.systemui.qs.panels.ui.viewmodel.BounceableTileViewModel
@@ -54,35 +61,52 @@ fun ContentScope.QuickQuickSettings(
         val bounceables =
             remember(sizedTiles) { List(sizedTiles.size) { BounceableTileViewModel() } }
         val spans by remember(sizedTiles) { derivedStateOf { sizedTiles.fastMap { it.width } } }
-        VerticalSpannedGrid(
-            columns = columns,
-            columnSpacing = dimensionResource(R.dimen.qs_tile_margin_horizontal),
-            rowSpacing = dimensionResource(R.dimen.qs_tile_margin_vertical),
-            spans = spans,
-            modifier = Modifier.sysuiResTag("qqs_tile_layout"),
-            keys = { sizedTiles[it].tile.spec },
-        ) { spanIndex, column, isFirstInColumn, isLastInColumn ->
-            val it = sizedTiles[spanIndex]
-            Element(it.tile.spec.toElementKey(), Modifier) {
-                Tile(
-                    tile = it.tile,
-                    iconOnly = it.isIcon,
-                    squishiness = { squishiness },
-                    coroutineScope = scope,
-                    bounceableInfo =
-                        bounceables.bounceableInfo(
-                            it,
-                            index = spanIndex,
-                            column = column,
-                            columns = columns,
-                            isFirstInRow = isFirstInColumn,
-                            isLastInRow = isLastInColumn,
-                        ),
-                    tileHapticsViewModelFactory = viewModel.tileHapticsViewModelFactory,
-                    // There should be no QuickQuickSettings when the details view is enabled.
-                    detailsViewModel = null,
-                    isVisible = listening,
-                )
+        val fractions = LocalShadeFractions.current
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val gap = dimensionResource(R.dimen.qs_tile_margin_horizontal)
+        val rows = remember(spans, columns) { spanRows(spans, columns) }
+        TileCellHeight(columns) {
+            VerticalSpannedGrid(
+                columns = columns,
+                columnSpacing = dimensionResource(R.dimen.qs_tile_margin_horizontal),
+                rowSpacing = dimensionResource(R.dimen.qs_tile_margin_vertical),
+                spans = spans,
+                modifier = Modifier.sysuiResTag("qqs_tile_layout"),
+                keys = { sizedTiles[it].tile.spec },
+            ) { spanIndex, column, isFirstInColumn, isLastInColumn ->
+                val it = sizedTiles[spanIndex]
+                Element(it.tile.spec.toElementKey(), Modifier) {
+                    Tile(
+                        modifier =
+                            Modifier.freshTileMotion(
+                                fractions,
+                                row = rows[spanIndex],
+                                column = column,
+                                columns = columns,
+                                cell = LocalTileHeight.current,
+                                gap = gap,
+                                rtl = rtl,
+                                unfoldBelow = false,
+                            ),
+                        tile = it.tile,
+                        iconOnly = it.isIcon,
+                        squishiness = { squishiness },
+                        coroutineScope = scope,
+                        bounceableInfo =
+                            bounceables.bounceableInfo(
+                                it,
+                                index = spanIndex,
+                                column = column,
+                                columns = columns,
+                                isFirstInRow = isFirstInColumn,
+                                isLastInRow = isLastInColumn,
+                            ),
+                        tileHapticsViewModelFactory = viewModel.tileHapticsViewModelFactory,
+                        // There should be no QuickQuickSettings when the details view is enabled.
+                        detailsViewModel = null,
+                        isVisible = listening,
+                    )
+                }
             }
         }
     }

@@ -910,6 +910,13 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         updateBlurRegionAlpha();
     }
 
+    // P404: transition alpha doesn't reach the background's blur region by itself.
+    @Override
+    public void setTransitionAlpha(float alpha) {
+        super.setTransitionAlpha(alpha);
+        updateBlurRegionAlpha();
+    }
+
     /** Applies ancestor alpha to this row's background blur region. */
     public void setBlurRegionAlpha(float alpha) {
         mAncestorBlurRegionAlpha = Math.max(0f, Math.min(1f, alpha));
@@ -917,7 +924,8 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     }
 
     protected float getEffectiveBlurRegionAlpha() {
-        return mAncestorBlurRegionAlpha * mAppearBlurRegionAlpha * getAlpha();
+        return mAncestorBlurRegionAlpha * mAppearBlurRegionAlpha * getAlpha()
+                * getTransitionAlpha();
     }
 
     protected void updateBlurRegionAlpha() {

@@ -16,6 +16,7 @@
 
 package com.android.systemui.shade;
 
+import com.android.systemui.qs.fresh.FreshShadeFollower;
 import static android.view.View.INVISIBLE;
 import static android.view.View.VISIBLE;
 
@@ -1420,6 +1421,9 @@ public final class NotificationPanelViewController implements
     @VisibleForTesting
     void flingToHeight(float vel, boolean expand, float target,
             float collapseSpeedUpFactor, boolean expandBecauseOfFalsing) {
+        // P404: the content moves with the panel's settle spring (not the lockscreen's own panel).
+        final boolean freshSettle = FreshShadeFollower.isActive() && !mSplitShadeEnabled
+                && mBarState != KEYGUARD && collapseSpeedUpFactor == 1f;
         mQsController.setLastShadeFlingWasExpanding(expand);
         mHeadsUpTouchHelper.notifyFling(!expand);
         mKeyguardStateController.notifyPanelFlingStart(!expand /* flingingToDismiss */);
@@ -1435,6 +1439,8 @@ public final class NotificationPanelViewController implements
         // we want to perform an overshoot animation when flinging open
         final boolean addOverscroll =
                 expand
+                        // P404: the settle spring is the whole fling.
+                        && !freshSettle
                         && mStatusBarStateController.getState() != KEYGUARD
                         && mOverExpansion == 0.0f
                         && vel >= 0;
@@ -1520,6 +1526,12 @@ public final class NotificationPanelViewController implements
                 }
             }
         });
+        if (freshSettle && target != mExpandedHeight
+                && (expand || mFixedDuration == NO_FIXED_DURATION)) {
+            // P404: the settle spring (damping 0.86, stiffness 380), carrying the panel's speed.
+            FreshShadeFollower.applySettleSpring(animator, mExpandedHeight, target,
+                    vel * freshDragGain(), /* clampedAtTarget= */ true);
+        }
         if (!mScrimController.isScreenOn()) {
             animator.setDuration(1);
         }
@@ -2125,6 +2137,7 @@ public final class NotificationPanelViewController implements
     private void onTrackingStarted() {
         endClosing();
         mShadeRepository.setLegacyShadeTracking(true);
+        FreshShadeFollower.onTrackingStarted();
         if (mTrackingStartedListener != null) {
             mTrackingStartedListener.onTrackingStarted();
         }
@@ -2310,11 +2323,33 @@ public final class NotificationPanelViewController implements
         if (mKeyguardBypassController.getBypassEnabled() && isKeyguardShowing()) {
             // The expandedHeight is always the full panel Height when bypassing
             expandedHeight = getMaxPanelHeight();
+        } else if (isFreshInPlace(expandedHeight)) {
+            // P404: the unlocked shade opens in place; the stack only fades, grows and sharpens.
+            expandedHeight = getMaxPanelTransitionDistance();
         }
         if (!SceneContainerFlag.isEnabled()) {
             mNotificationStackScrollLayoutController.setExpandedHeight(expandedHeight);
         }
         updateStatusBarIcons();
+    }
+
+    /** P404: whether the stack lays out at its final position while the panel moves. */
+    private boolean isFreshInPlace(float expandedHeight) {
+        return expandedHeight > 0f
+                && (mBarState == StatusBarState.SHADE || mBarState == SHADE_LOCKED)
+                && !mSplitShadeEnabled
+                && !mHeadsUpManager.isTrackingHeadsUp().getValue();
+    }
+
+    /** P404: panel pixels per finger pixel: the shade opens over half the screen of travel. */
+    private float freshDragGain() {
+        if ((mBarState != StatusBarState.SHADE && mBarState != SHADE_LOCKED) || mSplitShadeEnabled
+                || mHeadsUpManager.isTrackingHeadsUp().getValue()) {
+            return 1f;
+        }
+        float travel = mView.getResources().getDisplayMetrics().heightPixels * .5f;
+        int max = getMaxPanelTransitionDistance();
+        return max > 0 && travel > 0f ? max / travel : 1f;
     }
 
     private void updateStatusBarIcons() {
@@ -2943,6 +2978,7 @@ public final class NotificationPanelViewController implements
                 || (!isFullyExpanded() && !isFullyCollapsed())
                 || event.getActionMasked() == MotionEvent.ACTION_CANCEL || forceCancel) {
             mVelocityTracker.computeCurrentVelocity(1000);
+            // P404: the finger's own velocity; the settle spring scales it by the drag's gain.
             float vel = mVelocityTracker.getYVelocity();
             float vectorVel = (float) Math.hypot(
                     mVelocityTracker.getXVelocity(), mVelocityTracker.getYVelocity());
@@ -3143,6 +3179,8 @@ public final class NotificationPanelViewController implements
             mExpansionDragDownAmountPx = h;
             if (!SceneContainerFlag.isEnabled()) {
                 mAmbientState.setExpansionFraction(mExpandedFraction);
+                // P404: the stack's arrival, in step with QS.
+                mNotificationStackScrollLayoutController.setFreshReveal(mExpandedFraction);
             }
             onHeightUpdated(mExpandedHeight);
             updateExpansionAndVisibility();
@@ -4256,7 +4294,8 @@ public final class NotificationPanelViewController implements
                             onTrackingStarted();
                         }
                     }
-                    float newHeight = Math.max(0, h + mInitialOffsetOnTouch);
+                    // P404: the phone shade opens over half a screen of travel (freshDragGain).
+                    float newHeight = Math.max(0, h * freshDragGain() + mInitialOffsetOnTouch);
                     newHeight = Math.max(newHeight, mMinExpandHeight);
                     if (-h >= getFalsingThreshold()) {
                         mTouchAboveFalsingThreshold = true;

@@ -19,7 +19,6 @@ package com.android.systemui.brightness.ui.compose
 import android.content.Context
 import android.os.Vibrator
 import android.view.MotionEvent
-import android.widget.ImageView
 import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -68,7 +67,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.painter.Painter
@@ -88,7 +86,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.compose.lifecycle.DisposableEffectWithLifecycle
@@ -111,6 +108,11 @@ import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
+import com.android.systemui.qs.fresh.freshColors
+import com.android.systemui.qs.fresh.FreshSymbol
+import com.android.systemui.qs.fresh.FreshIcon
+import com.android.systemui.qs.fresh.FreshBrightnessIcon
+import com.android.systemui.qs.fresh.FreshBrightnessFill
 import com.android.systemui.util.policy.PolicyRestriction
 import com.google.android.msdl.data.model.MSDLToken
 import com.google.android.msdl.domain.MSDLPlayer
@@ -157,6 +159,8 @@ fun BrightnessSlider(
             )
         }
     val colors = SystemUISliderColors.Defaults
+    // P404: white fill over the shade surface, dark icon, in both themes.
+    val trackColor = freshColors().surface
 
     // The value state is recreated every time gammaValue changes, so we recreate this derivedState
     // We have to use value as that's the value that changes when the user is dragging (gammaValue
@@ -184,7 +188,7 @@ fun BrightnessSlider(
                 }
             }
         }
-    val iconColor = colors.activeTickColor
+    val iconColor = FreshBrightnessIcon
     val iconSize = dimensions.iconSize
 
     val hasAutoBrightness = context.resources.getBoolean(
@@ -234,11 +238,11 @@ fun BrightnessSlider(
 		            },
 		    interactionSource = interactionSource,
 		    thumb = {
-		        Box(modifier = Modifier.size(iconSize * 2f)) // Match trackHeight
+		        Box(modifier = Modifier.size(dimensions.trackHeight)) // The fill's minimum width
 		    },
 		    track = { sliderState ->
-		        val activeTrackColor = colors.activeTrackColor
-		        val inactiveTrackColor = colors.inactiveTrackColor
+		        val activeTrackColor = FreshBrightnessFill
+		        val inactiveTrackColor = trackColor
 		        val density = LocalDensity.current
 		    
 		        Layout(
@@ -250,12 +254,11 @@ fun BrightnessSlider(
 		                Box(Modifier
 		                        .clip(RoundedCornerShape(SliderTrackRoundedCorner))
 		                        .background(inactiveTrackColor)) // Inactive track
-		                Box(Modifier
-		                        .clip(RoundedCornerShape(SliderTrackRoundedCorner))
-		                        .background(activeTrackColor)) // Active track
+		                // P404: a plain fill clipped by the pill, so its end is a straight edge.
+		                Box(Modifier.background(activeTrackColor)) // Active track
 		            },
 		            measurePolicy = { measurables, constraints ->
-		                val thumbWidthPx = with(density) { (iconSize * 2f).width.toPx().toInt() }
+		                val thumbWidthPx = with(density) { dimensions.trackHeight.toPx().toInt() }
 		                val trackHeightPx = with(density) { dimensions.trackHeight.toPx().toInt() }
 		                val width = constraints.maxWidth + thumbWidthPx
 
@@ -359,8 +362,6 @@ private fun AutoBrightnessIcon(
             label = "autoBrightnessPressScale",
         )
     val label = stringResource(R.string.accessibility_adaptive_brightness)
-    val iconState =
-        intArrayOf(if (autoMode) android.R.attr.state_checked else -android.R.attr.state_checked)
 
     Box(
         contentAlignment = Alignment.Center,
@@ -380,23 +381,13 @@ private fun AutoBrightnessIcon(
                 )
                 .semantics { contentDescription = label },
     ) {
-        // The drawable crossfades between the plain and the auto brightness icon.
-        AndroidView(
-            modifier =
-                Modifier.size(dimensions.iconSize).graphicsLayer {
-                    scaleX = pressScale
-                    scaleY = pressScale
-                },
-            factory = { context ->
-                ImageView(context).apply {
-                    setImageResource(R.drawable.ic_brightness_slider_auto)
-                    setImageState(iconState, false)
-                    drawable?.jumpToCurrentState() // start in the right state, no animation
-                }
-            },
-            update = { view ->
-                view.setImageState(iconState, false)
-                view.setColorFilter(tint.toArgb())
+        // P404: "auto" icon while auto brightness is on, "low" while it's off.
+        FreshIcon(
+            if (autoMode) FreshSymbol.BrightnessAuto else FreshSymbol.BrightnessLow,
+            { tint },
+            Modifier.size(dimensions.iconSize).graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
             },
         )
     }
@@ -529,11 +520,12 @@ data class BrightnessSliderDimensions(
     companion object {
         val Default =
             BrightnessSliderDimensions(
-                iconSize = DpSize(27.dp, 27.dp),
-                thumbHeight = 54.dp,
+                // P404: a 56dp pill with a 22dp icon centred in its first 56dp.
+                iconSize = DpSize(22.dp, 22.dp),
+                thumbHeight = 56.dp,
                 thumbWidth = 4.dp,
-                trackHeight = 54.dp,
-                verticalPadding = 4.dp,
+                trackHeight = 56.dp,
+                verticalPadding = 0.dp,
                 backgroundRoundedCorner = 74.8.dp,
                 backgroundFrameWidth = 8.dp,
                 backgroundFrameHeight = 8.dp,
@@ -542,5 +534,5 @@ data class BrightnessSliderDimensions(
 }
 
 private object InternalDimensions {
-    val SliderTrackRoundedCorner = 37.4.dp // Match Inactive QS tile
+    val SliderTrackRoundedCorner = 28.dp // Half the 56dp track: a full pill
 }

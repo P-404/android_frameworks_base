@@ -16,6 +16,27 @@
 
 package com.android.systemui.qs.composefragment
 
+import com.android.systemui.qs.fresh.FreshShadeMotion
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawWithContent
+import com.android.systemui.qs.fresh.FreshShadeFollower
+import com.android.systemui.qs.fresh.shadeProgress
+import com.android.systemui.qs.fresh.freshFooter
+import com.android.systemui.qs.fresh.freshColors
+import com.android.systemui.qs.fresh.freshEntry
+import com.android.systemui.qs.fresh.freshFocus
+import com.android.systemui.qs.fresh.touchProgress
+import com.android.systemui.qs.fresh.ShadeFractions
+import com.android.systemui.qs.fresh.LocalShadeFractions
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
@@ -70,6 +91,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.approachLayout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onLayoutRectChanged
@@ -317,7 +339,26 @@ constructor(
                             // by the composables.
                             .thenIf(viewModel.showingMirror) { Modifier.gesturesDisabled() }
                 ) {
-                    CollapsableQuickSettingsSTL()
+                    // P404: the shared follower drives QS and the stack in the same frame.
+                    val fractions =
+                        remember {
+                            ShadeFractions(
+                                reveal = { FreshShadeFollower.getReveal() },
+                                expansion = { FreshShadeFollower.getExpansion() },
+                            )
+                        }
+                    // P404: cut QS out under notifications only while the shade sits still.
+                    LaunchedEffect(viewModel) {
+                        snapshotFlow {
+                                !viewModel.isFreshInPlace ||
+                                    (FreshShadeFollower.getReveal() == 1f &&
+                                        FreshShadeFollower.getExpansion() == 0f)
+                            }
+                            .collect { containerView?.drawClip = it }
+                    }
+                    CompositionLocalProvider(LocalShadeFractions provides fractions) {
+                        CollapsableQuickSettingsSTL()
+                    }
                 }
             }
         }
@@ -547,8 +588,11 @@ constructor(
     ) {
         viewModel.setQsExpansionValue(qsExpansionFraction)
         viewModel.panelExpansionFraction = panelExpansionFraction
-        viewModel.squishinessFraction = squishinessFraction
+        // P404: no tile squish while the unlocked shade opens in place.
+        viewModel.squishinessFraction = if (viewModel.isFreshInPlace) 1f else squishinessFraction
         viewModel.proposedTranslation = headerTranslation
+        // P404: the followed expansion drives the QS motion and the stack's fade.
+        FreshShadeFollower.setExpansionTarget(viewModel.expansionState.progress)
     }
 
     override fun setContainerController(controller: QSContainerController?) {
@@ -597,6 +641,25 @@ constructor(
                     if (fullWidth) 0 else rightInset,
                     cornerRadius,
                 )
+        // 404 Fresh design: where the notifications start (for the handle that rides
+        // above them as they scroll over the collapsed shade).
+        notificationCoverTop.floatValue =
+            if (visible && ::viewModel.isInitialized && viewModel.isFreshInPlace) top.toFloat()
+            else Float.NaN
+    }
+
+    /**
+     * 404 Fresh design: the top of the notifications in this view's coordinates while they can
+     * cover the collapsed shade, NaN otherwise.
+     */
+    private val notificationCoverTop = mutableFloatStateOf(Float.NaN)
+
+    // P404: expanded QS's tiles block, read live; the collapsed shade's handle rides its bottom.
+    private var freshQsBlock: LayoutCoordinates? = null
+
+    private fun freshQsBlockBottom(): Float {
+        val block = freshQsBlock?.takeIf { it.isAttached } ?: return Float.NaN
+        return block.positionInRoot().y + block.size.height
     }
 
     override fun isFullyCollapsed(): Boolean {
@@ -712,7 +775,51 @@ constructor(
             viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness
                 .collectAsStateWithLifecycle()
 
-        Column(modifier = modifier.sysuiResTag(ResIdTags.quickQsPanel)) {
+        val fractions = LocalShadeFractions.current
+        val arrivalTop = remember { FloatArray(1) }
+        // The design's entry order of the brightness slider: with the tile rows at the top,
+        // with the media below them.
+        val brightnessOrder = if (rememberBrightnessSliderSettings().sliderAtTop) 0 else 3
+        val pillColor = freshColors().secondary.let { it.copy(alpha = it.alpha * .5f) }
+        Column(
+            modifier =
+                modifier
+                    .sysuiResTag(ResIdTags.quickQsPanel)
+                    // The design's whole-column arrival; the pivot is measured from here.
+                    // (Its own place, without the arrival's transform, which what's drawn below
+                    // gets too.)
+                    .onPlaced { arrivalTop[0] = it.positionInRoot().y }
+                    .freshFocus(setsPivot = true)
+                    .drawWithContent {
+                        drawContent()
+                        // The handle rides above the notifications once they cover the tiles,
+                        // where they were open as the shade closes, fading with them. It takes
+                        // over from the handle's row where that one sits, at the cover's start.
+                        val cardTop =
+                            if (notificationCoverTop.floatValue.isNaN()) Float.NaN
+                            else FreshShadeMotion.getHandleTop()
+                        val alpha =
+                            if (FreshShadeMotion.getCoverFraction() > 0f) {
+                                FreshShadeFollower.entryAlpha(4)
+                            } else {
+                                0f
+                            }
+                        if (alpha > 0f && !cardTop.isNaN()) {
+                            val pill = Size(36.dp.toPx(), 4.dp.toPx())
+                            drawRoundRect(
+                                pillColor.copy(alpha = pillColor.alpha * alpha),
+                                topLeft =
+                                    Offset(
+                                        (size.width - pill.width) / 2f,
+                                        cardTop - arrivalTop[0] - 12.dp.toPx() -
+                                            pill.height,
+                                    ),
+                                size = pill,
+                                cornerRadius = CornerRadius(pill.height / 2f),
+                            )
+                        }
+                    }
+        ) {
             Box(
                 modifier =
                     Modifier.fillMaxWidth()
@@ -754,10 +861,13 @@ constructor(
                         .let { state -> { state.value } }
                 val Tiles =
                     @Composable {
-                        QuickQuickSettings(
-                            viewModel = viewModel.quickQuickSettingsViewModel,
-                            listening = isListening,
-                        )
+                        // Each tile row fades in on its own (freshTileMotion).
+                        Box {
+                            QuickQuickSettings(
+                                viewModel = viewModel.quickQuickSettingsViewModel,
+                                listening = isListening,
+                            )
+                        }
                     }
                 val Media =
                     @Composable {
@@ -767,7 +877,17 @@ constructor(
                                 // during expansion (available height changing due to squishiness),
                                 // We always allow the media here to be as tall as it wants.
                                 // (b/383085298)
-                                modifier = Modifier.requiredHeightIn(max = Dp.Infinity),
+                                modifier =
+                                    Modifier.requiredHeightIn(max = Dp.Infinity)
+                                        .freshEntry(3)
+                                        // P404: media fades with the big tiles.
+                                        .graphicsLayer {
+                                            alpha =
+                                                FreshShadeMotion.coverAlpha(
+                                                    FreshShadeMotion.getCoverFraction(),
+                                                    FreshShadeMotion.COVER_TILES,
+                                                )
+                                        },
                                 mediaHost = viewModel.qqsMediaHost,
                                 mediaPresentationStyle =
                                     if (viewModel.qqsMediaInRow) {
@@ -786,7 +906,18 @@ constructor(
                     }
 
                 val BrightnessSlider: @Composable () -> Unit = {
-                    Element(Elements.BrightnessSlider, modifier = modifier) {
+                    Element(
+                        Elements.BrightnessSlider,
+                        modifier =
+                            modifier.freshEntry(brightnessOrder).graphicsLayer {
+                                // P404: brightness fades first as notifications cover it.
+                                alpha =
+                                    FreshShadeMotion.coverAlpha(
+                                        FreshShadeMotion.getCoverFraction(),
+                                        FreshShadeMotion.COVER_BRIGHTNESS,
+                                    )
+                            },
+                    ) {
                         BrightnessSlider(viewModel, layoutState)
                     }
                 }
@@ -803,6 +934,20 @@ constructor(
                         QuickQuickSettingsLayout(
                             brightness = BrightnessSlider,
                             tiles = Tiles,
+                            handle = {
+                                FreshHandle(
+                                    fractions,
+                                    blockBottom = ::freshQsBlockBottom,
+                                    // The handle riding above the notifications takes over
+                                    // as soon as they cover the tiles.
+                                    coverAlpha = {
+                                        if (FreshShadeMotion.getCoverFraction() > 0f) 0f else 1f
+                                    },
+                                    onClick = {
+                                        viewModel.collapseExpandAccessibilityAction?.run()
+                                    },
+                                )
+                            },
                             media = Media,
                             mediaInRow = viewModel.qqsMediaInRow,
                         )
@@ -817,11 +962,16 @@ constructor(
     private fun ContentScope.QuickSettingsElement(modifier: Modifier = Modifier) {
         val qqsPadding = viewModel.qqsHeaderHeight
         val qsExtraPadding = dimensionResource(R.dimen.qs_panel_padding_top)
+        val fractions = LocalShadeFractions.current
+        val sliderInQqs = rememberBrightnessSliderSettings().showSlider == 2
         Column(
             modifier =
-                modifier.collapseExpandSemanticAction(
-                    stringResource(id = R.string.accessibility_quick_settings_collapse)
-                )
+                modifier
+                    .collapseExpandSemanticAction(
+                        stringResource(id = R.string.accessibility_quick_settings_collapse)
+                    )
+                    // The design's whole-column arrival, opened straight into QS.
+                    .freshFocus(setsPivot = false)
         ) {
             if (viewModel.isQsEnabled) {
                 Element(Elements.QuickSettingsContent, modifier = Modifier.weight(1f)) {
@@ -867,8 +1017,18 @@ constructor(
                             modifier = Modifier.height { qqsPadding + qsExtraPadding.roundToPx() }
                         )
                         val BrightnessSlider: @Composable () -> Unit = {
+                            // P404: shared with QQS's slider; else it fades in from 60%.
                             Element(Elements.BrightnessSlider, modifier = modifier) {
-                                BrightnessSlider(viewModel, layoutState)
+                                Box(
+                                    Modifier.graphicsLayer {
+                                        if (!sliderInQqs) {
+                                            alpha =
+                                                touchProgress(fractions.expansion(), .6f)
+                                        }
+                                    }
+                                ) {
+                                    BrightnessSlider(viewModel, layoutState)
+                                }
                             }
                         }
                         // When always compose is false, this will always be true, and
@@ -902,6 +1062,7 @@ constructor(
                             @Composable {
                                 if (viewModel.qsMediaVisible) {
                                     MediaObject(
+                                        modifier = Modifier,
                                         mediaHost = viewModel.qsMediaHost,
                                         mediaViewModelFactory = viewModel.mediaViewModelFactory,
                                         mediaPresentationStyle = MediaPresentationStyle.Default,
@@ -933,6 +1094,7 @@ constructor(
                                 tiles = TileGrid,
                                 media = Media,
                                 mediaInRow = viewModel.qsMediaInRow,
+                                onBlockPlaced = { freshQsBlock = it },
                             )
                         }
                     }
@@ -942,17 +1104,20 @@ constructor(
                         Elements.FooterActions,
                         Modifier.sysuiResTag(ResIdTags.qsFooterActions),
                     ) {
-                        FooterActions(
-                            viewModel = viewModel.footerActionsViewModel,
-                            editButton = {
-                                EditModeFooterButton(
-                                    isVisible =
-                                        viewModel.isQsFullyExpanded &&
-                                            !viewModel.isEditing &&
-                                            layoutState.transitionState is TransitionState.Idle
-                                )
-                            },
-                        )
+                        // P404: no fade on the STL transition; the footer follows the expansion.
+                        Box(Modifier.freshFooter(fractions)) {
+                            FooterActions(
+                                viewModel = viewModel.footerActionsViewModel,
+                                editButton = {
+                                    EditModeFooterButton(
+                                        isVisible =
+                                            viewModel.isQsFullyExpanded &&
+                                                !viewModel.isEditing &&
+                                                layoutState.transitionState is TransitionState.Idle
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -966,8 +1131,7 @@ constructor(
             rememberViewModel(traceName = "QSFragmentCompose-editButtonViewModel") {
                 editModeButtonViewModelFactory.create()
             }
-        // The footer buttons keep 4dp around their circle to reach the minimum touch size.
-        EditModeButton(editButtonViewModel, Modifier.padding(4.dp), isVisible = isVisible)
+        EditModeButton(editButtonViewModel, isVisible = isVisible)
     }
 
     @Composable
@@ -994,11 +1158,8 @@ constructor(
             AlwaysDarkMode {
                 BrightnessSliderContainer(
                     viewModel = viewModel.containerViewModel.brightnessSliderViewModel,
-                    containerColors =
-                        ContainerColors(
-                            Color.Transparent,
-                            ContainerColors.defaultContainerColor,
-                        ),
+                    // P404: just the pill, also while it's mirrored during a drag.
+                    containerColors = ContainerColors.singleColor(Color.Transparent),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1129,6 +1290,15 @@ object SceneKeys {
         object : ElementMatcher {
             override fun matches(key: ElementKey, content: ContentKey): Boolean {
                 return content == SceneKeys.QuickQuickSettings &&
+                    Elements.TileElementMatcher.matches(key, content)
+            }
+        }
+
+    /** P404: QS's tiles, not QQS's. */
+    val QsTileElementMatcher =
+        object : ElementMatcher {
+            override fun matches(key: ElementKey, content: ContentKey): Boolean {
+                return content == SceneKeys.QuickSettings &&
                     Elements.TileElementMatcher.matches(key, content)
             }
         }
@@ -1310,6 +1480,27 @@ private class FrameLayoutTouchPassthrough(
 
     private val currentClippingPath = Path()
 
+    // P404: no clip while QS expands on the unlocked shade (notifications fade over the tiles).
+    private var freshQsExpanding = false
+    private val freshClipListener = Runnable {
+        val expanding = FreshShadeFollower.isActive() && FreshShadeFollower.getExpansion() > 0f
+        if (expanding != freshQsExpanding) {
+            freshQsExpanding = expanding
+            invalidate()
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        FreshShadeFollower.addListener(freshClipListener)
+    }
+
+    override fun onDetachedFromWindow() {
+        FreshShadeFollower.removeListener(freshClipListener)
+        freshQsExpanding = false
+        super.onDetachedFromWindow()
+    }
+
     private val _clipData = MutableStateFlow(false to NotificationScrimClipParams())
 
     // [first] is enabled and [second] is the clipping params
@@ -1332,6 +1523,15 @@ private class FrameLayoutTouchPassthrough(
         }
 
     private var dirtyClipData = false
+
+    /** Whether the clip hides QS, or only routes touches below its top to the notifications. */
+    var drawClip: Boolean = true
+        set(value) {
+            if (value != field) {
+                field = value
+                invalidate()
+            }
+        }
 
     private val clipEnabled
         get() = clipData.first
@@ -1364,7 +1564,7 @@ private class FrameLayoutTouchPassthrough(
             dirtyClipData = false
             updateClippingPath()
         }
-        if (!currentClippingPath.isEmpty) {
+        if (drawClip && !freshQsExpanding && !currentClippingPath.isEmpty) {
             canvas.translate(0f, -translationY)
             canvas.clipOutPath(currentClippingPath)
             canvas.translate(0f, translationY)
@@ -1531,6 +1731,7 @@ fun QuickQuickSettingsLayout(
     tiles: @Composable () -> Unit,
     media: @Composable () -> Unit,
     mediaInRow: Boolean,
+    handle: @Composable () -> Unit = {},
 ) {
     val brightnessSettings = rememberBrightnessSliderSettings()
     val sliderAtTop = brightnessSettings.sliderAtTop
@@ -1550,8 +1751,12 @@ fun QuickQuickSettingsLayout(
                 Box(modifier = Modifier.weight(1f)) { media() }
             }
         } else {
-            tiles()
-            media()
+            // P404: tiles, the handle's 28dp row, then media, with no gaps.
+            Column {
+                tiles()
+                handle()
+                media()
+            }
         }
 
         if (showSlider == 2 && !sliderAtTop) {
@@ -1568,6 +1773,7 @@ fun QuickSettingsLayout(
     tiles: @Composable () -> Unit,
     media: @Composable () -> Unit,
     mediaInRow: Boolean,
+    onBlockPlaced: ((LayoutCoordinates) -> Unit)? = null,
 ) {
     val brightnessSettings = rememberBrightnessSliderSettings()
     val sliderAtTop = brightnessSettings.sliderAtTop
@@ -1590,12 +1796,72 @@ fun QuickSettingsLayout(
                 Box(modifier = Modifier.weight(1f)) { media() }
             }
         } else {
-            tiles()
-            if (showSlider != 0 && !sliderAtTop) {
-                brightness()
+            // P404: brightness right under the dots row, media 16dp below it.
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier =
+                        if (onBlockPlaced != null) {
+                            Modifier.onPlaced(onBlockPlaced)
+                        } else {
+                            Modifier
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    tiles()
+                    if (showSlider != 0 && !sliderAtTop) {
+                        brightness()
+                        Spacer(Modifier.height(16.dp))
+                    }
+                }
+                media()
             }
-            media()
         }
+    }
+}
+
+/**
+ * 404 Fresh design: the collapsed shade's handle, a 36x4dp pill in a 28dp row. It appears with
+ * the tiles; as QS expands it rides the bottom of the growing tiles block down (the design's block
+ * grows linearly with the expansion, from the collapsed rows to [blockBottom], expanded QS's), and
+ * fades over the first 30% of the expansion.
+ */
+@Composable
+private fun FreshHandle(
+    fractions: ShadeFractions,
+    blockBottom: () -> Float,
+    coverAlpha: () -> Float,
+    onClick: () -> Unit,
+) {
+    val colors = freshColors()
+    val label = stringResource(id = R.string.accessibility_quick_settings_expand)
+    // Where the handle rests, outside its own translation; read live, as [blockBottom].
+    val rest = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    Box(
+        modifier =
+            Modifier.fillMaxWidth()
+                // Fixed height: the collapsed QS height is NPVC's minimum expansion, so it must not
+                // change mid-gesture. The whole QQS scene hands over to QS as it expands.
+                .height(28.dp)
+                .onPlaced { rest[0] = it }
+                // The design's handle: third in the reveal's stagger.
+                .freshEntry(2)
+                .graphicsLayer {
+                    val expansion = fractions.expansion().coerceIn(0f, 1f)
+                    alpha = (1f - shadeProgress(expansion, 0f, .3f)) * coverAlpha()
+                    val bottom = if (expansion > 0f) blockBottom() else Float.NaN
+                    val top = rest[0]?.takeIf { it.isAttached }?.positionInRoot()?.y
+                    translationY =
+                        if (bottom.isNaN() || top == null) 0f
+                        else expansion * (bottom - top).coerceAtLeast(0f)
+                }
+                .semantics { contentDescription = label }
+                .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(36.dp, 4.dp)
+                .background(colors.secondary.copy(alpha = colors.secondary.alpha * .5f), CircleShape)
+        )
     }
 }
 
@@ -1606,7 +1872,8 @@ private object ResIdTags {
     const val qsFooterActions = "qs_footer_actions"
 }
 
-@Composable private fun qsHorizontalMargin() = dimensionResource(id = R.dimen.qs_horizontal_margin)
+@Composable
+private fun qsHorizontalMargin() = dimensionResource(id = R.dimen.qs_fresh_horizontal_margin)
 
 @Composable
 private fun interactionsConfig() =
@@ -1646,3 +1913,4 @@ private fun AlwaysDarkMode(content: @Composable () -> Unit) {
         }
     }
 }
+

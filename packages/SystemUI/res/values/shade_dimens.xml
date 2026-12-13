@@ -28,16 +28,19 @@
     <dimen name="overlay_shade_panel_shape_radius">46dp</dimen>
 
     <!-- QS shade overlay common tiles -->
-    <dimen name="common_tile_default_active_icon_corner_radius">16dp</dimen>
-    <dimen name="common_tile_default_active_tile_corner_radius">24dp</dimen>
+    <dimen name="common_tile_default_active_icon_corner_radius">@dimen/common_tile_default_inactive_icon_corner_radius</dimen>
+    <dimen name="common_tile_default_active_tile_corner_radius">@dimen/common_tile_default_inactive_tile_corner_radius</dimen>
     <dimen name="common_tile_default_dual_target_end_padding">8dp</dimen>
-    <dimen name="common_tile_default_icon_size">32dp</dimen>
+    <dimen name="common_tile_default_icon_size">24dp</dimen>
     <dimen name="common_tile_default_inactive_icon_corner_radius">50dp</dimen>
     <dimen name="common_tile_default_inactive_tile_corner_radius">@dimen/common_tile_default_inactive_icon_corner_radius</dimen>
-    <dimen name="common_tile_default_large_tile_icon_size">28dp</dimen>
+    <dimen name="common_tile_default_large_tile_icon_size">22dp</dimen>
     <dimen name="common_tile_default_start_padding">8dp</dimen>
     <dimen name="common_tile_default_tile_height">72dp</dimen>
-    <dimen name="common_tile_default_toggle_target_size">56dp</dimen>
+    <dimen name="common_tile_default_toggle_target_size">46dp</dimen>
+
+    <!-- P404: QS content side margin -->
+    <dimen name="qs_fresh_horizontal_margin">20dp</dimen>
 
     <!-- QS shade overlay brightness bar -->
     <dimen name="overlay_qs_layout_brightness_icon_size">27dp</dimen>

@@ -16,6 +16,8 @@
 
 package com.android.systemui.statusbar.notification.stack;
 
+import com.android.systemui.qs.fresh.FreshShadeFollower;
+import com.android.systemui.qs.fresh.FreshShadeMotion;
 import static android.service.notification.NotificationStats.DISMISSAL_SHADE;
 import static android.service.notification.NotificationStats.DISMISS_SENTIMENT_NEUTRAL;
 
@@ -316,6 +318,13 @@ public class NotificationStackScrollLayoutController implements Dumpable {
     };
 
     private float mMaxAlphaForKeyguard = 1.0f;
+    // P404: the stack's part of the shade's motion (see FreshShadeMotion).
+    private float mMaxAlphaForFresh = 1.0f;
+    private int mFreshLastBarState = StatusBarState.SHADE;
+    private float mFreshPanel;
+    private float mFreshLockscreenDrag;
+    private float mBlurRadiusFromView = 0.0f;
+    private float mAppliedBlurRadius = 0.0f;
     private String mMaxAlphaForKeyguardSource = "constructor";
     private float mMaxAlphaForUnhide = 1.0f;
     private float mMaxAlphaForRebind = 1.0f;
@@ -359,6 +368,8 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                     if (newState == KEYGUARD) {
                         mGroupExpansionManager.collapseGroups();
                     }
+                    // P404: the motion follows the state (FreshShadeFollower).
+                    updateFreshReveal();
                 }
 
                 @Override
@@ -871,6 +882,7 @@ public class NotificationStackScrollLayoutController implements Dumpable {
             MagneticNotificationRowManager magneticNotificationRowManager,
             NotificationSectionsManager sectionsManager) {
         mView = view;
+        FreshShadeFollower.addListener(this::applyFreshMotion);
         mViewBinder = viewBinder;
         mStackStateLogger = stackLogger;
         mLogger = logger;
@@ -1297,6 +1309,11 @@ public class NotificationStackScrollLayoutController implements Dumpable {
 
     public void goToFullShade(long delay) {
         SceneContainerFlag.assertInLegacyMode();
+        if (!mView.isSplitShade() && FreshShadeFollower.isActive()
+                && FreshShadeFollower.entryAlpha(4) == 0f) {
+            // P404: rows not yet arrived take their place unseen and arrive with the reveal.
+            return;
+        }
         mView.animateGoToFullShade(delay);
     }
 
@@ -1367,6 +1384,73 @@ public class NotificationStackScrollLayoutController implements Dumpable {
     public void setQsExpansionFraction(float expansionFraction) {
         SceneContainerFlag.assertInLegacyMode();
         mView.setQsExpansionFraction(expansionFraction);
+    }
+
+    /** P404: the shade's expansion fraction, for the motion the stack shares with QS. */
+    public void setFreshReveal(float reveal) {
+        mFreshPanel = reveal;
+        updateFreshReveal();
+    }
+
+    /** P404: the lockscreen's pull-down as a fraction of the reveal anchor (KEYGUARD). */
+    public void setFreshLockscreenDrag(float reveal) {
+        mFreshLockscreenDrag = reveal;
+        updateFreshReveal();
+    }
+
+    private void updateFreshReveal() {
+        if (SceneContainerFlag.isEnabled()) {
+            return;
+        }
+        final int state = mStatusBarStateController.getState();
+        final boolean enabled = !mView.isSplitShade();
+        final int last = mFreshLastBarState;
+        mFreshLastBarState = state;
+        if (enabled && state != last) {
+            if (state == StatusBarState.SHADE && last == StatusBarState.KEYGUARD
+                    && mStatusBarStateController.leaveOpenOnKeyguardHide()) {
+                // Unlocked into the open shade (pulled down in lockdown, or an action asked for
+                // it): it settles open, as into the locked shade.
+                FreshShadeFollower.setActive(true, state);
+                FreshShadeFollower.settleReveal(mFreshPanel);
+                return;
+            } else if (state == StatusBarState.SHADE && last == StatusBarState.KEYGUARD) {
+                // Unlocked straight from the lockscreen: the panel still stands for the
+                // lockscreen, and the unlock swipe may still be tracking; QS mustn't show through
+                // the unlock. (From the shade pulled down over the lockscreen, SHADE_LOCKED, it
+                // stays open as it was.)
+                FreshShadeFollower.setActive(true, state);
+                FreshShadeFollower.holdClosed(mFreshPanel);
+            } else if (state == StatusBarState.KEYGUARD) {
+                // Back on the lockscreen: closed from the locked shade, its content comes back the
+                // way it left; any other way (the screen going off, the shade dismissed), at once.
+                FreshShadeFollower.setActive(true, state);
+                FreshShadeFollower.returnToKeyguard(last == StatusBarState.SHADE_LOCKED
+                        && !mStatusBarStateController.isDozing());
+                mFreshLockscreenDrag = 0f;
+            } else if (state == StatusBarState.SHADE_LOCKED && last == StatusBarState.KEYGUARD) {
+                // Let go into the locked shade (released from the pull, or a tap): it settles open
+                // from where the pull left it, with the design's settle spring.
+                FreshShadeFollower.setActive(true, state);
+                FreshShadeFollower.settleReveal(mFreshPanel);
+                return;
+            }
+        }
+        FreshShadeFollower.setActive(enabled, state);
+        FreshShadeFollower.setRevealTarget(
+                state == StatusBarState.KEYGUARD ? mFreshLockscreenDrag : mFreshPanel);
+    }
+
+    /** Applies the shared motion; runs on every frame it moves. */
+    private void applyFreshMotion() {
+        if (mView == null) {
+            return;
+        }
+        // P404: notifications fade out over the first half of the QS expansion (not split shade).
+        mMaxAlphaForFresh = mView.isSplitShade()
+                ? 1f : FreshShadeMotion.notificationQsAlpha(FreshShadeFollower.getExpansion());
+        updateAlpha();
+        mView.applyFreshAppearance();
     }
 
     public void setOnStackYChanged(Consumer<Boolean> onStackYChanged) {
@@ -1480,6 +1564,17 @@ public class NotificationStackScrollLayoutController implements Dumpable {
      * @param blurRadius Radius of blur
      */
     public void setBlurRadius(float blurRadius) {
+        mBlurRadiusFromView = blurRadius;
+        applyBlurRadius();
+    }
+
+    private void applyBlurRadius() {
+        final float blurRadius = mBlurRadiusFromView;
+        // Called every frame of a shade drag: only touch the RenderEffect when it changes.
+        if (blurRadius == mAppliedBlurRadius) {
+            return;
+        }
+        mAppliedBlurRadius = blurRadius;
         if (blurRadius > 0.0f) {
             debugLog(() ->
                     "Setting blur RenderEffect for NotificationStackScrollLayoutController with "
@@ -1502,6 +1597,7 @@ public class NotificationStackScrollLayoutController implements Dumpable {
             newAlpha = Math.min(newAlpha, mMaxAlphaForRebind);
             newAlpha = Math.min(newAlpha, mMaxAlphaForGlanceableHub);
             newAlpha = Math.min(newAlpha, mMaxAlphaForKeyguard);
+            newAlpha = Math.min(newAlpha, mMaxAlphaForFresh);
             mView.setAlpha(newAlpha);
         }
     }

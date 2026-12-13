@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
@@ -61,14 +60,17 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import com.android.compose.lifecycle.DisposableEffectWithLifecycle
-import com.android.compose.theme.LocalAndroidColorScheme
-import com.android.systemui.common.ui.icons.Edit
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.qs.panels.ui.compose.toolbar.EditModeButtonDefaults.SpacingBetweenTooltipAndAnchor
 import com.android.systemui.qs.panels.ui.compose.toolbar.EditModeButtonDefaults.TooltipMaxWidth
 import com.android.systemui.qs.panels.ui.viewmodel.toolbar.EditModeButtonViewModel
 import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import com.android.systemui.qs.fresh.freshColors
+import com.android.systemui.qs.fresh.FreshSymbol
+import com.android.systemui.qs.fresh.FreshIcon
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -156,22 +158,25 @@ fun EditModeButton(
                 shape = CircleShape,
                 colors =
                     IconButtonDefaults.iconButtonColors(
-                        containerColor = LocalAndroidColorScheme.current.surfaceEffect1,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        containerColor = freshColors().surface,
+                        contentColor = freshColors().ink,
                     ),
                 modifier =
                     Modifier.sysuiResTag("qs_edit_mode_button")
-                        .size(40.dp)
+                        .size(48.dp)
                         .borderOnFocus(
                             color = MaterialTheme.colorScheme.secondary,
                             cornerSize = CornerSize(percent = 50),
                         ),
             ) {
-                Icon(
-                    imageVector = Edit,
-                    contentDescription =
-                        stringResource(id = R.string.accessibility_quick_settings_edit),
-                    modifier = Modifier.size(20.dp),
+                // P404: the outlined edit symbol, 22dp.
+                val description = stringResource(id = R.string.accessibility_quick_settings_edit)
+                val tint = LocalContentColor.current
+                FreshIcon(
+                    FreshSymbol.Edit,
+                    { tint },
+                    Modifier.size(22.dp).semantics { contentDescription = description },
+                    filled = false,
                 )
             }
         }

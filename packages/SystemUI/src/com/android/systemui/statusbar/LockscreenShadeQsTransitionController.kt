@@ -133,6 +133,10 @@ constructor(
         qsSquishTransitionFraction = max(qsSquishTransitionFraction, qsSquishStartFraction)
     }
 
+    /** P404: the drag down amount by which QS has fully transitioned. */
+    val fullTransitionAmount: Int
+        get() = qsTransitionStartDelay + max(qsTransitionDistance, qsSquishTransitionDistance)
+
     override fun onDragDownAmountChanged(dragDownAmount: Float) {
         qsDragDownAmount = dragDownAmount - qsTransitionStartDelay
         qsTransitionFraction = MathUtils.saturate(qsDragDownAmount / qsTransitionDistance)

@@ -156,6 +156,13 @@ public class FooterView extends StackScrollerDecorView {
         updateButtonBlurAlpha();
     }
 
+    // P404: blur regions don't inherit transition alpha, so apply the row fade to them too.
+    @Override
+    public void setTransitionAlpha(float alpha) {
+        super.setTransitionAlpha(alpha);
+        updateButtonBlurAlpha();
+    }
+
     @Override
     protected void onViewAlphaChanged(View view, float alpha) {
         if (view == mContent) {
@@ -171,7 +178,8 @@ public class FooterView extends StackScrollerDecorView {
         if (mClearAllButton == null || mSettingsButton == null || mHistoryButton == null) {
             return;
         }
-        float contentAlpha = mBlurRegionAlpha * getAlpha() * mContentBlurAlpha;
+        float contentAlpha = mBlurRegionAlpha * getAlpha() * getTransitionAlpha()
+                * mContentBlurAlpha;
         mSettingsButton.setBlurRegionAlpha(contentAlpha);
         mHistoryButton.setBlurRegionAlpha(contentAlpha);
         mClearAllButton.setBlurRegionAlpha(contentAlpha * mClearAllBlurAlpha);

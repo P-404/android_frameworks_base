@@ -58,6 +58,7 @@ import com.android.systemui.animation.DelegateTransitionAnimatorController;
 import com.android.systemui.log.LogBuffer;
 import com.android.systemui.log.MultiDisplayStatusBarLogger;
 import com.android.systemui.log.core.LogLevel;
+import com.android.systemui.qs.fresh.FreshShadeFollower;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.data.repository.StatusBarConfigurationController;
 import com.android.systemui.statusbar.layout.StatusBarContentInsetsProvider;
@@ -180,6 +181,10 @@ public class StatusBarWindowControllerImpl implements StatusBarWindowController 
         try {
             mWindowManager.addView(mStatusBarWindowView, mLp);
             mMultiDisplayLogger.logStatusBarWindowAdded(mDisplayId);
+            if (mDisplayId == Display.DEFAULT_DISPLAY) {
+                // P404: the status bar fades out as the shade opens.
+                FreshShadeFollower.setStatusBarView(mStatusBarWindowView);
+            }
         } catch (WindowManager.InvalidDisplayException e) {
             mMultiDisplayLogger.logStatusBarWindowAddFailure(mDisplayId);
             // Wrapping this in a try/catch to avoid crashes when a display is instantly removed

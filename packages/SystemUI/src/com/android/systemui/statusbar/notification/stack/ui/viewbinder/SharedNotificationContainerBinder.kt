@@ -30,6 +30,7 @@ import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.keyguard.ui.viewmodel.ViewStateAccessor
 import com.android.systemui.lifecycle.repeatWhenAttached
+import com.android.systemui.qs.fresh.FreshShadeFollower
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shared.Flags.extendedWallpaperEffects
 import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayoutController
@@ -110,7 +111,12 @@ constructor(
                     if (!SceneContainerFlag.isEnabled) {
                         launch {
                             viewModel.shadeCollapseFadeIn.collect { fadeIn ->
-                                if (fadeIn) {
+                                // P404: the rows come back with the lockscreen's content instead.
+                                if (
+                                    fadeIn &&
+                                        !(FreshShadeFollower.isEnabled() &&
+                                            FreshShadeFollower.isKeyguard())
+                                ) {
                                     android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
                                         duration = 250
                                         addUpdateListener { animation ->

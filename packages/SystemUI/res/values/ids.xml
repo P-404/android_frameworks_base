@@ -310,4 +310,7 @@
 
     <!-- Identifier for the phishing animated smart action. -->
     <item type="id" name="is_phishing_animated_action" />
+
+    <!-- The blur a notification enters the shade out of (NotificationStackScrollLayout). -->
+    <item type="id" name="fresh_blur_tag" />
 </resources>

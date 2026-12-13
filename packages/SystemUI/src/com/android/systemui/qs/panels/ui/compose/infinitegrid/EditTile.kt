@@ -18,6 +18,8 @@
 
 package com.android.systemui.qs.panels.ui.compose.infinitegrid
 
+import com.android.systemui.qs.fresh.freshColors
+import androidx.compose.ui.geometry.Size
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColor
@@ -603,6 +605,22 @@ private fun CurrentTilesGrid(
     selectionState: MutableSelectionState,
     onEditAction: (EditAction) -> Unit,
 ) {
+    // P404: the same round cells as QS, inside the grid's padding.
+    TileCellHeight(
+        columns = listState.columns,
+        spacing = TileArrangementPadding,
+        inset = CurrentTilesGridPadding * 2,
+    ) {
+        CurrentTilesGridContent(listState, selectionState, onEditAction)
+    }
+}
+
+@Composable
+private fun CurrentTilesGridContent(
+    listState: EditTileListState,
+    selectionState: MutableSelectionState,
+    onEditAction: (EditAction) -> Unit,
+) {
     val currentListState by rememberUpdatedState(listState)
     val totalRows = listState.tiles.lastOrNull()?.row ?: 0
     val totalHeight by
@@ -763,7 +781,8 @@ private fun AvailableTileGrid(
     // Map of TileSpec to EditTileViewModel to use with the grouped tilespecs
     val viewModelsMap = remember(tiles) { tiles.associateBy { it.tileSpec } }
 
-    // Available tiles
+    // Available tiles, in round cells inside each category's 16dp padding (404 Fresh design).
+    TileCellHeight(columns = columns, spacing = TileArrangementPadding, inset = 32.dp) {
     Column(
         verticalArrangement = spacedBy(2.dp),
         horizontalAlignment = Alignment.Start,
@@ -826,6 +845,7 @@ private fun AvailableTileGrid(
                 }
             }
         }
+    }
     }
 }
 
@@ -1328,7 +1348,18 @@ fun EditTile(
         // Icon
         Box(
             Modifier.size(ToggleTargetSize).thenIf(tile.isDualTarget) {
-                Modifier.drawBehind { drawCircle(colors.iconBackground, alpha = progress()) }
+                // P404: the "|" after the icon of dual-target tiles, as in QS.
+                Modifier.drawBehind {
+                    val w = 2.dp.toPx()
+                    val h = 20.dp.toPx()
+                    drawRoundRect(
+                        colors.icon.copy(alpha = colors.icon.alpha * .5f),
+                        topLeft = Offset(size.width - w, (size.height - h) / 2f),
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(w / 2f),
+                        alpha = progress(),
+                    )
+                }
             }
         ) {
             SmallTileContent(
@@ -1340,12 +1371,18 @@ fun EditTile(
             )
         }
 
-        // Labels, positioned after the icon
+        // Labels, positioned after the icon; 10dp after the "|" of dual-target tiles (the row
+        // already spaces them 6dp apart).
         LargeTileLabels(
             label = tile.label.text,
             secondaryLabel = tile.appName?.text,
             colors = colors,
-            modifier = Modifier.weight(1f).graphicsLayer { this.alpha = progress() },
+            modifier =
+                Modifier.weight(1f)
+                    .thenIf(tile.isDualTarget) {
+                        Modifier.padding(start = DualTargetLabelInset - 6.dp)
+                    }
+                    .graphicsLayer { this.alpha = progress() },
         )
     }
 }
@@ -1411,15 +1448,18 @@ private object EditModeTileDefaults {
             visibilityThreshold = IntOffset.VisibilityThreshold,
         )
 
+    // P404: tiles as they look off in QS, on the shade surface in ink.
     @Composable
     fun editTileColors(): TileColors =
-        TileColors(
-            background = LocalAndroidColorScheme.current.surfaceEffect1,
-            iconBackground = LocalAndroidColorScheme.current.surfaceEffect2,
-            label = MaterialTheme.colorScheme.onSurface,
-            secondaryLabel = MaterialTheme.colorScheme.onSurface,
-            icon = MaterialTheme.colorScheme.onSurface,
-        )
+        freshColors().let {
+            TileColors(
+                background = it.surface,
+                iconBackground = Color.Transparent,
+                label = it.ink,
+                secondaryLabel = it.secondary,
+                icon = it.ink,
+            )
+        }
 }
 
 private const val EDIT_MODE_ROOT_TEST_TAG = "EditModeRoot"

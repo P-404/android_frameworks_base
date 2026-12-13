@@ -17,6 +17,8 @@
 
 package com.android.systemui.shade;
 
+import com.android.systemui.qs.fresh.FreshShadeFollower;
+import com.android.systemui.qs.fresh.FreshShadeMotion;
 import static android.view.WindowInsets.Type.ime;
 
 import static com.android.systemui.Flags.shadeQsvisibleLogic;
@@ -29,6 +31,7 @@ import static com.android.systemui.shade.NotificationPanelViewController.FLING_H
 import static com.android.systemui.shade.NotificationPanelViewController.QS_PARALLAX_AMOUNT;
 import static com.android.systemui.statusbar.StatusBarState.KEYGUARD;
 import static com.android.systemui.statusbar.StatusBarState.SHADE;
+import static com.android.systemui.statusbar.StatusBarState.SHADE_LOCKED;
 import static com.android.systemui.util.DumpUtilsKt.asIndenting;
 
 import android.animation.Animator;
@@ -238,6 +241,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     private boolean mExpansionEnabledPolicy = true;
     private boolean mExpansionEnabledAmbient = true;
     private float mQuickQsHeaderHeight;
+    // P404: the notifications' top while the shade is fully open, held as it closes; NaN closed.
+    private float mFreshHandleTop = Float.NaN;
     private boolean mLastMediaVisibility = false;
     /**
      * Determines if QS should be already expanded when expanding shade.
@@ -732,9 +737,43 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     }
 
     /** Returns amount header should be translated */
+    /** P404: how much of the collapsed shade the scrolling notifications cover, 0 to 1. */
+    private void updateFreshCoverFraction(float qsExpansionFraction) {
+        float cover = 0f;
+        // Reset while the notifications rest under QS, so only their scroll covers it.
+        float expansion = mAmbientState.getExpansionFraction();
+        float scrolled = mAmbientState.getScrollY()
+                - mAmbientState.getStackTopMargin() * expansion;
+        if ((mBarState == SHADE || mBarState == SHADE_LOCKED) && !mSplitShadeEnabled
+                && qsExpansionFraction == 0f && scrolled >= 1f) {
+            float stackY = mAmbientState.getStackY();
+            // The status header; not getHeaderHeight(), which is the whole QQS here.
+            float header = mQuickQsHeaderHeight;
+            float notificationTop = Math.max(header * expansion, stackY - scrolled);
+            float range = stackY - header;
+            if (range < 0f) {
+                cover = 1f;
+            } else {
+                float moved = stackY - notificationTop;
+                if (moved != 0f && range == 0f) {
+                    range = moved;
+                }
+                cover = range == 0f ? 0f : MathUtils.constrain(moved / range, 0f, 1f);
+                if ((stackY == 0f && cover == 1f) || cover < 0.001f) {
+                    cover = 0f;
+                }
+            }
+        }
+        FreshShadeMotion.setCoverFraction(cover);
+    }
+
     private float getHeaderTranslation() {
         if (mSplitShadeEnabled) {
             // in split shade QS don't translate, just (un)squish and overshoot
+            return 0;
+        }
+        if (mBarState == SHADE) {
+            // P404: QS doesn't slide in with the panel; it springs in instead (qs.fresh).
             return 0;
         }
         if (mBarState == KEYGUARD && !mKeyguardBypassController.getBypassEnabled()) {
@@ -1061,6 +1100,9 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             squishiness = mLockscreenShadeTransitionController.getQsSquishTransitionFraction();
         } else if (getFullyExpanded() || mPanelViewControllerLazy.get().isFullyExpanded()) {
             squishiness = 1;
+        } else if (mBarState == SHADE && !mSplitShadeEnabled) {
+            // P404: tiles never squish with the notifications' height (cut off mid-row otherwise).
+            squishiness = 1;
         } else {
             squishiness = mNotificationStackScrollLayoutController
                     .getNotificationSquishinessFraction();
@@ -1217,6 +1259,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         final boolean qsVisible = qsExpansionFraction > 0;
         final boolean qsOrQqsVisible = qqsVisible || qsVisible;
 
+        updateFreshCoverFraction(qsExpansionFraction);
         int bottom = calculateBottomClippingBound(top);
         int left = calculateLeftClippingBound();
         int right = calculateRightClippingBound();
@@ -1319,6 +1362,14 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             float currentTranslation = mQsFrame.getTranslationY();
             int clipTop = (int) (top - currentTranslation - mQsFrame.getTop());
             int clipBottom = (int) (bottom - currentTranslation - mQsFrame.getTop());
+            // P404: the shade closes in place, the scrim's top following the panel up.
+            if (mShadeExpandedFraction >= 1f) {
+                mFreshHandleTop = top;
+            } else if (mShadeExpandedFraction <= 0f) {
+                mFreshHandleTop = Float.NaN;
+            }
+            FreshShadeMotion.setHandleTop((Float.isNaN(mFreshHandleTop) ? top : mFreshHandleTop)
+                    - currentTranslation - mQsFrame.getTop());
             mVisible = qsVisible;
             mQs.setQsVisible(qsVisible);
             if (mEnableClipping) {
@@ -2005,6 +2056,12 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         }
         if (oppositeDirection) {
             animator.setDuration(350);
+        }
+        // P404: QS settles with the design's spring, carrying the finger's velocity.
+        if (!isClick && type != FLING_HIDE && (mBarState == SHADE || mBarState == SHADE_LOCKED)
+                && !mSplitShadeEnabled) {
+            FreshShadeFollower.applySettleSpring(animator, mExpansionHeight, target, vel,
+                    /* clampedAtTarget= */ true);
         }
         animator.addUpdateListener(
                 animation -> setExpansionHeight((Float) animation.getAnimatedValue()));

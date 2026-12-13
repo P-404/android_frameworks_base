@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.notification.stack;
 
+import com.android.systemui.qs.fresh.FreshShadeFollower;
 import static android.os.Trace.TRACE_TAG_APP;
 import static android.view.MotionEvent.ACTION_CANCEL;
 import static android.view.MotionEvent.ACTION_DOWN;
@@ -53,6 +54,7 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Paint;
@@ -64,6 +66,7 @@ import android.graphics.RenderNode;
 import android.graphics.Shader;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.os.SystemProperties;
 import android.os.Trace;
 import android.util.AttributeSet;
 import android.util.IndentingPrintWriter;
@@ -186,6 +189,12 @@ public class NotificationStackScrollLayout
 
     @VisibleForTesting
     static final float RUBBER_BAND_FACTOR_NORMAL = 0.1f;
+    /** P404: the system's bounce overscroll, on critically damped springs. */
+    static final boolean BOUNCE_OVERSCROLL =
+            SystemProperties.getBoolean("debug.hwui.overscroll_bounce", true);
+    private static final float BOUNCE_RUBBER_BAND = 0.55f;
+    static final double BOUNCE_RELEASE_STIFFNESS = 215.0;
+    private static final double BOUNCE_ABSORB_STIFFNESS = 120.0;
     private static final float RUBBER_BAND_FACTOR_AFTER_EXPAND = 0.15f;
     private static final float RUBBER_BAND_FACTOR_ON_PANEL_EXPAND = 0.21f;
     /**
@@ -1458,6 +1467,96 @@ public class NotificationStackScrollLayout
      * Updates the children views according to the stack scroll algorithm. Call this whenever
      * modifications to {@link #getOwnScrollY()} are performed to reflect it in the view layout.
      */
+    private final Matrix mFreshMatrix = new Matrix();
+
+    /** P404: the rows' part of the reveal, set as transition alpha and an animation matrix. */
+    public void applyFreshAppearance() {
+        boolean active = !SceneContainerFlag.isEnabled() && FreshShadeFollower.isActive()
+                && mAmbientState.isSmallScreen();
+        // Pulled down from the lockscreen: in the lockscreen's layout the rows are its content
+        // (the backdrop), fading out; in the shade's layout they arrive as in the shade.
+        boolean keyguardContent = active && mAmbientState.isOnKeyguard()
+                && !FreshShadeFollower.isKeyguardShadeLayout();
+        // Closed, the rows stay hidden for the next opening, but heads-ups show over the closed
+        // shade as stock.
+        boolean closed = FreshShadeFollower.getPanel() == 0f && !keyguardContent;
+        ExpandableView tracked = mAmbientState.getTrackedHeadsUpRow();
+        float alpha = keyguardContent ? FreshShadeFollower.keyguardContentAlpha()
+                : FreshShadeFollower.entryAlpha(4);
+        float scale = keyguardContent ? 1f : FreshShadeFollower.focusScale();
+        float slide = keyguardContent ? 0f
+                : FreshShadeFollower.slideDp() * getResources().getDisplayMetrics().density;
+        // One effect for all of them; each row is drawn once and only blurred again as it changes.
+        float blur = !active || keyguardContent ? 0f
+                : FreshShadeFollower.entryBlurDp(4) * getResources().getDisplayMetrics().density;
+        if (blur != mFreshBlurRadius) {
+            mFreshBlurRadius = blur;
+            mFreshBlur = blur > .5f
+                    ? RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.DECAL) : null;
+        }
+        float pivotY = FreshShadeFollower.getPivotY();
+        if (!Float.isNaN(pivotY)) {
+            getLocationInWindow(mFreshLocation);
+            pivotY -= mFreshLocation[1];
+        }
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (!(child instanceof ExpandableView) || child.getVisibility() == View.GONE
+                    || child == mShelf) {
+                continue;
+            }
+            // The footer's buttons sit on window blur regions, which follow its bounds, not a draw
+            // transform: fade it, but don't scale or slide it.
+            boolean scales = !(child instanceof FooterView);
+            boolean apply = active && child != tracked
+                    && !(closed && child instanceof ExpandableNotificationRow
+                            && (((ExpandableNotificationRow) child).isHeadsUpState()
+                                    || ((ExpandableNotificationRow) child)
+                                            .isHeadsUpAnimatingAway()));
+            applyFreshAppearance((ExpandableView) child, apply ? alpha : 1f,
+                    apply && scales ? scale : 1f, apply && scales ? slide : 0f, pivotY);
+            applyFreshBlur(child, apply ? mFreshBlur : null);
+        }
+        if (mShelf != null) {
+            applyFreshAppearance(mShelf, active ? alpha : 1f, 1f, active ? slide : 0f, pivotY);
+            applyFreshBlur(mShelf, mFreshBlur);
+        }
+    }
+
+    private float mFreshBlurRadius;
+    @Nullable private RenderEffect mFreshBlur;
+
+    private static void applyFreshBlur(View view, @Nullable RenderEffect blur) {
+        // Kept on the view, as it has no getter: this runs on every layout, not only as it moves.
+        if (view.getTag(R.id.fresh_blur_tag) != blur) {
+            view.setTag(R.id.fresh_blur_tag, blur);
+            view.setRenderEffect(blur);
+        }
+    }
+
+    private final int[] mFreshLocation = new int[2];
+
+    /** [pivotY]: the column's pivot in this layout's coordinates (NaN: the view's centre). */
+    private void applyFreshAppearance(ExpandableView view, float alpha, float scale,
+            float slide, float pivotY) {
+        if (view.getTransitionAlpha() != alpha) {
+            view.setTransitionAlpha(alpha);
+        }
+        if (scale == 1f && slide == 0f) {
+            if (view.getAnimationMatrix() != null) {
+                view.setAnimationMatrix(null);
+            }
+        } else {
+            // The column's pivot, in the view's own coordinates (it is placed by translation).
+            float py = Float.isNaN(pivotY) ? view.getActualHeight() / 2f
+                    : pivotY - view.getTop() - view.getTranslationY();
+            mFreshMatrix.setScale(scale, scale, getWidth() / 2f - view.getLeft()
+                    - view.getTranslationX(), py);
+            mFreshMatrix.postTranslate(0f, slide);
+            view.setAnimationMatrix(mFreshMatrix);
+        }
+    }
+
     private void updateChildren() {
         Trace.beginSection("NSSL#updateChildren");
         updateScrollStateForAddedChildren();
@@ -1471,6 +1570,8 @@ public class NotificationStackScrollLayout
             startAnimationToState();
         }
         avoidNotificationOverlaps();
+        // P404: on every layout too, so new views and heads-ups get the current appearance.
+        applyFreshAppearance();
         Trace.endSection();
     }
 
@@ -1706,6 +1807,11 @@ public class NotificationStackScrollLayout
         }
     }
 
+    /** P404: whether notifications sit beside QS (split shade). */
+    boolean isSplitShade() {
+        return mShouldUseSplitNotificationShade;
+    }
+
     void requestChildrenUpdate() {
         if (!mChildrenUpdateRequested) {
             getViewTreeObserver().addOnPreDrawListener(mChildrenUpdater);
@@ -1832,6 +1938,7 @@ public class NotificationStackScrollLayout
         if (mAmbientState.isBouncerInTransit() && getQsExpansionFraction() > 0f) {
             fraction = BouncerPanelExpansionCalculator.aboutToShowBouncerProgress(fraction);
         }
+        fraction = freshStackFraction(fraction);
         final float stackY = MathUtils.lerp(0, endTopPosition, fraction);
         mAmbientState.setStackY(stackY);
 
@@ -1841,8 +1948,20 @@ public class NotificationStackScrollLayout
         updateStackEndHeightAndStackHeight(fraction);
     }
 
+    /** P404: the stack lays out as if fully open while the unlocked shade opens and closes. */
+    private float freshStackFraction(float fraction) {
+        if (fraction > 0f
+                && !SceneContainerFlag.isEnabled() && FreshShadeFollower.isActive()
+                && mAmbientState.isSmallScreen() && !mAmbientState.isOnKeyguard()
+                && mAmbientState.getTrackedHeadsUpRow() == null) {
+            return 1f;
+        }
+        return fraction;
+    }
+
     @VisibleForTesting
     public void updateStackEndHeightAndStackHeight(float fraction) {
+        fraction = freshStackFraction(fraction);
         final float oldStackHeight = mAmbientState.getInterpolatedStackHeight();
         if (SceneContainerFlag.isEnabled()) {
             final float endHeight;
@@ -2555,6 +2674,18 @@ public class NotificationStackScrollLayout
 
             if (oldY != y) {
                 int range = getScrollRange();
+                boolean intoTop = y < 0 && oldY >= 0;
+                if ((intoTop || y > range && oldY <= range) && bounces(intoTop)
+                        && !mDontClampNextScroll) {
+                    // P404: the bounce takes the fling at the edge (EdgeEffect#onAbsorb).
+                    float velocity = mScroller.getCurrVelocity();
+                    setOwnScrollY(intoTop ? 0 : range);
+                    mScroller.forceFinished(true);
+                    mStateAnimator.animateOverScrollSpring(0f, intoTop,
+                            true /* isRubberbanded */, velocity, BOUNCE_ABSORB_STIFFNESS);
+                    postOnAnimation(mReflingAndAnimateScroll);
+                    return;
+                }
                 if (y < 0 && oldY >= 0 || y > range && oldY <= range) {
                     // This frame takes us into overscroll, so set the max overscroll based on
                     // the current velocity
@@ -2624,7 +2755,37 @@ public class NotificationStackScrollLayout
      * @param animate   Should an animation be performed.
      */
     public void setOverScrolledPixels(float numPixels, boolean onTop, boolean animate) {
-        setOverScrollAmount(numPixels * getRubberBandFactor(onTop), onTop, animate, true);
+        setOverScrollAmount(overScrollAmountForPixels(numPixels, onTop), onTop, animate, true);
+    }
+
+    /** P404: whether this edge's rubber-banded overscroll is the system's bounce. */
+    private boolean bounces(boolean onTop) {
+        return BOUNCE_OVERSCROLL && getHeight() > 0
+                && (!onTop || mShouldUseSplitNotificationShade);
+    }
+
+    private float overScrollAmountForPixels(float pixels, boolean onTop) {
+        float factor = getRubberBandFactor(onTop);
+        if (factor == 1f || !bounces(onTop)) {
+            return pixels * factor;
+        }
+        if (pixels <= 0f) {
+            return 0f;
+        }
+        float d = getHeight();
+        return (1f - 1f / (pixels * BOUNCE_RUBBER_BAND / d + 1f)) * d;
+    }
+
+    private float overScrolledPixelsForAmount(float amount, boolean onTop) {
+        float factor = getRubberBandFactor(onTop);
+        if (factor == 1f || !bounces(onTop)) {
+            return amount / factor;
+        }
+        if (amount <= 0f) {
+            return 0f;
+        }
+        float ratio = Math.min(amount / getHeight(), 0.99f);
+        return amount / BOUNCE_RUBBER_BAND / (1f - ratio);
     }
 
     /**
@@ -2678,7 +2839,7 @@ public class NotificationStackScrollLayout
         if (animate) {
             mStateAnimator.animateOverScrollToAmount(amount, onTop, isRubberbanded);
         } else {
-            setOverScrolledPixels(amount / getRubberBandFactor(onTop), onTop);
+            setOverScrolledPixels(overScrolledPixelsForAmount(amount, onTop), onTop);
             mAmbientState.setOverScrollAmount(amount, onTop);
             if (onTop) {
                 notifyOverscrollTopListener(amount, isRubberbanded);
@@ -3170,6 +3331,11 @@ public class NotificationStackScrollLayout
     @Override
     public void onViewRemoved(View child) {
         super.onViewRemoved(child);
+        // P404: a view leaving the stack must not keep the rows' appearance, or it stays hidden.
+        if (child instanceof ExpandableView) {
+            applyFreshAppearance((ExpandableView) child, 1f, 1f, 0f, Float.NaN);
+            applyFreshBlur(child, null);
+        }
         // we only call our internal methods if this is actually a removal and not just a
         // notification which becomes a child notification
         ExpandableView expandableView = (ExpandableView) child;

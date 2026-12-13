@@ -57,6 +57,7 @@ import com.android.keyguard.KeyguardUpdateMonitor;
 import com.android.keyguard.KeyguardUpdateMonitorCallback;
 import com.android.systemui.Dumpable;
 import com.android.systemui.Flags;
+import com.android.systemui.qs.fresh.FreshShadeFollower;
 import com.android.systemui.animation.ShadeInterpolation;
 import com.android.systemui.bouncer.shared.constants.KeyguardBouncerConstants;
 import com.android.systemui.bouncer.ui.BouncerColors;
@@ -465,6 +466,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
 
         behindScrim.enableBottomEdgeConcave(mClipsQsScrim);
         mNotificationsScrim.enableRoundedCorners(true);
+        FreshShadeFollower.addListener(mFreshMotionListener);
 
         final ScrimState[] states = ScrimState.values();
         for (ScrimState scrimState : states) {
@@ -825,6 +827,33 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         calculateAndUpdatePanelExpansion();
     }
 
+    /** P404: the last scrim applied over the lockscreen followed the reveal. */
+    private boolean mFreshLockscreenScrim;
+
+    /** P404: the scrims follow the shade's followed reveal, every frame it moves. */
+    private final Runnable mFreshMotionListener = () -> {
+        boolean active = FreshShadeFollower.isActive();
+        if (mState == ScrimState.UNLOCKED && mExpansionAffectsAlpha
+                && !mAnimatingPanelExpansionOnUnlock && active
+                && mScrimBehind != null) {
+            applyAndDispatchState();
+        } else if ((mState == ScrimState.KEYGUARD || mState == ScrimState.SHADE_LOCKED)
+                && mExpansionAffectsAlpha && (active || mFreshLockscreenScrim)
+                && mScrimBehind != null) {
+            // Over the lockscreen, also once more as the motion stops, back to the stock scrim.
+            applyAndDispatchState();
+        }
+    };
+
+    /** P404: over the lockscreen the backdrop's tint follows the reveal too. */
+    private boolean isFreshLockscreenScrim() {
+        return Flags.notificationShadeBlur() && isBlurCurrentlySupported() && !mClipsQsScrim
+                && (mState == ScrimState.KEYGUARD || mState == ScrimState.SHADE_LOCKED)
+                && FreshShadeFollower.isActive() && !FreshShadeFollower.isUnlockedShade()
+                && !mStatusBarKeyguardViewManager.isPrimaryBouncerInTransit()
+                && !mKeyguardOccluded;
+    }
+
     private void calculateAndUpdatePanelExpansion() {
         float panelExpansionFraction = mRawPanelExpansionFraction;
         if (mPanelScrimMinFraction < 1.0f) {
@@ -1074,9 +1103,12 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                     if (Flags.notificationShadeBlur() && isBlurCurrentlySupported()) {
                         // TODO (b/390730594): match any spec for controlling alpha based on shade
                         //  expansion fraction.
-                        mBehindAlpha = mState.getBehindAlpha() * mPanelExpansionFraction;
+                        // P404: the backdrop tint on the reveal (full at 85%).
+                        float fraction = FreshShadeFollower.isActive()
+                                ? FreshShadeFollower.scrimFraction() : mPanelExpansionFraction;
+                        mBehindAlpha = mState.getBehindAlpha() * fraction;
                         mBehindTint = mState.getBehindTint();
-                        mNotificationsAlpha = mState.getNotifAlpha() * mPanelExpansionFraction;
+                        mNotificationsAlpha = mState.getNotifAlpha() * fraction;
                         mNotificationsTint = mState.getNotifTint();
                     } else {
                         mBehindAlpha = mLargeScreenShadeInterpolator.getBehindScrimAlpha(
@@ -1120,6 +1152,19 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                 // bouncer nor shade are showing.
                 behindAlpha = 0f;
             }
+            mFreshLockscreenScrim = isFreshLockscreenScrim();
+            if (mFreshLockscreenScrim) {
+                // P404: the backdrop tint on the reveal (full at 85%), lockscreen to shade.
+                float fraction = FreshShadeFollower.scrimFraction();
+                float fromAlpha = mState == ScrimState.KEYGUARD ? result.second
+                        : ScrimState.KEYGUARD.getBehindAlpha();
+                int fromTint = mState == ScrimState.KEYGUARD ? result.first
+                        : ScrimState.KEYGUARD.getBehindTint();
+                behindAlpha = MathUtils.lerp(fromAlpha, ScrimState.SHADE_LOCKED.getBehindAlpha(),
+                        fraction);
+                behindTint = ColorUtils.blendARGB(fromTint,
+                        ScrimState.SHADE_LOCKED.getBehindTint(), fraction);
+            }
             mInFrontAlpha = mState.getFrontAlpha();
             if (mClipsQsScrim) {
                 mNotificationsAlpha = behindAlpha;
@@ -1150,6 +1195,10 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                 }
                 mNotificationsTint = mState.getNotifTint();
                 mBehindTint = behindTint;
+                if (Flags.notificationShadeBlur() && Color.alpha(mNotificationsTint) == 0) {
+                    // P404: no notification scrim; a clear tint draws the wallpaper colour.
+                    mNotificationsAlpha = 0f;
+                }
             }
 
             // At the end of a launch animation over the lockscreen, the state is either KEYGUARD or

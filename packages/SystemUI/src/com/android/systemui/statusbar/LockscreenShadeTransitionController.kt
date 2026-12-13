@@ -30,6 +30,7 @@ import com.android.systemui.plugins.ActivityStarter.OnDismissAction
 import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.plugins.qs.QS
 import com.android.systemui.plugins.statusbar.StatusBarStateController
+import com.android.systemui.qs.fresh.FreshShadeFollower
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.ShadeDisplayAware
@@ -232,6 +233,16 @@ constructor(
             }
         )
         dumpManager.registerDumpable(this)
+        // P404: on the lockscreen, stack and QS take the shade's layout as the reveal passes.
+        FreshShadeFollower.addListener {
+            if (
+                !SceneContainerFlag.isEnabled &&
+                    statusBarStateController.state == StatusBarState.KEYGUARD &&
+                    freshShadeLayout != (isFreshLockscreen() && freshLayoutAmount() > 0f)
+            ) {
+                applyDragDownAmount()
+            }
+        }
         statusBarStateController.addCallback(
             object : StatusBarStateController.StateListener {
                 override fun onExpandedChanged(isExpanded: Boolean) {
@@ -450,30 +461,72 @@ constructor(
                 } else if (
                     !nsslController.isInLockedDownShade() || field == 0f || forceApplyAmount
                 ) {
-                    fractionToShade =
-                        MathUtils.saturate(dragDownAmount / notificationShelfTransitionDistance)
-                    shadeRepository.setLockscreenShadeExpansion(fractionToShade)
-                    nsslController.setTransitionToFullShadeAmount(fractionToShade)
-
-                    qsTransitionController.dragDownAmount = value
-
-                    callbacks.forEach {
-                        it.setTransitionToFullShadeAmount(
-                            field,
-                            /* animate= */ false,
-                            /* delay= */ 0,
-                        )
-                    }
-
-                    keyguardMediaController.setTransitionToFullShadeAmount(field)
-                    mediaHierarchyManager.setTransitionToFullShadeAmount(field)
-                    scrimTransitionController.dragDownAmount = value
-                    transitionToShadeAmountCommon(field)
-                    keyguardTransitionController.dragDownAmount = value
-                    shadeOverScroller.expansionDragDownAmount = dragDownAmount
+                    applyDragDownAmount()
                 }
             }
         }
+
+    /** P404: the stack and QS have the shade's layout, pulled down from the lockscreen. */
+    private var freshShadeLayout = false
+
+    /** P404: whether the shade's motion runs over the lockscreen (pulled down or locked shade). */
+    private fun isFreshLockscreen(): Boolean =
+        !useSplitShade &&
+            FreshShadeFollower.isEnabled() &&
+            statusBarStateController.state != StatusBarState.SHADE
+
+    /** P404: the drag down amount the stack and QS lay out for (they open in place). */
+    private fun freshLayoutAmount(): Float =
+        if (
+            statusBarStateController.state == StatusBarState.KEYGUARD &&
+                FreshShadeFollower.isKeyguardShadeLayout()
+        ) {
+            maxOf(
+                    fullTransitionDistance,
+                    notificationShelfTransitionDistance,
+                    qsTransitionController.fullTransitionAmount,
+                )
+                .toFloat()
+        } else {
+            0f
+        }
+
+    private fun applyDragDownAmount() {
+        val value = dragDownAmount
+        val fresh = isFreshLockscreen()
+        // P404: the pull is the reveal, over half the screen of finger travel.
+        if (fresh) {
+            val anchor = context.resources.displayMetrics.heightPixels * .5f
+            nsslController.setFreshLockscreenDrag(
+                if (anchor > 0f) MathUtils.saturate(value / anchor) else 0f
+            )
+        }
+        val layoutAmount = if (fresh) freshLayoutAmount() else value
+        freshShadeLayout = fresh && layoutAmount > 0f
+        fractionToShade = MathUtils.saturate(layoutAmount / notificationShelfTransitionDistance)
+        shadeRepository.setLockscreenShadeExpansion(
+            MathUtils.saturate(value / notificationShelfTransitionDistance)
+        )
+        nsslController.setTransitionToFullShadeAmount(fractionToShade)
+
+        qsTransitionController.dragDownAmount = layoutAmount
+
+        callbacks.forEach {
+            it.setTransitionToFullShadeAmount(
+                layoutAmount,
+                /* animate= */ false,
+                /* delay= */ 0,
+            )
+        }
+
+        keyguardMediaController.setTransitionToFullShadeAmount(value)
+        mediaHierarchyManager.setTransitionToFullShadeAmount(value)
+        scrimTransitionController.dragDownAmount = value
+        transitionToShadeAmountCommon(value)
+        keyguardTransitionController.dragDownAmount = value
+        // P404: no rubber band; the stack opens in place.
+        shadeOverScroller.expansionDragDownAmount = if (fresh) 0f else value
+    }
 
     private fun transitionToShadeAmountCommon(dragDownAmount: Float) {
         if (depthControllerTransitionDistance == 0) { // split shade

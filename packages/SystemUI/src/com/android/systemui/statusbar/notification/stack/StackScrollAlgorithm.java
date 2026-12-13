@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.notification.stack;
 
+import com.android.systemui.qs.fresh.FreshShadeFollower;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.Context;
@@ -158,6 +159,12 @@ public class StackScrollAlgorithm {
         getNotificationChildrenStates(algorithmState);
     }
 
+    /** P404: whether the rows' fade and scale are applied straight to the views on this pass. */
+    private static boolean isFreshMotion(AmbientState ambientState) {
+        return !SceneContainerFlag.isEnabled() && FreshShadeFollower.isActive()
+                && ambientState.isSmallScreen() && !ambientState.isOnKeyguard();
+    }
+
     private static boolean isEmptyShadeView(ExpandableView v) {
         return v instanceof EmptyShadeView || v instanceof EmptyShadeIconView;
     }
@@ -207,7 +214,9 @@ public class StackScrollAlgorithm {
 
                     viewState.setAlpha(alpha, "keyguard notif");
                 }
-            } else if (!SceneContainerFlag.isEnabled() && ambientState.isExpansionChanging()) {
+            } else if (!SceneContainerFlag.isEnabled() && ambientState.isExpansionChanging()
+                    // P404: rows follow the design's reveal instead (isFreshMotion).
+                    && !(isFreshMotion(ambientState) && !ambientState.isBouncerInTransit())) {
                 // Adjust alpha for shade open & close.
                 // In flexiglass, notification alpha during shade expand/collapse is handled via
                 // STL transition and therefore does not need to be explicitly calculated here.

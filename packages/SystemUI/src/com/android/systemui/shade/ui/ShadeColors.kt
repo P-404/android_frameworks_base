@@ -17,6 +17,7 @@
 package com.android.systemui.shade.ui
 
 import android.content.Context
+import android.graphics.Color
 import com.android.internal.graphics.ColorUtils
 import com.android.systemui.res.R
 
@@ -48,7 +49,8 @@ object ShadeColors {
     @JvmStatic
     fun notificationScrim(context: Context, blurSupported: Boolean): Int {
         return if (blurSupported) {
-            notificationScrimStandard(context)
+            // P404: one shade, no second darker panel behind the notifications.
+            Color.TRANSPARENT
         } else {
             notificationScrimFallback(context)
         }
@@ -97,14 +99,6 @@ object ShadeColors {
     @JvmStatic
     private fun shadePanelFallback(context: Context): Int {
         return context.getColor(R.color.shade_panel_fallback)
-    }
-
-    @JvmStatic
-    private fun notificationScrimStandard(context: Context): Int {
-        return ColorUtils.setAlphaComponent(
-            context.getColor(R.color.notification_scrim_base),
-            (0.5f * 255).toInt(),
-        )
     }
 
     @JvmStatic

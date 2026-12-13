@@ -33,6 +33,7 @@ import com.android.systemui.log.table.logDiffsForTable
 import com.android.systemui.scene.domain.interactor.SceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Scenes
+import com.android.systemui.qs.fresh.FreshShadeFollower
 import com.android.systemui.shade.domain.interactor.ShadeDisplaysInteractor
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.statusbar.pipeline.shared.StatusBarShowIconsInSecureCamera
@@ -101,7 +102,8 @@ constructor(
         // being dragged on (b/412820391), but otherwise hide it so that the status bar doesn't draw
         // while it can't be seen. See b/394257529#comment24.
         shadeInteractor.anyExpansion
-            .map { it >= 0.4 }
+            // P404: on the unlocked shade the status bar fades with the reveal.
+            .map { it >= 0.4 && !FreshShadeFollower.isUnlockedShade() }
             .distinctUntilChanged()
             .logDiffsForTable(
                 tableLogBuffer = tableLogger,

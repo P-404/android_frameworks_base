@@ -25,6 +25,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Insets
+import android.graphics.Paint
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.os.Bundle
 import android.os.Trace
 import android.os.Trace.TRACE_TAG_APP
@@ -61,6 +64,8 @@ import com.android.systemui.dump.DumpManager
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.qs.ChipVisibilityListener
 import com.android.systemui.qs.HeaderPrivacyIconsController
+import com.android.systemui.qs.fresh.FreshShadeFollower
+import com.android.systemui.qs.fresh.FreshShadeMotion
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeHeaderController.Companion.HEADER_TRANSITION_ID
 import com.android.systemui.shade.ShadeHeaderController.Companion.LARGE_SCREEN_HEADER_CONSTRAINT
@@ -168,6 +173,54 @@ constructor(
     private val systemIconsHoverContainer: View =
         header.requireViewById(R.id.hover_system_icons_container)
 
+    init {
+        // P404: the header arrives with the shade; clock and date fade last on scroll.
+        FreshShadeFollower.addListener(::applyHeaderReveal)
+        FreshShadeMotion.addCoverListener {
+            // transitionAlpha, as the header's constraint sets own alpha.
+            val cover =
+                FreshShadeMotion.coverAlpha(
+                    FreshShadeMotion.getCoverFraction(),
+                    FreshShadeMotion.COVER_CLOCK,
+                )
+            clock.transitionAlpha = cover
+            date.transitionAlpha = cover
+        }
+        // The clock and date are scaled as they move (MotionLayout's growth): glyphs placed at
+        // whole pixels would round apart frame by frame (the colon and the minutes drifting).
+        // Sub-pixel, unhinted text keeps each one a single, steady piece of text.
+        for (text in listOf(clock, date)) {
+            text.paintFlags =
+                text.paintFlags or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG
+        }
+    }
+
+    /**
+     * The header's fade with the shade (stock). 404 Fresh design: on the unlocked shade it fades
+     * in out of a blur with the first tile row and slides down into place with the content.
+     */
+    private fun applyHeaderReveal() {
+        if (!qsVisible || shadeExpandedFraction < 0f) return
+        val fresh = FreshShadeFollower.isUnlockedShade()
+        header.alpha =
+            if (fresh) FreshShadeFollower.entryAlpha(0)
+            else ShadeInterpolation.getContentAlpha(shadeExpandedFraction)
+        header.translationY =
+            if (fresh) FreshShadeFollower.slideDp() * header.resources.displayMetrics.density
+            else 0f
+        val blur =
+            if (fresh) FreshShadeFollower.entryBlurDp(0) * header.resources.displayMetrics.density
+            else 0f
+        if (blur == headerBlur) return
+        headerBlur = blur
+        header.setRenderEffect(
+            if (blur > .5f) RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.DECAL)
+            else null
+        )
+    }
+
+    private var headerBlur = 0f
+
     private var roundedCorners = 0
     private var cutout: DisplayCutout? = null
     private var lastInsets: WindowInsets? = null
@@ -223,8 +276,8 @@ constructor(
     var shadeExpandedFraction = -1f
         set(value) {
             if (qsVisible && field != value) {
-                header.alpha = ShadeInterpolation.getContentAlpha(value)
                 field = value
+                applyHeaderReveal()
                 updateIgnoredSlots()
             }
         }

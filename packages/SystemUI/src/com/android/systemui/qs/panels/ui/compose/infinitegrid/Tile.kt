@@ -26,12 +26,16 @@ import android.service.quicksettings.Tile.STATE_INACTIVE
 import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Arrangement.spacedBy
 import androidx.compose.foundation.layout.Box
@@ -56,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -75,7 +80,6 @@ import com.android.compose.animation.rememberExpandableController
 import com.android.compose.animation.scene.ContentScope
 import com.android.compose.interaction.rememberCancellablePressInteractionSource
 import com.android.compose.modifiers.thenIf
-import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.mechanics.compose.modifier.verticalFadeContentReveal
 import com.android.mechanics.compose.modifier.verticalTactileSurfaceReveal
 import com.android.mechanics.effects.VerticalTactileSurfaceRevealEffect
@@ -87,6 +91,9 @@ import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.haptics.msdl.qs.TileHapticsViewModel
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.qs.flags.QsDetailedView
+import com.android.systemui.qs.fresh.PressSpec
+import com.android.systemui.qs.fresh.ReleaseSpec
+import com.android.systemui.qs.fresh.freshColors
 import com.android.systemui.qs.panels.ui.compose.BounceableInfo
 import com.android.systemui.qs.panels.ui.compose.Tooltip
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.ActiveIconCornerRadius
@@ -111,6 +118,9 @@ import com.android.systemui.res.R
 import kotlinx.coroutines.CoroutineScope
 import platform.test.motion.compose.values.MotionTestValueKey
 import platform.test.motion.compose.values.motionTestValues
+
+/** The design's ToggleSpec for colours: critically damped, so a lerp never overshoots. */
+val FreshColorSpec: AnimationSpec<Color> = spring(dampingRatio = 1f, stiffness = 500f)
 
 private val TileViewModel.traceName
     get() = spec.toString().takeLast(Trace.MAX_SECTION_NAME_LEN)
@@ -178,9 +188,18 @@ fun ContentScope.Tile(
 
         // TODO(b/361789146): Draw the shapes instead of clipping
         val tileShape by TileDefaults.animateTileShapeAsState(uiState)
-        val animatedColor by animateColorAsState(colors.background, label = "QSTileBackgroundColor")
+        val animatedColor by
+            animateColorAsState(colors.background, FreshColorSpec, label = "QSTileBackgroundColor")
         val isDualTarget = uiState.handlesToggleClick
         val interactionSource = rememberCancellablePressInteractionSource()
+        // P404: a firm-in, springy-out press instead of the sideways squish bounce.
+        val pressed by interactionSource.collectIsPressedAsState()
+        val pressScale by
+            animateFloatAsState(
+                if (pressed) (if (iconOnly) .94f else .96f) else 1f,
+                if (pressed) PressSpec else ReleaseSpec,
+                label = "QSTilePressScale",
+            )
         // Bounce the tile's container if it is toggleable and is not a large
         // dual target tile. These don't toggle on main click.
         val bounceContainer = uiState.isToggleable && (iconOnly || !isDualTarget)
@@ -230,6 +249,10 @@ fun ContentScope.Tile(
                 hapticsViewModel = hapticsViewModel,
                 modifier =
                     modifier
+                        .graphicsLayer {
+                            scaleX = pressScale
+                            scaleY = pressScale
+                        }
                         .then(surfaceRevealModifier)
                         .borderOnFocus(
                             color = MaterialTheme.colorScheme.secondary,
@@ -243,7 +266,7 @@ fun ContentScope.Tile(
                             currentBounceableInfo.nextTile,
                             orientation = Orientation.Horizontal,
                             bounceEnd = currentBounceableInfo.bounceEnd,
-                            interactionSource = interactionSource.takeIf { bounceContainer },
+                            interactionSource = null,
                         ),
             ) { expandable ->
                 // Use main click on long press for small, available dual target tiles.
@@ -476,7 +499,8 @@ private fun Context.getTileIcon(icon: IconProvider): Icon {
 
 @Composable
 fun tileHorizontalArrangement(): Arrangement.Horizontal {
-    return spacedBy(space = CommonTileDefaults.TileArrangementPadding, alignment = Alignment.Start)
+    // P404: the toggle target's own inset is the gap to the label.
+    return Arrangement.Start
 }
 
 @Composable
@@ -530,87 +554,36 @@ object TileMotionTestKeys {
 }
 
 private object TileDefaults {
-    /** An active tile uses the active color as background */
+    /** P404: the whole tile takes the state colour, dual target or not. */
     @Composable
-    @ReadOnlyComposable
-    fun activeTileColors(): TileColors =
-        TileColors(
-            background = MaterialTheme.colorScheme.primary,
-            iconBackground = MaterialTheme.colorScheme.primary,
-            label = MaterialTheme.colorScheme.onPrimary,
-            secondaryLabel = MaterialTheme.colorScheme.onPrimary,
-            icon = MaterialTheme.colorScheme.onPrimary,
-        )
-
-    /** An active tile with dual target only show the active color on the icon */
-    @Composable
-    @ReadOnlyComposable
-    fun activeDualTargetTileColors(): TileColors =
-        TileColors(
-            background = LocalAndroidColorScheme.current.surfaceEffect1,
-            iconBackground = MaterialTheme.colorScheme.primary,
-            label = MaterialTheme.colorScheme.onSurface,
-            secondaryLabel = MaterialTheme.colorScheme.onSurface,
-            icon = MaterialTheme.colorScheme.onPrimary,
-        )
-
-    @Composable
-    @ReadOnlyComposable
-    fun inactiveDualTargetTileColors(): TileColors =
-        TileColors(
-            background = LocalAndroidColorScheme.current.surfaceEffect1,
-            iconBackground = LocalAndroidColorScheme.current.surfaceEffect2,
-            label = MaterialTheme.colorScheme.onSurface,
-            secondaryLabel = MaterialTheme.colorScheme.onSurface,
-            icon = MaterialTheme.colorScheme.onSurface,
-        )
-
-    @Composable
-    @ReadOnlyComposable
-    fun inactiveTileColors(): TileColors =
-        TileColors(
-            background = LocalAndroidColorScheme.current.surfaceEffect1,
-            iconBackground = Color.Transparent,
-            label = MaterialTheme.colorScheme.onSurface,
-            secondaryLabel = MaterialTheme.colorScheme.onSurface,
-            icon = MaterialTheme.colorScheme.onSurface,
-        )
-
-    @Composable
-    @ReadOnlyComposable
-    fun unavailableTileColors(): TileColors {
-        val surfaceColor = MaterialTheme.colorScheme.surface.copy(alpha = .18f)
-        val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .38f)
-        return TileColors(
-            background = surfaceColor,
-            iconBackground = surfaceColor,
-            label = onSurfaceVariantColor,
-            secondaryLabel = onSurfaceVariantColor,
-            icon = onSurfaceVariantColor,
-        )
-    }
-
-    @Composable
-    @ReadOnlyComposable
     fun getColorForState(uiState: TileUiState, iconOnly: Boolean): TileColors {
+        val c = freshColors()
         return when (uiState.visualState) {
-            STATE_ACTIVE -> {
-                if (uiState.handlesToggleClick && !iconOnly) {
-                    activeDualTargetTileColors()
-                } else {
-                    activeTileColors()
-                }
-            }
-
-            STATE_INACTIVE -> {
-                if (uiState.handlesToggleClick && !iconOnly) {
-                    inactiveDualTargetTileColors()
-                } else {
-                    inactiveTileColors()
-                }
-            }
-
-            else -> unavailableTileColors()
+            STATE_ACTIVE ->
+                TileColors(
+                    background = c.accent,
+                    iconBackground = Color.Transparent,
+                    label = c.onAccent,
+                    secondaryLabel = c.onAccent.copy(alpha = .8f),
+                    icon = c.onAccent,
+                )
+            STATE_INACTIVE ->
+                TileColors(
+                    background = if (iconOnly) c.off else c.surface,
+                    iconBackground = Color.Transparent,
+                    label = c.ink,
+                    secondaryLabel = c.secondary,
+                    icon = c.ink,
+                )
+            // The design has no unavailable state: off fill, content at the disabled 38%.
+            else ->
+                TileColors(
+                    background = if (iconOnly) c.off else c.surface,
+                    iconBackground = Color.Transparent,
+                    label = c.ink.copy(alpha = .38f),
+                    secondaryLabel = c.secondary.copy(alpha = .38f),
+                    icon = c.ink.copy(alpha = .38f),
+                )
         }
     }
 

@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar;
 
+import com.android.systemui.qs.fresh.FreshShadeFollower;
 import static com.android.keyguard.BouncerPanelExpansionCalculator.aboutToShowBouncerProgress;
 import static com.android.systemui.Flags.notificationRowTransparency;
 import static com.android.systemui.Flags.physicalNotificationMovement;
@@ -227,7 +228,10 @@ public class NotificationShelf extends ActivatableNotificationView {
             if (SceneContainerFlag.isEnabled() && ambientState.isPlaceholderFading()) {
                 viewState.setAlpha(ambientState.getPlaceholderAlpha(), "placeholder transition");
             } else if (!SceneContainerFlag.isEnabled() && ambientState.isExpansionChanging()
-                    && !ambientState.isOnKeyguard()) {
+                    && !ambientState.isOnKeyguard()
+                    // P404: follows the reveal with the rows instead (applyFreshAppearance).
+                    && !(FreshShadeFollower.isActive() && ambientState.isSmallScreen()
+                            && !ambientState.isBouncerInTransit())) {
                 float expansion = ambientState.getExpansionFraction();
                 if (ambientState.isBouncerInTransit()) {
                     viewState.setAlpha(aboutToShowBouncerProgress(expansion), "shelf bouncer");

@@ -16,6 +16,9 @@
 
 package com.android.systemui.qs.panels.ui.compose.infinitegrid
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.layout.Spacer
 import android.content.Context
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.AnimatedVectorDrawable
@@ -27,10 +30,10 @@ import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -44,12 +47,13 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,19 +61,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.paint
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorProducer
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.DefaultAlpha
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
@@ -85,9 +82,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.takeOrElse
 import com.android.compose.interaction.rememberCancellablePressInteractionSource
 import com.android.compose.modifiers.size
 import com.android.compose.modifiers.thenIf
@@ -99,15 +101,11 @@ import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.flags.DesktopSizing
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.SideIconHeight
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.SideIconWidth
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.TILE_INITIAL_DELAY_MILLIS
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.TILE_MARQUEE_ITERATIONS
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.TileEndPadding
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.TileLabelBlurWidth
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.longPressLabelSettings
 import com.android.systemui.qs.panels.ui.viewmodel.AccessibilityUiState
 import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
-import kotlin.math.abs
 import platform.test.motion.compose.values.MotionTestValueKey
 import platform.test.motion.compose.values.motionTestValues
 
@@ -191,6 +189,19 @@ fun LargeTileContent(
             )
         }
 
+        // P404: dual-target tiles show a "|" after the icon, 10dp from it and from the labels.
+        if (isDualTarget) {
+            val dividerColor = colors.icon
+            Spacer(
+                Modifier.offset(x = (-2).dp).size(2.dp, 20.dp).drawBehind {
+                    drawRoundRect(
+                        dividerColor.copy(alpha = dividerColor.alpha * .5f),
+                        cornerRadius = CornerRadius(size.width / 2f),
+                    )
+                }
+            )
+        }
+
         // Labels
         LargeTileLabels(
             label = label,
@@ -198,7 +209,11 @@ fun LargeTileContent(
             colors = colors,
             accessibilityUiState = accessibilityUiState,
             isVisible = isVisible,
-            modifier = Modifier.weight(1f).bounceScale(TransformOrigin(0f, .5f), textScale),
+            modifier =
+                Modifier.weight(1f)
+                    // The "|" already takes 2dp of the row.
+                    .thenIf(isDualTarget) { Modifier.padding(start = DualTargetLabelInset - 2.dp) }
+                    .bounceScale(TransformOrigin(0f, .5f), textScale),
         )
 
         if (sideDrawable != null) {
@@ -221,13 +236,23 @@ fun LargeTileLabels(
     isVisible: () -> Boolean = { true },
     accessibilityUiState: AccessibilityUiState? = null,
 ) {
-    val animatedLabelColor by animateColorAsState(colors.label, label = "QSTileLabelColor")
+    val animatedLabelColor by
+        animateColorAsState(colors.label, FreshColorSpec, label = "QSTileLabelColor")
     val animatedSecondaryLabelColor by
-        animateColorAsState(colors.secondaryLabel, label = "QSTileSecondaryLabelColor")
+        animateColorAsState(
+            colors.secondaryLabel,
+            FreshColorSpec,
+            label = "QSTileSecondaryLabelColor",
+        )
+    // P404: 14/18sp medium label, 12/16sp status, on the inherited family.
+    val base = LocalTextStyle.current
     Column(verticalArrangement = Arrangement.Center, modifier = modifier.fillMaxHeight()) {
         TileLabel(
             text = label,
-            style = MaterialTheme.typography.titleSmallEmphasized,
+            style =
+                base.merge(
+                    TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+                ),
             color = { animatedLabelColor },
             isVisible = isVisible,
         )
@@ -235,7 +260,7 @@ fun LargeTileLabels(
             TileLabel(
                 secondaryLabel ?: "",
                 color = { animatedSecondaryLabelColor },
-                style = MaterialTheme.typography.labelMedium,
+                style = base.merge(TextStyle(fontSize = 12.sp, lineHeight = 16.sp)),
                 isVisible = isVisible,
                 modifier =
                     Modifier.thenIf(
@@ -259,7 +284,7 @@ fun SmallTileContent(
 ) {
     val context = LocalContext.current
     val icon = iconProvider(context)
-    val animatedColor by animateColorAsState(color, label = "QSTileIconColor")
+    val animatedColor by animateColorAsState(color, FreshColorSpec, label = "QSTileIconColor")
     val sizeValue = size()
     val iconModifier =
         modifier
@@ -329,50 +354,16 @@ private fun TileLabel(
     color: ColorProducer,
     style: TextStyle,
     modifier: Modifier = Modifier,
-    isVisible: () -> Boolean = { true },
+    @Suppress("UNUSED_PARAMETER") isVisible: () -> Boolean = { true },
 ) {
-    var textSize by remember { mutableIntStateOf(0) }
-
-    val iterations = if (isVisible()) TILE_MARQUEE_ITERATIONS else 0
-
+    // P404: one line, ellipsized; no edge fade or marquee.
     BasicText(
         text = text,
         color = color,
         style = style,
         maxLines = 1,
-        onTextLayout = { textSize = it.size.width },
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    if (textSize > size.width) {
-                        compositingStrategy = CompositingStrategy.Offscreen
-                    }
-                }
-                .drawWithContent {
-                    drawContent()
-                    if (textSize > size.width) {
-                        // Draw a blur over the end of the text
-                        val edgeWidthPx = TileLabelBlurWidth.toPx()
-                        if (layoutDirection == LayoutDirection.Rtl) {
-                            drawFadedEdge(
-                                startX = 0f,
-                                endX = edgeWidthPx,
-                                colors = listOf(Color.Transparent, Color.Black),
-                            )
-                        } else {
-                            drawFadedEdge(
-                                startX = size.width - edgeWidthPx,
-                                endX = size.width,
-                                colors = listOf(Color.Black, Color.Transparent),
-                            )
-                        }
-                    }
-                }
-                .basicMarquee(
-                    iterations = iterations,
-                    initialDelayMillis = TILE_INITIAL_DELAY_MILLIS,
-                ),
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.fillMaxWidth(),
     )
 }
 
@@ -388,19 +379,8 @@ fun Modifier.tileTestTag(iconOnly: Boolean): Modifier {
  */
 @Composable
 fun Modifier.largeTilePadding(isDualTarget: Boolean = false): Modifier {
-    return padding(
-        start = CommonTileDefaults.StartPadding,
-        end = if (isDualTarget) CommonTileDefaults.DualTargetEndPadding else TileEndPadding,
-    )
-}
-
-private fun DrawScope.drawFadedEdge(startX: Float, endX: Float, colors: List<Color>) {
-    drawRect(
-        topLeft = Offset(startX, 0f),
-        size = Size(abs(endX - startX), size.height),
-        brush = Brush.horizontalGradient(colors = colors, startX = startX, endX = endX),
-        blendMode = BlendMode.DstIn,
-    )
+    // P404: 12dp both sides; the 46dp toggle target insets the icon to 24dp.
+    return padding(start = TileEndPadding, end = TileEndPadding)
 }
 
 fun Modifier.bounceScale(
@@ -420,6 +400,40 @@ fun Modifier.bounceScale(
 @VisibleForTesting
 object TileBounceMotionTestKeys {
     val BounceScale = MotionTestValueKey<Float>("bounceScale")
+}
+
+/** Tile height inside a [TileCellHeight] grid; unspecified elsewhere (edit mode). */
+val LocalTileHeight = compositionLocalOf { Dp.Unspecified }
+
+/** P404: extra room before dual-target labels, for 10dp on both sides of the "|". */
+val DualTargetLabelInset = 10.dp
+
+/**
+ * Makes tiles as tall as one of [columns] grid cells is wide, so icon tiles are circles and large
+ * tiles pills. [spacing] is the gap between cells and [inset] the total horizontal padding the
+ * grid has inside these constraints. Never shorter than the default tile height.
+ */
+@Composable
+fun TileCellHeight(
+    columns: Int,
+    modifier: Modifier = Modifier,
+    spacing: Dp = dimensionResource(R.dimen.qs_tile_margin_horizontal),
+    inset: Dp = 0.dp,
+    content: @Composable () -> Unit,
+) {
+    val minHeight = dimensionResource(R.dimen.common_tile_default_tile_height)
+    BoxWithConstraints(modifier) {
+        val cell =
+            if (constraints.hasBoundedWidth) {
+                (maxWidth - inset - spacing * (columns - 1)) / columns
+            } else {
+                minHeight
+            }
+        CompositionLocalProvider(
+            LocalTileHeight provides cell.coerceAtLeast(minHeight),
+            content = content,
+        )
+    }
 }
 
 object CommonTileDefaults {
@@ -490,7 +504,10 @@ object CommonTileDefaults {
     val TileHeight: Dp
         @Composable
         @ReadOnlyComposable
-        get() = dimensionResource(id = R.dimen.common_tile_default_tile_height)
+        get() =
+            LocalTileHeight.current.takeOrElse {
+                dimensionResource(id = R.dimen.common_tile_default_tile_height)
+            }
 
     val ToggleTargetSize: Dp
         @Composable

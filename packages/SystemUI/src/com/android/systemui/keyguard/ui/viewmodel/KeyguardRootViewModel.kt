@@ -43,6 +43,7 @@ import com.android.systemui.keyguard.shared.model.TransitionState.RUNNING
 import com.android.systemui.keyguard.shared.model.TransitionState.STARTED
 import com.android.systemui.keyguard.ui.StateToValue
 import com.android.systemui.minmode.MinModeManager
+import com.android.systemui.qs.fresh.FreshShadeFollower
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
@@ -64,6 +65,7 @@ import com.android.systemui.utils.coroutines.flow.flatMapLatestConflated
 import java.util.Optional
 import javax.inject.Inject
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.round
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -200,18 +202,28 @@ constructor(
                 isOnOrGoingToLockscreen,
                 shadeInteractor.qsExpansion,
                 shadeInteractor.shadeExpansion,
-            ) { disabledTransitionRunning, isOnOrGoingToLockscreen, qsExpansion, shadeExpansion ->
+                FreshShadeFollower.keyguardAlpha(),
+            ) {
+                disabledTransitionRunning,
+                isOnOrGoingToLockscreen,
+                qsExpansion,
+                shadeExpansion,
+                freshAlpha ->
                 // Fade out quickly as the shade expands
                 if (isOnOrGoingToLockscreen && !disabledTransitionRunning) {
-                    val alpha =
+                    // P404: pulled down, the lockscreen fades out with the reveal.
+                    val expansion = if (freshAlpha.isNaN()) max(qsExpansion, shadeExpansion)
+                        else qsExpansion
+                    var alpha =
                         1f -
                             MathUtils.constrainedMap(
                                 /* rangeMin = */ 0f,
                                 /* rangeMax = */ 1f,
                                 /* valueMin = */ 0f,
                                 /* valueMax = */ 0.2f,
-                                /* value = */ max(qsExpansion, shadeExpansion),
+                                /* value = */ expansion,
                             )
+                    if (!freshAlpha.isNaN()) alpha = min(alpha, freshAlpha)
                     emit(alpha)
                 }
             }

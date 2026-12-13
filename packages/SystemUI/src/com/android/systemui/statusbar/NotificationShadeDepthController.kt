@@ -17,6 +17,8 @@
 package com.android.systemui.statusbar
 
 import android.animation.Animator
+import android.content.res.Resources
+import com.android.systemui.qs.fresh.FreshShadeFollower
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.WindowConfiguration
@@ -268,13 +270,27 @@ constructor(
                     if (shouldApplyShadeBlur()) shadeExpansion else 0f
                 )
             )
+        val freshShade = shouldApplyFreshBlur()
         var combinedBlur =
-            (expansionRadius * INTERACTION_BLUR_FRACTION +
-                animationRadius * ANIMATION_BLUR_FRACTION)
-        val qsExpandedRatio =
-            ShadeInterpolation.getNotificationScrimAlpha(qsPanelExpansion) * shadeExpansion
-        combinedBlur = max(combinedBlur, blurUtils.blurRadiusOfRatio(qsExpandedRatio))
-        combinedBlur = max(combinedBlur, blurUtils.blurRadiusOfRatio(transitionToFullShadeProgress))
+            if (freshShade) {
+                // P404: backdrop blur, 48dp (60dp with QS expanded), on the reveal.
+                FreshShadeFollower.backdropBlurDp() * Resources.getSystem().displayMetrics.density
+            } else {
+                (expansionRadius * INTERACTION_BLUR_FRACTION +
+                    animationRadius * ANIMATION_BLUR_FRACTION)
+            }
+        if (!freshShade) {
+            val qsExpandedRatio =
+                ShadeInterpolation.getNotificationScrimAlpha(qsPanelExpansion) * shadeExpansion
+            combinedBlur = max(combinedBlur, blurUtils.blurRadiusOfRatio(qsExpandedRatio))
+        }
+        // P404: pulled down from the lockscreen, the blur is full at 60% of the pull.
+        if (!freshShade) {
+            val fullShadeBlurRatio =
+                if (shadeModeInteractor.isSplitShade) transitionToFullShadeProgress
+                else (transitionToFullShadeProgress / .6f).coerceIn(0f, 1f)
+            combinedBlur = max(combinedBlur, blurUtils.blurRadiusOfRatio(fullShadeBlurRatio))
+        }
         var shadeRadius = max(combinedBlur, wakeAndUnlockBlurRadius)
 
         if (areBlursDisabledForAppLaunch || blursDisabledForUnlock) {
@@ -352,9 +368,10 @@ constructor(
     val updateBlurCallback =
         Choreographer.FrameCallback {
             updateScheduled = false
-            val (blur, zoomOutFromShadeRadius) = computeBlurAndZoomOut()
+            val (blur, computedZoomOut) = computeBlurAndZoomOut()
             val opaque = shouldBlurBeOpaque
-            val blurScale = zoomOutAsScale(zoomOutFromShadeRadius)
+            val zoomOutFromShadeRadius = freshZoomOut(blur, computedZoomOut)
+            val blurScale = freshBlurScale(blur, zoomOutFromShadeRadius)
             TrackTracer.instantForGroup("shade", "shade_blur_radius", blur)
             blurUtils.applyBlur(root.viewRootImpl, blur, opaque, blurScale)
             onBlurApplied(blur, zoomOutFromShadeRadius)
@@ -474,12 +491,24 @@ constructor(
         }
     }
 
+    /** P404: the follower moved on its last frame (see the listener in init). */
+    private var freshWasActive = false
+
     init {
         dumpManager.registerCriticalDumpable(javaClass.name, this)
         if (WAKE_UP_ANIMATION_ENABLED) {
             keyguardStateController.addCallback(keyguardStateCallback)
         }
         statusBarStateController.addCallback(statusBarStateCallback)
+        // P404: the backdrop follows the shade's reveal, so update on its frames.
+        FreshShadeFollower.addListener {
+            // Also once inactive (the lockscreen's pull back at rest), to hand the backdrop back.
+            val active = FreshShadeFollower.isActive()
+            if (active || freshWasActive) {
+                scheduleUpdate()
+            }
+            freshWasActive = active
+        }
         notificationShadeWindowController.setScrimsVisibilityListener {
             // Stop blur effect when scrims is opaque to avoid unnecessary GPU composition.
             visibility ->
@@ -675,8 +704,34 @@ constructor(
         shadeAnimation.animateTo(blurUtils.blurRadiusOfRatio(targetBlurNormalized).toInt())
     }
 
+    /** P404: the backdrop recedes with its depth (1.04 to 1); nothing else zooms. */
+    private fun isFreshBackdrop(blur: Int): Boolean = shouldApplyFreshBlur() && blur > 0
+
+    /** P404: whether the backdrop follows the shade's motion (FreshShadeFollower#isActive). */
+    private fun shouldApplyFreshBlur(): Boolean {
+        val state = statusBarStateController.state
+        return FreshShadeFollower.isActive() &&
+            (state == StatusBarState.SHADE ||
+                state == StatusBarState.SHADE_LOCKED ||
+                state == StatusBarState.KEYGUARD) &&
+            !keyguardStateController.isKeyguardFadingAway
+    }
+
+    private fun freshZoomOut(blur: Int, zoomOut: Float): Float =
+        if (isFreshBackdrop(blur)) 0f else zoomOut
+
+    private fun freshBlurScale(blur: Int, zoomOut: Float): Float =
+        if (isFreshBackdrop(blur)) {
+            // Eased out with the blur while the brightness slider is dragged, so it reaches its
+            // rest size as the blur goes, not in one frame after it.
+            MathUtils.lerp(1f, FreshShadeFollower.backdropScale(), 1f - brightnessMirrorSpring.ratio)
+        } else {
+            zoomOutAsScale(zoomOut)
+        }
+
     private fun scheduleUpdate() {
-        val (blur, zoomOutFromShadeRadius) = computeBlurAndZoomOut()
+        val (blur, computedZoomOut) = computeBlurAndZoomOut()
+        val zoomOutFromShadeRadius = freshZoomOut(blur, computedZoomOut)
         zoomOutCalculatedFromShadeRadius = zoomOutFromShadeRadius
 
         // Do not blur or zoom out the wallpaper if the blurred wallpaper is not supported.
@@ -689,7 +744,7 @@ constructor(
                 updateScheduled =
                     windowRootViewBlurInteractor.requestBlurForShade(
                         blur,
-                        zoomOutAsScale(zoomOutFromShadeRadius),
+                        freshBlurScale(blur, zoomOutFromShadeRadius),
                     )
                 return
             }

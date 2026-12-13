@@ -24,13 +24,15 @@ fun TransitionBuilder.quickQuickSettingsToQuickSettings(
     animateTilesExpansion: () -> Boolean = { true }
 ) {
 
-    fractionRange(start = 0.43f) { fade(Elements.QuickSettingsContent) }
-
-    fractionRange(start = 0.9f) { fade(Elements.FooterActions) }
+    // P404: QS content and footer aren't faded here; they follow the expansion (qs.fresh).
 
     anchoredTranslate(Elements.QuickSettingsContent, Elements.GridAnchor)
 
     sharedElement(Elements.TileElementMatcher, enabled = animateTilesExpansion())
+    // P404: off the first page QS's tiles fade out as stock's content does (gone by 0.43).
+    if (!animateTilesExpansion()) {
+        fractionRange(start = 0.43f) { fade(SceneKeys.QsTileElementMatcher) }
+    }
     sharedElement(Elements.BrightnessSlider)
 
     // This will animate between 0f (QQS) and 0.5, fading in the QQS tiles when coming back

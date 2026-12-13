@@ -73,8 +73,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.constrainHeight
-import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -108,6 +106,11 @@ import com.android.systemui.qs.shared.ui.QuickSettings
 import com.android.systemui.qs.ui.composable.QuickSettingsTheme
 import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.Arrangement
+import com.android.systemui.qs.fresh.freshColors
+import com.android.systemui.qs.fresh.FreshSymbol
+import com.android.systemui.qs.fresh.FreshIcon
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -205,7 +208,8 @@ fun FooterActions(
             )
         }
 
-    val horizontalPadding = dimensionResource(R.dimen.qs_content_horizontal_padding)
+    // P404: 48dp buttons 8dp apart, 20dp from the screen edges.
+    val horizontalPadding = dimensionResource(R.dimen.qs_fresh_horizontal_margin)
     Row(
         modifier
             .fillMaxWidth()
@@ -216,26 +220,8 @@ fun FooterActions(
                 bottom = dimensionResource(R.dimen.qs_footer_actions_bottom_padding),
                 start = horizontalPadding,
                 end = horizontalPadding,
-            )
-            .layout { measurable, constraints ->
-                // All buttons have a 4dp padding to increase their touch size. To be consistent
-                // with the View implementation, we want to left-most and right-most buttons to be
-                // visually aligned with the left and right sides of this row. So we let this
-                // component be 2*4dp wider and then offset it by -4dp to the start.
-                val inset = 4.dp.roundToPx()
-                val additionalWidth = inset * 2
-                val newConstraints =
-                    if (constraints.hasBoundedWidth) {
-                        constraints.copy(maxWidth = constraints.maxWidth + additionalWidth)
-                    } else {
-                        constraints
-                    }
-                val placeable = measurable.measure(newConstraints)
-
-                val width = constraints.constrainWidth(placeable.width - additionalWidth)
-                val height = constraints.constrainHeight(placeable.height)
-                layout(width, height) { placeable.place(-inset, 0) }
-            },
+            ),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CompositionLocalProvider(LocalContentColor provides contentColor) {
@@ -310,7 +296,7 @@ private fun AnimatedFooterTextButton(
             color = colors.background,
             contentColor = colors.content,
             borderStroke = colors.border,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            modifier = Modifier.fillMaxWidth(),
             onClick = onClick,
             useModifierBasedImplementation = useModifierBasedExpandable,
         ) {
@@ -399,10 +385,32 @@ private fun IconButton(
     CircleExpandable(
         color = colors.background,
         onClick = model.onClick,
-        modifier = modifier,
+        modifier = modifier.size(FooterButtonHeight),
         useModifierBasedImplementation = useModifierBasedExpandable,
     ) {
-        FooterIcon(model.icon, Modifier.size(20.dp), colors.icon)
+        // P404: outlined settings, filled power.
+        val symbol =
+            when (model) {
+                is FooterActionsButtonViewModel.SettingsActionViewModel -> FreshSymbol.Settings
+                is FooterActionsButtonViewModel.PowerActionViewModel -> FreshSymbol.Power
+                else -> null
+            }
+        // The expandable places its content at the top-start corner: centre it in the circle.
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (symbol != null) {
+                val description = model.icon.contentDescription?.load()
+                FreshIcon(
+                    symbol,
+                    { colors.icon },
+                    Modifier.size(22.dp).semantics {
+                        if (description != null) contentDescription = description
+                    },
+                    filled = symbol == FreshSymbol.Power,
+                )
+            } else {
+                FooterIcon(model.icon, Modifier.size(22.dp), colors.icon)
+            }
+        }
     }
 }
 
@@ -567,20 +575,22 @@ private fun TextButtonContent(
     text: String,
     modifier: Modifier = Modifier,
     showNewDot: Boolean = false,
-    showChevron: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") showChevron: Boolean = false,
 ) {
+    // P404: 16dp sides, an 18dp icon 8dp from 13/20sp medium text, no chevron.
     val contentColor = textButtonColors().content
     Row(
-        modifier.padding(horizontal = dimensionResource(R.dimen.qs_footer_padding)),
+        modifier.padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, Modifier.padding(end = 12.dp).size(20.dp), contentColor)
+        Icon(icon, Modifier.padding(end = 8.dp).size(18.dp), contentColor)
 
         Text(
             text,
             Modifier.weight(1f),
-            style = MaterialTheme.typography.labelLarge,
-            letterSpacing = 0.em,
+            fontSize = 13.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.Medium,
             color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -588,15 +598,6 @@ private fun TextButtonContent(
 
         if (showNewDot) {
             NewChangesDot(Modifier.padding(start = 8.dp))
-        }
-
-        if (showChevron) {
-            Icon(
-                painterResource(com.android.internal.R.drawable.ic_chevron_end),
-                contentDescription = null,
-                Modifier.padding(start = 8.dp).size(20.dp),
-                contentColor,
-            )
         }
     }
 }
@@ -657,8 +658,8 @@ private fun numberButtonColors(): TextButtonColors {
 private fun buttonColorsForModel(footerAction: FooterActionsButtonViewModel): ButtonColors {
     return if (notificationShadeBlur()) {
         when (footerAction) {
-            is FooterActionsButtonViewModel.PowerActionViewModel ->
-                FooterActionsDefaults.activeButtonColors()
+            // P404: power sits with the other footer buttons, not in the accent colour.
+            is FooterActionsButtonViewModel.PowerActionViewModel,
             is FooterActionsButtonViewModel.SettingsActionViewModel ->
                 FooterActionsDefaults.inactiveButtonColors()
             is FooterActionsButtonViewModel.UserSwitcherViewModel ->
@@ -683,40 +684,23 @@ private data class TextButtonColors(
 private object FooterActionsDefaults {
     const val FOOTER_TEXT_MINIMUM_SCALE_Y = .2f
     const val FOOTER_TEXT_FADE_DURATION_MILLIS = 83
-    val FooterButtonHeight = 40.dp
+    val FooterButtonHeight = 48.dp
 
-    @Composable
-    @ReadOnlyComposable
-    fun activeButtonColors(): ButtonColors =
-        ButtonColors(
-            icon = MaterialTheme.colorScheme.onPrimary,
-            background = MaterialTheme.colorScheme.primary,
-        )
-
+    // P404: footer buttons sit on the shade surface, in ink.
     @Composable
     @ReadOnlyComposable
     fun inactiveButtonColors(): ButtonColors =
-        ButtonColors(
-            icon = MaterialTheme.colorScheme.onSurface,
-            background = LocalAndroidColorScheme.current.surfaceEffect1,
-        )
+        freshColors().let { ButtonColors(icon = it.ink, background = it.surface) }
 
     @Composable
     @ReadOnlyComposable
     fun userSwitcherButtonColors(): ButtonColors =
-        ButtonColors(
-            icon = Color.Unspecified,
-            background = LocalAndroidColorScheme.current.surfaceEffect1,
-        )
+        ButtonColors(icon = Color.Unspecified, background = freshColors().surface)
 
     @Composable
     @ReadOnlyComposable
     fun blurTextButtonColors(): TextButtonColors =
-        TextButtonColors(
-            content = MaterialTheme.colorScheme.onSurface,
-            background = LocalAndroidColorScheme.current.surfaceEffect1,
-            border = null,
-        )
+        freshColors().let { TextButtonColors(content = it.ink, background = it.surface, border = null) }
 
     @Composable
     @ReadOnlyComposable

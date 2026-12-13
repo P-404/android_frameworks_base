@@ -791,6 +791,12 @@ public class StackStateAnimator {
         if (targetAmount == startOverScrollAmount) {
             return;
         }
+        if (NotificationStackScrollLayout.BOUNCE_OVERSCROLL) {
+            // P404: released, the system's bounce spring (EdgeEffect#onRelease).
+            animateOverScrollSpring(targetAmount, onTop, isRubberbanded, 0f,
+                    NotificationStackScrollLayout.BOUNCE_RELEASE_STIFFNESS);
+            return;
+        }
         cancelOverScrollAnimators(onTop);
         ValueAnimator overScrollAnimator = ValueAnimator.ofFloat(startOverScrollAmount,
                 targetAmount);
@@ -812,6 +818,64 @@ public class StackStateAnimator {
                     mTopOverScrollAnimator = null;
                 } else {
                     mBottomOverScrollAnimator = null;
+                }
+            }
+        });
+        overScrollAnimator.start();
+        if (onTop) {
+            mTopOverScrollAnimator = overScrollAnimator;
+        } else {
+            mBottomOverScrollAnimator = overScrollAnimator;
+        }
+    }
+
+    /** P404: springs the overscroll to [targetAmount], as EdgeEffect's bounce. */
+    public void animateOverScrollSpring(float targetAmount, final boolean onTop,
+            final boolean isRubberbanded, float velocity, double stiffness) {
+        final float start = mHostLayout.getCurrentOverScrollAmount(onTop);
+        cancelOverScrollAnimators(onTop);
+        final double omega = Math.sqrt(stiffness);
+        final double d = start - targetAmount;
+        final double b = velocity + omega * d;
+        // Settles within half a pixel, nearly still (EdgeEffect's rest thresholds).
+        double settle = 0;
+        while (settle < 3.0) {
+            settle += 0.001;
+            double e = Math.exp(-omega * settle);
+            double x = (d + b * settle) * e;
+            double v = (b - omega * (d + b * settle)) * e;
+            if (Math.abs(x) < 0.5 && Math.abs(v) < 10.0) {
+                break;
+            }
+        }
+        if (Math.abs(d) < 0.5 && Math.abs(velocity) < 10.0) {
+            mHostLayout.setOverScrollAmount(targetAmount, onTop, false /* animate */,
+                    false /* cancelAnimators */, isRubberbanded);
+            return;
+        }
+        final double duration = settle;
+        ValueAnimator overScrollAnimator = ValueAnimator.ofFloat(0f, 1f);
+        overScrollAnimator.setDuration((long) (duration * 1000));
+        overScrollAnimator.setInterpolator(Interpolators.LINEAR);
+        overScrollAnimator.addUpdateListener(animation -> {
+            float fraction = animation.getAnimatedFraction();
+            float value;
+            if (fraction >= 1f) {
+                value = targetAmount;
+            } else {
+                double t = fraction * duration;
+                value = (float) (targetAmount + (d + b * t) * Math.exp(-omega * t));
+            }
+            mHostLayout.setOverScrollAmount(Math.max(0f, value), onTop, false /* animate */,
+                    false /* cancelAnimators */, isRubberbanded);
+        });
+        overScrollAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (onTop) {
+                    if (mTopOverScrollAnimator == animation) mTopOverScrollAnimator = null;
+                } else {
+                    if (mBottomOverScrollAnimator == animation) mBottomOverScrollAnimator = null;
                 }
             }
         });

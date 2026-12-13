@@ -31,7 +31,6 @@ import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.internal.logging.UiEventLogger
 import com.android.keyguard.BouncerPanelExpansionCalculator
 import com.android.systemui.Dumpable
-import com.android.systemui.animation.ShadeInterpolation
 import com.android.systemui.classifier.Classifier
 import com.android.systemui.classifier.domain.interactor.FalsingInteractor
 import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractor
@@ -292,7 +291,8 @@ constructor(
             isInBouncerTransit ->
                 BouncerPanelExpansionCalculator.aboutToShowBouncerProgress(alphaProgress)
             isKeyguardState -> alphaProgress
-            isSmallScreen -> ShadeInterpolation.getContentAlpha(alphaProgress)
+            // P404: no whole-panel fade on phones; rows fade in staggered (qs.fresh).
+            isSmallScreen -> 1f
             else -> largeScreenShadeInterpolator.getQsAlpha(alphaProgress)
         }
     }
@@ -448,7 +448,18 @@ constructor(
         get() = ((qsExpansion - 1) * (if (isInSplitShade) 1f else SHORT_PARALLAX_AMOUNT))
 
     private val headerTranslation: Float
-        get() = if (isTransitioningToFullShade) 0f else proposedTranslation
+        get() = if (isTransitioningToFullShade || isFreshInPlace) 0f else proposedTranslation
+
+    /** P404: the phone shade opens in place: QS only fades, grows and sharpens (qs.fresh). */
+    val isFreshInPlace: Boolean
+        get() =
+            isSmallScreen &&
+                when (statusBarState) {
+                    StatusBarState.SHADE,
+                    StatusBarState.SHADE_LOCKED -> !isTransitioningToFullShade
+                    StatusBarState.KEYGUARD -> isTransitioningToFullShade
+                    else -> false
+                }
 
     private val alphaProgress by derivedStateOf {
         when {
