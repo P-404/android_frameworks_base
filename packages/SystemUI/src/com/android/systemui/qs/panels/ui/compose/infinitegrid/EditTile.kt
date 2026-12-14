@@ -18,12 +18,15 @@
 
 package com.android.systemui.qs.panels.ui.compose.infinitegrid
 
+import com.android.systemui.qs.fresh.freshTileRows
+import com.android.systemui.qs.tiles.SmartTile
 import com.android.systemui.qs.fresh.freshColors
 import androidx.compose.ui.geometry.Size
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
@@ -202,6 +205,7 @@ import com.android.systemui.qs.panels.ui.compose.selection.rememberSelectionStat
 import com.android.systemui.qs.panels.ui.compose.selection.selectableTile
 import com.android.systemui.qs.panels.ui.model.GridCell
 import com.android.systemui.qs.panels.ui.model.SpacerGridCell
+import com.android.systemui.qs.panels.ui.model.TallTilePartGridCell
 import com.android.systemui.qs.panels.ui.model.TileGridCell
 import com.android.systemui.qs.panels.ui.viewmodel.EditTileViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.EditTileViewModelConstants.APP_ICON_INLINE_CONTENT_ID
@@ -668,6 +672,8 @@ private fun CurrentTilesGridContent(
             coroutineScope = coroutineScope,
             onRemoveTile = { onEditAction(EditAction.RemoveTile(it)) },
         ) { resizingOperation ->
+            // P404: the smart tile has one size.
+            if (resizingOperation.spec == SmartTile.SPEC) return@EditTiles
             when (resizingOperation) {
                 is TemporaryResizeOperation -> {
                     currentListState.resizeTile(resizingOperation.spec, resizingOperation.toIcon)
@@ -886,7 +892,7 @@ fun LazyGridScope.EditTiles(
                 if (listState.isMoving(cell.tile.tileSpec)) {
                     // If the tile is being moved, replace it with a visible spacer
                     SpacerGridCell(
-                        Modifier.background(
+                        Modifier.tallTile(freshTileRows(cell.tile.tileSpec)).background(
                             color =
                                 MaterialTheme.colorScheme.secondary.copy(
                                     alpha = EditModeTileDefaults.PLACEHOLDER_ALPHA
@@ -913,7 +919,22 @@ fun LazyGridScope.EditTiles(
                         detectTapGestures(onTap = { selectionState.onTap(index) })
                     }
                 )
+            // The tall tile above draws over it.
+            is TallTilePartGridCell -> Spacer(Modifier.height(TileHeight).fillMaxWidth())
         }
+    }
+}
+
+/** P404: a tile [rows] tall in a lazy grid row, drawn over the rows kept below it. */
+@Composable
+private fun Modifier.tallTile(rows: Int): Modifier {
+    if (rows <= 1) return this
+    val rowHeight = TileHeight
+    val tileHeight = rowHeight * rows + TileArrangementPadding * (rows - 1)
+    return layout { measurable, constraints ->
+        val tall = tileHeight.roundToPx()
+        val placeable = measurable.measure(constraints.copy(minHeight = tall, maxHeight = tall))
+        layout(placeable.width, rowHeight.roundToPx()) { placeable.place(0, 0) }
     }
 }
 
@@ -1016,14 +1037,41 @@ private fun LazyGridItemScope.TileGridCell(
         selectionState.unSelect()
         onRemoveTile(cell.tile.tileSpec)
     }
+    // P404: a tall tile takes one lazy grid row and draws over the rows kept below it.
+    val tileRows = freshTileRows(cell.tile.tileSpec)
+    val tileHeight = TileHeight * tileRows + TileArrangementPadding * (tileRows - 1)
+    // The grid fades items through a layer of the item's (one row's) size, which would clip the
+    // rest of a tall tile while it fades: a tall tile fades itself, in a layer of its own size,
+    // as animateItem's default fade does.
+    val tallFade = remember { Animatable(if (tileRows > 1) 0f else 1f) }
+    if (tileRows > 1) {
+        LaunchedEffect(Unit) {
+            tallFade.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow))
+        }
+    }
     InteractiveTileContainer(
         tileState = tileState,
         resizingState = resizingState,
         modifier =
             modifier
-                .height(TileHeight)
+                .tallTile(tileRows)
+                .then(
+                    if (tileRows > 1) Modifier.graphicsLayer { alpha = tallFade.value }
+                    else Modifier
+                )
+                .height(tileHeight)
                 .fillMaxWidth()
-                .animateItem(placementSpec = placementSpec)
+                .then(
+                    if (tileRows > 1) {
+                        Modifier.animateItem(
+                            fadeInSpec = null,
+                            placementSpec = placementSpec,
+                            fadeOutSpec = null,
+                        )
+                    } else {
+                        Modifier.animateItem(placementSpec = placementSpec)
+                    }
+                )
                 .tileTestTag(cell.isIcon),
         onClick = {
             if (tileState == TileState.Removable) {

@@ -16,6 +16,12 @@
 
 package com.android.systemui.qs.panels.ui.compose
 
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.FreshSmartTile
+import com.android.systemui.qs.tiles.SmartTile
+import com.android.systemui.qs.fresh.freshTileRows
+import com.android.systemui.qs.fresh.freshPlace
+import com.android.systemui.qs.fresh.FreshTileGrid
+import androidx.compose.foundation.layout.BoxScope
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.LocalTileHeight
 import com.android.systemui.qs.fresh.spanRows
 import com.android.systemui.qs.fresh.freshTileMotion
@@ -64,49 +70,83 @@ fun ContentScope.QuickQuickSettings(
         val fractions = LocalShadeFractions.current
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         val gap = dimensionResource(R.dimen.qs_tile_margin_horizontal)
-        val rows = remember(spans, columns) { spanRows(spans, columns) }
-        TileCellHeight(columns) {
-            VerticalSpannedGrid(
-                columns = columns,
-                columnSpacing = dimensionResource(R.dimen.qs_tile_margin_horizontal),
-                rowSpacing = dimensionResource(R.dimen.qs_tile_margin_vertical),
-                spans = spans,
-                modifier = Modifier.sysuiResTag("qqs_tile_layout"),
-                keys = { sizedTiles[it].tile.spec },
-            ) { spanIndex, column, isFirstInColumn, isLastInColumn ->
+        val heights =
+            remember(sizedTiles) { sizedTiles.fastMap { freshTileRows(it.tile.spec) } }
+        // P404: with the 2x2 smart tile the grid places tiles around it; otherwise it is stock.
+        val placement =
+            remember(spans, heights, columns) {
+                if (heights.any { it > 1 }) freshPlace(spans, heights, columns) else null
+            }
+        val rows =
+            remember(spans, columns, placement) { placement?.rows ?: spanRows(spans, columns) }
+        val cellContent:
+            @Composable
+            BoxScope.(Int, Int, Boolean, Boolean) -> Unit =
+            { spanIndex, column, isFirstInColumn, isLastInColumn ->
                 val it = sizedTiles[spanIndex]
-                Element(it.tile.spec.toElementKey(), Modifier) {
-                    Tile(
-                        modifier =
-                            Modifier.freshTileMotion(
-                                fractions,
-                                row = rows[spanIndex],
-                                column = column,
-                                columns = columns,
-                                cell = LocalTileHeight.current,
-                                gap = gap,
-                                rtl = rtl,
-                                unfoldBelow = false,
-                            ),
-                        tile = it.tile,
-                        iconOnly = it.isIcon,
-                        squishiness = { squishiness },
-                        coroutineScope = scope,
-                        bounceableInfo =
-                            bounceables.bounceableInfo(
-                                it,
-                                index = spanIndex,
-                                column = column,
-                                columns = columns,
-                                isFirstInRow = isFirstInColumn,
-                                isLastInRow = isLastInColumn,
-                            ),
-                        tileHapticsViewModelFactory = viewModel.tileHapticsViewModelFactory,
-                        // There should be no QuickQuickSettings when the details view is enabled.
-                        detailsViewModel = null,
-                        isVisible = listening,
+                val motion =
+                    Modifier.freshTileMotion(
+                        fractions,
+                        row = rows[spanIndex],
+                        column = column,
+                        columns = columns,
+                        cell = LocalTileHeight.current,
+                        gap = gap,
+                        rtl = rtl,
+                        unfoldBelow = false,
                     )
+                Element(it.tile.spec.toElementKey(), Modifier) {
+                    if (it.tile.spec == SmartTile.SPEC) {
+                        FreshSmartTile(it.tile, motion)
+                    } else {
+                        Tile(
+                            modifier = motion,
+                            tile = it.tile,
+                            iconOnly = it.isIcon,
+                            squishiness = { squishiness },
+                            coroutineScope = scope,
+                            bounceableInfo =
+                                bounceables.bounceableInfo(
+                                    it,
+                                    index = spanIndex,
+                                    column = column,
+                                    columns = columns,
+                                    isFirstInRow = isFirstInColumn,
+                                    isLastInRow = isLastInColumn,
+                                ),
+                            tileHapticsViewModelFactory = viewModel.tileHapticsViewModelFactory,
+                            // There should be no QuickQuickSettings when the details view is
+                            // enabled.
+                            detailsViewModel = null,
+                            isVisible = listening,
+                        )
+                    }
                 }
+            }
+        TileCellHeight(columns) {
+            if (placement != null) {
+                FreshTileGrid(
+                    placement = placement,
+                    widths = spans,
+                    heights = heights,
+                    columns = columns,
+                    columnSpacing = dimensionResource(R.dimen.qs_tile_margin_horizontal),
+                    rowSpacing = dimensionResource(R.dimen.qs_tile_margin_vertical),
+                    cell = LocalTileHeight.current,
+                    modifier = Modifier.sysuiResTag("qqs_tile_layout"),
+                    keys = { sizedTiles[it].tile.spec },
+                    content = cellContent,
+                )
+            } else {
+                VerticalSpannedGrid(
+                    columns = columns,
+                    columnSpacing = dimensionResource(R.dimen.qs_tile_margin_horizontal),
+                    rowSpacing = dimensionResource(R.dimen.qs_tile_margin_vertical),
+                    spans = spans,
+                    modifier = Modifier.sysuiResTag("qqs_tile_layout"),
+                    keys = { sizedTiles[it].tile.spec },
+                    composables = cellContent,
+                )
             }
         }
     }

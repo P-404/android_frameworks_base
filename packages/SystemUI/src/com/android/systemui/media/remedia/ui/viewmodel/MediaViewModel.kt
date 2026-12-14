@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import com.android.systemui.animation.Expandable
 import com.android.systemui.classifier.Classifier
@@ -93,7 +94,8 @@ constructor(
     // TODO: b/397989775 these variables are only used when scene_container flag is off
     private var latestVersion = emptyList<MediaCardViewModel>()
     private var latestCurrentIndex = 0
-    private var isVisible: () -> Boolean = { true }
+    // State, so that readers of isVisible() (navigation) see it change from the default.
+    private var isVisible: () -> Boolean by mutableStateOf({ true })
 
     private val isOnLockscreen: Boolean by
         interactor.isOnLockscreen.hydratedStateOf(initialValue = true)
@@ -128,6 +130,16 @@ constructor(
 
                     override val navigation: MediaNavigationViewModel
                         get() {
+                            // The position ticks every 500ms while playing. A hidden card (the
+                            // shade's, closed) reads it without observing it: it doesn't recompose
+                            // on each tick. It still observes its visibility, so it reads the
+                            // current position as soon as it shows.
+                            val positionMs =
+                                if (isVisible()) {
+                                    session.positionMs
+                                } else {
+                                    Snapshot.withoutReadObservation { session.positionMs }
+                                }
                             val onScrubChange = { progress: Float ->
                                 check(selectedCardIndex == sessionIndex) {
                                     "Can't seek on a card that's not the selected card!"
@@ -159,7 +171,7 @@ constructor(
                                 MediaNavigationViewModel.Showing(
                                     progress =
                                         if (!isCurrentSessionAndScrubbing) {
-                                            session.positionMs.toFloat() / session.durationMs
+                                            positionMs.toFloat() / session.durationMs
                                         } else {
                                             seekProgress
                                         },
@@ -176,7 +188,7 @@ constructor(
                                     contentDescription =
                                         context.getString(
                                             R.string.controls_media_seekbar_description,
-                                            formatTimeContentDescription(session.positionMs),
+                                            formatTimeContentDescription(positionMs),
                                             formatTimeContentDescription(session.durationMs),
                                         ),
                                     progressText =
@@ -185,7 +197,7 @@ constructor(
                                                 (seekProgress * session.durationMs).toLong()
                                             )
                                         } else {
-                                            formatTimeLabel(session.positionMs)
+                                            formatTimeLabel(positionMs)
                                         },
                                     durationText = formatTimeLabel(session.durationMs),
                                 )

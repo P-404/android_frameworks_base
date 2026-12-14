@@ -1366,7 +1366,10 @@ public final class NotificationPanelViewController implements
     }
 
     public void expandToQs() {
-        if (mQsController.isExpansionEnabled()) {
+        // P404: on an open shade at rest, QS just flings open (immediate would snap).
+        boolean alreadyOpen = !mSplitShadeEnabled && mBarState == SHADE && isFullyExpanded()
+                && !mIsExpandingOrCollapsing && !isTracking();
+        if (mQsController.isExpansionEnabled() && !alreadyOpen) {
             mQsController.setExpandImmediate(true);
             setShowShelfOnly(true);
         }

@@ -16,6 +16,10 @@
 
 package com.android.systemui.qs.panels.ui.viewmodel
 
+import com.android.systemui.qs.fresh.freshPages
+import com.android.systemui.qs.fresh.freshTileRows
+import com.android.systemui.qs.fresh.freshTileWidth
+import com.android.systemui.qs.fresh.hasTallTiles
 import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.lifecycle.Hydrator
 import com.android.systemui.media.controls.ui.controller.MediaHierarchyManager.Companion.LOCATION_QS
@@ -58,6 +62,16 @@ constructor(
             )
 
     override fun splitIntoPages(tiles: List<TileViewModel>, rows: Int): List<List<TileViewModel>> {
+        // P404: the smart tile is two rows tall; pages then hold whole tiles of [rows] rows.
+        val specs = tiles.map { it.spec }
+        if (hasTallTiles(specs)) {
+            val columns = columnsWithMediaViewModel.columns
+            val widths = specs.map { freshTileWidth(it, widthOf(it), columns) }
+            val heights = specs.map { freshTileRows(it) }
+            return freshPages(widths, heights, columns, rows).map {
+                tiles.subList(it.first, it.last + 1).toList()
+            }
+        }
         return splitInRows(
                 tiles.map { SizedTileImpl(it, widthOf(it.spec)) },
                 columnsWithMediaViewModel.columns,

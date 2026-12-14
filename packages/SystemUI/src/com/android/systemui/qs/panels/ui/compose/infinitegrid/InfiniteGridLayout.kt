@@ -16,6 +16,12 @@
 
 package com.android.systemui.qs.panels.ui.compose.infinitegrid
 
+import com.android.systemui.qs.tiles.SmartTile
+import com.android.systemui.qs.fresh.freshTileWidth
+import com.android.systemui.qs.fresh.freshTileRows
+import com.android.systemui.qs.fresh.freshPlace
+import com.android.systemui.qs.fresh.FreshTileGrid
+import androidx.compose.foundation.layout.BoxScope
 import com.android.systemui.qs.fresh.spanRows
 import com.android.systemui.qs.fresh.freshTileMotion
 import com.android.systemui.qs.fresh.LocalShadeFractions
@@ -94,9 +100,16 @@ constructor(
         val largeTiles by viewModel.iconTilesViewModel.largeTilesState
         // Tiles or largeTiles may be updated while this is composed, so listen to any changes
         val sizedTiles =
-            remember(tiles, largeTiles, largeTilesSpan) {
+            remember(tiles, largeTiles, largeTilesSpan, columns) {
                 tiles.map {
-                    SizedTileImpl(it, if (largeTiles.contains(it.spec)) largeTilesSpan else 1)
+                    SizedTileImpl(
+                        it,
+                        freshTileWidth(
+                            it.spec,
+                            if (largeTiles.contains(it.spec)) largeTilesSpan else 1,
+                            columns,
+                        ),
+                    )
                 }
             }
         val squishiness by viewModel.squishinessViewModel.squishiness.collectAsStateWithLifecycle()
@@ -108,50 +121,82 @@ constructor(
         val fractions = LocalShadeFractions.current
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         val gap = dimensionResource(R.dimen.qs_tile_margin_horizontal)
-        val rows = remember(spans, columns) { spanRows(spans, columns) }
-        TileCellHeight(columns, modifier) {
-            VerticalSpannedGrid(
-                columns = columns,
-                columnSpacing = dimensionResource(R.dimen.qs_tile_margin_horizontal),
-                rowSpacing = dimensionResource(R.dimen.qs_tile_margin_vertical),
-                spans = spans,
-                keys = { sizedTiles[it].tile.spec },
-            ) { spanIndex, column, isFirstInColumn, isLastInColumn ->
+        val heights =
+            remember(sizedTiles) { sizedTiles.fastMap { freshTileRows(it.tile.spec) } }
+        // P404: with the 2x2 smart tile the grid places tiles around it; otherwise it is stock.
+        val placement =
+            remember(spans, heights, columns) {
+                if (heights.any { it > 1 }) freshPlace(spans, heights, columns) else null
+            }
+        val rows =
+            remember(spans, columns, placement) { placement?.rows ?: spanRows(spans, columns) }
+        val cellContent:
+            @Composable
+            BoxScope.(Int, Int, Boolean, Boolean) -> Unit =
+            { spanIndex, column, isFirstInColumn, isLastInColumn ->
                 val it = sizedTiles[spanIndex]
+                val motion =
+                    Modifier.freshTileMotion(
+                        fractions,
+                        row = rows[spanIndex],
+                        column = column,
+                        columns = columns,
+                        cell = LocalTileHeight.current,
+                        gap = gap,
+                        rtl = rtl,
+                        unfoldBelow = true,
+                    )
 
                 Element(it.tile.spec.toElementKey(), Modifier) {
-                    Tile(
-                        modifier =
-                            Modifier.freshTileMotion(
-                                fractions,
-                                row = rows[spanIndex],
-                                column = column,
-                                columns = columns,
-                                cell = LocalTileHeight.current,
-                                gap = gap,
-                                rtl = rtl,
-                                unfoldBelow = true,
-                            ),
-                        tile = it.tile,
-                        iconOnly = iconTilesViewModel.isIconTile(it.tile.spec),
-                        squishiness = { squishiness },
-                        tileHapticsViewModelFactory = tileHapticsViewModelFactory,
-                        coroutineScope = scope,
-                        bounceableInfo =
-                            bounceables.bounceableInfo(
-                                it,
-                                index = spanIndex,
-                                column = column,
-                                columns = columns,
-                                isFirstInRow = isFirstInColumn,
-                                isLastInRow = isLastInColumn,
-                            ),
-                        detailsViewModel = detailsViewModel,
-                        isVisible = listening,
-                        requestToggleTextFeedback = textFeedbackViewModel::requestShowFeedback,
-                        enableRevealEffect = enableRevealEffect,
-                    )
+                    if (it.tile.spec == SmartTile.SPEC) {
+                        FreshSmartTile(it.tile, motion)
+                    } else {
+                        Tile(
+                            modifier = motion,
+                            tile = it.tile,
+                            iconOnly = iconTilesViewModel.isIconTile(it.tile.spec),
+                            squishiness = { squishiness },
+                            tileHapticsViewModelFactory = tileHapticsViewModelFactory,
+                            coroutineScope = scope,
+                            bounceableInfo =
+                                bounceables.bounceableInfo(
+                                    it,
+                                    index = spanIndex,
+                                    column = column,
+                                    columns = columns,
+                                    isFirstInRow = isFirstInColumn,
+                                    isLastInRow = isLastInColumn,
+                                ),
+                            detailsViewModel = detailsViewModel,
+                            isVisible = listening,
+                            requestToggleTextFeedback = textFeedbackViewModel::requestShowFeedback,
+                            enableRevealEffect = enableRevealEffect,
+                        )
+                    }
                 }
+            }
+        TileCellHeight(columns, modifier) {
+            if (placement != null) {
+                FreshTileGrid(
+                    placement = placement,
+                    widths = spans,
+                    heights = heights,
+                    columns = columns,
+                    columnSpacing = dimensionResource(R.dimen.qs_tile_margin_horizontal),
+                    rowSpacing = dimensionResource(R.dimen.qs_tile_margin_vertical),
+                    cell = LocalTileHeight.current,
+                    keys = { sizedTiles[it].tile.spec },
+                    content = cellContent,
+                )
+            } else {
+                VerticalSpannedGrid(
+                    columns = columns,
+                    columnSpacing = dimensionResource(R.dimen.qs_tile_margin_horizontal),
+                    rowSpacing = dimensionResource(R.dimen.qs_tile_margin_vertical),
+                    spans = spans,
+                    keys = { sizedTiles[it].tile.spec },
+                    composables = cellContent,
+                )
             }
         }
 

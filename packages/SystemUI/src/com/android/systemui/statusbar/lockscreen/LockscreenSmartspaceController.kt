@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.lockscreen
 
+import com.android.systemui.qs.fresh.FreshSmartspace
 import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.app.WallpaperManager
@@ -209,6 +210,8 @@ constructor(
             // The weather data plugin takes unfiltered targets and performs the filtering
             // internally.
             weatherPlugin?.onTargetsAvailable(targets)
+            // P404: the smart tile's live cards read the same targets.
+            FreshSmartspace.setTargets(targets)
 
             val now = Instant.ofEpochMilli(systemClock.currentTimeMillis())
             val weatherTarget =

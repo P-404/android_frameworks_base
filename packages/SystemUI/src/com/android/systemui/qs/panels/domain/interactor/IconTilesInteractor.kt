@@ -16,6 +16,7 @@
 
 package com.android.systemui.qs.panels.domain.interactor
 
+import com.android.systemui.qs.tiles.SmartTile
 import com.android.internal.logging.UiEventLogger
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Background
@@ -73,7 +74,8 @@ constructor(
     }
 
     fun resize(spec: TileSpec, toIcon: Boolean) {
-        if (!isCurrent(spec)) {
+        // P404: the smart tile has one size.
+        if (!isCurrent(spec) || spec == SmartTile.SPEC) {
             return
         }
 

@@ -22,7 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.drawWithContent
 import com.android.systemui.qs.fresh.FreshShadeFollower
-import com.android.systemui.qs.fresh.shadeProgress
+import com.android.systemui.qs.fresh.FreshVerticalScroll
 import com.android.systemui.qs.fresh.freshFooter
 import com.android.systemui.qs.fresh.freshColors
 import com.android.systemui.qs.fresh.freshEntry
@@ -935,6 +935,14 @@ constructor(
                             brightness = BrightnessSlider,
                             tiles = Tiles,
                             handle = {
+                                // Centred in the space between the tiles and the notifications:
+                                // below its row are QQS's bottom padding and the stack's top
+                                // padding. Media right under it: centred in its row already.
+                                val centring =
+                                    (dimensionResource(R.dimen.qqs_layout_padding_bottom) +
+                                        dimensionResource(
+                                            R.dimen.notification_side_paddings_single
+                                        )) / 2
                                 FreshHandle(
                                     fractions,
                                     blockBottom = ::freshQsBlockBottom,
@@ -943,9 +951,7 @@ constructor(
                                     coverAlpha = {
                                         if (FreshShadeMotion.getCoverFraction() > 0f) 0f else 1f
                                     },
-                                    onClick = {
-                                        viewModel.collapseExpandAccessibilityAction?.run()
-                                    },
+                                    pillOffset = if (viewModel.qqsMediaVisible) 0.dp else centring,
                                 )
                             },
                             media = Media,
@@ -1062,7 +1068,14 @@ constructor(
                             @Composable {
                                 if (viewModel.qsMediaVisible) {
                                     MediaObject(
-                                        modifier = Modifier,
+                                        // P404: QS-only media fades in after the rows.
+                                        modifier =
+                                            Modifier.graphicsLayer {
+                                                if (!viewModel.qqsMediaVisible) {
+                                                    alpha =
+                                                        touchProgress(fractions.expansion(), .6f)
+                                                }
+                                            },
                                         mediaHost = viewModel.qsMediaHost,
                                         mediaViewModelFactory = viewModel.mediaViewModelFactory,
                                         mediaPresentationStyle = MediaPresentationStyle.Default,
@@ -1643,9 +1656,47 @@ private class FrameLayoutTouchPassthrough(
                 }
                 downY = ev.y
                 downX = ev.x
+                // P404: keep a drag on scrolling cards from the shade until its way is clear.
+                getLocationInWindow(windowLocation)
+                nestedX = windowLocation[0] + ev.x
+                nestedY = windowLocation[1] + ev.y
+                nestedScroll =
+                    if (FreshVerticalScroll.contains(nestedX, nestedY)) {
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        NESTED_DECIDING
+                    } else {
+                        NESTED_NONE
+                    }
             }
 
             MotionEvent.ACTION_MOVE -> {
+                if (nestedScroll == NESTED_DECIDING) {
+                    val dx = ev.x - downX
+                    val dy = ev.y - downY
+                    if (Math.abs(dx) <= touchSlop && Math.abs(dy) <= touchSlop) return false
+                    val vertical = Math.abs(dx) < Math.abs(dy)
+                    nestedScroll =
+                        if (vertical && FreshVerticalScroll.canScroll(nestedX, nestedY, dy)) {
+                            NESTED_SCROLLING
+                        } else {
+                            // At its end that way, or sideways: the drag is the shade's (or the
+                            // pager's) as usual.
+                            if (!preventingIntercept) {
+                                parent?.requestDisallowInterceptTouchEvent(false)
+                            }
+                            NESTED_NONE
+                        }
+                    // P404: keep a drag the cards can't scroll from them, so the shade gets it.
+                    if (
+                        nestedScroll == NESTED_NONE &&
+                            vertical &&
+                            !preventingIntercept &&
+                            !(if (dy < 0) canScrollQs.forward() else canScrollQs.backward())
+                    ) {
+                        return true
+                    }
+                }
+                if (nestedScroll == NESTED_SCROLLING) return false
                 val y = ev.y
                 val x = ev.x
                 val yDiff = y - downY
@@ -1660,9 +1711,18 @@ private class FrameLayoutTouchPassthrough(
         return super.onInterceptTouchEvent(ev)
     }
 
+    private val windowLocation = IntArray(2)
+    private var nestedX = 0f
+    private var nestedY = 0f
+    private var nestedScroll = NESTED_NONE
+
     private companion object {
         const val COL_CLIP_ENABLED = "enabled"
         const val PREFIX_PARAMS = "params"
+
+        const val NESTED_NONE = 0
+        const val NESTED_DECIDING = 1
+        const val NESTED_SCROLLING = 2
     }
 }
 
@@ -1819,21 +1879,15 @@ fun QuickSettingsLayout(
     }
 }
 
-/**
- * 404 Fresh design: the collapsed shade's handle, a 36x4dp pill in a 28dp row. It appears with
- * the tiles; as QS expands it rides the bottom of the growing tiles block down (the design's block
- * grows linearly with the expansion, from the collapsed rows to [blockBottom], expanded QS's), and
- * fades over the first 30% of the expansion.
- */
+/** P404: the collapsed shade's handle pill; it rides the tiles block down as QS expands. */
 @Composable
 private fun FreshHandle(
     fractions: ShadeFractions,
     blockBottom: () -> Float,
     coverAlpha: () -> Float,
-    onClick: () -> Unit,
+    pillOffset: Dp,
 ) {
     val colors = freshColors()
-    val label = stringResource(id = R.string.accessibility_quick_settings_expand)
     // Where the handle rests, outside its own translation; read live, as [blockBottom].
     val rest = remember { arrayOfNulls<LayoutCoordinates>(1) }
     Box(
@@ -1847,19 +1901,18 @@ private fun FreshHandle(
                 .freshEntry(2)
                 .graphicsLayer {
                     val expansion = fractions.expansion().coerceIn(0f, 1f)
-                    alpha = (1f - shadeProgress(expansion, 0f, .3f)) * coverAlpha()
+                    alpha = FreshShadeMotion.notificationQsAlpha(expansion) * coverAlpha()
                     val bottom = if (expansion > 0f) blockBottom() else Float.NaN
                     val top = rest[0]?.takeIf { it.isAttached }?.positionInRoot()?.y
                     translationY =
                         if (bottom.isNaN() || top == null) 0f
                         else expansion * (bottom - top).coerceAtLeast(0f)
-                }
-                .semantics { contentDescription = label }
-                .clickable(role = Role.Button, onClick = onClick),
+                },
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(36.dp, 4.dp)
+            Modifier.offset(y = pillOffset)
+                .size(36.dp, 4.dp)
                 .background(colors.secondary.copy(alpha = colors.secondary.alpha * .5f), CircleShape)
         )
     }

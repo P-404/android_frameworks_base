@@ -52,6 +52,22 @@
     <string name="accessibility_quick_settings_caffeine_off">Caffeine off.</string>
     <string name="accessibility_quick_settings_caffeine_on">Caffeine on.</string>
 
+    <!-- Smart QS tile -->
+    <string name="smart_tile_label">Smart widget</string>
+    <string name="smart_tile_battery_summary">Battery %1$d%%</string>
+    <string name="smart_tile_today">Today</string>
+    <string name="smart_tile_tomorrow">Tomorrow</string>
+    <string name="smart_tile_weather">Weather</string>
+    <string name="smart_tile_alarm">Alarm</string>
+    <string name="smart_tile_battery">Phone</string>
+    <string name="smart_tile_charging">Charging</string>
+    <string name="smart_tile_battery_saver">Battery saver on</string>
+    <string name="smart_tile_left">L</string>
+    <string name="smart_tile_right">R</string>
+    <string name="smart_tile_case">Case</string>
+    <string name="smart_tile_buds_connected">Connected</string>
+    <string name="smart_tile_card_position">Card %1$d of %2$d</string>
+
     <!-- Heads up QS tile -->
     <string name="quick_settings_heads_up_label">Heads up</string>
     <string name="accessibility_quick_settings_heads_up_off">Heads up off.</string>

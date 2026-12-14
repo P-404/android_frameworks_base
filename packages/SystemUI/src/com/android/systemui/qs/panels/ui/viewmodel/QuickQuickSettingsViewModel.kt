@@ -16,6 +16,10 @@
 
 package com.android.systemui.qs.panels.ui.viewmodel
 
+import com.android.systemui.qs.fresh.freshPlace
+import com.android.systemui.qs.fresh.freshTileRows
+import com.android.systemui.qs.fresh.freshTileWidth
+import com.android.systemui.qs.fresh.hasTallTiles
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -75,8 +79,28 @@ constructor(
 
     val tileViewModels by derivedStateOf {
         currentTiles
-            .map { SizedTileImpl(TileViewModel(it.tile, it.spec, it.expandable), it.spec.width()) }
-            .let { splitInRowsSequence(it, columns).take(rows).toList().flatten() }
+            .map {
+                SizedTileImpl(
+                    TileViewModel(it.tile, it.spec, it.expandable),
+                    freshTileWidth(it.spec, it.spec.width(), columns),
+                )
+            }
+            .let { tiles ->
+                // P404: the smart tile is two rows tall; QQS holds only tiles that fit whole.
+                if (hasTallTiles(tiles.map { it.tile.spec })) {
+                    val count =
+                        freshPlace(
+                                tiles.map { it.width },
+                                tiles.map { freshTileRows(it.tile.spec) },
+                                columns,
+                                rows,
+                            )
+                            .count
+                    tiles.take(count)
+                } else {
+                    splitInRowsSequence(tiles, columns).take(rows).toList().flatten()
+                }
+            }
     }
 
     override suspend fun onActivated() {

@@ -16,6 +16,8 @@
 
 package com.android.systemui.qs.panels.ui.compose
 
+import com.android.systemui.qs.tiles.SmartTile
+import com.android.systemui.qs.fresh.freshTileWidth
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,6 +29,7 @@ import com.android.systemui.qs.panels.shared.model.SizedTileImpl
 import com.android.systemui.qs.panels.ui.compose.selection.PlacementEvent
 import com.android.systemui.qs.panels.ui.model.GridCell
 import com.android.systemui.qs.panels.ui.model.TileGridCell
+import com.android.systemui.qs.panels.ui.model.TallTilePartGridCell
 import com.android.systemui.qs.panels.ui.model.toGridCells
 import com.android.systemui.qs.panels.ui.viewmodel.EditTileViewModel
 import com.android.systemui.qs.pipeline.shared.TileSpec
@@ -117,6 +120,8 @@ class EditTileListState(
             val cell = _tiles[fromIndex] as TileGridCell
 
             if (cell.isIcon == toIcon) return
+            // P404: the smart tile has one size.
+            if (tileSpec == SmartTile.SPEC) return
 
             _tiles[fromIndex] = cell.copy(width = if (toIcon) 1 else largeTilesSpan)
             regenerateGrid(fromIndex)
@@ -218,7 +223,13 @@ class EditTileListState(
 
     private fun List<EditTileViewModel>.toGridCells(largeTiles: Set<TileSpec>): List<GridCell> {
         return map {
-                SizedTileImpl(it, if (largeTiles.contains(it.tileSpec)) largeTilesSpan else 1)
+                SizedTileImpl(
+                    it,
+                    // P404: the smart tile is two wide (and two tall outside edit mode).
+                    if (it.tileSpec == SmartTile.SPEC) freshTileWidth(it.tileSpec, 2, columns)
+                    else if (largeTiles.contains(it.tileSpec)) largeTilesSpan
+                    else 1,
+                )
             }
             .toGridCells(columns)
     }
@@ -236,6 +247,11 @@ class EditTileListState(
      * cells before that untouched.
      */
     private fun regenerateGrid(fromIndex: Int) {
+        // P404: a tall tile spans rows: rebuilt from the start, never from a row inside it.
+        if (_tiles.any { it is TallTilePartGridCell }) {
+            regenerateGrid()
+            return
+        }
         val fromRow = _tiles[fromIndex].row
         val (pre, post) = _tiles.partition { it.row < fromRow }
         post.filterIsInstance<TileGridCell>().toGridCells(columns, startingRow = fromRow).let {
