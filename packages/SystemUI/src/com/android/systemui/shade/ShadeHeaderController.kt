@@ -619,7 +619,12 @@ constructor(
 
     private fun updateScrollY() {
         if (!largeScreenActive) {
-            header.scrollY = qsScrollY
+            val headerHeight = header.height
+            val clampedScrollY =
+                if (headerHeight > 0) qsScrollY.coerceIn(0, headerHeight) else qsScrollY
+            if (header.scrollY != clampedScrollY) {
+                header.scrollY = clampedScrollY
+            }
         }
     }
 
@@ -678,7 +683,9 @@ constructor(
 
     private fun updatePosition() {
         if (!largeScreenActive && visible) {
-            logInstantEvent("updatePosition: $qsExpandedFraction")
+            if (Trace.isTagEnabled(TRACE_TAG_APP)) {
+                logInstantEvent("updatePosition: $qsExpandedFraction")
+            }
             header.progress = qsExpandedFraction
             updateBatteryMode()
         }

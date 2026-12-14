@@ -281,10 +281,7 @@ constructor(
             }
 
     val qsScrollTranslationY: Float
-        get() {
-            val panelTranslationY = translationScaleY * heightDiff
-            return if (onKeyguardAndExpanded) panelTranslationY else 0f
-        }
+        get() = if (onKeyguardAndExpanded) translationScaleY * heightDiff else 0f
 
     val viewAlpha by derivedStateOf {
         when {

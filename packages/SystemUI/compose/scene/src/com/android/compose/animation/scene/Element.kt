@@ -349,6 +349,10 @@ internal class ElementNode(
     ) {
         check(layoutImpl == this.layoutImpl && content == this.content)
         this.currentTransitionStates = currentTransitionStates
+        if (this.key == key) {
+            log { "update()" }
+            return
+        }
 
         removeNodeFromContentState()
 
