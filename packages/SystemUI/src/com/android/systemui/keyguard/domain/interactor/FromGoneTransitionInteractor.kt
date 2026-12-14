@@ -35,6 +35,8 @@ import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @SysUISingleton
 class FromGoneTransitionInteractor
@@ -69,6 +71,7 @@ constructor(
         listenForGoneToDreaming()
         listenForGoneToLockscreenOrHubOrOccluded()
         listenForGoneToOccluded()
+        listenForGoneOverShowingKeyguard()
     }
 
     fun showKeyguard() {
@@ -133,6 +136,28 @@ constructor(
                         )
                     }
             }
+        }
+    }
+
+    /** P404: back from GONE if it's reached with the keyguard still showing (a cancelled swipe). */
+    private fun listenForGoneOverShowingKeyguard() {
+        scope.launch("$TAG#listenForGoneOverShowingKeyguard") {
+            combine(
+                    transitionInteractor.isFinishedIn(KeyguardState.GONE),
+                    keyguardInteractor.isKeyguardShowing,
+                    keyguardInteractor.isKeyguardGoingAway,
+                ) { gone, showing, goingAway -> gone && showing && !goingAway }
+                .distinctUntilChanged()
+                .filterRelevantKeyguardStateAnd { stuck -> stuck }
+                .sample(communalSceneInteractor.isIdleOnCommunalNotEditMode, ::Pair)
+                .collect { (_, isIdleOnCommunal) ->
+                    if (keyguardInteractor.isKeyguardOccluded.value) return@collect
+                    startTransitionTo(
+                        if (isIdleOnCommunal) KeyguardState.GLANCEABLE_HUB
+                        else KeyguardState.LOCKSCREEN,
+                        ownerReason = "keyguard still showing after its going away was canceled",
+                    )
+                }
         }
     }
 
