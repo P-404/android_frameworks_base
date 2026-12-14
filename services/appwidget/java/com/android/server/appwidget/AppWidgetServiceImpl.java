@@ -3210,7 +3210,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
         SomeArgs args = SomeArgs.obtain();
         args.arg1 = widget.host;
-        args.arg2 = widget.host.getCallbacks();
         args.arg3 = requestId;
         args.argi1 = widget.appWidgetId;
         args.argi2 = viewId;
@@ -3302,7 +3301,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
         SomeArgs args = SomeArgs.obtain();
         args.arg1 = widget.host;
-        args.arg2 = widget.host.getCallbacks();
         args.arg3 = updateViews;
         args.arg4 = requestId;
         args.argi1 = widget.appWidgetId;
@@ -3361,7 +3359,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
         SomeArgs args = SomeArgs.obtain();
         args.arg1 = widget.host;
-        args.arg2 = widget.host.getCallbacks();
         args.arg3 = widget.provider.getInfoLocked(mContext);
         args.arg4 = requestId;
         args.argi1 = widget.appWidgetId;
@@ -3406,7 +3403,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
         SomeArgs args = SomeArgs.obtain();
         args.arg1 = widget.host;
-        args.arg2 = widget.host.getCallbacks();
         args.arg3 = requestId;
         args.argi1 = widget.appWidgetId;
 
@@ -3439,7 +3435,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 if (host.getUserId() == profileId) {
                     SomeArgs args = SomeArgs.obtain();
                     args.arg1 = host;
-                    args.arg2 = host.getCallbacks();
 
                     mCallbackHandler.obtainMessage(
                             CallbackHandler.MSG_NOTIFY_PROVIDERS_CHANGED,
@@ -5959,11 +5954,16 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
         @Override
         public void handleMessage(Message message) {
+            SomeArgs args = (SomeArgs) message.obj;
+            Host host = (Host) args.arg1;
+            IAppWidgetHost callbacks = host.getCallbacks();
+            if (callbacks == null) {
+                args.recycle();
+                return;
+            }
+
             switch (message.what) {
                 case MSG_NOTIFY_UPDATE_APP_WIDGET: {
-                    SomeArgs args = (SomeArgs) message.obj;
-                    Host host = (Host) args.arg1;
-                    IAppWidgetHost callbacks = (IAppWidgetHost) args.arg2;
                     RemoteViews views = (RemoteViews) args.arg3;
                     long requestId = (Long) args.arg4;
                     final int appWidgetId = args.argi1;
@@ -5973,10 +5973,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 } break;
 
                 case MSG_NOTIFY_PROVIDER_CHANGED: {
-                    SomeArgs args = (SomeArgs) message.obj;
-                    Host host = (Host) args.arg1;
-                    IAppWidgetHost callbacks = (IAppWidgetHost) args.arg2;
-                    AppWidgetProviderInfo info = (AppWidgetProviderInfo)args.arg3;
+                    AppWidgetProviderInfo info = (AppWidgetProviderInfo) args.arg3;
                     long requestId = (Long) args.arg4;
                     final int appWidgetId = args.argi1;
                     args.recycle();
@@ -5985,9 +5982,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 } break;
 
                 case MSG_NOTIFY_APP_WIDGET_REMOVED: {
-                    SomeArgs args = (SomeArgs) message.obj;
-                    Host host = (Host) args.arg1;
-                    IAppWidgetHost callbacks = (IAppWidgetHost) args.arg2;
                     long requestId = (Long) args.arg3;
                     final int appWidgetId = args.argi1;
                     args.recycle();
@@ -5995,18 +5989,12 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 } break;
 
                 case MSG_NOTIFY_PROVIDERS_CHANGED: {
-                    SomeArgs args = (SomeArgs) message.obj;
-                    Host host = (Host) args.arg1;
-                    IAppWidgetHost callbacks = (IAppWidgetHost) args.arg2;
                     args.recycle();
 
                     handleNotifyProvidersChanged(host, callbacks);
                 } break;
 
                 case MSG_NOTIFY_VIEW_DATA_CHANGED: {
-                    SomeArgs args = (SomeArgs) message.obj;
-                    Host host = (Host) args.arg1;
-                    IAppWidgetHost callbacks = (IAppWidgetHost) args.arg2;
                     long requestId = (Long) args.arg3;
                     final int appWidgetId = args.argi1;
                     final int viewId = args.argi2;
@@ -6017,9 +6005,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 } break;
 
                 case MSG_NOTIFY_UPDATE_APP_WIDGET_DEFERRED: {
-                    SomeArgs args = (SomeArgs) message.obj;
-                    Host host = (Host) args.arg1;
-                    IAppWidgetHost callbacks = (IAppWidgetHost) args.arg2;
                     long requestId = (Long) args.arg4;
                     final int appWidgetId = args.argi1;
                     args.recycle();

@@ -77,6 +77,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.BlendMode;
 import android.graphics.Color;
+import android.graphics.ImageDecoder;
 import android.graphics.Outline;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
@@ -5832,13 +5833,11 @@ public class RemoteViews implements Parcelable, Filter {
             Object tag = button.getTag(R.id.remote_checked_change_listener_tag);
             // Temporarily unset the checked change listener so calling setChecked doesn't launch
             // the intent.
-            if (tag instanceof OnCheckedChangeListener) {
-                button.setOnCheckedChangeListener(null);
-                button.setChecked(mChecked);
-                button.setOnCheckedChangeListener((OnCheckedChangeListener) tag);
-            } else {
-                button.setChecked(mChecked);
-            }
+            OnCheckedChangeListener saved = (tag instanceof OnCheckedChangeListener)
+                    ? (OnCheckedChangeListener) tag : null;
+            button.setOnCheckedChangeListener(null);
+            button.setChecked(mChecked);
+            button.setOnCheckedChangeListener(saved);
         }
 
         @Override
@@ -5942,12 +5941,7 @@ public class RemoteViews implements Parcelable, Filter {
             RadioGroup group = (RadioGroup) target;
 
             // Temporarily unset all checked change listeners across the entire subtree while we check the group.
-            forAllCompoundButtons(group, cb -> {
-                Object tag = cb.getTag(R.id.remote_checked_change_listener_tag);
-                if (tag instanceof OnCheckedChangeListener) {
-                    cb.setOnCheckedChangeListener(null);
-                }
-            });
+            forAllCompoundButtons(group, cb -> cb.setOnCheckedChangeListener(null));
             group.check(mCheckedId);
 
             // Restore checked change listeners across the entire subtree.

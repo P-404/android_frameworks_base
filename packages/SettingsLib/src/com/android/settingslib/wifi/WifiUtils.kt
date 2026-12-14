@@ -12,6 +12,10 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 package com.android.settingslib.wifi
 
@@ -194,6 +198,18 @@ open class WifiUtils {
                     com.android.internal.R.drawable.ic_wifi_7_signal_3,
                     com.android.internal.R.drawable.ic_wifi_7_signal_4
         )
+
+        @JvmField
+        val WIFI_8_PIE = intArrayOf(
+                    com.android.internal.R.drawable.ic_wifi_8_signal_0,
+                    com.android.internal.R.drawable.ic_wifi_8_signal_1,
+                    com.android.internal.R.drawable.ic_wifi_8_signal_2,
+                    com.android.internal.R.drawable.ic_wifi_8_signal_3,
+                    com.android.internal.R.drawable.ic_wifi_8_signal_4
+        )
+
+        const val QCA_WIFI_STANDARD_LEGACY = 0
+        const val QCA_WIFI_STANDARD_11BN = 1
 
         @JvmStatic
         fun buildLoggingSummary(accessPoint: AccessPoint, config: WifiConfiguration?): String {
@@ -420,17 +436,24 @@ open class WifiUtils {
 
         @JvmStatic
         fun getInternetIconResource(level: Int, noInternet: Boolean): Int {
-            return getInternetIconResource(level, noInternet, 0 /* standard */)
+            return getInternetIconResource(level, noInternet, 0 /* standard */,
+                    QCA_WIFI_STANDARD_LEGACY /* qcaWifiStandard */)
         }
 
         /**
-         * Returns the Internet icon resource for a given RSSI level.
+         * Returns the Internet icon resource for a given RSSI level including the
+         * separately propagated QCA Wi-Fi standard.
          *
          * @param level The number of bars to show (0-4)
-         * @param noInternet True if a connected Wi-Fi network cannot access the Internet
+         * @param noInternet True if connected Wi-Fi cannot access Internet
          */
         @JvmStatic
-        fun getInternetIconResource(level: Int, noInternet: Boolean, standard: Int): Int {
+        fun getInternetIconResource(
+            level: Int,
+            noInternet: Boolean,
+            standard: Int,
+            qcaWifiStandard: Int
+        ): Int {
             var wifiLevel = level
             if (wifiLevel < 0) {
                 Log.e(TAG, "Wi-Fi level is out of range! level:$level")
@@ -441,16 +464,20 @@ open class WifiUtils {
             }
 
             if (noInternet) {
-                    return NO_INTERNET_WIFI_PIE[wifiLevel]
+                return NO_INTERNET_WIFI_PIE[wifiLevel]
             }
 
-            val result = when (standard) {
-                    ScanResult.WIFI_STANDARD_11N -> WIFI_4_PIE[wifiLevel]
-                    ScanResult.WIFI_STANDARD_11AC -> WIFI_5_PIE[wifiLevel]
-                    ScanResult.WIFI_STANDARD_11AX -> WIFI_6_PIE[wifiLevel]
-                    ScanResult.WIFI_STANDARD_11BE -> WIFI_7_PIE[wifiLevel]
-                    else -> WIFI_PIE[wifiLevel]
+            if (qcaWifiStandard == QCA_WIFI_STANDARD_11BN) {
+                return WIFI_8_PIE[wifiLevel]
             }
+            val result = when (standard) {
+                ScanResult.WIFI_STANDARD_11N -> WIFI_4_PIE[wifiLevel]
+                ScanResult.WIFI_STANDARD_11AC -> WIFI_5_PIE[wifiLevel]
+                ScanResult.WIFI_STANDARD_11AX -> WIFI_6_PIE[wifiLevel]
+                ScanResult.WIFI_STANDARD_11BE -> WIFI_7_PIE[wifiLevel]
+                else -> WIFI_PIE[wifiLevel]
+            }
+
             return result
         }
 

@@ -752,6 +752,43 @@ public class RemoteViewsTest {
         return views;
     }
 
+    private RemoteViews createRemoteViewsWithClobberedCheckedListener() {
+        return createRemoteViewsWithClobberedCheckedListener(R.layout.radiogroup_checkedchild);
+    }
+
+    @Test
+    public void setCompoundButtonChecked_doesNotFireListenerWhenClobbered() throws Exception {
+        RemoteViews views = createRemoteViewsWithClobberedCheckedListener();
+        views.setCompoundButtonChecked(R.id.value_two, true);
+
+        boolean[] interactionFired = new boolean[1];
+        RemoteViews.InteractionHandler handler = (view, pendingIntent, response) -> {
+            interactionFired[0] = true;
+            return true;
+        };
+
+        views.apply(mContext, mContainer, handler);
+
+        assertFalse("Interaction should not have been fired!", interactionFired[0]);
+    }
+
+    @Test
+    public void setRadioGroupChecked_doesNotFireListenerWhenClobbered() throws Exception {
+        RemoteViews views = createRemoteViewsWithClobberedCheckedListener();
+        views.setRadioGroupChecked(R.id.group, R.id.value_two);
+
+        boolean[] interactionFired = new boolean[1];
+        RemoteViews.InteractionHandler handler = (view, pendingIntent, response) -> {
+            interactionFired[0] = true;
+            return true;
+        };
+
+        views.apply(mContext, mContainer, handler);
+
+        assertFalse("Interaction should not have been fired on RadioGroup check!",
+                interactionFired[0]);
+    }
+
     @Test
     public void setRadioGroupChecked_doesNotFireListenerOnNestedChildWhenClobbered()
             throws Exception {

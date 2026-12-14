@@ -447,7 +447,8 @@ public class CarrierTextManagerTest extends SysuiTestCase {
                         /* ssid= */ "",
 // QTI_BEGIN: 2025-02-26: Data: SystemUI: Show wifistandard in SystemUI.
                         /* hotspotDeviceType= */ WifiNetworkModel.HotspotDeviceType.NONE,
-                        /* wifiStandard= */0));
+                        /* wifiStandard= */ 0,
+                        /* qcaWifiStandard= */ 0));
 // QTI_END: 2025-02-26: Data: SystemUI: Show wifistandard in SystemUI.
         assertTrue(mWifiRepository.isWifiConnectedWithValidSsid());
 
