@@ -44,6 +44,10 @@ void BackdropFilterDrawable::forceDraw(SkCanvas* canvas) const {
     RenderNodeDrawable::setViewProperties(mTargetRenderNode, canvas, &alphaMultiplier, true, false);
     SkPaint paint;
     paint.setAlpha(properties.layerProperties().alpha() * alphaMultiplier);
+    // P404: Replace what's behind an opaque backdrop so translucent content can't show through.
+    if (paint.getAlpha() == 0xFF) {
+        paint.setBlendMode(SkBlendMode::kSrc);
+    }
 
     SkRect surfaceSubset;
     canvas->getTotalMatrix().mapRect(&surfaceSubset, srcBounds);

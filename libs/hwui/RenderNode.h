@@ -295,6 +295,8 @@ private:
         sk_sp<SkImageFilter> filter;
         Rect bounds;
         SkPath path;
+        // P404: The backdrop view's alpha, as it's drawn from here.
+        float alpha = 1.0f;
     };
 
     bool mHasHolePunches;

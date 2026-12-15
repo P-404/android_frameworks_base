@@ -284,6 +284,7 @@ void RenderNode::prepareTreeImpl(TreeObserver& observer, TreeInfo& info, bool fu
             mHasBackdropFilters = true;
             BackdropFilterRegion region;
             region.filter = sk_ref_sp(backdropFilter);
+            region.alpha = mProperties.layerProperties().alpha() / 255.0f;
             region.bounds.set(0, 0, properties().getWidth(), properties().getHeight());
             const auto& outline = properties().getOutline();
             if (outline.getShouldClip() && outline.getPath()) {
@@ -305,6 +306,7 @@ void RenderNode::prepareTreeImpl(TreeObserver& observer, TreeInfo& info, bool fu
                         for (const auto& childRegion : child->getActiveBackdropRegions()) {
                             BackdropFilterRegion region;
                             region.filter = childRegion.filter;
+                            region.alpha = childRegion.alpha * child->properties().getAlpha();
 
                             Rect transformedBounds = childRegion.bounds;
                             Matrix4 transform = recordedMatrix;

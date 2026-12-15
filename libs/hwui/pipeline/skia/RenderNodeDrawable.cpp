@@ -56,6 +56,18 @@ void RenderNodeDrawable::setBackdropFilterDrawable(BackdropFilterDrawable* backd
     mBackdropFilterDrawable = backdropFilterDrawable;
 }
 
+// Where a stretched layer draws [rect], as the stretch shader maps its content.
+static SkRect stretchRect(const StretchEffect& stretch, const SkRect& rect, float width,
+                          float height) {
+    if (width <= 0 || height <= 0) {
+        return rect;
+    }
+    return SkRect::MakeLTRB(stretch.computeStretchedPositionX(rect.left() / width) * width,
+                            stretch.computeStretchedPositionY(rect.top() / height) * height,
+                            stretch.computeStretchedPositionX(rect.right() / width) * width,
+                            stretch.computeStretchedPositionY(rect.bottom() / height) * height);
+}
+
 BackdropFilterDrawable* RenderNodeDrawable::getBackdropFilterDrawable() const {
     return mBackdropFilterDrawable;
 }
@@ -255,18 +267,38 @@ void RenderNodeDrawable::drawContent(SkCanvas* canvas) const {
 
             const auto& backdropRegions = renderNode->getActiveBackdropRegions();
             const auto* selfBackdropFilter = layerProperties.getBackdropImageFilter();
+            // P404: Stretch the children's backdrops with the layer, as their content is drawn.
+            const StretchEffect& layerStretch = layerProperties.getStretchEffect();
+            const bool stretchBackdrops = !layerStretch.isEmpty() &&
+                    Properties::getStretchEffectBehavior() != StretchEffectBehavior::UniformScale;
             for (const auto& region : backdropRegions) {
                 if (selfBackdropFilter && selfBackdropFilter == region.filter.get()) {
                     continue;
                 }
                 if (region.filter && !region.bounds.isEmpty()) {
                     SkRect skiaFilterBounds = region.bounds.toSkRect();
+                    SkPath path = region.path;
+                    if (stretchBackdrops) {
+                        SkRect stretched =
+                                stretchRect(layerStretch, skiaFilterBounds, bounds.width(),
+                                            bounds.height());
+                        path = path.makeTransform(
+                                SkMatrix::RectToRect(skiaFilterBounds, stretched));
+                        skiaFilterBounds = stretched;
+                    }
                     if (canvas->quickReject(skiaFilterBounds)) {
                         continue;
                     }
                     SkAutoCanvasRestore acr(canvas, true);
-                    canvas->clipPath(region.path, true);
-                    SkCanvas::SaveLayerRec rec(&skiaFilterBounds, nullptr, region.filter.get(), 0);
+                    canvas->clipPath(path, true);
+                    // P404: Replace what's behind an opaque backdrop, as BackdropFilterDrawable.
+                    SkPaint backdropPaint;
+                    if (region.alpha * properties.getAlpha() * layerProperties.alpha() / 255.0f >=
+                        254.5f / 255.0f) {
+                        backdropPaint.setBlendMode(SkBlendMode::kSrc);
+                    }
+                    SkCanvas::SaveLayerRec rec(&skiaFilterBounds, &backdropPaint,
+                                               region.filter.get(), 0);
                     canvas->saveLayer(rec);
                 }
             }
