@@ -39,7 +39,7 @@
     to match the spec -->
     <color name="notification_scrim_base">@android:color/system_accent1_100</color>
 
-    <!-- Fallback colors for notification shade/scrim. Neutral (not accent-tinted) when blur is off. -->
+    <!-- Fallback colors for notification shade/scrim. -->
     <color name="shade_panel_fallback">@android:color/system_neutral1_100</color>
     <color name="notification_scrim_fallback">@android:color/system_surface_dim_light</color>
 
@@ -289,8 +289,9 @@
 
     <!-- BG color for confirm and backspace button in non-auto confirm PIN bouncer.   -->
     <color name="pin_bouncer_action_button_bg">@color/customColorSurfaceEffect0</color>
-    <!-- Bouncer background when blur is not enabled.   -->
-    <color name="bouncer_fallback_bg">@android:color/system_accent2_200</color>
+    <!-- Bouncer background when blur is not enabled. Neutral (not accent-tinted) when blur is
+         off. -->
+    <color name="bouncer_fallback_bg">@android:color/system_neutral1_100</color>
 
     <array name="screen_record_color_palette">
         <item>#8E3E92</item>
