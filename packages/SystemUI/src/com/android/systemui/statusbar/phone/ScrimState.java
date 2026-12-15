@@ -86,6 +86,8 @@ public enum ScrimState {
                 mAnimationDuration = ScrimController.ANIMATION_DURATION;
             }
             if (Flags.notificationShadeBlur()) {
+                // P404: Fade the front scrim out as black, not through the wallpaper's color.
+                mFrontTint = mBackgroundColor;
                 mBehindTint = mBackgroundColor;
                 mNotifTint = mNotificationScrimColor;
                 mBehindAlpha = mScrimBehindAlphaKeyguard;
