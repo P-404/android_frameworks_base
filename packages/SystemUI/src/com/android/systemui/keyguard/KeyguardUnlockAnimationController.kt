@@ -23,6 +23,8 @@ import android.app.WallpaperManager
 import android.content.res.Resources
 import android.graphics.Matrix
 import android.graphics.Rect
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.os.DeadObjectException
 import android.os.Handler
 import android.os.PowerManager
@@ -116,7 +118,7 @@ const val LOCK_WALLPAPER_FADE_OUT_START_DELAY_MS = 150L
  * This animation will take place entirely within the Launcher window. We can safely unlock the
  * device, end remote animations, etc. even if this is still running.
  */
-const val LAUNCHER_ICONS_ANIMATION_DURATION_MS = 633L
+const val LAUNCHER_ICONS_ANIMATION_DURATION_MS = 450L
 
 /**
  * How long to wait for the shade to get out of the way before starting the canned unlock animation.
@@ -124,6 +126,16 @@ const val LAUNCHER_ICONS_ANIMATION_DURATION_MS = 633L
  * delay of the home wallpaper fade in.
  */
 const val CANNED_UNLOCK_START_DELAY_MS = 25L
+
+/** P404: lockscreen blur-and-fade duration on unlock, and when the launcher's icons start in. */
+const val LOCKSCREEN_EXIT_DURATION_MS = 150L
+const val LOCKSCREEN_EXIT_ICONS_DELAY_MS = 75L
+
+/** P404: the blur the lockscreen goes away in. */
+private const val LOCKSCREEN_EXIT_BLUR_DP = 12f
+
+/** P404: fade short of 0: a fully faded window stops drawing synced frames. */
+private const val LOCKSCREEN_EXIT_MIN_ALPHA = 0.01f
 
 /**
  * Duration for the alpha animation on the surface behind. This plays to fade in the surface during
@@ -332,6 +344,9 @@ constructor(
     private var willUnlockWithSmartspaceTransition: Boolean = false
 
     private val handler = Handler()
+
+    /** P404: the lockscreen blurring and fading away (see [playLockscreenExit]). */
+    private var lockscreenExitAnimator: ValueAnimator? = null
 
     private val tmpFloat = FloatArray(9)
 
@@ -660,6 +675,11 @@ constructor(
             playCannedUnlockAnimation()
         }
 
+        // P404: the panel stays until the lockscreen has faded away.
+        val unlockStartDelay =
+            if (lockscreenExitAnimator != null) LOCKSCREEN_EXIT_DURATION_MS
+            else CANNED_UNLOCK_START_DELAY_MS
+
         // Notify if waking from AOD only
         val isWakeAndUnlockNotFromDream =
             biometricUnlockControllerLazy.get().isWakeAndUnlock &&
@@ -669,7 +689,7 @@ constructor(
             it.onUnlockAnimationStarted(
                 playingCannedUnlockAnimation, /* playingCannedAnimation */
                 isWakeAndUnlockNotFromDream, /* isWakeAndUnlockNotFromDream */
-                CANNED_UNLOCK_START_DELAY_MS, /* unlockStartDelay */
+                unlockStartDelay, /* unlockStartDelay */
                 LAUNCHER_ICONS_ANIMATION_DURATION_MS, /* unlockAnimationDuration */
             )
         }
@@ -690,6 +710,7 @@ constructor(
     private fun playCannedUnlockAnimation() {
         Log.d(TAG, "playCannedUnlockAnimation")
         playingCannedUnlockAnimation = true
+        if (shouldPlayLockscreenExit()) playLockscreenExit()
 
         when {
             // If we're set up for in-window launcher animations, ask Launcher to play its in-window
@@ -743,7 +764,8 @@ constructor(
             launcherUnlockController?.playUnlockAnimation(
                 true, /* unlocked */
                 LAUNCHER_ICONS_ANIMATION_DURATION_MS, /* duration */
-                CANNED_UNLOCK_START_DELAY_MS, /* startDelay */
+                if (lockscreenExitAnimator != null) LOCKSCREEN_EXIT_ICONS_DELAY_MS
+                else CANNED_UNLOCK_START_DELAY_MS, /* startDelay */
             )
         } catch (e: DeadObjectException) {
             // Hello! If you are here investigating a bug where Launcher is blank (no icons)
@@ -788,6 +810,7 @@ constructor(
                         "Finish keyguard exit animation delayed Runnable ran, but we are " +
                             "showing and not going away.",
                     )
+                    resetLockscreenExit()
                     return@postDelayed
                 }
 
@@ -800,8 +823,65 @@ constructor(
                         .exitKeyguardAndFinishSurfaceBehindRemoteAnimation(false /* cancelled */)
                 }
             },
-            CANNED_UNLOCK_START_DELAY_MS,
+            if (lockscreenExitAnimator != null) LOCKSCREEN_EXIT_DURATION_MS
+            else CANNED_UNLOCK_START_DELAY_MS,
         )
+    }
+
+    /** P404: whether the lockscreen is there to animate away. */
+    private fun shouldPlayLockscreenExit(): Boolean =
+        !biometricUnlockControllerLazy.get().isWakeAndUnlock &&
+            !keyguardStateController.isFlingingToDismissKeyguard &&
+            !statusBarStateController.leaveOpenOnKeyguardHide() &&
+            !notificationShadeWindowController.isLaunchingActivity
+
+    /** P404: blurs the whole lockscreen, as one layer, and fades it out in the blur. */
+    private fun playLockscreenExit() {
+        resetLockscreenExit()
+        val view = keyguardViewController.viewRootImpl?.view ?: return
+        val maxBlur = LOCKSCREEN_EXIT_BLUR_DP * resources.displayMetrics.density
+        lockscreenExitAnimator =
+            ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = LOCKSCREEN_EXIT_DURATION_MS
+                interpolator = Interpolators.LINEAR
+                addUpdateListener {
+                    val progress = it.animatedValue as Float
+                    val blur = maxBlur * (progress * 1.5f).coerceAtMost(1f)
+                    view.setRenderEffect(
+                        if (blur > 0.5f) {
+                            RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
+                        } else {
+                            null
+                        }
+                    )
+                    view.transitionAlpha =
+                        (1f - ((progress - 0.33f) / 0.67f).coerceIn(0f, 1f))
+                            .coerceAtLeast(LOCKSCREEN_EXIT_MIN_ALPHA)
+                }
+                start()
+            }
+    }
+
+    /** P404: shows the shade window's content again, once the keyguard is hidden or stays. */
+    private fun resetLockscreenExit() {
+        val animator = lockscreenExitAnimator ?: return
+        lockscreenExitAnimator = null
+        animator.cancel()
+        keyguardViewController.viewRootImpl?.view?.let {
+            it.setRenderEffect(null)
+            it.transitionAlpha = 1f
+        }
+    }
+
+    /** P404: [resetLockscreenExit] on the next frame, when the hidden keyguard is off screen. */
+    private fun resetLockscreenExitAfterHide() {
+        val animator = lockscreenExitAnimator ?: return
+        val view = keyguardViewController.viewRootImpl?.view
+        if (view == null) {
+            resetLockscreenExit()
+            return
+        }
+        view.postOnAnimation { if (lockscreenExitAnimator === animator) resetLockscreenExit() }
     }
 
     /**
@@ -1071,6 +1151,7 @@ constructor(
     fun notifyFinishedKeyguardExitAnimation(showKeyguard: Boolean) {
         // Cancel any pending actions.
         handler.removeCallbacksAndMessages(null)
+        if (showKeyguard) resetLockscreenExit() else resetLockscreenExitAfterHide()
 
         // The lockscreen surface is gone, so it is now safe to re-show the smartspace.
         if (lockscreenSmartspace?.visibility == View.INVISIBLE) {
@@ -1089,6 +1170,14 @@ constructor(
             } catch (e: RemoteException) {
                 Log.e(TAG, "Remote exception in notifyFinishedKeyguardExitAnimation", e)
             }
+        } else if (launcherPreparedForUnlock) {
+            // P404: unlock called off after Launcher hid its icons: show them again.
+            try {
+                launcherUnlockController?.setUnlockAmount(1f, false /* forceIfAnimating */)
+            } catch (e: RemoteException) {
+                Log.e(TAG, "Remote exception in notifyFinishedKeyguardExitAnimation", e)
+            }
+            launcherPreparedForUnlock = false
         }
 
         listeners.forEach { it.onUnlockAnimationFinished() }
@@ -1115,6 +1204,7 @@ constructor(
      * animation.
      */
     fun hideKeyguardViewAfterRemoteAnimation() {
+        resetLockscreenExitAfterHide()
         if (keyguardStateController.isShowing) {
             // Hide the keyguard, with no fade out since we animated it away during the unlock.
 
