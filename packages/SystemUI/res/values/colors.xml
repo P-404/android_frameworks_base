@@ -198,7 +198,12 @@
     <!-- Volume dialog colors -->
     <color name="volume_dialog_background_color">@android:color/transparent</color>
     <color name="volume_dialog_background_color_above_blur">@android:color/transparent</color>
-    <color name="volume_dialog_view_background_blur">@color/customColorSurfaceEffect0</color>
+    <!-- The glass of Quick Settings -->
+    <color name="volume_dialog_view_background_blur">@*android:color/customColorSurfaceEffect1</color>
+    <!-- The unfilled part: the glass of the Quick Settings brightness slider's track -->
+    <color name="volume_dialog_slider_track">@*android:color/customColorSurfaceEffect1</color>
+    <color name="volume_dialog_shadow">#1A000000</color>
+    <color name="volume_dialog_on_glass">#161829</color>
     <color name="volume_dialog_view_background_blur_fallback">@android:color/system_accent1_200</color>
 
     <!-- media -->

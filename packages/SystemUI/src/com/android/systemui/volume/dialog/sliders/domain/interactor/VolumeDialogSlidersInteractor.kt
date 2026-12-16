@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.runningReduce
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.launchIn
@@ -48,10 +49,11 @@ private const val DEFAULT_STREAM = AudioManager.STREAM_MUSIC
 private val EXPANDABLE_STREAMS =
     listOf(
         AudioManager.STREAM_MUSIC,
-        AudioManager.STREAM_RING,
-        AudioManager.STREAM_NOTIFICATION,
         AudioManager.STREAM_ALARM,
+        AudioManager.STREAM_NOTIFICATION,
+        AudioManager.STREAM_RING,
     )
+private const val SLIDERS_PER_PAGE = 4
 
 /** Provides a state for the Sliders section of the Volume Dialog. */
 @VolumeDialogScope
@@ -67,11 +69,23 @@ constructor(
     private val streamsSorter = StreamsSorter()
     private val mutableIsExpanded = MutableStateFlow(false)
     private val mutableIsAppVolumeOnly = MutableStateFlow(false)
+    private val mutablePage = MutableStateFlow(0)
     // Sliders shown before the first expansion; other expandable ones only show while expanded
     private var collapsedSliders: Set<VolumeDialogSliderType>? = null
     val isExpanded: StateFlow<Boolean> = mutableIsExpanded.asStateFlow()
     val expandableSliders: List<VolumeDialogSliderType> =
         EXPANDABLE_STREAMS.map { VolumeDialogSliderType.Stream(it) }
+
+    /** Apps that are playing, empty while app volumes are turned off in Settings. */
+    val appSliders: Flow<List<VolumeDialogSliderType>> =
+        combine(appVolumeInteractor.isSettingEnabled, appVolumeInteractor.activeAppVolumes) {
+                isEnabled,
+                appVolumes ->
+                if (isEnabled) appVolumes.map { VolumeDialogSliderType.App(it.packageName) }
+                else emptyList()
+            }
+            // Don't hold back the dialog until the apps are known
+            .onStart { emit(emptyList()) }
 
     val sliders: Flow<VolumeDialogSlidersModel> =
         combine(
@@ -91,32 +105,26 @@ constructor(
                         sliderTypes.apply { addAll(newSliderTypes) }
                     },
                 volumeDialogStateInteractor.volumeDialogState,
-                mutableIsExpanded,
+                combine(mutableIsExpanded, mutablePage, ::Pair),
                 mutableIsAppVolumeOnly,
-                appVolumeInteractor.activeAppVolumes,
-            ) { sliderTypes, stateModel, isExpanded, isAppVolumeOnly, appVolumes ->
-                if (isAppVolumeOnly) {
-                    val appSliders = appVolumes.map { VolumeDialogSliderType.App(it.packageName) }
-                    if (appSliders.isNotEmpty()) {
-                        return@combine listOfNotNull(sliderTypes.firstOrNull()) + appSliders
-                    }
+                appSliders,
+            ) { sliderTypes, stateModel, (isExpanded, page), isAppVolumeOnly, apps ->
+                if (isAppVolumeOnly && apps.isNotEmpty()) {
+                    return@combine toModel(listOfNotNull(sliderTypes.firstOrNull()) + apps)
                 }
                 if (isExpanded && collapsedSliders == null) collapsedSliders = sliderTypes.toSet()
-                val pinned = collapsedSliders ?: return@combine sliderTypes.toList()
+                val pinned = collapsedSliders ?: return@combine toModel(sliderTypes.toList())
                 val visible = sliderTypes.filter { it in pinned || it !in expandableSliders }
-                if (!isExpanded) return@combine visible
-                visible +
-                    expandableSliders.filter {
-                        it.audioStream in stateModel.streamModels && it !in visible
-                    }
-            }
-            .map { sliderTypes ->
-                val primarySlider = sliderTypes.firstOrNull()
-                primarySlider ?: return@map null
-                VolumeDialogSlidersModel(
-                    slider = primarySlider,
-                    floatingSliders = sliderTypes.drop(1),
-                )
+                if (!isExpanded) return@combine toModel(visible)
+                val streams =
+                    visible +
+                        expandableSliders.filter {
+                            it.audioStream in stateModel.streamModels && it !in visible
+                        }
+                // The apps start on their own page
+                val pages = streams.chunked(SLIDERS_PER_PAGE) + apps.chunked(SLIDERS_PER_PAGE)
+                val currentPage = page.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+                toModel(pages.getOrElse(currentPage) { emptyList() }, currentPage, pages.size)
             }
             .stateIn(coroutineScope, SharingStarted.Eagerly, null)
             .filterNotNull()
@@ -129,7 +137,26 @@ constructor(
 
     fun setExpanded(isExpanded: Boolean) {
         mutableIsExpanded.value = isExpanded
+        if (!isExpanded) mutablePage.value = 0
     }
+
+    fun showPage(page: Int) {
+        mutablePage.value = page
+    }
+
+    private fun toModel(
+        sliderTypes: List<VolumeDialogSliderType>,
+        page: Int = 0,
+        pageCount: Int = 1,
+    ): VolumeDialogSlidersModel? =
+        sliderTypes.firstOrNull()?.let {
+            VolumeDialogSlidersModel(
+                slider = it,
+                floatingSliders = sliderTypes.drop(1),
+                page = page,
+                pageCount = pageCount,
+            )
+        }
 
     val isAppVolumeOnly: StateFlow<Boolean> = mutableIsAppVolumeOnly.asStateFlow()
 

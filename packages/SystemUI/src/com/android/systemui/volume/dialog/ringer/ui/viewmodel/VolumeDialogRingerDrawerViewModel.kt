@@ -235,7 +235,7 @@ constructor(
                 )
             RINGER_MODE_VIBRATE ->
                 RingerButtonViewModel(
-                    imageResId = R.drawable.ic_mobile_vibrate,
+                    imageResId = R.drawable.stat_sys_ringer_vibrate,
                     contentDescriptionResId =
                         if (isSelectedButton) {
                             R.string.volume_ringer_status_vibrate

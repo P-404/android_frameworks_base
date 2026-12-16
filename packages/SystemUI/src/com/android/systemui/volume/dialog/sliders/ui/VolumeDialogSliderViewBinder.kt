@@ -18,11 +18,15 @@ package com.android.systemui.volume.dialog.sliders.ui
 
 import android.view.View
 import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -31,15 +35,18 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.theme.PlatformTheme
 import com.android.systemui.common.ui.compose.Icon
@@ -49,6 +56,8 @@ import com.android.systemui.res.R
 import com.android.systemui.volume.dialog.domain.interactor.ExpandedAudioTileDetailsFeatureInteractor
 import com.android.systemui.volume.dialog.sliders.dagger.VolumeDialogSliderScope
 import com.android.systemui.volume.dialog.sliders.ui.compose.SliderTrack
+import com.android.systemui.volume.dialog.sliders.ui.compose.VolumeFillIconSize
+import com.android.systemui.volume.dialog.sliders.ui.compose.VolumeFillTrack
 import com.android.systemui.volume.dialog.sliders.ui.viewmodel.VolumeDialogOverscrollViewModel
 import com.android.systemui.volume.dialog.sliders.ui.viewmodel.VolumeDialogSliderViewModel
 import com.android.systemui.volume.haptics.ui.VolumeHapticsConfigsProvider
@@ -81,16 +90,27 @@ constructor(
         val sliderComposeView: ComposeView = view.requireViewById(sliderComposeViewId)
         sliderComposeView.setContent {
             PlatformTheme {
-                VolumeDialogSlider(
-                    viewModel = viewModel,
-                    overscrollViewModel = overscrollViewModel,
-                    hapticsViewModelFactory = hapticsViewModelFactory,
-                    isVolumeDialogVertical = isVolumeDialogVertical,
-                )
+                // Outlives the slider, so that the fill moves on from the slider of the last page
+                val shownFraction = remember { ShownFraction() }
+                key(viewModel) {
+                    VolumeDialogSlider(
+                        viewModel = viewModel,
+                        overscrollViewModel = overscrollViewModel,
+                        hapticsViewModelFactory = hapticsViewModelFactory,
+                        isVolumeDialogVertical = isVolumeDialogVertical,
+                        shownFraction = shownFraction,
+                    )
+                }
             }
         }
     }
 }
+
+/** The part of the track the fill covered in the last frame. */
+private class ShownFraction(var value: Float = Float.NaN)
+
+private val AppIconSize = 28.dp
+private val PageEasing = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1f)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -99,6 +119,7 @@ private fun VolumeDialogSlider(
     overscrollViewModel: VolumeDialogOverscrollViewModel,
     hapticsViewModelFactory: SliderHapticsViewModel.Factory,
     isVolumeDialogVertical: Boolean,
+    shownFraction: ShownFraction,
     modifier: Modifier = Modifier,
     dimensions: VolumeSliderDimensions =
         if (isVolumeDialogVertical) {
@@ -138,6 +159,12 @@ private fun VolumeDialogSlider(
         }
     }
 
+    // Set while measuring the slider, before its track is measured
+    val sliderHeight = remember { intArrayOf(0) }
+    val startFraction = remember { shownFraction.value }
+    val pageProgress = remember { Animatable(if (startFraction.isNaN()) 1f else 0f) }
+    LaunchedEffect(pageProgress) { pageProgress.animateTo(1f, tween(300, easing = PageEasing)) }
+
     Slider(
         value = sliderStateModel.value,
         valueRange = sliderStateModel.valueRange,
@@ -169,6 +196,39 @@ private fun VolumeDialogSlider(
             ),
         stepDistance = 1f,
         track = { sliderState ->
+            if (isVolumeDialogVertical) {
+                VolumeFillTrack(
+                    fraction = {
+                        val fraction = sliderState.coercedValueAsFraction
+                        val progress = pageProgress.value
+                        val shown =
+                            if (progress == 1f) fraction
+                            else lerp(startFraction, fraction, progress)
+                        shownFraction.value = shown
+                        shown
+                    },
+                    sliderHeight = { sliderHeight[0] },
+                    isEnabled = !sliderStateModel.isDisabled,
+                ) { tint ->
+                    if (sliderStateModel.isAppVolume) {
+                        val sizePx = with(LocalDensity.current) { AppIconSize.roundToPx() }
+                        val bitmap =
+                            remember(sliderStateModel.icon) {
+                                sliderStateModel.icon.drawable
+                                    .toBitmap(width = sizePx, height = sizePx)
+                                    .asImageBitmap()
+                            }
+                        Image(bitmap, contentDescription = null, Modifier.size(AppIconSize))
+                    } else {
+                        Icon(
+                            icon = sliderStateModel.icon,
+                            tint = tint,
+                            modifier = Modifier.size(VolumeFillIconSize),
+                        )
+                    }
+                }
+                return@Slider
+            }
             SliderTrack(
                 sliderState = sliderState,
                 colors = colors,
@@ -214,20 +274,31 @@ private fun VolumeDialogSlider(
             )
         },
         thumb = { _, _ ->
-            Box(modifier = Modifier.size(dimensions.trackSize))
+            if (isVolumeDialogVertical) {
+                // No height, so that the edge of the fill is right below the finger
+                Box(Modifier.fillMaxWidth())
+            } else {
+                Box(modifier = Modifier.size(dimensions.trackSize))
+            }
         },
         accessibilityParams = AccessibilityParams(contentDescription = sliderStateModel.label),
         modifier =
-            modifier.pointerInput(Unit) {
-                coroutineScope {
-                    val currentContext = currentCoroutineContext()
-                    awaitPointerEventScope {
-                        while (currentContext.isActive) {
-                            viewModel.onTouchEvent(awaitPointerEvent())
+            modifier
+                .layout { measurable, constraints ->
+                    sliderHeight[0] = constraints.maxHeight
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                }
+                .pointerInput(Unit) {
+                    coroutineScope {
+                        val currentContext = currentCoroutineContext()
+                        awaitPointerEventScope {
+                            while (currentContext.isActive) {
+                                viewModel.onTouchEvent(awaitPointerEvent())
+                            }
                         }
                     }
-                }
-            },
+                },
     )
 }
 

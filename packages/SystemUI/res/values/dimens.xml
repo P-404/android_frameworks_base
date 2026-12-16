@@ -2189,8 +2189,6 @@
     <dimen name="volume_dialog_background_margin_negative">-6dp</dimen>
     <dimen name="volume_dialog_background_surface_blur_radius">23dp</dimen>
 
-    <dimen name="volume_dialog_window_margin">12dp</dimen>
-    <dimen name="volume_dialog_window_margin_negative">-12dp</dimen>
     <dimen name="volume_dialog_horizontal_window_margin">52dp</dimen>
     <dimen name="volume_dialog_components_spacing">4dp</dimen>
     <dimen name="volume_dialog_floating_sliders_spacing">8dp</dimen>
@@ -2203,6 +2201,31 @@
     <dimen name="volume_dialog_slider_width">52dp</dimen>
     <dimen name="volume_dialog_slider_height">254dp</dimen>
 
+    <!-- Vertical volume dialog. The radii are concentric: 36 - 12 = 24 and 28 - 6 = 22 -->
+    <dimen name="volume_dialog_panel_margin">12dp</dimen>
+    <dimen name="volume_dialog_panel_padding">12dp</dimen>
+    <dimen name="volume_dialog_panel_radius">36dp</dimen>
+    <dimen name="volume_dialog_panel_slider_width">64dp</dimen>
+    <dimen name="volume_dialog_panel_slider_height">176dp</dimen>
+    <dimen name="volume_dialog_panel_slider_radius">24dp</dimen>
+    <dimen name="volume_dialog_panel_dots_height">22dp</dimen>
+    <dimen name="volume_dialog_panel_dot_size">6dp</dimen>
+    <dimen name="volume_dialog_panel_selected_dot_width">16dp</dimen>
+    <dimen name="volume_dialog_shadow_blur">16dp</dimen>
+    <dimen name="volume_dialog_shadow_offset">4dp</dimen>
+    <!-- Room for the shadow of the expanded panel, the window ends here -->
+    <dimen name="volume_dialog_shadow_margin">24dp</dimen>
+    <!-- Centers the controls below the main slider -->
+    <dimen name="volume_dialog_controls_margin_end">16dp</dimen>
+    <dimen name="volume_dialog_controls_spacing">8dp</dimen>
+    <dimen name="volume_dialog_ringer_pill_radius">28dp</dimen>
+    <dimen name="volume_dialog_ringer_pill_padding">6dp</dimen>
+    <dimen name="volume_dialog_ringer_pill_button_size">44dp</dimen>
+    <dimen name="volume_dialog_ringer_pill_icon_padding">11dp</dimen>
+    <dimen name="volume_dialog_expand_button_width">56dp</dimen>
+    <dimen name="volume_dialog_expand_button_height">44dp</dimen>
+    <dimen name="volume_dialog_expand_button_radius">22dp</dimen>
+
     <dimen name="volume_dialog_horizontal_height">56dp</dimen>
     <dimen name="volume_dialog_horizontal_background_corner_radius">28dp</dimen>
     <dimen name="volume_dialog_horizontal_background_margin_negative">-4dp</dimen>
@@ -2210,13 +2233,7 @@
     <dimen name="volume_dialog_horizontal_slider_container_height">32dp</dimen>
     <dimen name="volume_dialog_horizontal_slider_width">296dp</dimen>
     <dimen name="volume_dialog_horizontal_slider_width_with_captions">252dp</dimen>
-    <!-- Outer vertical spacing around the volume dialog. Portrait layout adds visible controls
-         below the main slider to the bottom constraint so the entire dialog stays centered. -->
-    <dimen name="volume_dialog_slider_vertical_margin">124dp</dimen>
     <dimen name="volume_dialog_slider_vertical_margin_with_captions_toggle">130dp</dimen>
-    <dimen name="volume_dialog_slider_vertical_landscape_top_margin">24dp</dimen>
-    <dimen name="volume_dialog_pill_spacing">12dp</dimen>
-    <dimen name="volume_dialog_ringer_container_height">54dp</dimen>
     <dimen name="volume_dialog_slider_horizontal_margin">81dp</dimen>
     <dimen name="volume_dialog_slider_horizontal_margin_with_captions_toggle">124dp</dimen>
     <dimen name="volume_dialog_half_opened_offset">-128dp</dimen>

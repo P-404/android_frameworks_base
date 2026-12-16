@@ -33,9 +33,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 
 @VolumeDialogScope
@@ -76,6 +79,11 @@ constructor(
         // Load expandable sliders upfront so their state is ready when the dialog expands
         if (isVolumeDialogVertical) {
             slidersInteractor.expandableSliders.forEach { sliderComponent(it).sliderViewModel() }
+            combine(isExpanded, slidersInteractor.appSliders) { isExpanded, apps ->
+                    if (isExpanded) apps else emptyList()
+                }
+                .onEach { apps -> apps.forEach { sliderComponent(it).sliderViewModel() } }
+                .launchIn(coroutineScope)
         }
     }
 
@@ -92,6 +100,11 @@ constructor(
         visibilityInteractor.resetDismissTimeout()
     }
 
+    fun onPageSelected(page: Int) {
+        slidersInteractor.showPage(page)
+        visibilityInteractor.resetDismissTimeout()
+    }
+
     val sliders: Flow<VolumeDialogSliderUiModel> =
         slidersInteractor.sliders
             .map { slidersModel ->
@@ -102,6 +115,8 @@ constructor(
                 VolumeDialogSliderUiModel(
                     sliderComponent = sliderComponent(slidersModel.slider),
                     floatingSliderComponent = slidersModel.floatingSliders.map(::sliderComponent),
+                    page = slidersModel.page,
+                    pageCount = slidersModel.pageCount,
                 )
             }
             .stateIn(coroutineScope, SharingStarted.Eagerly, null)
@@ -112,4 +127,6 @@ constructor(
 data class VolumeDialogSliderUiModel(
     val sliderComponent: VolumeDialogSliderComponent,
     val floatingSliderComponent: List<VolumeDialogSliderComponent>,
+    val page: Int,
+    val pageCount: Int,
 )

@@ -1,5 +1,5 @@
-<!--
-     Copyright (C) 2024 The Android Open Source Project
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The Android Open Source Project
 
      Licensed under the Apache License, Version 2.0 (the "License");
      you may not use this file except in compliance with the License.
@@ -13,117 +13,63 @@
      See the License for the specific language governing permissions and
      limitations under the License.
 -->
-<androidx.constraintlayout.widget.ConstraintLayout
+<FrameLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/volume_dialog"
     android:layout_width="wrap_content"
     android:layout_height="match_parent"
     android:layout_gravity="end"
     android:alpha="0"
-    android:clipChildren="false"
-    android:minWidth="@dimen/volume_dialog_window_width">
+    android:clipChildren="false">
 
-    <!-- Drawn below the main slider so expanded sliders slide out from behind it -->
     <LinearLayout
-        android:id="@+id/volume_dialog_floating_sliders_container"
+        android:id="@+id/volume_dialog_content"
         android:layout_width="wrap_content"
-        android:layout_height="0dp"
-        android:layout_marginTop="@dimen/volume_dialog_floating_sliders_vertical_padding_negative"
-        android:layout_marginBottom="@dimen/volume_dialog_floating_sliders_vertical_padding_negative"
-        android:clipChildren="false"
-        android:clipToOutline="false"
-        android:clipToPadding="false"
-        android:divider="@drawable/volume_dialog_floating_sliders_spacer"
-        android:gravity="bottom|end"
-        android:orientation="horizontal"
-        android:showDividers="middle|beginning|end"
-        app:layout_constraintBottom_toBottomOf="@id/volume_dialog_main_slider_container"
-        app:layout_constraintEnd_toStartOf="@id/volume_dialog_background"
-        app:layout_constraintTop_toTopOf="@id/volume_dialog_main_slider_container"/>
-
-    <View
-        android:id="@+id/volume_dialog_background"
-        android:layout_width="@dimen/volume_dialog_width"
-        android:layout_height="0dp"
-        android:layout_marginTop="@dimen/volume_dialog_window_margin_negative"
-        android:layout_marginBottom="@dimen/volume_dialog_background_margin_negative"
-        android:background="@drawable/volume_dialog_background"
-        app:layout_constraintBottom_toBottomOf="@id/volume_dialog_bottom_section_container"
-        app:layout_constraintEnd_toEndOf="@id/volume_dialog_main_slider_container"
-        app:layout_constraintStart_toStartOf="@id/volume_dialog_main_slider_container"
-        app:layout_constraintTop_toTopOf="@id/volume_dialog_main_slider_container"/>
-
-    <include
-        android:id="@+id/volume_dialog_main_slider_container"
-        layout="@layout/volume_dialog_slider"
-        android:layout_width="@dimen/volume_dialog_slider_width"
-        android:layout_height="0dp"
-        android:layout_marginTop="@dimen/volume_dialog_slider_vertical_margin"
-        android:layout_marginStart="@dimen/volume_dialog_window_margin"
-        android:layout_marginEnd="@dimen/volume_dialog_window_margin"
-        android:layout_marginBottom="@dimen/volume_dialog_slider_vertical_margin"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintHeight_max="@dimen/volume_dialog_slider_height"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintHorizontal_bias="1"
-        app:layout_constraintVertical_bias="0.5"/>
-
-    <LinearLayout
-        android:id="@+id/volume_dialog_bottom_section_container"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:layout_marginTop="@dimen/volume_dialog_components_spacing"
-        android:clipChildren="false"
-        android:orientation="vertical"
-        app:layout_constraintEnd_toEndOf="@id/volume_dialog_background"
-        app:layout_constraintStart_toStartOf="@id/volume_dialog_background"
-        app:layout_constraintTop_toBottomOf="@id/volume_dialog_main_slider_container"
-        app:layout_constraintWidth_default="wrap"
-        app:layout_constraintVertical_chainStyle="packed">
-
-        <include layout="@layout/volume_dialog_bottom_section"/>
-    </LinearLayout>
-
-    <FrameLayout
-        android:id="@+id/volume_dialog_top_section_container"
-        android:layout_width="0dp"
-        android:layout_height="@dimen/volume_dialog_ringer_container_height"
-        android:layout_marginTop="@dimen/volume_dialog_pill_spacing"
-        android:clipChildren="false"
-        android:visibility="gone"
-        app:layout_constraintTop_toBottomOf="@id/volume_dialog_bottom_section_container"
-        app:layout_constraintStart_toStartOf="@id/volume_dialog_background"
-        app:layout_constraintEnd_toEndOf="@id/volume_dialog_background">
-
-        <include layout="@layout/volume_dialog_top_section"/>
-    </FrameLayout>
-
-    <FrameLayout
-        android:id="@+id/volume_dialog_expand_container"
-        android:layout_width="@dimen/volume_dialog_width"
         android:layout_height="wrap_content"
-        android:layout_gravity="end"
-        android:layout_marginTop="@dimen/volume_dialog_pill_spacing"
-        android:background="@drawable/volume_dialog_background"
-        android:padding="@dimen/volume_dialog_background_margin"
-        android:visibility="gone"
-        app:layout_constraintTop_toBottomOf="@id/volume_dialog_top_section_container"
-        app:layout_constraintStart_toStartOf="@id/volume_dialog_background"
-        app:layout_constraintEnd_toEndOf="@id/volume_dialog_background">
+        android:layout_gravity="center_vertical|end"
+        android:layout_marginVertical="@dimen/volume_dialog_panel_margin"
+        android:layout_marginStart="@dimen/volume_dialog_shadow_margin"
+        android:layout_marginEnd="@dimen/volume_dialog_panel_margin"
+        android:clipChildren="false"
+        android:orientation="vertical">
 
-    <com.android.systemui.statusbar.phone.ExpandableIndicator
-        android:id="@+id/volume_dialog_expand"
-        android:layout_width="@dimen/volume_dialog_button_size"
-        android:layout_height="@dimen/volume_dialog_button_size"
-        android:layout_gravity="center"
-        android:background="@drawable/ripple_drawable_20dp"
-        android:scaleType="centerInside"
-        android:soundEffectsEnabled="false"
-        android:padding="12dp"
-        android:rotation="90"
-        android:tint="@color/materialColorPrimary"/>
-    </FrameLayout>
-</androidx.constraintlayout.widget.ConstraintLayout>
+        <!-- The weight only shrinks the sliders when the window is too short -->
+        <com.android.systemui.volume.dialog.ui.view.VolumeSlidersPanel
+            android:id="@+id/volume_dialog_sliders_panel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_weight="1" />
+
+        <LinearLayout
+            android:id="@+id/volume_dialog_controls"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:layout_marginEnd="@dimen/volume_dialog_controls_margin_end"
+            android:clipChildren="false"
+            android:gravity="end"
+            android:orientation="vertical">
+
+            <com.android.systemui.volume.dialog.ui.view.VolumeRingerPill
+                android:id="@+id/volume_dialog_ringer_pill"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/volume_dialog_controls_spacing"
+                android:visibility="gone" />
+
+            <ImageButton
+                android:id="@+id/volume_dialog_expand"
+                android:layout_width="@dimen/volume_dialog_expand_button_width"
+                android:layout_height="@dimen/volume_dialog_expand_button_height"
+                android:layout_marginTop="@dimen/volume_dialog_controls_spacing"
+                android:foreground="@drawable/volume_dialog_expand_pressed"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="10dp"
+                android:scaleType="fitCenter"
+                android:soundEffectsEnabled="false"
+                android:src="@drawable/volume_dialog_expand_icon"
+                android:tint="@color/volume_dialog_on_glass"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

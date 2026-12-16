@@ -1,5 +1,5 @@
-<!--
-     Copyright (C) 2024 The Android Open Source Project
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The Android Open Source Project
 
      Licensed under the Apache License, Version 2.0 (the "License");
      you may not use this file except in compliance with the License.
@@ -13,12 +13,8 @@
      See the License for the specific language governing permissions and
      limitations under the License.
 -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="wrap_content"
-    android:layout_height="match_parent"
-    android:background="@drawable/volume_dialog_floating_slider_background"
-    android:paddingHorizontal="@dimen/volume_dialog_floating_sliders_horizontal_padding"
-    android:paddingVertical="@dimen/volume_dialog_floating_sliders_vertical_padding">
-
-    <include layout="@layout/volume_dialog_slider" />
-</FrameLayout>
+<!-- The level is the progress of the turn, from 0 to 10000 -->
+<rotate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_chevron_left"
+    android:fromDegrees="0"
+    android:toDegrees="180" />

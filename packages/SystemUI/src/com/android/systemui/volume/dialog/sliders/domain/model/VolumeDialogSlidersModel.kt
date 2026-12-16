@@ -20,4 +20,6 @@ package com.android.systemui.volume.dialog.sliders.domain.model
 data class VolumeDialogSlidersModel(
     val slider: VolumeDialogSliderType,
     val floatingSliders: List<VolumeDialogSliderType>,
+    val page: Int = 0,
+    val pageCount: Int = 1,
 )

@@ -55,6 +55,9 @@ import com.android.systemui.volume.dialog.ringer.ui.viewmodel.RingerViewModelSta
 import com.android.systemui.volume.dialog.ringer.ui.viewmodel.VolumeDialogRingerDrawerViewModel
 import com.android.systemui.volume.dialog.ui.binder.ViewBinder
 import com.android.systemui.volume.dialog.ui.utils.suspendAnimate
+import com.android.systemui.volume.dialog.ui.view.VolumeRingerPill
+import com.android.systemui.volume.dialog.ui.view.setGlassBackground
+import com.android.systemui.volume.dialog.ui.view.setGlassBlurSupported
 import com.android.systemui.volume.dialog.ui.viewmodel.VolumeDialogViewModel
 import com.android.systemui.window.domain.interactor.WindowRootViewBlurInteractor
 import javax.inject.Inject
@@ -64,6 +67,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
 
 private const val CLOSE_DRAWER_DELAY = 300L
 // Ensure roundness and color of button is updated when progress is changed by a minimum fraction.
@@ -114,6 +118,47 @@ constructor(
         }
 
     override fun CoroutineScope.bind(view: View) {
+        if (viewModel.isVolumeDialogVertical) bindPill(view) else bindDrawer(view)
+    }
+
+    private fun CoroutineScope.bindPill(view: View) {
+        val pill: VolumeRingerPill = view.requireViewById(R.id.volume_dialog_ringer_pill)
+        launchTraced("VDRVB#addTouchableBounds") { dialogViewModel.addTouchableBounds(pill.glass) }
+
+        pill.glass.setGlassBackground(R.dimen.volume_dialog_ringer_pill_radius, viewModel.showBlur)
+        if (viewModel.showBlur) view.addOnAttachStateChangeListener(onAttachStateChangeListener)
+        windowRootViewBlurInteractor.isBlurCurrentlySupported
+            .onEach { supported ->
+                if (viewModel.showBlur && view.isAttachedToWindow) {
+                    if (supported) startEarlyWakeup() else endEarlyWakeup()
+                }
+                pill.glass.setGlassBlurSupported(supported)
+            }
+            .launchInTraced("VDRVB#isBlurCurrentlySupported", this)
+
+        viewModel.ringerViewModel
+            .onEach { state ->
+                if (state is RingerViewModelState.Available) {
+                    pill.visibility = View.VISIBLE
+                    pill.update(
+                        state.uiModel,
+                        onClick =
+                            if (viewModel.hasAlertSlider) {
+                                null
+                            } else {
+                                { button, isSelected ->
+                                    viewModel.onRingerButtonClicked(button.ringerMode, isSelected)
+                                }
+                            },
+                    )
+                } else {
+                    pill.visibility = View.GONE
+                }
+            }
+            .launchInTraced("VDRVB#ringerViewModel", this)
+    }
+
+    private fun CoroutineScope.bindDrawer(view: View) {
         val volumeDialogBackgroundView = view.requireViewById<View>(R.id.volume_dialog_background)
         val ringerBackgroundView = view.requireViewById<View>(R.id.ringer_buttons_background)
         val drawerContainer = view.requireViewById<MotionLayout>(R.id.volume_ringer_drawer)
@@ -130,17 +175,6 @@ constructor(
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
-        val isRingerBelowSliders = viewModel.isVolumeDialogVertical
-        val ringerContainer =
-            view.requireViewById<View>(R.id.volume_dialog_top_section_container)
-        val pillViews =
-            if (isRingerBelowSliders) {
-                listOf(
-                    view.requireViewById<View>(R.id.volume_dialog_expand_container),
-                )
-            } else {
-                emptyList()
-            }
 
         val unselectedButtonUiModel = RingerButtonUiModel.getUnselectedButton(view.context)
         val selectedButtonUiModel = RingerButtonUiModel.getSelectedButton(view.context)
@@ -168,9 +202,7 @@ constructor(
             Delegates.observable(0F) { _, _, progress ->
                 ringerBackgroundView.applyCorners(
                     fullRadius = volumeDialogBgFullRadius,
-                    diff =
-                        if (isRingerBelowSliders) 0
-                        else volumeDialogBgFullRadius - volumeDialogBgSmallRadius,
+                    diff = volumeDialogBgFullRadius - volumeDialogBgSmallRadius,
                     progress,
                 )
             }
@@ -181,7 +213,6 @@ constructor(
 
         volumeDialogBackgroundView.updateBackground()
         ringerBackgroundView.updateBackground()
-        pillViews.forEach { it.updateBackground() }
         launchTraced("VDRVB#addTouchableBounds") {
             dialogViewModel.addTouchableBounds(ringerBackgroundView, drawerContainer)
         }
@@ -199,7 +230,6 @@ constructor(
 
                     volumeDialogBackgroundView.setIsBlurSupported(supported)
                     ringerBackgroundView.setIsBlurSupported(supported)
-                    pillViews.forEach { it.setIsBlurSupported(supported) }
                 }
             }
 
@@ -212,9 +242,7 @@ constructor(
                     is RingerViewModelState.Available -> {
                         val uiModel = ringerState.uiModel
                         val orientation =
-                            if (isRingerBelowSliders) {
-                                Configuration.ORIENTATION_LANDSCAPE
-                            } else if (
+                            if (
                                 view.context.resources.getBoolean(
                                     R.bool.volume_dialog_ringer_drawer_should_open_to_the_side
                                 )
@@ -226,9 +254,7 @@ constructor(
 
                         // Set up view background and visibility
                         drawerContainer.visibility = View.VISIBLE
-                        if (isRingerBelowSliders) {
-                            ringerContainer.visibility = View.VISIBLE
-                        } else if (viewModel.showBlur) {
+                        if (viewModel.showBlur) {
                             val layers = (volumeDialogBackgroundView.background as LayerDrawable)
                             val blurDrawable = layers.getDrawable(0) as BackgroundBlurDrawable
                             blurDrawable.setCornerRadius(
@@ -335,9 +361,7 @@ constructor(
                     }
                     is RingerViewModelState.Unavailable -> {
                         drawerContainer.visibility = View.GONE
-                        if (isRingerBelowSliders) {
-                            ringerContainer.visibility = View.GONE
-                        } else if (viewModel.showBlur) {
+                        if (viewModel.showBlur) {
                             val layers = (volumeDialogBackgroundView.background as LayerDrawable)
                             val blurDrawable = layers.getDrawable(0) as BackgroundBlurDrawable
                             blurDrawable.setCornerRadius(volumeDialogBgFullRadius.toFloat())

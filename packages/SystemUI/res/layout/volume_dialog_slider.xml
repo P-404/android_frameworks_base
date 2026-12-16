@@ -1,5 +1,5 @@
-<!--
-     Copyright (C) 2024 The Android Open Source Project
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The Android Open Source Project
 
      Licensed under the Apache License, Version 2.0 (the "License");
      you may not use this file except in compliance with the License.
@@ -14,14 +14,11 @@
      limitations under the License.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="@dimen/volume_dialog_slider_width"
-    android:layout_height="match_parent"
-    android:maxHeight="@dimen/volume_dialog_slider_height">
+    android:layout_width="@dimen/volume_dialog_panel_slider_width"
+    android:layout_height="@dimen/volume_dialog_panel_slider_height">
 
     <androidx.compose.ui.platform.ComposeView
         android:id="@+id/volume_dialog_slider"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_gravity="center"
-        android:orientation="vertical" />
+        android:layout_height="match_parent" />
 </FrameLayout>
