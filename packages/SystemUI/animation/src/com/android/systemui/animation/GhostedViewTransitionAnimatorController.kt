@@ -23,6 +23,8 @@ import android.graphics.Insets
 import android.graphics.Matrix
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
@@ -101,6 +103,9 @@ constructor(
 
     /** The ghost view that is drawn and animated instead of the ghosted view. */
     private var ghostView: GhostView? = null
+
+    /** P404: how far the ghost is blurred, in pixels, from the next progress on; 0 for not. */
+    var ghostBlurRadius = 0f
     private val initialGhostViewMatrixValues = FloatArray(9) { 0f }
     private val ghostViewMatrix = Matrix()
 
@@ -380,6 +385,17 @@ constructor(
         }
         ghostView.alpha = state.alpha
         backgroundView.alpha = state.alpha
+        ghostView.setRenderEffect(
+            if (ghostBlurRadius >= 0.5f) {
+                RenderEffect.createBlurEffect(
+                    ghostBlurRadius,
+                    ghostBlurRadius,
+                    Shader.TileMode.DECAL,
+                )
+            } else {
+                null
+            }
+        )
 
         fillGhostedViewState(ghostedViewState)
         val leftChange = state.left - ghostedViewState.left

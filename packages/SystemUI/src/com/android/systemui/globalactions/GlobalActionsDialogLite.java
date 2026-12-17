@@ -54,6 +54,8 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.database.ContentObserver;
 import android.graphics.Color;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.media.AudioManager;
@@ -78,6 +80,7 @@ import android.telephony.TelephonyManager;
 import android.transition.ChangeBounds;
 import android.transition.TransitionManager;
 import android.util.Log;
+import android.util.MathUtils;
 import android.util.ArraySet;
 import android.view.ContextThemeWrapper;
 import android.view.GestureDetector;
@@ -214,6 +217,8 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
     // See NotificationManagerService#scheduleDurationReachedLocked
     private static final long TOAST_FADE_TIME = 333;
+    /** P404: the blur the menu comes in out of and goes out into, in-window. */
+    private static final float CONTENT_BLUR_DP = 12f;
     // See NotificationManagerService.LONG_DELAY
     private static final int TOAST_VISIBLE_TIME = 3500;
 
@@ -3324,11 +3329,28 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                                     com.android.systemui.res.R.dimen.global_actions_blur_radius)
                             : 0;
 
+            // P404: the menu blurs in and out as the lockscreen does on unlock.
+            final float maxContentBlur = CONTENT_BLUR_DP * resources.getDisplayMetrics().density;
+
             animator.addUpdateListener(valueAnimator -> {
                 float progress = (float) valueAnimator.getAnimatedValue();
 
                 float alpha = isEnter ? progress : 1 - progress;
-                mGlobalActionsLayout.setAlpha(alpha);
+                final float contentAlpha;
+                final float contentBlur;
+                if (isEnter) {
+                    contentAlpha = Math.min(1f, progress / 0.5f);
+                    float blurred = 1f - Math.min(1f, progress / 0.75f);
+                    contentBlur = maxContentBlur * blurred * blurred;
+                } else {
+                    contentAlpha = 1f - MathUtils.constrain((progress - 0.33f) / 0.67f, 0f, 1f);
+                    contentBlur = maxContentBlur * Math.min(1f, progress * 1.5f);
+                }
+                mGlobalActionsLayout.setAlpha(contentAlpha);
+                mGlobalActionsLayout.setRenderEffect(contentBlur >= 0.5f
+                        ? RenderEffect.createBlurEffect(contentBlur, contentBlur,
+                                Shader.TileMode.DECAL)
+                        : null);
                 if (blurRadius > 0) {
                     attrs.dimAmount = mInitialWindowDimAmount * alpha;
                     attrs.setBlurBehindRadius(Math.round(blurRadius * alpha));
@@ -3369,6 +3391,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 @Override
                 public void onAnimationEnd(Animator animation) {
                     mGlobalActionsLayout.setLayerType(mPreviousLayerType, null);
+                    mGlobalActionsLayout.setRenderEffect(null);
                     if (then != null) {
                         then.run();
                     }

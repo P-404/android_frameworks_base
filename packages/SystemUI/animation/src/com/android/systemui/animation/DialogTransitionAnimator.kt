@@ -58,6 +58,11 @@ private const val CROSSFADE_OUT_END = 0.4f
 private const val CROSSFADE_IN_START = 0.15f
 private const val CROSSFADE_IN_END = 0.55f
 
+// P404: the dialog blurs in and out with the crossfade, as the lockscreen does on unlock.
+private const val CROSSFADE_BLUR_DP = 12f
+private const val CROSSFADE_IN_BLUR_END = 0.75f
+private const val CROSSFADE_OUT_BLUR_END = 0.3f
+
 private fun fraction(progress: Float, start: Float, end: Float) =
     ((progress - start) / (end - start)).coerceIn(0f, 1f)
 
@@ -1081,6 +1086,23 @@ class AnimatedDialog(
         endController.transitionContainer = decorView
 
         val endState = endController.createAnimatorState()
+        // The dialog's own side of the transition, which is blurred while it crossfades.
+        val dialogGhost =
+            (if (isLaunching) endController else startController)
+                as? GhostedViewTransitionAnimatorController
+        val maxBlur = CROSSFADE_BLUR_DP * dialog.context.resources.displayMetrics.density
+        val dialogBlur: (Float) -> Float =
+            if (isLaunching) {
+                { linearProgress ->
+                    val sharp =
+                        fraction(linearProgress, CROSSFADE_IN_START, CROSSFADE_IN_BLUR_END)
+                    maxBlur * (1f - sharp) * (1f - sharp)
+                }
+            } else {
+                { linearProgress ->
+                    maxBlur * fraction(linearProgress, 0f, CROSSFADE_OUT_BLUR_END)
+                }
+            }
         val controller =
             object : TransitionAnimator.Controller {
                 override var transitionContainer: ViewGroup
@@ -1148,6 +1170,7 @@ class AnimatedDialog(
                             1f - fraction(linearProgress, 0f, CROSSFADE_OUT_END)
                         val endAlpha =
                             fraction(linearProgress, CROSSFADE_IN_START, CROSSFADE_IN_END)
+                        dialogGhost?.ghostBlurRadius = dialogBlur(linearProgress)
                         state.visible = startAlpha > 0f
                         state.alpha = startAlpha
                         startController.onTransitionAnimationProgress(
