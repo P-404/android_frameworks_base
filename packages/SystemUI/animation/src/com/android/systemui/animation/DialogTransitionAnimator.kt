@@ -1023,6 +1023,11 @@ class AnimatedDialog(
             return
         }
 
+        // P404: draw the (possibly new) end source in the dialog overlay for the exit too.
+        if (TransitionAnimator.dynamicTargetResolutionEnabled()) {
+            endController.startDrawingInOverlayOf(decorView)
+        }
+
         startAnimation(
             controller = endController,
             isLaunching = false,
