@@ -17,6 +17,7 @@
 package com.android.systemui.statusbar.notification.stack;
 
 import com.android.systemui.qs.fresh.FreshShadeFollower;
+import com.android.systemui.qs.fresh.FreshShadeMotion;
 import static android.os.Trace.TRACE_TAG_APP;
 import static android.view.MotionEvent.ACTION_CANCEL;
 import static android.view.MotionEvent.ACTION_DOWN;
@@ -7089,13 +7090,38 @@ public class NotificationStackScrollLayout
                 }
             }
         } else {
+            int saveCount = canvas.save();
             if (!mLaunchingNotification) {
                 // When launching notifications, we're clipping the children individually instead
                 //  of in dispatchDraw
                 applyClipToCanvas(canvas);
             }
             super.dispatchDraw(canvas);
+            canvas.restoreToCount(saveCount);
         }
+        drawFreshHandle(canvas);
+    }
+
+    // P404: the handle above the notifications, drawn here so it moves in their frame.
+    private final Paint mFreshHandlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF mFreshHandleRect = new RectF();
+
+    private void drawFreshHandle(Canvas canvas) {
+        float panelTop = FreshShadeMotion.getRidingHandlePanelTop();
+        if (Float.isNaN(panelTop) || FreshShadeMotion.getCoverFraction() <= 0f) return;
+        float alpha = FreshShadeFollower.entryAlpha(4);
+        if (alpha <= 0f) return;
+        float density = getResources().getDisplayMetrics().density;
+        float width = 36 * density;
+        float height = 4 * density;
+        // 12dp above their top, centred, as the collapsed shade's own handle.
+        float bottom = panelTop - getTop() - getTranslationY() - 12 * density;
+        float left = (getWidth() - width) / 2f;
+        mFreshHandleRect.set(left, bottom - height, left + width, bottom);
+        int color = FreshShadeMotion.handleColor(mContext);
+        mFreshHandlePaint.setColor(color);
+        mFreshHandlePaint.setAlpha(Math.round(android.graphics.Color.alpha(color) * alpha));
+        canvas.drawRoundRect(mFreshHandleRect, height / 2f, height / 2f, mFreshHandlePaint);
     }
 
     private void applyClipToCanvas(Canvas canvas) {

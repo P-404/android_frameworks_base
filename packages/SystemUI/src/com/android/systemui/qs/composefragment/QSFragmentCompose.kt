@@ -17,10 +17,6 @@
 package com.android.systemui.qs.composefragment
 
 import com.android.systemui.qs.fresh.FreshShadeMotion
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.draw.drawWithContent
 import com.android.systemui.qs.fresh.FreshShadeFollower
 import com.android.systemui.qs.fresh.FreshVerticalScroll
 import com.android.systemui.qs.fresh.freshFooter
@@ -641,18 +637,7 @@ constructor(
                     if (fullWidth) 0 else rightInset,
                     cornerRadius,
                 )
-        // 404 Fresh design: where the notifications start (for the handle that rides
-        // above them as they scroll over the collapsed shade).
-        notificationCoverTop.floatValue =
-            if (visible && ::viewModel.isInitialized && viewModel.isFreshInPlace) top.toFloat()
-            else Float.NaN
     }
-
-    /**
-     * 404 Fresh design: the top of the notifications in this view's coordinates while they can
-     * cover the collapsed shade, NaN otherwise.
-     */
-    private val notificationCoverTop = mutableFloatStateOf(Float.NaN)
 
     // P404: expanded QS's tiles block, read live; the collapsed shade's handle rides its bottom.
     private var freshQsBlock: LayoutCoordinates? = null
@@ -776,49 +761,17 @@ constructor(
                 .collectAsStateWithLifecycle()
 
         val fractions = LocalShadeFractions.current
-        val arrivalTop = remember { FloatArray(1) }
         // The design's entry order of the brightness slider: with the tile rows at the top,
         // with the media below them.
         val brightnessOrder = if (rememberBrightnessSliderSettings().sliderAtTop) 0 else 3
-        val pillColor = freshColors().secondary.let { it.copy(alpha = it.alpha * .5f) }
         Column(
             modifier =
                 modifier
                     .sysuiResTag(ResIdTags.quickQsPanel)
-                    // The design's whole-column arrival; the pivot is measured from here.
-                    // (Its own place, without the arrival's transform, which what's drawn below
-                    // gets too.)
-                    .onPlaced { arrivalTop[0] = it.positionInRoot().y }
+                    // The design's whole-column arrival; the pivot is measured from here. The
+                    // handle riding above the notifications as they cover the tiles is the stack's
+                    // to draw (NotificationStackScrollLayout#drawFreshHandle).
                     .freshFocus(setsPivot = true)
-                    .drawWithContent {
-                        drawContent()
-                        // The handle rides above the notifications once they cover the tiles,
-                        // where they were open as the shade closes, fading with them. It takes
-                        // over from the handle's row where that one sits, at the cover's start.
-                        val cardTop =
-                            if (notificationCoverTop.floatValue.isNaN()) Float.NaN
-                            else FreshShadeMotion.getHandleTop()
-                        val alpha =
-                            if (FreshShadeMotion.getCoverFraction() > 0f) {
-                                FreshShadeFollower.entryAlpha(4)
-                            } else {
-                                0f
-                            }
-                        if (alpha > 0f && !cardTop.isNaN()) {
-                            val pill = Size(36.dp.toPx(), 4.dp.toPx())
-                            drawRoundRect(
-                                pillColor.copy(alpha = pillColor.alpha * alpha),
-                                topLeft =
-                                    Offset(
-                                        (size.width - pill.width) / 2f,
-                                        cardTop - arrivalTop[0] - 12.dp.toPx() -
-                                            pill.height,
-                                    ),
-                                size = pill,
-                                cornerRadius = CornerRadius(pill.height / 2f),
-                            )
-                        }
-                    }
         ) {
             Box(
                 modifier =
@@ -1897,16 +1850,30 @@ private fun FreshHandle(
                 // change mid-gesture. The whole QQS scene hands over to QS as it expands.
                 .height(28.dp)
                 .onPlaced { rest[0] = it }
-                // The design's handle: third in the reveal's stagger.
-                .freshEntry(2)
                 .graphicsLayer {
                     val expansion = fractions.expansion().coerceIn(0f, 1f)
-                    alpha = FreshShadeMotion.notificationQsAlpha(expansion) * coverAlpha()
+                    // The design's handle: third in the reveal's stagger. It fades without the
+                    // entry's blur (freshEntry): 12dp of blur smears a 4dp pill into nothing, so it
+                    // only showed once the reveal had all but ended, and went as it began.
+                    alpha =
+                        FreshShadeFollower.entryAlpha(2) *
+                            FreshShadeMotion.notificationQsAlpha(expansion) *
+                            coverAlpha()
                     val bottom = if (expansion > 0f) blockBottom() else Float.NaN
                     val top = rest[0]?.takeIf { it.isAttached }?.positionInRoot()?.y
                     translationY =
                         if (bottom.isNaN() || top == null) 0f
-                        else expansion * (bottom - top).coerceAtLeast(0f)
+                        else {
+                            val ride = expansion * (bottom - top).coerceAtLeast(0f)
+                            // P404: no closer than 12dp above the notifications.
+                            val cardTop = FreshShadeMotion.getHandleTop()
+                            if (cardTop.isNaN()) ride
+                            else {
+                                val pillTop = top + (28.dp - 4.dp).toPx() / 2f + pillOffset.toPx()
+                                val room = cardTop - 16.dp.toPx() - pillTop
+                                ride.coerceAtMost(room.coerceAtLeast(0f))
+                            }
+                        }
                 },
         contentAlignment = Alignment.Center,
     ) {

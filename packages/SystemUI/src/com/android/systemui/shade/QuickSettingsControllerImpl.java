@@ -1370,6 +1370,12 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             }
             FreshShadeMotion.setHandleTop((Float.isNaN(mFreshHandleTop) ? top : mFreshHandleTop)
                     - currentTranslation - mQsFrame.getTop());
+            float ridingTop = qsVisible && !mSplitShadeEnabled
+                    ? (Float.isNaN(mFreshHandleTop) ? top : mFreshHandleTop) : Float.NaN;
+            if (Float.compare(ridingTop, FreshShadeMotion.getRidingHandlePanelTop()) != 0) {
+                FreshShadeMotion.setRidingHandlePanelTop(ridingTop);
+                mNotificationStackScrollLayoutController.getView().invalidate();
+            }
             mVisible = qsVisible;
             mQs.setQsVisible(qsVisible);
             if (mEnableClipping) {

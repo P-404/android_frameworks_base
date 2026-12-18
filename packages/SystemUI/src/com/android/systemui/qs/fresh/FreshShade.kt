@@ -20,6 +20,8 @@
  */
 package com.android.systemui.qs.fresh
 
+import android.content.Context
+import android.content.res.Configuration
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
@@ -280,6 +282,19 @@ object FreshShadeMotion {
     @JvmStatic
     fun setHandleTop(value: Float) {
         handleTop.floatValue = value
+    }
+
+    /** P404: the handle drawn by the stack, to move with its cards; NaN without QS. */
+    @JvmStatic var ridingHandlePanelTop = Float.NaN
+
+    /** P404: the handle's colour: the shade's secondary ink at half its alpha (freshColors). */
+    @JvmStatic
+    fun handleColor(context: Context): Int {
+        val night =
+            context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                Configuration.UI_MODE_NIGHT_YES
+        return if (night) android.graphics.Color.argb(.36f, 1f, 1f, 1f)
+        else android.graphics.Color.argb(0x80, 0x4A, 0x4F, 0x68)
     }
 
     @JvmStatic
