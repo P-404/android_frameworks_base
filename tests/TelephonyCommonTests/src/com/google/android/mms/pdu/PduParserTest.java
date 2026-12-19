@@ -13,23 +13,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 package com.google.android.mms.pdu;
-
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.fail;
-
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
-
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
 @RunWith(AndroidJUnit4.class)
+@SmallTest
 public class PduParserTest {
-
     @Test
-    @SmallTest
     public void testParse_malformedHugeHeaderLength_doesNotOOM() {
         byte[] pduData = new byte[] {
             // Headers (Send-Req)
@@ -38,7 +32,6 @@ public class PduParserTest {
             (byte) 0x8D, (byte) 0x90, // MMS-Version: 1.0
             (byte) 0x89, (byte) 0x01, (byte) 0x81, // From: insert-address-token
             (byte) 0x84, (byte) 0xA3, // Content-Type: multipart/mixed
-
             // Body (Multipart)
             (byte) 0x01, // Part count = 1
             // Part 1
@@ -47,13 +40,10 @@ public class PduParserTest {
             (byte) 0x00, // Part Data Length: 0
             (byte) 0x83, // Part Content-Type: text/plain
         };
-
         PduParser parser = new PduParser(pduData, false);
         assertNull(parser.parse()); // Should return null instead of throwing OOM
     }
-
     @Test
-    @SmallTest
     public void testParse_invalidContentTypeIndex_doesNotThrowAIOOBE() {
         byte[] pduData = new byte[] {
             // Headers (Send-Req)
@@ -63,7 +53,6 @@ public class PduParserTest {
             (byte) 0x89, (byte) 0x01, (byte) 0x81, // From: insert-address-token
             (byte) 0x84, (byte) 0xD3, // Content-Type: index 83 (invalid, max is 82)
         };
-
         PduParser parser = new PduParser(pduData, false);
         try {
             parser.parse();
@@ -71,9 +60,7 @@ public class PduParserTest {
             org.junit.Assert.fail("Should not throw ArrayIndexOutOfBoundsException");
         }
     }
-
     @Test
-    @SmallTest
     public void testParse_elementDescriptorWithParams_doesNotThrowNPE() {
         byte[] pduData = new byte[] {
             // Headers (Send-Req)
@@ -82,7 +69,6 @@ public class PduParserTest {
             (byte) 0x8D, (byte) 0x90, // MMS-Version: 1.0
             (byte) 0x89, (byte) 0x01, (byte) 0x81, // From: insert-address-token
             (byte) 0x84, (byte) 0xA3, // Content-Type: multipart/mixed
-
             // ELEMENT_DESCRIPTOR (which passes null map)
             (byte) 0xB2,
             (byte) 0x03, // Value-length
@@ -90,7 +76,6 @@ public class PduParserTest {
             (byte) 0x83, // Parameter: P_TYPE
             (byte) 0x80, // Parameter value: index 0
         };
-
         PduParser parser = new PduParser(pduData, false);
         try {
             parser.parse();
@@ -98,9 +83,7 @@ public class PduParserTest {
             org.junit.Assert.fail("Should not throw NullPointerException");
         }
     }
-
     @Test
-    @SmallTest
     public void testParse_emptyCharset_doesNotThrowNPE() {
         byte[] pduData = new byte[] {
             // Headers (Send-Req)
@@ -115,7 +98,6 @@ public class PduParserTest {
             (byte) 0x81, // Parameter: P_CHARSET
             (byte) 0x00, // Parameter value: empty string
         };
-
         PduParser parser = new PduParser(pduData, false);
         try {
             parser.parse();
@@ -123,9 +105,7 @@ public class PduParserTest {
             org.junit.Assert.fail("Should not throw NullPointerException");
         }
     }
-
     @Test
-    @SmallTest
     public void testPduParserUnderflowOOM() {
         // CONTENT_TYPE (0x84), LENGTH_QUOTE (0x1F), uintvar for Integer.MIN_VALUE,
         // well-known type (0x83)
@@ -139,7 +119,6 @@ public class PduParserTest {
                 (byte) 0x00,
                 (byte) 0x83
         };
-
         try {
             PduParser parser = new PduParser(pdu, false);
             // This should not crash with OOM.
