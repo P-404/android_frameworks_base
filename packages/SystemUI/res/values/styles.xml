@@ -491,6 +491,11 @@
         <item name="*android:isLightTheme">true</item>
     </style>
 
+    <!-- P404: Shade over a light lock wallpaper: dark text, still a dark theme (force invert). -->
+    <style name="Theme.SystemUI.LightWallpaper.Shade">
+        <item name="*android:isLightTheme">false</item>
+    </style>
+
     <style name="BackgroundProtectedStyle">
         <item name="android:textColor">?attr/wallpaperTextColor</item>
     </style>

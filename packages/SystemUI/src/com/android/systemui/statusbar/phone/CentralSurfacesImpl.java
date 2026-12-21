@@ -172,6 +172,7 @@ import com.android.systemui.shade.NotificationShadeWindowView;
 import com.android.systemui.shade.NotificationShadeWindowViewController;
 import com.android.systemui.shade.QuickSettingsController;
 import com.android.systemui.shade.ShadeController;
+import com.android.systemui.shade.ShadeDisplayAware;
 import com.android.systemui.shade.ShadeExpansionChangeEvent;
 import com.android.systemui.shade.ShadeExpansionListener;
 import com.android.systemui.shade.ShadeExpansionStateManager;
@@ -410,6 +411,8 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
     private final FalsingManager mFalsingManager;
     private final BroadcastDispatcher mBroadcastDispatcher;
     private final ConfigurationController mConfigurationController;
+    private final Context mShadeContext;
+    private final ConfigurationController mShadeConfigurationController;
     private final Lazy<NotificationPanelViewController>
             mNotificationPanelViewControllerLazy;
     private final Lazy<NotificationShadeWindowViewController>
@@ -611,6 +614,8 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
             // TODO: b/374267505 - Decouple the config change needed for shade window classes from
             //  the one for other windows.
             ConfigurationController configurationController,
+            @ShadeDisplayAware Context shadeContext,
+            @ShadeDisplayAware ConfigurationController shadeConfigurationController,
             NotificationShadeWindowController notificationShadeWindowController,
             Lazy<NotificationPanelViewController> notificationPanelViewControllerLazy,
             Lazy<NotificationShadeWindowViewController> notificationShadeWindowViewControllerLazy,
@@ -714,6 +719,8 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         mAccessibilityFloatingMenuController = accessibilityFloatingMenuController;
         mAssistManagerLazy = assistManagerLazy;
         mConfigurationController = configurationController;
+        mShadeContext = shadeContext;
+        mShadeConfigurationController = shadeConfigurationController;
         mNotificationPanelViewControllerLazy = notificationPanelViewControllerLazy;
         mNotificationShadeWindowController = notificationShadeWindowController;
         mTopUiController = topUiController;
@@ -2358,6 +2365,13 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         if (mContext.getThemeResId() != themeResId) {
             mContext.setTheme(themeResId);
             mConfigurationController.notifyThemeChanged();
+        }
+        // P404: the shade window's own context kept lockscreen text light over a light wallpaper.
+        final int shadeThemeResId = lockDarkText ? R.style.Theme_SystemUI_LightWallpaper_Shade
+                : R.style.Theme_SystemUI;
+        if (mShadeContext.getThemeResId() != shadeThemeResId) {
+            mShadeContext.setTheme(shadeThemeResId);
+            mShadeConfigurationController.notifyThemeChanged();
         }
     }
 

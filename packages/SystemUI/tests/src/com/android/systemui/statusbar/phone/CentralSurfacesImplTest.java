@@ -537,6 +537,8 @@ public class CentralSurfacesImplTest extends SysuiTestCase {
                 mAccessibilityFloatingMenuController,
                 () -> mAssistManager,
                 configurationController,
+                mContext,
+                configurationController,
                 mNotificationShadeWindowController,
                 mNotificationShadeWindowViewControllerLazy,
                 mTopUiController,
