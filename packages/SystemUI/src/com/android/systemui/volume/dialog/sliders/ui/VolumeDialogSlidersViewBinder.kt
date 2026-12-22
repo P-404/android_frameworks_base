@@ -22,25 +22,32 @@ import android.view.ViewGroup
 import android.widget.ImageButton
 import androidx.annotation.LayoutRes
 import androidx.compose.ui.util.fastForEachIndexed
+import androidx.core.view.allViews
 import com.android.app.tracing.coroutines.launchInTraced
 import com.android.app.tracing.coroutines.launchTraced
 import com.android.internal.R as internalR
 import com.android.systemui.res.R
+import com.android.systemui.volume.Events
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialogScope
+import com.android.systemui.volume.dialog.domain.interactor.VolumeDialogCallbacksInteractor
+import com.android.systemui.volume.dialog.domain.model.VolumeDialogEventModel
 import com.android.systemui.volume.dialog.sliders.dagger.VolumeDialogSliderComponent
 import com.android.systemui.volume.dialog.sliders.ui.viewmodel.VolumeDialogSlidersViewModel
 import com.android.systemui.volume.dialog.ui.binder.ViewBinder
 import com.android.systemui.volume.dialog.ui.view.VolumeRingerPill
 import com.android.systemui.volume.dialog.ui.view.VolumeShadowDrawable
+import com.android.systemui.volume.dialog.ui.view.SpringValue
 import com.android.systemui.volume.dialog.ui.view.VolumeSlidersPanel
 import com.android.systemui.volume.dialog.ui.view.setGlassBackground
 import com.android.systemui.volume.dialog.ui.view.setGlassBlurSupported
+import com.android.systemui.volume.dialog.ui.view.syncGlassAlpha
 import com.android.systemui.volume.dialog.ui.viewmodel.VolumeDialogViewModel
 import com.android.systemui.window.domain.interactor.WindowRootViewBlurInteractor
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
@@ -51,6 +58,7 @@ constructor(
     private val viewModel: VolumeDialogSlidersViewModel,
     private val dialogViewModel: VolumeDialogViewModel,
     private val windowRootViewBlurInteractor: WindowRootViewBlurInteractor,
+    private val callbacksInteractor: VolumeDialogCallbacksInteractor,
 ) : ViewBinder {
 
     override fun CoroutineScope.bind(view: View) {
@@ -99,6 +107,7 @@ constructor(
             expandButton.setImageLevel((expansion * 10_000).toInt())
         }
         panel.onPageSelected = viewModel::onPageSelected
+        bindCompact(view, content, panel, controls)
         expandButton.setOnClickListener { viewModel.onExpandButtonClicked() }
         viewModel.isExpandButtonVisible
             .onEach { expandButton.visibility = if (it) View.VISIBLE else View.GONE }
@@ -121,6 +130,76 @@ constructor(
                     )
             }
             .launchInTraced("VDSVB#sliders", this)
+    }
+
+    /** P404: pressed again, the keys narrow the panel to an edge bar. */
+    private fun CoroutineScope.bindCompact(
+        root: View,
+        content: View,
+        panel: VolumeSlidersPanel,
+        controls: View,
+    ) {
+        val nudgeDistance = root.resources.getDimension(R.dimen.volume_dialog_compact_nudge)
+        val touchShift = root.resources.getDimension(R.dimen.volume_dialog_touch_shift)
+        lateinit var nudge: SpringValue
+        lateinit var touch: SpringValue
+        fun placeContent() {
+            val inwards = if (content.isLayoutRtl) 1f else -1f
+            // The slider grows up and the controls down, from where they meet
+            content.pivotX = controls.left + controls.width / 2f
+            content.pivotY = controls.top + controls.translationY
+            content.translationX = inwards * (nudgeDistance * nudge.value + touchShift * touch.value)
+            content.scaleX = 1f + (TOUCH_SCALE - 1f) * touch.value
+            content.scaleY = content.scaleX
+            root.allViews.forEach { it.syncGlassAlpha() }
+        }
+        nudge = SpringValue(0f, ::placeContent)
+        touch = SpringValue(0f, ::placeContent)
+        val release = Runnable {
+            nudge.animateTo(0f, stiffness = NUDGE_STIFFNESS, dampingRatio = NUDGE_DAMPING_RATIO)
+        }
+        panel.onTouchingChanged = { touching ->
+            if (touching) touch.animateTo(1f, stiffness = 135f, dampingRatio = 0.9f)
+            else touch.animateTo(0f, stiffness = 99f, dampingRatio = 0.9f)
+        }
+        panel.onCompactTouched = {
+            panel.setCompact(false)
+            dialogViewModel.resetDialogTimeout()
+        }
+        panel.onCompactPlaced = { compactness, barCentreX ->
+            // The controls follow the bar, shrink into it and fade
+            val shown = (1f - compactness).coerceIn(0f, 1f)
+            controls.pivotX = controls.width / 2f
+            controls.pivotY = 0f
+            controls.translationX =
+                (panel.x + barCentreX - controls.left - controls.width / 2f) * compactness
+            controls.scaleX = shown
+            controls.scaleY = shown
+            controls.alpha = shown
+            controls.visibility = if (shown > 0.01f) View.VISIBLE else View.INVISIBLE
+            controls.allViews.forEach { it.syncGlassAlpha() }
+            content.invalidate()
+        }
+        callbacksInteractor.event
+            .filter {
+                it is VolumeDialogEventModel.ShowRequested &&
+                    it.reason == Events.SHOW_REASON_VOLUME_CHANGED
+            }
+            .onEach {
+                // The press that brings the dialog up shows it in full
+                if (root.alpha < 0.5f) {
+                    panel.setCompact(false)
+                    return@onEach
+                }
+                // Only presses on the bar push it, not the one that narrows the panel to it
+                val wasCompact = panel.isCompact
+                panel.setCompact(true)
+                if (!wasCompact || !panel.isCompact) return@onEach
+                nudge.animateTo(1f, stiffness = NUDGE_STIFFNESS, dampingRatio = NUDGE_DAMPING_RATIO)
+                content.removeCallbacks(release)
+                content.postDelayed(release, NUDGE_HOLD_MILLIS)
+            }
+            .launchInTraced("VDSVB#compact", this)
     }
 
     private fun CoroutineScope.bindHorizontal(view: View) {
@@ -174,6 +253,12 @@ constructor(
                 }
     }
 }
+
+private const val TOUCH_SCALE = 1.1f
+private const val NUDGE_STIFFNESS = 161f
+private const val NUDGE_DAMPING_RATIO = 0.9f
+/** How long after the last press the bar goes back. */
+private const val NUDGE_HOLD_MILLIS = 300L
 
 private fun ViewGroup.ensureChildCount(@LayoutRes viewLayoutId: Int, count: Int) {
     val childCountDelta = childCount - count

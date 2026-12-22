@@ -16,6 +16,7 @@
 
 package com.android.systemui.volume.dialog.ui.view
 
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -72,6 +73,15 @@ fun View.setGlassBlurSupported(
     )
 }
 
+/** Moves the glass background to [bounds] with corners of [radius], blur included. */
+fun View.setGlassShape(bounds: Rect, radius: Float) {
+    val glass = background ?: return
+    val layers = glass as? LayerDrawable
+    (layers?.getDrawable(0) as? BackgroundBlurDrawable)?.setCornerRadius(radius)
+    ((layers?.getDrawable(1) ?: glass) as? GradientDrawable)?.cornerRadius = radius
+    glass.bounds = bounds
+}
+
 /** The blur is drawn by SurfaceFlinger, which doesn't know the alpha of the views. */
 fun View.syncGlassAlpha() {
     val blur =
@@ -101,7 +111,12 @@ class SpringValue(initial: Float, private val onUpdate: () -> Unit) {
     val value: Float
         get() = holder.value
 
-    fun animateTo(target: Float) {
+    fun animateTo(
+        target: Float,
+        stiffness: Float = VOLUME_SPRING_STIFFNESS,
+        dampingRatio: Float = VOLUME_SPRING_DAMPING_RATIO,
+    ) {
+        animation.spring.setStiffness(stiffness).setDampingRatio(dampingRatio)
         if (animation.isRunning || value != target) animation.animateToFinalPosition(target)
     }
 

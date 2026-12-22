@@ -19,11 +19,19 @@
 package com.android.systemui.volume.ui.compose.slider
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.verticalDrag
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.InteractionSource
@@ -40,6 +48,7 @@ import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -49,6 +58,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -66,9 +78,12 @@ import com.android.app.tracing.coroutines.launchTraced
 import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.volume.haptics.ui.VolumeHapticsConfigs
+import kotlin.math.abs
 import kotlin.math.round
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -90,6 +105,7 @@ private fun debouncedValueState(
     debounceDuration: Duration,
     interactionSource: InteractionSource,
     stepDistance: Float = 0f,
+    isDragging: () -> Boolean = { sliderState.isDragging },
 ): FloatState {
     val valueState = remember { mutableFloatStateOf(incomingValue) }
     var debounceStartTimestamp by remember { mutableLongStateOf(0) }
@@ -123,13 +139,13 @@ private fun debouncedValueState(
     }
 
     LaunchedEffect(incomingValue, debounceStartTimestamp) {
-        if (sliderState.isDragging) return@LaunchedEffect
+        if (isDragging()) return@LaunchedEffect
         val currentTimestamp = System.currentTimeMillis()
         val timeSinceStop = currentTimestamp - debounceStartTimestamp
         if (timeSinceStop < debounceDuration.inWholeMilliseconds) {
             delay(debounceDuration.inWholeMilliseconds - timeSinceStop)
         }
-        if (sliderState.isDragging) return@LaunchedEffect
+        if (isDragging()) return@LaunchedEffect
         if (isUserControlled) {
             if (isSameLevel(incomingValue, sliderState.value)) {
                 valueState.floatValue = sliderState.value
@@ -161,6 +177,7 @@ fun Slider(
     haptics: Haptics = Haptics.Disabled,
     isVertical: Boolean = false,
     isReverseDirection: Boolean = false,
+    isRelativeDrag: Boolean = false,
     track: (@Composable (SliderState) -> Unit) = { SliderDefaults.Track(it) },
     thumb: (@Composable (SliderState, MutableInteractionSource) -> Unit) = { _, _ ->
         SliderDefaults.Thumb(
@@ -174,6 +191,7 @@ fun Slider(
     val sliderState = rememberSliderState(value = value, valueRange = valueRange)
     val hapticsViewModel =
         haptics.rememberViewModel(sliderState.value, valueRange, interactionSource)
+    val isRelativeDragging = remember { mutableStateOf(false) }
     val debouncedValue by
         debouncedValueState(
             incomingValue = value,
@@ -181,6 +199,7 @@ fun Slider(
             interactionSource = interactionSource,
             debounceDuration = 100.milliseconds,
             stepDistance = stepDistance,
+            isDragging = { sliderState.isDragging || isRelativeDragging.value },
         )
 
     // We use Animatable for the slider animation to preserve animation velocity when receiving
@@ -189,7 +208,7 @@ fun Slider(
     val coroutineScope = rememberCoroutineScope()
 
     SideEffect {
-        if (sliderState.isDragging) return@SideEffect
+        if (sliderState.isDragging || isRelativeDragging.value) return@SideEffect
         if (animatable.targetValue != debouncedValue && sliderState.value != debouncedValue) {
             coroutineScope.launchTraced("Slider#animateValue") {
                 if (!animatable.isRunning) {
@@ -269,7 +288,33 @@ fun Slider(
 
     val finalModifier = modifier.then(keyboardModifier).clearAndSetSemantics(semantics)
 
-    if (isVertical) {
+    if (isVertical && isRelativeDrag) {
+        // P404: The slider takes every touch on top of the Material one, which then only draws
+        Box(finalModifier, propagateMinConstraints = true) {
+            VerticalSlider(
+                state = sliderState,
+                enabled = isEnabled,
+                reverseDirection = isReverseDirection,
+                interactionSource = interactionSource,
+                colors = colors,
+                track = track,
+                thumb = { thumb(it, interactionSource) },
+            )
+            Box(
+                Modifier.relativeVerticalDrag(
+                    isEnabled = isEnabled,
+                    valueRange = valueRange,
+                    isReverseDirection = isReverseDirection,
+                    interactionSource = interactionSource,
+                    isDragging = isRelativeDragging,
+                    scope = coroutineScope,
+                    currentValue = { sliderState.value },
+                    onValueChange = valueChange,
+                    onValueChangeFinished = { sliderState.onValueChangeFinished?.invoke() },
+                )
+            )
+        }
+    } else if (isVertical) {
         VerticalSlider(
             state = sliderState,
             enabled = isEnabled,
@@ -292,6 +337,85 @@ fun Slider(
         )
     }
 }
+
+/** P404: drags the value by the finger's movement from wherever it is; a fling carries on. */
+private fun Modifier.relativeVerticalDrag(
+    isEnabled: Boolean,
+    valueRange: ClosedFloatingPointRange<Float>,
+    isReverseDirection: Boolean,
+    interactionSource: MutableInteractionSource,
+    isDragging: MutableState<Boolean>,
+    scope: CoroutineScope,
+    currentValue: () -> Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+): Modifier =
+    pointerInput(isEnabled, valueRange, isReverseDirection) {
+        if (!isEnabled) return@pointerInput
+        val span = valueRange.endInclusive - valueRange.start
+        // Value for each pixel the finger moves down
+        val perPixel = { (if (isReverseDirection) -span else span) / size.height.coerceAtLeast(1) }
+        var fling: Job? = null
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val tracker = VelocityTracker().apply { addPointerInputChange(down) }
+            var overSlop = 0f
+            val slop =
+                awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
+                    change.consume()
+                    overSlop = over
+                } ?: return@awaitEachGesture
+            tracker.addPointerInputChange(slop)
+
+            fling?.cancel()
+            val start = DragInteraction.Start()
+            interactionSource.tryEmit(start)
+            isDragging.value = true
+            var value = currentValue()
+            fun moveBy(pixels: Float) {
+                value = (value + pixels * perPixel()).coerceIn(valueRange)
+                onValueChange(value)
+            }
+            moveBy(overSlop)
+            val ended =
+                verticalDrag(slop.id) { change ->
+                    tracker.addPointerInputChange(change)
+                    moveBy(change.position.y - change.previousPosition.y)
+                    change.consume()
+                }
+
+            fun finish() {
+                isDragging.value = false
+                interactionSource.tryEmit(
+                    if (ended) DragInteraction.Stop(start) else DragInteraction.Cancel(start)
+                )
+                onValueChangeFinished()
+            }
+            val velocity = tracker.calculateVelocity().y * perPixel()
+            if (!ended || abs(velocity) < span * MIN_FLING_RANGES_PER_SECOND) {
+                finish()
+                return@awaitEachGesture
+            }
+            fling =
+                scope.launch {
+                    try {
+                        AnimationState(value, velocity).animateDecay(
+                            exponentialDecay(frictionMultiplier = FLING_FRICTION)
+                        ) {
+                            val clamped = this.value.coerceIn(valueRange)
+                            onValueChange(clamped)
+                            if (clamped != this.value) cancelAnimation()
+                        }
+                    } finally {
+                        finish()
+                    }
+                }
+        }
+    }
+
+/** Slower than this, in slider lengths a second, a drag doesn't fling. */
+private const val MIN_FLING_RANGES_PER_SECOND = 0.3f
+private const val FLING_FRICTION = 1.5f
 
 private fun createSemantics(
     params: AccessibilityParams,

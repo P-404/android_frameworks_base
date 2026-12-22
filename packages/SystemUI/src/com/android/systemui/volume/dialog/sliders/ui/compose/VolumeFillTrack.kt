@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -54,7 +55,7 @@ val VolumeFillIconSize = 22.dp
  * is the height of the whole slider, which the track takes back.
  *
  * [icon] rests near the bottom. Its tint is dark over the fill, and changes to the colour for glass
- * as the fill drops below it.
+ * as the fill drops below it. [iconAlpha] is only read while drawing.
  */
 @Composable
 fun VolumeFillTrack(
@@ -62,6 +63,7 @@ fun VolumeFillTrack(
     sliderHeight: () -> Int,
     isEnabled: Boolean,
     modifier: Modifier = Modifier,
+    iconAlpha: () -> Float = { 1f },
     icon: @Composable (tint: () -> Color) -> Unit,
 ) {
     val onGlass = colorResource(R.color.volume_dialog_on_glass)
@@ -93,7 +95,9 @@ fun VolumeFillTrack(
             }
     ) {
         Box(
-            Modifier.align(Alignment.BottomCenter).size(iconSlotSize),
+            Modifier.align(Alignment.BottomCenter).size(iconSlotSize).graphicsLayer {
+                alpha = iconAlpha()
+            },
             contentAlignment = Alignment.Center,
         ) {
             icon {

@@ -64,6 +64,7 @@ import com.android.systemui.volume.haptics.ui.VolumeHapticsConfigsProvider
 import com.android.systemui.volume.ui.compose.slider.AccessibilityParams
 import com.android.systemui.volume.ui.compose.slider.Haptics
 import com.android.systemui.volume.ui.compose.slider.Slider
+import com.android.systemui.volume.dialog.ui.view.VolumeSlidersPanel
 import javax.inject.Inject
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -88,6 +89,11 @@ constructor(
                 R.id.volume_dialog_slider_horizontal
             }
         val sliderComposeView: ComposeView = view.requireViewById(sliderComposeViewId)
+        // P404: The icon of the main slider fades out as it narrows to the compact bar
+        val compactness =
+            (view.parent as? VolumeSlidersPanel)
+                ?.takeIf { it.sliders.firstOrNull() === view }
+                ?.mainSliderCompactness
         sliderComposeView.setContent {
             PlatformTheme {
                 // Outlives the slider, so that the fill moves on from the slider of the last page
@@ -99,6 +105,9 @@ constructor(
                         hapticsViewModelFactory = hapticsViewModelFactory,
                         isVolumeDialogVertical = isVolumeDialogVertical,
                         shownFraction = shownFraction,
+                        iconAlpha = {
+                            (1f - 3f * (compactness?.floatValue ?: 0f)).coerceIn(0f, 1f)
+                        },
                     )
                 }
             }
@@ -111,6 +120,8 @@ private class ShownFraction(var value: Float = Float.NaN)
 
 private val AppIconSize = 28.dp
 private val PageEasing = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1f)
+private const val LEVEL_CHANGE_MILLIS = 300
+private val LevelChangeEasing = CubicBezierEasing(0.17f, 0.17f, 0f, 1f)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -120,6 +131,7 @@ private fun VolumeDialogSlider(
     hapticsViewModelFactory: SliderHapticsViewModel.Factory,
     isVolumeDialogVertical: Boolean,
     shownFraction: ShownFraction,
+    iconAlpha: () -> Float,
     modifier: Modifier = Modifier,
     dimensions: VolumeSliderDimensions =
         if (isVolumeDialogVertical) {
@@ -180,6 +192,10 @@ private fun VolumeDialogSlider(
         isEnabled = !sliderStateModel.isDisabled,
         isReverseDirection = isVolumeDialogVertical,
         isVertical = isVolumeDialogVertical,
+        // P404: Moves from where it is, also when the compact bar opens under a drag
+        isRelativeDrag = isVolumeDialogVertical,
+        // P404: Glides to levels set from elsewhere, such as the ringer going to vibrate
+        animationSpec = tween(LEVEL_CHANGE_MILLIS, easing = LevelChangeEasing),
         colors = colors,
         interactionSource = interactionSource,
         haptics =
@@ -209,6 +225,7 @@ private fun VolumeDialogSlider(
                     },
                     sliderHeight = { sliderHeight[0] },
                     isEnabled = !sliderStateModel.isDisabled,
+                    iconAlpha = iconAlpha,
                 ) { tint ->
                     if (sliderStateModel.isAppVolume) {
                         val sizePx = with(LocalDensity.current) { AppIconSize.roundToPx() }

@@ -18,13 +18,18 @@ package com.android.systemui.volume.dialog.ui.view
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Outline
 import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import android.util.AttributeSet
 import android.util.MathUtils.lerp
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewOutlineProvider
+import androidx.compose.runtime.mutableFloatStateOf
 import android.view.ViewGroup
 import com.android.systemui.res.R
 import kotlin.math.abs
@@ -35,6 +40,9 @@ import kotlin.math.roundToInt
  * The sliders of the Volume Dialog. Collapsed it shows only the main slider. Expanded, the other
  * sliders of the page grow from their own centres towards the middle of the screen while the glass
  * panel fades in around them.
+ *
+ * Compact, the main slider narrows to a bar at the screen edge, the way it settles while the volume
+ * keys are pressed again.
  *
  * The view always has its expanded size, so the window never resizes during an animation.
  */
@@ -48,6 +56,8 @@ class VolumeSlidersPanel(context: Context, attrs: AttributeSet?) : ViewGroup(con
     private val sliderSpacing =
         resources.getDimensionPixelSize(R.dimen.volume_dialog_floating_sliders_spacing)
     private val dotsHeight = resources.getDimensionPixelSize(R.dimen.volume_dialog_panel_dots_height)
+    private val sliderRadius = resources.getDimension(R.dimen.volume_dialog_panel_slider_radius)
+    private val compactWidth = resources.getDimension(R.dimen.volume_dialog_compact_bar_width)
 
     /** The glass around the sliders. Its bounds are the panel's visible bounds. */
     val glass =
@@ -65,6 +75,31 @@ class VolumeSlidersPanel(context: Context, attrs: AttributeSet?) : ViewGroup(con
     private val count = SpringValue(1f, ::place)
     /** 0 without page dots, 1 with them. */
     private val dotsVisibility = SpringValue(0f, ::place)
+    /** 0 full, 1 compact. */
+    private val compactness = SpringValue(0f, ::place)
+    private var isOpen = false
+
+    /** Whether the main slider is, or is becoming, the compact bar. */
+    var isCompact = false
+        private set
+
+    /** Gets the compactness and the centre of the bar, in the coordinates of this view. */
+    var onCompactPlaced: ((compactness: Float, barCentreX: Float) -> Unit)? = null
+
+    /** Gets a touch on the compact bar. The slider under it still gets the touch, and its drag. */
+    var onCompactTouched: (() -> Unit)? = null
+
+    /** Gets whether a finger is on the main slider of the collapsed, full panel. */
+    var onTouchingChanged: ((Boolean) -> Unit)? = null
+    private var isTouching = false
+
+    /** The visible part of the main slider, in its own coordinates. */
+    val mainSliderBounds = RectF()
+    var mainSliderRadius = sliderRadius
+        private set
+    private val glassBounds = Rect()
+    /** The compactness, for the content of the main slider. */
+    val mainSliderCompactness = mutableFloatStateOf(0f)
 
     /** Gets the expansion and how far the visible part ends above the bottom of this view. */
     var onPlaced: ((expansion: Float, bottomGap: Int) -> Unit)? = null
@@ -84,6 +119,13 @@ class VolumeSlidersPanel(context: Context, attrs: AttributeSet?) : ViewGroup(con
         val inflater = LayoutInflater.from(context)
         repeat(MAX_SLIDERS) { inflater.inflate(R.layout.volume_dialog_slider, this, true) }
         sliders = List(MAX_SLIDERS) { getChildAt(it + 1) }
+        sliders[0].outlineProvider =
+            object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    mainSliderBounds.round(glassBounds)
+                    outline.setRoundRect(glassBounds, mainSliderRadius)
+                }
+            }
         addView(dots)
         dots.setOnClickListener { onPageSelected?.invoke((page + 1) % pageCount) }
     }
@@ -94,6 +136,7 @@ class VolumeSlidersPanel(context: Context, attrs: AttributeSet?) : ViewGroup(con
             MotionEvent.ACTION_DOWN -> {
                 touchDownX = event.x
                 touchDownY = event.y
+                if (isCompact) onCompactTouched?.invoke()
             }
             MotionEvent.ACTION_MOVE -> {
                 val swipe = event.x - touchDownX
@@ -112,6 +155,21 @@ class VolumeSlidersPanel(context: Context, attrs: AttributeSet?) : ViewGroup(con
         return false
     }
 
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> setTouching(!isOpen)
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> setTouching(false)
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    private fun setTouching(touching: Boolean) {
+        if (touching == isTouching) return
+        isTouching = touching
+        onTouchingChanged?.invoke(touching)
+    }
+
     // Only gets the rest of a swipe that has already changed the page
     override fun onTouchEvent(event: MotionEvent): Boolean = true
 
@@ -120,6 +178,8 @@ class VolumeSlidersPanel(context: Context, attrs: AttributeSet?) : ViewGroup(con
         this.pageCount = pageCount
         val animate = isLaidOut
         val isOpen = isExpanded || sliderCount > 1
+        this.isOpen = isOpen
+        if (isOpen) setCompact(false)
         if (isOpen) {
             // Keep the old count while collapsing, so that the sliders leave the way they came
             count.moveTo(sliderCount.toFloat(), animate && expansion.value > 0.01f)
@@ -127,6 +187,18 @@ class VolumeSlidersPanel(context: Context, attrs: AttributeSet?) : ViewGroup(con
         expansion.moveTo(if (isOpen) 1f else 0f, animate)
         if (isOpen) dotsVisibility.moveTo(if (pageCount > 1) 1f else 0f, animate)
         if (pageCount > 1) dots.setPage(page, pageCount, animate)
+    }
+
+    /** Narrows the main slider to the compact bar, or brings it back. Only while collapsed. */
+    fun setCompact(compact: Boolean) {
+        if ((compact && isOpen) || compact == isCompact) return
+        isCompact = compact
+        when {
+            !isLaidOut -> compactness.snapTo(if (compact) 1f else 0f)
+            // Springs settling into the bar, and springing back out of it
+            compact -> compactness.animateTo(1f, stiffness = 240f, dampingRatio = 0.9f)
+            else -> compactness.animateTo(0f, stiffness = 305f, dampingRatio = 0.7f)
+        }
     }
 
     private fun SpringValue.moveTo(target: Float, animate: Boolean) =
@@ -176,6 +248,7 @@ class VolumeSlidersPanel(context: Context, attrs: AttributeSet?) : ViewGroup(con
             slider.visibility = if (growth > 0f) VISIBLE else INVISIBLE
             slider.syncGlassAlpha()
         }
+        placeCompact()
 
         val slidersBottom = sliders[0].bottom
         val glassWidth = (extent + padding).roundToInt()
@@ -195,8 +268,33 @@ class VolumeSlidersPanel(context: Context, attrs: AttributeSet?) : ViewGroup(con
         onPlaced?.invoke(expansion.value, height - visibleBottom)
     }
 
+    /** Narrows the main slider towards the screen edge, glass and all. */
+    private fun placeCompact() {
+        val main = sliders[0]
+        val compact = compactness.value
+        val barWidth = lerp(sliderWidth.toFloat(), compactWidth, compact)
+            .coerceIn(compactWidth / 2, sliderWidth.toFloat())
+        // The bar is cut from the middle of the track, clear of its round corners, and moves
+        // to the screen edge
+        val barLeft = (sliderWidth - barWidth) / 2
+        main.translationX += if (isLayoutRtl) -barLeft else barLeft
+        mainSliderCompactness.floatValue = compact
+        mainSliderBounds.set(barLeft, 0f, barLeft + barWidth, main.height.toFloat())
+        mainSliderRadius = min(sliderRadius, barWidth / 2)
+        val isNarrowed = barWidth < sliderWidth - 0.5f
+        if (isNarrowed || main.clipToOutline) {
+            main.clipToOutline = isNarrowed
+            main.invalidateOutline()
+            mainSliderBounds.round(glassBounds)
+            main.setGlassShape(glassBounds, mainSliderRadius)
+            main.invalidate()
+        }
+        onCompactPlaced?.invoke(compact, main.x + mainSliderBounds.centerX())
+    }
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        compactness.cancel()
         expansion.cancel()
         count.cancel()
         dotsVisibility.cancel()

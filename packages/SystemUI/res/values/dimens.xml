@@ -2208,6 +2208,12 @@
     <dimen name="volume_dialog_panel_slider_width">64dp</dimen>
     <dimen name="volume_dialog_panel_slider_height">176dp</dimen>
     <dimen name="volume_dialog_panel_slider_radius">24dp</dimen>
+    <!-- The main slider narrowed while the volume keys are pressed again -->
+    <dimen name="volume_dialog_compact_bar_width">8dp</dimen>
+    <!-- How far a press of the volume keys pushes the compact bar into the screen -->
+    <dimen name="volume_dialog_compact_nudge">7.7dp</dimen>
+    <!-- How far the panel steps aside from the screen edge while a finger is on the slider -->
+    <dimen name="volume_dialog_touch_shift">15dp</dimen>
     <dimen name="volume_dialog_panel_dots_height">22dp</dimen>
     <dimen name="volume_dialog_panel_dot_size">6dp</dimen>
     <dimen name="volume_dialog_panel_selected_dot_width">16dp</dimen>

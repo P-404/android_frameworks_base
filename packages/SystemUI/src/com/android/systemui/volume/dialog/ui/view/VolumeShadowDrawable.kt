@@ -57,7 +57,11 @@ class VolumeShadowDrawable(
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     private val panelShape = Shape(panel.glass, R.dimen.volume_dialog_panel_radius)
-    private val sliderShape = Shape(panel.sliders[0], R.dimen.volume_dialog_panel_slider_radius)
+    private val sliderShape =
+        Shape(panel.sliders[0], R.dimen.volume_dialog_panel_slider_radius) { bounds ->
+            bounds.set(panel.mainSliderBounds)
+            panel.mainSliderRadius
+        }
     private val controlShapes =
         listOf(
             Shape(ringer, R.dimen.volume_dialog_ringer_pill_radius),
@@ -82,22 +86,42 @@ class VolumeShadowDrawable(
             canvas.clipOutPath(path)
             panelShape.drawShadow(canvas, panelAlpha)
         }
-        controls.forEach { it.drawShadow(canvas, 1f) }
+        controls.forEach { it.drawShadow(canvas, it.alpha) }
         canvas.restore()
     }
 
-    private inner class Shape(val view: View, @DimenRes radiusRes: Int) {
-        private val radius = resources.getDimension(radiusRes)
+    /** [localBounds] sets the visible part of [view] in its own coordinates, and gives its radius. */
+    private inner class Shape(
+        val view: View,
+        @DimenRes radiusRes: Int,
+        private val localBounds: ((RectF) -> Float)? = null,
+    ) {
+        private val fullRadius = resources.getDimension(radiusRes)
+        private var radius = fullRadius
         private val rect = RectF()
         private var mask: Bitmap? = null
+        private var maskRadius = 0f
+        /** The alpha of the parents up to the host, which the shadow follows. */
+        var alpha = 1f
+            private set
 
         fun update() {
-            rect.set(0f, 0f, view.width.toFloat(), view.height.toFloat())
+            radius =
+                localBounds?.invoke(rect)
+                    ?: fullRadius.also {
+                        rect.set(0f, 0f, view.width.toFloat(), view.height.toFloat())
+                    }
+            val width = rect.width()
+            alpha = 1f
             var current: View? = view
             while (current != null && current !== host) {
-                rect.offset(current.x, current.y)
+                // Follows scale as well as position, the controls shrink into the compact bar
+                current.matrix.mapRect(rect)
+                rect.offset(current.left.toFloat(), current.top.toFloat())
+                if (current !== view) alpha *= current.alpha
                 current = current.parent as? View
             }
+            if (width > 0f) radius *= rect.width() / width
         }
 
         fun addTo(path: Path) = path.addRoundRect(rect, radius, radius, Path.Direction.CW)
@@ -114,7 +138,8 @@ class VolumeShadowDrawable(
             val size = 2 * margin.toInt()
             val w = ceil(width).toInt() + size
             val h = ceil(height).toInt() + size
-            mask?.let { if (it.width == w && it.height == h) return it }
+            mask?.let { if (it.width == w && it.height == h && maskRadius == radius) return it }
+            maskRadius = radius
             return Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
                 .also {
                     Canvas(it)
