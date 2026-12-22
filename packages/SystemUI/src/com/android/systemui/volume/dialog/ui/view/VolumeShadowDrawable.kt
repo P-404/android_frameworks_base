@@ -16,6 +16,7 @@
 
 package com.android.systemui.volume.dialog.ui.view
 
+import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
@@ -28,6 +29,7 @@ import android.graphics.drawable.Drawable
 import android.view.View
 import androidx.annotation.DimenRes
 import com.android.systemui.res.R
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
@@ -44,15 +46,15 @@ class VolumeShadowDrawable(
     private val resources = host.resources
     private val offset = resources.getDimension(R.dimen.volume_dialog_shadow_offset)
     private val color = host.context.getColor(R.color.volume_dialog_shadow)
-    private val paint =
+    private val blur = resources.getDimension(R.dimen.volume_dialog_shadow_blur)
+    // P404: shadows blurred once per size and drawn tinted, not re-blurred every frame.
+    private val maskPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = this@VolumeShadowDrawable.color
-            maskFilter =
-                BlurMaskFilter(
-                    resources.getDimension(R.dimen.volume_dialog_shadow_blur),
-                    BlurMaskFilter.Blur.NORMAL,
-                )
+            color = Color.BLACK
+            maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
         }
+    private val margin = ceil(3f * (0.57735f * blur + 0.5f)) + 2f
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     private val panelShape = Shape(panel.glass, R.dimen.volume_dialog_panel_radius)
     private val sliderShape = Shape(panel.sliders[0], R.dimen.volume_dialog_panel_slider_radius)
@@ -87,6 +89,7 @@ class VolumeShadowDrawable(
     private inner class Shape(val view: View, @DimenRes radiusRes: Int) {
         private val radius = resources.getDimension(radiusRes)
         private val rect = RectF()
+        private var mask: Bitmap? = null
 
         fun update() {
             rect.set(0f, 0f, view.width.toFloat(), view.height.toFloat())
@@ -100,17 +103,25 @@ class VolumeShadowDrawable(
         fun addTo(path: Path) = path.addRoundRect(rect, radius, radius, Path.Direction.CW)
 
         fun drawShadow(canvas: Canvas, strength: Float) {
-            if (strength <= 0f) return
+            if (strength <= 0f || rect.isEmpty) return
+            val mask = maskFor(rect.width(), rect.height())
+            paint.color = color
             paint.alpha = (Color.alpha(color) * strength).roundToInt()
-            canvas.drawRoundRect(
-                rect.left,
-                rect.top + offset,
-                rect.right,
-                rect.bottom + offset,
-                radius,
-                radius,
-                paint,
-            )
+            canvas.drawBitmap(mask, rect.left - margin, rect.top + offset - margin, paint)
+        }
+
+        private fun maskFor(width: Float, height: Float): Bitmap {
+            val size = 2 * margin.toInt()
+            val w = ceil(width).toInt() + size
+            val h = ceil(height).toInt() + size
+            mask?.let { if (it.width == w && it.height == h) return it }
+            return Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
+                .also {
+                    Canvas(it)
+                        .drawRoundRect(margin, margin, margin + width, margin + height, radius,
+                            radius, maskPaint)
+                    mask = it
+                }
         }
     }
 
