@@ -28,7 +28,10 @@ import android.util.Log;
 import android.view.ViewConfiguration;
 import android.view.animation.AnimationUtils;
 import android.view.animation.Interpolator;
+import android.os.SystemClock;
 import android.os.SystemProperties;
+
+import java.lang.ref.WeakReference;
 
 /**
  * This class encapsulates scrolling with the ability to overshoot the bounds
@@ -50,6 +53,11 @@ public class OverScroller {
     private static final int DEFAULT_DURATION = 250;
     private static final int SCROLL_MODE = 0;
     private static final int FLING_MODE = 1;
+
+    // P404: spring scroller (persist.sys.p404.spring_scroll, default on).
+    private static final String PROP_SPRING_SCROLL = "persist.sys.p404.spring_scroll";
+    private final SpringOverScroller mSpring;
+    private int mSpringFinalX, mSpringFinalY, mSpringDuration;
 
     /**
      * Creates an OverScroller with a viscous fluid scroll interpolator and flywheel.
@@ -87,6 +95,45 @@ public class OverScroller {
         mFlywheel = flywheel;
         mScrollerX = new SplineOverScroller(context);
         mScrollerY = new SplineOverScroller(context);
+        mSpring = SystemProperties.getBoolean(PROP_SPRING_SCROLL, true)
+                ? new SpringOverScroller() : null;
+    }
+
+    /** P404: dispatch-while-scrolling threshold; slower flings let a tap through. */
+    private static final float TAP_THROUGH_VELOCITY = 2500f;
+    private static final ThreadLocal<WeakReference<OverScroller>> sLastFling = new ThreadLocal<>();
+    private long mLastComputeMs;
+
+    private void markFling() {
+        sLastFling.set(new WeakReference<>(this));
+    }
+
+    // P404: this thread's last fling or spring-back if still running below the tap threshold.
+    /** @hide */
+    public static OverScroller getSlowFlingTail() {
+        final WeakReference<OverScroller> ref = sLastFling.get();
+        final OverScroller s = ref != null ? ref.get() : null;
+        if (s == null || s.mSpring == null || s.mSpring.isFinished()
+                || s.mSpring.mMode == SpringOverScroller.MODE_SCROLL
+                || SystemClock.uptimeMillis() - s.mLastComputeMs > 100
+                || s.mSpring.getCurrVelocity() >= TAP_THROUGH_VELOCITY) {
+            return null;
+        }
+        return s;
+    }
+
+    /** P404: predict where a spring fling ends, for callers that read getFinal*(). */
+    private void updateSpringFinals() {
+        final float h = mSpring.frameIntervalSeconds();
+        mSpringFinalX = springFinal(mSpring.mScrollerX, h);
+        mSpringFinalY = springFinal(mSpring.mScrollerY, h);
+    }
+
+    private int springFinal(SpringOverScroller.Rebound r, float h) {
+        if (r.mIsSpringBack) return (int) r.mEndValue;
+        final double[] e = r.estimateFling(h);
+        mSpringDuration = Math.max(mSpringDuration, (int) e[1]);
+        return (int) Math.round(e[0]);
     }
 
     /**
@@ -154,6 +201,7 @@ public class OverScroller {
      * @return True if the scroller has finished scrolling, false otherwise.
      */
     public final boolean isFinished() {
+        if (mSpring != null) return mSpring.isFinished();
         return mScrollerX.mFinished && mScrollerY.mFinished;
     }
 
@@ -166,6 +214,18 @@ public class OverScroller {
      * @param finished The new finished value.
      */
     public final void forceFinished(boolean finished) {
+        if (mSpring != null) {
+            if (finished) {
+                if (mSpring.mMode == SpringOverScroller.MODE_FLING) {
+                    ScrollOptimizer.setFlingFlag(ScrollOptimizer.FLING_END);
+                }
+                mSpring.mMode = SpringOverScroller.MODE_IDLE;
+                mSpring.mScrollerX.setAtRest();
+                mSpring.mScrollerY.setAtRest();
+                mSpring.mCancelCallback = true;
+            }
+            return;
+        }
         mScrollerX.mFinished = mScrollerY.mFinished = finished;
 // QTI_BEGIN: 2020-12-14: Core: Fix StrictMode violation and add filter for scroll mode
         if (finished && mMode == FLING_MODE) {
@@ -182,6 +242,7 @@ public class OverScroller {
      * @return The new X offset as an absolute distance from the origin.
      */
     public final int getCurrX() {
+        if (mSpring != null) return (int) Math.round(mSpring.mScrollerX.getCurrentValue());
         return mScrollerX.mCurrentPosition;
     }
 
@@ -191,6 +252,7 @@ public class OverScroller {
      * @return The new Y offset as an absolute distance from the origin.
      */
     public final int getCurrY() {
+        if (mSpring != null) return (int) Math.round(mSpring.mScrollerY.getCurrentValue());
         return mScrollerY.mCurrentPosition;
     }
 
@@ -200,6 +262,7 @@ public class OverScroller {
      * @return The original velocity less the deceleration, norm of the X and Y velocity vector.
      */
     public float getCurrVelocity() {
+        if (mSpring != null) return mSpring.getCurrVelocity();
         return (float) Math.hypot(mScrollerX.mCurrVelocity, mScrollerY.mCurrVelocity);
     }
 
@@ -209,6 +272,7 @@ public class OverScroller {
      * @return The start X offset as an absolute distance from the origin.
      */
     public final int getStartX() {
+        if (mSpring != null) return (int) mSpring.mScrollerX.mStartValue;
         return mScrollerX.mStart;
     }
 
@@ -218,6 +282,7 @@ public class OverScroller {
      * @return The start Y offset as an absolute distance from the origin.
      */
     public final int getStartY() {
+        if (mSpring != null) return (int) mSpring.mScrollerY.mStartValue;
         return mScrollerY.mStart;
     }
 
@@ -227,6 +292,10 @@ public class OverScroller {
      * @return The final X offset as an absolute distance from the origin.
      */
     public final int getFinalX() {
+        if (mSpring != null) {
+            return mSpring.mMode == SpringOverScroller.MODE_FLING
+                    ? mSpringFinalX : (int) mSpring.mScrollerX.mEndValue;
+        }
         return mScrollerX.mFinal;
     }
 
@@ -236,6 +305,10 @@ public class OverScroller {
      * @return The final Y offset as an absolute distance from the origin.
      */
     public final int getFinalY() {
+        if (mSpring != null) {
+            return mSpring.mMode == SpringOverScroller.MODE_FLING
+                    ? mSpringFinalY : (int) mSpring.mScrollerY.mEndValue;
+        }
         return mScrollerY.mFinal;
     }
 
@@ -247,6 +320,10 @@ public class OverScroller {
      * @hide
      */
     public final int getDuration() {
+        if (mSpring != null) {
+            return mSpring.mMode == SpringOverScroller.MODE_SCROLL
+                    ? mSpring.mScrollerX.mScrollDuration : mSpringDuration;
+        }
         return Math.max(mScrollerX.mDuration, mScrollerY.mDuration);
     }
 
@@ -262,6 +339,11 @@ public class OverScroller {
      */
     @UnsupportedAppUsage
     public void extendDuration(int extend) {
+        if (mSpring != null) {
+            mSpring.mScrollerX.mScrollDuration += extend;
+            mSpring.mScrollerY.mScrollDuration += extend;
+            return;
+        }
         mScrollerX.extendDuration(extend);
         mScrollerY.extendDuration(extend);
     }
@@ -276,6 +358,16 @@ public class OverScroller {
      * @hide
      */
     public void setFinalX(int newX) {
+        if (mSpring != null) {
+            if (mSpring.mMode == SpringOverScroller.MODE_SCROLL) {
+                mSpring.mScrollerX.mScrollFinal = newX;
+                mSpring.mScrollerX.mEndValue = newX;
+            } else if (mSpring.mMode == SpringOverScroller.MODE_FLING) {
+                mSpring.mScrollerX.retarget(newX); // P404: the spring ignores this
+                mSpringFinalX = newX;
+            }
+            return;
+        }
         mScrollerX.setFinalPosition(newX);
     }
 
@@ -289,6 +381,16 @@ public class OverScroller {
      * @hide
      */
     public void setFinalY(int newY) {
+        if (mSpring != null) {
+            if (mSpring.mMode == SpringOverScroller.MODE_SCROLL) {
+                mSpring.mScrollerY.mScrollFinal = newY;
+                mSpring.mScrollerY.mEndValue = newY;
+            } else if (mSpring.mMode == SpringOverScroller.MODE_FLING) {
+                mSpring.mScrollerY.retarget(newY); // P404: the spring ignores this
+                mSpringFinalY = newY;
+            }
+            return;
+        }
         mScrollerY.setFinalPosition(newY);
     }
 
@@ -297,6 +399,15 @@ public class OverScroller {
      * animation is not yet finished.
      */
     public boolean computeScrollOffset() {
+        if (mSpring != null) {
+            mLastComputeMs = SystemClock.uptimeMillis();
+            final boolean wasFling = mSpring.mMode == SpringOverScroller.MODE_FLING;
+            final boolean running = mSpring.computeScrollOffset(mInterpolator);
+            if (wasFling && (!running || mSpring.isFinished())) {
+                ScrollOptimizer.setFlingFlag(ScrollOptimizer.FLING_END);
+            }
+            return running;
+        }
         if (isFinished()) {
 // QTI_BEGIN: 2020-12-14: Core: Fix StrictMode violation and add filter for scroll mode
             if (mMode == FLING_MODE) {
@@ -388,6 +499,10 @@ public class OverScroller {
 // QTI_BEGIN: 2023-02-15: Core: perf: recover the pre-rendering feature in the U
         ScrollOptimizer.setFlingFlag(ScrollOptimizer.FLING_END);
 // QTI_END: 2023-02-15: Core: perf: recover the pre-rendering feature in the U
+        if (mSpring != null) {
+            mSpring.startScroll(startX, startY, dx, dy, duration);
+            return;
+        }
         mMode = SCROLL_MODE;
         mScrollerX.startScroll(startX, dx, duration);
         mScrollerY.startScroll(startY, dy, duration);
@@ -406,6 +521,14 @@ public class OverScroller {
      *          already within the valid range.
      */
     public boolean springBack(int startX, int startY, int minX, int maxX, int minY, int maxY) {
+        if (mSpring != null) {
+            mSpringDuration = 0;
+            final boolean r = mSpring.springBack(startX, startY, minX, maxX, minY, maxY);
+            mSpringFinalX = (int) mSpring.mScrollerX.mEndValue;
+            mSpringFinalY = (int) mSpring.mScrollerY.mEndValue;
+            if (r) markFling();
+            return r;
+        }
         mMode = FLING_MODE;
 
         // Make sure both methods are called.
@@ -448,6 +571,16 @@ public class OverScroller {
      */
     public void fling(int startX, int startY, int velocityX, int velocityY,
             int minX, int maxX, int minY, int maxY, int overX, int overY) {
+        if (mSpring != null) {
+            // The spring replaces the flywheel with its own continuous-fling boost.
+            ScrollOptimizer.setFlingFlag(ScrollOptimizer.FLING_START);
+            mSpringDuration = 0;
+            mSpring.fling(startX, startY, velocityX, velocityY,
+                    minX, maxX, minY, maxY, overX, overY);
+            updateSpringFinals();
+            markFling();
+            return;
+        }
         // Continue a scroll or fling in progress
         if (mFlywheel && !isFinished()) {
             float oldVelocityX = mScrollerX.mCurrVelocity;
@@ -482,6 +615,11 @@ public class OverScroller {
      *              desired distance from finalX. Absolute value - must be positive.
      */
     public void notifyHorizontalEdgeReached(int startX, int finalX, int overX) {
+        if (mSpring != null) {
+            mSpring.notifyHorizontalEdgeReached(startX, finalX);
+            mSpringFinalX = (int) mSpring.mScrollerX.mEndValue;
+            return;
+        }
         mScrollerX.notifyEdgeReached(startX, finalX, overX);
     }
 
@@ -499,6 +637,11 @@ public class OverScroller {
      *              desired distance from finalY. Absolute value - must be positive.
      */
     public void notifyVerticalEdgeReached(int startY, int finalY, int overY) {
+        if (mSpring != null) {
+            mSpring.notifyVerticalEdgeReached(startY, finalY);
+            mSpringFinalY = (int) mSpring.mScrollerY.mEndValue;
+            return;
+        }
         mScrollerY.notifyEdgeReached(startY, finalY, overY);
     }
 
@@ -516,6 +659,7 @@ public class OverScroller {
      *         interpolating back to a valid value.
      */
     public boolean isOverScrolled() {
+        if (mSpring != null) return mSpring.isOverScrolled();
         return ((!mScrollerX.mFinished &&
                 mScrollerX.mState != SplineOverScroller.SPLINE) ||
                 (!mScrollerY.mFinished &&
@@ -530,6 +674,18 @@ public class OverScroller {
      * @see #forceFinished(boolean)
      */
     public void abortAnimation() {
+        if (mSpring != null) {
+            if (mSpring.mMode == SpringOverScroller.MODE_FLING) {
+                ScrollOptimizer.setFlingFlag(ScrollOptimizer.FLING_END);
+            }
+            // Flings stop in place; programmatic scrolls land on target (AOSP contract).
+            if (mSpring.mMode == SpringOverScroller.MODE_SCROLL) {
+                mSpring.mScrollerX.updateScroll(1.0f);
+                mSpring.mScrollerY.updateScroll(1.0f);
+            }
+            mSpring.abortAnimation();
+            return;
+        }
 // QTI_BEGIN: 2020-12-14: Core: Fix StrictMode violation and add filter for scroll mode
         if (mMode == FLING_MODE) {
             ScrollOptimizer.setFlingFlag(ScrollOptimizer.FLING_END);
@@ -548,6 +704,10 @@ public class OverScroller {
      */
     public int timePassed() {
         final long time = AnimationUtils.currentAnimationTimeMillis();
+        if (mSpring != null) {
+            return (int) (time - (mSpring.mMode == SpringOverScroller.MODE_SCROLL
+                    ? mSpring.mScrollerX.mScrollStartTime : mSpring.mScrollerX.mFlingStartTime));
+        }
         final long startTime = Math.min(mScrollerX.mStartTime, mScrollerY.mStartTime);
         return (int) (time - startTime);
     }
@@ -557,6 +717,12 @@ public class OverScroller {
      */
     @UnsupportedAppUsage
     public boolean isScrollingInDirection(float xvel, float yvel) {
+        if (mSpring != null) {
+            final int sdx = getFinalX() - getStartX();
+            final int sdy = getFinalY() - getStartY();
+            return !isFinished() && Math.signum(xvel) == Math.signum(sdx)
+                    && Math.signum(yvel) == Math.signum(sdy);
+        }
         final int dx = mScrollerX.mFinal - mScrollerX.mStart;
         final int dy = mScrollerY.mFinal - mScrollerY.mStart;
         return !isFinished() && Math.signum(xvel) == Math.signum(dx) &&

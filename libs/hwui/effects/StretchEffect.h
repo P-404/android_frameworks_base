@@ -102,6 +102,11 @@ public:
     SkMatrix makeLinearStretch(float width, float height) const {
         SkMatrix matrix;
         auto [sX, sY] = getStretchDirection();
+        if (isBounce()) {
+            // P404: bounce, the content is offset instead of stretched.
+            matrix.setTranslate(sX * width, sY * height);
+            return matrix;
+        }
         matrix.setScale(1 + std::abs(sX), 1 + std::abs(sY), sX > 0 ? 0 : width,
                         sY > 0 ? 0 : height);
         return matrix;
@@ -114,6 +119,9 @@ public:
     void clear() {
         mBuilder = nullptr;
     }
+
+    /** P404: the stretch direction is a translation (fraction of size) in bounce mode. */
+    static bool isBounce();
 
 private:
     // The epsilon for StretchEffect is less than in MathUtils because
@@ -129,6 +137,7 @@ private:
     // cut-off.
     static constexpr float NON_ZERO_EPSILON = 0.00004f;
     static sk_sp<SkRuntimeEffect> getStretchEffect();
+    static sk_sp<SkRuntimeEffect> getBounceEffect();
     mutable SkVector mStretchDirection{0, 0};
     mutable std::unique_ptr<SkRuntimeShaderBuilder> mBuilder;
 };

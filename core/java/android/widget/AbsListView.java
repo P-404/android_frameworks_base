@@ -4186,6 +4186,10 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
                     mMotionCorrection = 0;
                     motionPosition = findMotionRow(y);
                     if (mFlingRunnable != null) {
+                        // P404: stop a slow fling tail outright so ViewRootImpl replays the tap.
+                        if (OverScroller.getSlowFlingTail() == mFlingRunnable.mScroller) {
+                            mFlingRunnable.mScroller.abortAnimation();
+                        }
                         mFlingRunnable.flywheelTouch();
                     }
                     stopEdgeGlowRecede(x);

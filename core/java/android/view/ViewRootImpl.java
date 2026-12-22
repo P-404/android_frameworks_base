@@ -270,6 +270,7 @@ import android.view.flags.Flags;
 import android.view.input.InputEventCompatHandler;
 import android.view.inputmethod.ImeTracker;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.OverScroller;
 import android.widget.Scroller;
 import android.window.ActivityWindowInfo;
 import android.window.BackEvent;
@@ -1381,6 +1382,12 @@ public final class ViewRootImpl implements ViewParent,
 
 // QTI_BEGIN: 2018-02-20: Performance: BoostFramework: To Enhance performance.
     boolean mHaveMoveEvent = false;
+
+    // P404: lets a tap through the slow tail of a fling.
+    private boolean mTapThrough;
+    private float mTapThroughX;
+    private float mTapThroughY;
+    private long mTapReplayDownTime = -1;
 // QTI_END: 2018-02-20: Performance: BoostFramework: To Enhance performance.
 
     private AtomicBoolean mAppStartTimestampsSent = new AtomicBoolean(false);
@@ -8809,6 +8816,53 @@ public final class ViewRootImpl implements ViewParent,
             return FORWARD;
         }
 
+        /** P404: replays a tap that only stopped a slow fling tail, once the fling is gone. */
+        private void trackTapThrough(MotionEvent event, OverScroller slowTail) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    // Only when this DOWN stopped the fling, i.e. the scroller swallowed it.
+                    // Never for our own replay, so a re-started spring-back can't loop.
+                    mTapThrough = slowTail != null && slowTail.isFinished()
+                            && event.getDownTime() != mTapReplayDownTime;
+                    mTapThroughX = event.getX();
+                    mTapThroughY = event.getY();
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (mTapThrough) {
+                        final float dx = event.getX() - mTapThroughX;
+                        final float dy = event.getY() - mTapThroughY;
+                        final int slop = mViewConfiguration.getScaledTouchSlop();
+                        if (dx * dx + dy * dy > slop * slop) mTapThrough = false;
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                    if (mTapThrough && event.getEventTime() - event.getDownTime()
+                            < ViewConfiguration.getLongPressTimeout()) {
+                        replayTap(event);
+                    }
+                    mTapThrough = false;
+                    break;
+                default:
+                    mTapThrough = false;
+                    break;
+            }
+        }
+
+        private void replayTap(MotionEvent up) {
+            final MotionEvent.PointerProperties[] props = { new MotionEvent.PointerProperties() };
+            final MotionEvent.PointerCoords[] coords = { new MotionEvent.PointerCoords() };
+            up.getPointerProperties(0, props[0]);
+            up.getPointerCoords(0, coords[0]);
+            final long now = SystemClock.uptimeMillis();
+            mTapReplayDownTime = now;
+            for (int action : new int[] { MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP }) {
+                final MotionEvent ev = MotionEvent.obtain(now, now, action, 1, props, coords,
+                        up.getMetaState(), 0, 1f, 1f, up.getDeviceId(), 0, up.getSource(),
+                        up.getDisplayId(), up.getFlags());
+                enqueueInputEvent(ev, null, 0, false);
+            }
+        }
+
         private int processPointerEvent(QueuedInputEvent q) {
             final MotionEvent event = (MotionEvent)q.mEvent;
             final int action_pre = event.getAction();
@@ -8832,7 +8886,11 @@ public final class ViewRootImpl implements ViewParent,
 
             mAttachInfo.mUnbufferedDispatchRequested = false;
             mAttachInfo.mHandlingPointerEvent = true;
+            final OverScroller slowTail = event.getAction() == MotionEvent.ACTION_DOWN
+                    && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)
+                    ? OverScroller.getSlowFlingTail() : null;
             handled = mView.dispatchPointerEvent(event);
+            trackTapThrough(event, slowTail);
             final int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_MOVE) {
                 mHaveMoveEvent = true;

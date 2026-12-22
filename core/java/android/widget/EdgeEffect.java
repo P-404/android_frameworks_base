@@ -26,6 +26,7 @@ import android.compat.annotation.ChangeId;
 import android.compat.annotation.EnabledSince;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.content.Context;
+import android.content.res.Resources;
 import android.content.res.TypedArray;
 import android.graphics.BlendMode;
 import android.graphics.Canvas;
@@ -35,6 +36,7 @@ import android.graphics.RecordingCanvas;
 import android.graphics.Rect;
 import android.graphics.RenderNode;
 import android.os.Build;
+import android.os.SystemProperties;
 import android.util.AttributeSet;
 import android.view.animation.AnimationUtils;
 import android.view.animation.DecelerateInterpolator;
@@ -135,6 +137,17 @@ public class EdgeEffect {
      */
     private static final float ON_ABSORB_VELOCITY_ADJUSTMENT = 13f;
 
+    // P404: bounce instead of stretch (persist.sys.p404.edge_bounce).
+    private static final boolean BOUNCE =
+            SystemProperties.getBoolean("persist.sys.p404.edge_bounce", true);
+    // The release / absorb spring is SpringOverScroller's spring-back spring.
+    private static final double BOUNCE_TENSION =
+            SpringOverScroller.tensionFromOrigami(0.83f * 16.0f);
+    private static final double BOUNCE_FRICTION = SpringOverScroller.frictionFromOrigami(12.19f);
+    // Drag adds delta * 0.4 * (1 - offset / h); overfling shows c*p/sqrt(p^2+c^2), c = 0.3731 h.
+    private static final float BOUNCE_DRAG_RATIO = 0.4f;
+    private static final float BOUNCE_OVERFLING_RATIO = 0.3731f;
+
     /** @hide */
     @IntDef({TYPE_NONE, TYPE_GLOW, TYPE_STRETCH})
     @Retention(RetentionPolicy.SOURCE)
@@ -183,6 +196,10 @@ public class EdgeEffect {
     private float mGlowScaleY;
     private float mDistance;
     private float mVelocity; // only for stretch animations
+    private float mBounce; // P404: visible offset as a fraction of mHeight
+    private double mBounceRaw; // P404: spring position in px (pre-saturation when absorbing)
+    private boolean mBounceAbsorb; // P404: overfling, apply the saturation curve
+    private final double[] mBounceOut = new double[4];
 
     private float mGlowAlphaStart;
     private float mGlowAlphaFinish;
@@ -306,6 +323,9 @@ public class EdgeEffect {
         mState = STATE_IDLE;
         mDistance = 0;
         mVelocity = 0;
+        mBounce = 0;
+        mBounceRaw = 0;
+        mBounceAbsorb = false;
     }
 
     /**
@@ -371,6 +391,9 @@ public class EdgeEffect {
         }
         mDistance = Math.max(0f, mPullDistance);
         mVelocity = 0;
+        mBounce = rubber(mDistance, mHeight);
+        mBounceRaw = (double) mBounce * mHeight;
+        mBounceAbsorb = false;
 
         if (mPullDistance == 0) {
             mGlowScaleY = mGlowScaleYStart = 0;
@@ -452,7 +475,21 @@ public class EdgeEffect {
      *
      * @return The pull distance that must be released to remove the showing effect.
      */
-    public float getDistance() {
+    // P404: how far the bounce has moved the content (fraction of height); 0 if it stretches.
+    /** @hide */
+    public float getBounceOffset() {
+        return BOUNCE ? mBounce : 0f;
+    }
+
+    // P404: whether edges bounce (move the content) instead of stretching.
+    /** @hide */
+    public static boolean isBounceEnabled() {
+        return BOUNCE;
+    }
+
+        public float getDistance() {
+        // P404: a settling bounce must not swallow the next tap (views catch on distance != 0).
+        if (BOUNCE && mState == STATE_RECEDE) return 0;
         return mDistance;
     }
 
@@ -495,7 +532,13 @@ public class EdgeEffect {
         int edgeEffectBehavior = getCurrentEdgeEffectBehavior();
         if (edgeEffectBehavior == TYPE_STRETCH) {
             mState = STATE_RECEDE;
-            mVelocity = velocity * ON_ABSORB_VELOCITY_ADJUSTMENT;
+            // P404: bounce keeps the fling's real velocity (px/s).
+            mVelocity = BOUNCE ? velocity : velocity * ON_ABSORB_VELOCITY_ADJUSTMENT;
+            if (BOUNCE) {
+                // Spring from the current offset with the fling's velocity.
+                mBounceRaw = mBounce == 0f ? 0.0 : unsaturate((double) mBounce * mHeight);
+                mBounceAbsorb = true;
+            }
             mStartTime = AnimationUtils.currentAnimationTimeMillis();
         } else if (edgeEffectBehavior == TYPE_GLOW) {
             mState = STATE_ABSORB;
@@ -605,9 +648,14 @@ public class EdgeEffect {
             canvas.restoreToCount(count);
         } else if (edgeEffectBehavior == TYPE_STRETCH && canvas instanceof RecordingCanvas) {
             if (mState == STATE_RECEDE) {
-                updateSpring();
+                if (BOUNCE) {
+                    updateBounce();
+                } else {
+                    updateSpring();
+                }
             }
-            if (mDistance != 0f) {
+            final float shown = BOUNCE ? mBounce : mDistance;
+            if (shown != 0f) {
                 RecordingCanvas recordingCanvas = (RecordingCanvas) canvas;
                 if (mTmpMatrix == null) {
                     mTmpMatrix = new Matrix();
@@ -627,7 +675,7 @@ public class EdgeEffect {
                 mTmpPoints[8] = mWidth * mDisplacement;
                 mTmpPoints[9] = 0; // drag start point
                 mTmpPoints[10] = mWidth * mDisplacement;
-                mTmpPoints[11] = mHeight * mDistance; // drag point
+                mTmpPoints[11] = mHeight * shown; // drag point
                 mTmpMatrix.mapPoints(mTmpPoints);
 
                 RenderNode renderNode = recordingCanvas.mNode;
@@ -643,11 +691,13 @@ public class EdgeEffect {
                 // assume rotations of increments of 90 degrees
                 float x = mTmpPoints[10] - mTmpPoints[8];
                 float width = right - left;
-                float vecX = dampStretchVector(Math.max(-1f, Math.min(1f, x / width)));
+                float vecX = Math.max(-1f, Math.min(1f, x / width));
+                if (!BOUNCE) vecX = dampStretchVector(vecX);
 
                 float y = mTmpPoints[11] - mTmpPoints[9];
                 float height = bottom - top;
-                float vecY = dampStretchVector(Math.max(-1f, Math.min(1f, y / height)));
+                float vecY = Math.max(-1f, Math.min(1f, y / height));
+                if (!BOUNCE) vecY = dampStretchVector(vecY);
 
                 boolean hasValidVectors = Float.isFinite(vecX) && Float.isFinite(vecY);
                 if (right > left && bottom > top && mWidth > 0 && mHeight > 0 && hasValidVectors) {
@@ -665,6 +715,7 @@ public class EdgeEffect {
             mState = STATE_IDLE;
             mDistance = 0;
             mVelocity = 0;
+            mBounce = 0;
         }
 
         boolean oneLastFrame = false;
@@ -744,6 +795,79 @@ public class EdgeEffect {
                     break;
             }
         }
+    }
+
+    private static float screenHeight() {
+        return Math.max(1, Resources.getSystem().getDisplayMetrics().heightPixels);
+    }
+
+    /** P404: finger pull -> visible offset (fractions of size): D * (1 - e^(-0.4 * pull / D)). */
+    private static float rubber(float pull, float size) {
+        if (pull <= 0f || size <= 0) return 0f;
+        final double d = screenHeight();
+        final double px = d * (1.0 - Math.exp(-BOUNCE_DRAG_RATIO * pull * size / d));
+        return (float) (px / size);
+    }
+
+    private static float rubberInverse(float shown, float size) {
+        if (shown <= 0f || size <= 0) return 0f;
+        final double d = screenHeight();
+        final double r = Math.min((double) shown * size / d, 0.999);
+        return (float) (-d * Math.log(1.0 - r) / BOUNCE_DRAG_RATIO / size);
+    }
+
+    /** Soft cap on how far an overfling shows. */
+    private static double saturate(double p) {
+        final double c = BOUNCE_OVERFLING_RATIO * screenHeight();
+        return c * p / Math.sqrt(p * p + c * c);
+    }
+
+    private static double unsaturate(double shown) {
+        final double c = BOUNCE_OVERFLING_RATIO * screenHeight();
+        final double s = Math.min(Math.abs(shown), c * 0.999);
+        return Math.signum(shown) * c * s / Math.sqrt(c * c - s * s);
+    }
+
+    /** P404: release / absorb on the spring-back spring, in pixels. */
+    private void updateBounce() {
+        if (mHeight <= 0) {
+            finish();
+            return;
+        }
+        final long time = AnimationUtils.currentAnimationTimeMillis();
+        float dt = (time - mStartTime) / 1000f;
+        if (dt < 0.001f) {
+            return;
+        }
+        mStartTime = time;
+        // Frame-time clamp.
+        dt = Math.max(0.008f, dt);
+        if (dt > 0.025f) dt = 0.008f;
+
+        final double pos = mBounceRaw;
+        double p = pos;
+        double v = mVelocity;
+        // Spring-back fast-forward: keep stepping until the frame moves > 0.2px.
+        for (int i = 0; i < 200; i++) {
+            SpringOverScroller.step(p, v, p, v, 0.0, BOUNCE_TENSION, BOUNCE_FRICTION, dt,
+                    mBounceOut);
+            p = mBounceOut[2];
+            v = mBounceOut[3];
+            if (Math.abs(pos - p) > 0.2 || p < 0.25) break;
+        }
+        // Don't cross the edge; snap home inside 0.25px.
+        if (p < 0 || (p < 0.25 && v <= 0)) {
+            mBounce = 0;
+            mBounceRaw = 0;
+            mDistance = 0;
+            mVelocity = 0;
+            mBounceAbsorb = false;
+            return;
+        }
+        mBounceRaw = p;
+        mVelocity = (float) v;
+        mBounce = (float) ((mBounceAbsorb ? saturate(p) : p) / mHeight);
+        mDistance = rubberInverse(mBounce, mHeight);
     }
 
     private void updateSpring() {

@@ -746,8 +746,9 @@ static void android_view_RenderNode_requestPositionUpdates(JNIEnv* env, jobject,
                 return;
             }
 
+            // P404: in bounce mode the mapped bounds already carry the offset.
             if (Properties::getStretchEffectBehavior() ==
-                StretchEffectBehavior::Shader) {
+                StretchEffectBehavior::Shader && !uirenderer::StretchEffect::isBounce()) {
                 JNIEnv* env = jnienv();
 
                 SkVector stretchDirection = effect->getStretchDirection();

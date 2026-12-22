@@ -20,6 +20,7 @@
 #include <SkRuntimeEffect.h>
 #include <SkString.h>
 #include <SkSurface.h>
+#include <android-base/properties.h>
 #include <include/effects/SkImageFilters.h>
 
 #include <memory>
@@ -184,6 +185,33 @@ static const SkString stretchShader = SkString(R"(
         return uContentTexture.eval(coord);
     })");
 
+// P404: COUI-style bounce. Shift the content by the overscroll offset; the area uncovered
+// at the pulled edge stays transparent, like a list pulled past its end on ColorOS.
+static const SkString bounceShader = SkString(R"(
+    uniform shader uContentTexture;
+    uniform float uOffsetX;
+    uniform float uOffsetY;
+    uniform float viewportWidth;
+    uniform float viewportHeight;
+
+    vec4 main(vec2 coord) {
+        vec2 src = vec2(coord.x - uOffsetX, coord.y - uOffsetY);
+        if (src.x < 0. || src.y < 0. || src.x > viewportWidth || src.y > viewportHeight) {
+            return vec4(0.);
+        }
+        return uContentTexture.eval(src);
+    })");
+
+bool StretchEffect::isBounce() {
+    static const bool bounce = base::GetBoolProperty("persist.sys.p404.edge_bounce", true);
+    return bounce;
+}
+
+sk_sp<SkRuntimeEffect> StretchEffect::getBounceEffect() {
+    const static SkRuntimeEffect::Result instance = SkRuntimeEffect::MakeForShader(bounceShader);
+    return instance.effect;
+}
+
 static const float ZERO = 0.f;
 static const float INTERPOLATION_STRENGTH_VALUE = 0.7f;
 static const char CONTENT_TEXTURE[] = "uContentTexture";
@@ -197,6 +225,25 @@ sk_sp<SkShader> StretchEffect::getShader(float width, float height,
 
     float normOverScrollDistX = mStretchDirection.x();
     float normOverScrollDistY = mStretchDirection.y();
+
+    if (isBounce()) {
+        if (mBuilder == nullptr) {
+            mBuilder = std::make_unique<SkRuntimeShaderBuilder>(getBounceEffect());
+        }
+        const float offsetX = normOverScrollDistX * width;
+        const float offsetY = normOverScrollDistY * height;
+        mBuilder->child(CONTENT_TEXTURE) =
+                snapshotImage->makeShader(SkTileMode::kDecal, SkTileMode::kDecal,
+                                          SkSamplingOptions(SkFilterMode::kLinear), matrix);
+        mBuilder->uniform("uOffsetX").set(&offsetX, 1);
+        mBuilder->uniform("uOffsetY").set(&offsetY, 1);
+        mBuilder->uniform("viewportWidth").set(&width, 1);
+        mBuilder->uniform("viewportHeight").set(&height, 1);
+        auto result = mBuilder->makeShader();
+        mBuilder->child(CONTENT_TEXTURE) = nullptr;
+        return result;
+    }
+
     float distanceStretchedX = width / (1 + abs(normOverScrollDistX));
     float distanceStretchedY = height / (1 + abs(normOverScrollDistY));
     float inverseDistanceStretchedX = 1.f / width;
@@ -283,6 +330,9 @@ float reverseMapEnd(float overscroll, float input) {
   * @return
   */
 float computeReverseOverscroll(float overscroll, float normalizedInput) {
+    if (StretchEffect::isBounce()) {
+        return normalizedInput + overscroll; // P404: plain offset
+    }
     float distanceStretched = 1.f / (1.f + abs(overscroll));
     float distanceDiff = distanceStretched - 1.f;
     if (overscroll > 0) {
