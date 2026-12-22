@@ -338,7 +338,13 @@ class ClockSizeTransition(
 
             from.bounds.set(to.bounds)
             if (isLargeClock) {
-                // Large clock shouldn't move; fromBounds already set
+                // P404: the large clock drifts with the lock screen as notifications come and go.
+                val drift = (LARGE_CLOCK_DRIFT_DP * to.view.resources.displayMetrics.density).toInt()
+                if (to.isVisible) {
+                    from.bounds.offset(0, -drift)
+                } else {
+                    to.bounds.offset(0, -drift)
+                }
             } else if (to.ssBounds != null && from.ssBounds != null) {
                 // The small clock keeps pace with smartspace: it moves in the same direction, over
                 // the distance smartspace covers during this transition's duration. An incoming
@@ -354,6 +360,10 @@ class ClockSizeTransition(
             }
             // Otherwise there is no smartspace motion to match (the slice view fades in place):
             // the small clock fades in place too.
+        }
+
+        companion object {
+            const val LARGE_CLOCK_DRIFT_DP = 24f
         }
     }
 
@@ -373,9 +383,10 @@ class ClockSizeTransition(
         }
 
         companion object {
-            const val CLOCK_IN_MILLIS = 167L
-            const val CLOCK_IN_START_DELAY_MILLIS = 133L
-            val CLOCK_IN_INTERPOLATOR = Interpolators.LINEAR_OUT_SLOW_IN
+            // P404: Arrive slower and overlapping the outgoing face, easing into place.
+            const val CLOCK_IN_MILLIS = 400L
+            const val CLOCK_IN_START_DELAY_MILLIS = 100L
+            val CLOCK_IN_INTERPOLATOR = Interpolators.EMPHASIZED_DECELERATE
         }
     }
 
@@ -394,8 +405,8 @@ class ClockSizeTransition(
         }
 
         companion object {
-            const val CLOCK_OUT_MILLIS = 133L
-            val CLOCK_OUT_INTERPOLATOR = Interpolators.LINEAR
+            const val CLOCK_OUT_MILLIS = 150L
+            val CLOCK_OUT_INTERPOLATOR = Interpolators.EMPHASIZED_ACCELERATE
         }
     }
 
