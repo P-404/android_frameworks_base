@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -304,8 +306,28 @@ private fun PowerMenuToggleButton(
 private fun ToolbarIcon(icon: Icon, modifier: Modifier = Modifier, tint: Color) {
     val contentDescription = icon.contentDescription?.load()
     when (icon) {
-        is Icon.Loaded ->
-            Icon(icon.drawable.toBitmap().asImageBitmap(), contentDescription, modifier, tint)
+        is Icon.Loaded -> {
+            // P404: made once at drawn size, not a full-size bitmap uploaded on every shade open.
+            val sizePx = with(LocalDensity.current) { IconButtonDimensions.IconSize.roundToPx() }
+            val bitmap =
+                remember(icon.drawable, sizePx) {
+                    val drawable = icon.drawable
+                    val w = drawable.intrinsicWidth
+                    val h = drawable.intrinsicHeight
+                    val scale =
+                        if (w > 0 && h > 0) minOf(1f, sizePx.toFloat() / maxOf(w, h)) else 0f
+                    (if (scale > 0f) {
+                            drawable.toBitmap(
+                                (w * scale).toInt().coerceAtLeast(1),
+                                (h * scale).toInt().coerceAtLeast(1),
+                            )
+                        } else {
+                            drawable.toBitmap(sizePx, sizePx)
+                        })
+                        .asImageBitmap()
+                }
+            Icon(bitmap, contentDescription, modifier, tint)
+        }
         is Icon.Resource -> Icon(painterResource(icon.resId), contentDescription, modifier, tint)
     }
 }
