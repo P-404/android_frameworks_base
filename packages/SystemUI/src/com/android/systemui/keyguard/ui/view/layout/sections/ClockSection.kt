@@ -125,7 +125,14 @@ constructor(
             setAlpha(getNonTargetClockFace(clock).views, 0F)
 
             if (!keyguardClockViewModel.isLargeClockVisible.value) {
-                if (keyguardClockViewModel.shouldDateWeatherBeBelowSmallClock.value) {
+                // P404: only while the date row is still under the small clock.
+                val dateUnderSmallClock =
+                    getConstraint(sharedR.id.date_smartspace_view)?.layout?.topToBottom ==
+                        ClockViewIds.LOCKSCREEN_CLOCK_VIEW_SMALL
+                if (
+                    keyguardClockViewModel.shouldDateWeatherBeBelowSmallClock.value &&
+                        dateUnderSmallClock
+                ) {
                     connect(
                         sharedR.id.bc_smartspace_view,
                         TOP,

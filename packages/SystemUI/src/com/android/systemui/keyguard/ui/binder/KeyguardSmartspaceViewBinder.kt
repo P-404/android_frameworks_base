@@ -32,6 +32,7 @@ import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.plugins.keyguard.VRectF
 import com.android.systemui.res.R
 import com.android.systemui.shared.R as sharedR
+import com.google.android.systemui.smartspace.DateSmartspaceView
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.combine
 
@@ -102,6 +103,31 @@ object KeyguardSmartspaceViewBinder {
 
                 val smallViewId = sharedR.id.date_smartspace_view
                 val largeViewId = sharedR.id.date_smartspace_view_large
+
+                launch("$TAG#stackDateStyle") {
+                    // The stack clock restyles the date row (weather icon in a circle, the date
+                    // over the weather); every other clock keeps the default row.
+                    var wasStack = false
+                    clockViewModel.currentClock.collect { clock ->
+                        val stack = clock?.config?.id == STACK_CLOCK_ID
+                        listOf(smallViewId, largeViewId).forEach { id ->
+                            (keyguardRootView.findViewById<View>(id) as? DateSmartspaceView)
+                                ?.setStackStyle(stack)
+                        }
+                        // A clock change only re-applies the clock section, so the date row would
+                        // keep the stack clock's position; re-apply the smartspace section too.
+                        if (wasStack && !stack) {
+                            blueprintInteractor.refreshBlueprint(
+                                Config(
+                                    Type.SmartspaceVisibility,
+                                    checkPriority = false,
+                                    terminatePrevious = false,
+                                )
+                            )
+                        }
+                        wasStack = stack
+                    }
+                }
 
                 launch("$TAG#smartspaceViewModel.isLargeClockVisible") {
                     combine(
@@ -249,4 +275,5 @@ object KeyguardSmartspaceViewBinder {
     }
 
     private const val TAG = "KeyguardSmartspaceViewBinder"
+    private const val STACK_CLOCK_ID = "DIGITAL_CLOCK_STACK"
 }

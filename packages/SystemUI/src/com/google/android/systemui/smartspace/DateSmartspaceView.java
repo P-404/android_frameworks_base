@@ -5,13 +5,18 @@ import android.app.smartspace.SmartspaceTarget;
 import android.content.ComponentName;
 import android.content.Context;
 import android.database.ContentObserver;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 
@@ -45,6 +50,144 @@ public class DateSmartspaceView extends LinearLayout
     public DoubleShadowTextView mNextAlarmTextView;
     public int mPrimaryTextColor;
     public String mUiSurface;
+
+    // Stack clock style: weather icon in a circle at the start, the date over the weather.
+    private static final float STACK_CIRCLE_DP = 48f;
+    private static final float STACK_ICON_DP = 26f;
+    private static final float STACK_GAP_DP = 14f;
+    private static final float STACK_DATE_SP = 20f;
+    private static final int STACK_DATE_WEIGHT = 600;
+    private static final float STACK_CIRCLE_ALPHA = 0.14f;
+    private boolean mStackStyle;
+    private boolean mStackHasIcon;
+    private Drawable mStackIconSource;
+    private Drawable mStackIconCopy;
+    private final Paint mStackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float mDateTextSizePx;
+    private Typeface mDateTypeface;
+    private int mPaddingStartNormal;
+    private int mMinHeightNormal;
+    private final java.util.Map<View, Integer> mHeightsNormal = new java.util.HashMap<>();
+
+    /** Switches to the stack clock's date row, or back to the default one. */
+    public final void setStackStyle(boolean stackStyle) {
+        if (mStackStyle == stackStyle || mDateView == null) return;
+        if (stackStyle) {
+            mDateTextSizePx = mDateView.getTextSize();
+            mDateTypeface = mDateView.getTypeface();
+            mPaddingStartNormal = getPaddingStart();
+            mMinHeightNormal = getMinimumHeight();
+        }
+        mStackStyle = stackStyle;
+        WeatherSmartspaceView weather = findWeather();
+        if (weather != null) weather.setStackStyle(stackStyle);
+        if (stackStyle) {
+            mDateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, STACK_DATE_SP);
+            mDateView.setTypeface(Typeface.create(mDateTypeface, STACK_DATE_WEIGHT, false));
+            mHeightsNormal.clear();
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                ViewGroup.LayoutParams lp = child.getLayoutParams();
+                mHeightsNormal.put(child, lp.height);
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                child.setLayoutParams(lp);
+            }
+            super.setOrientation(VERTICAL);
+            setMinimumHeight(dp(STACK_CIRCLE_DP));
+        } else {
+            mDateView.setTextSize(TypedValue.COMPLEX_UNIT_PX, mDateTextSizePx);
+            mDateView.setTypeface(mDateTypeface);
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                Integer h = mHeightsNormal.get(child);
+                if (h == null) continue;
+                ViewGroup.LayoutParams lp = child.getLayoutParams();
+                lp.height = h;
+                child.setLayoutParams(lp);
+            }
+            mHeightsNormal.clear();
+            super.setOrientation(HORIZONTAL);
+            setMinimumHeight(mMinHeightNormal);
+            setPaddingRelative(mPaddingStartNormal, getPaddingTop(), getPaddingEnd(),
+                    getPaddingBottom());
+            mStackHasIcon = false;
+            mStackIconCopy = null;
+            mStackIconSource = null;
+        }
+        setWillNotDraw(!stackStyle);
+        onStackWeatherChanged();
+    }
+
+    private WeatherSmartspaceView findWeather() {
+        for (int i = 0; i < getChildCount(); i++) {
+            if (getChildAt(i) instanceof WeatherSmartspaceView w) return w;
+        }
+        return null;
+    }
+
+    /**
+     * Called by the weather view when its icon or text changes: makes room for the icon circle
+     * only while there is an icon to show.
+     */
+    final void onStackWeatherChanged() {
+        if (!mStackStyle) return;
+        WeatherSmartspaceView weather = findWeather();
+        boolean hasIcon = weather != null && weather.getVisibility() == View.VISIBLE
+                && weather.getStackIcon() != null;
+        if (hasIcon != mStackHasIcon) {
+            mStackHasIcon = hasIcon;
+            setPaddingRelative(
+                    mPaddingStartNormal + (hasIcon ? dp(STACK_CIRCLE_DP + STACK_GAP_DP) : 0),
+                    getPaddingTop(), getPaddingEnd(), getPaddingBottom());
+        }
+        invalidate();
+    }
+
+    @Override
+    public void onViewAdded(View child) {
+        super.onViewAdded(child);
+        if (mStackStyle && child instanceof WeatherSmartspaceView w) {
+            w.setStackStyle(true);
+            ViewGroup.LayoutParams lp = child.getLayoutParams();
+            mHeightsNormal.put(child, lp.height);
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        }
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        if (!mStackStyle || !mStackHasIcon) return;
+        WeatherSmartspaceView weather = findWeather();
+        Drawable icon = weather != null ? weather.getStackIcon() : null;
+        if (icon == null) return;
+        float r = dp(STACK_CIRCLE_DP) / 2f;
+        boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+        float cx = rtl ? getWidth() - mPaddingStartNormal - r : mPaddingStartNormal + r;
+        float cy = getHeight() / 2f;
+        // The circle fades out on AOD; the icon follows the text colour.
+        int circleAlpha = Math.round(255 * STACK_CIRCLE_ALPHA * (1f - mDozeAmount));
+        if (circleAlpha > 0) {
+            mStackPaint.setColor(ColorUtils.setAlphaComponent(mCurrentTextColor, circleAlpha));
+            canvas.drawCircle(cx, cy, r, mStackPaint);
+        }
+        if (icon != mStackIconSource) {
+            mStackIconSource = icon;
+            Drawable.ConstantState state = icon.getConstantState();
+            mStackIconCopy = state != null ? state.newDrawable(getResources()).mutate() : null;
+        }
+        Drawable d = mStackIconCopy;
+        if (d == null) return;
+        int half = dp(STACK_ICON_DP) / 2;
+        d.setTint(mCurrentTextColor);
+        d.setBounds(Math.round(cx) - half, Math.round(cy) - half, Math.round(cx) + half,
+                Math.round(cy) + half);
+        d.draw(canvas);
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
 
     public DateSmartspaceView(Context context) {
         this(context, null);
@@ -158,6 +301,7 @@ public class DateSmartspaceView extends LinearLayout
         mCurrentTextColor = ColorUtils.blendARGB(mPrimaryTextColor, -1, dozeAmount);
         mDateView.setTextColor(mCurrentTextColor);
         updateColorForExtras();
+        if (mStackStyle) invalidate();
         if (mLoggingInfo == null
                 || (loggingSurface =
                                 BcSmartSpaceUtil.getLoggingDisplaySurface(mUiSurface, mDozeAmount))
@@ -283,6 +427,7 @@ public class DateSmartspaceView extends LinearLayout
         mCurrentTextColor = ColorUtils.blendARGB(color, -1, mDozeAmount);
         mDateView.setTextColor(mCurrentTextColor);
         updateColorForExtras();
+        if (mStackStyle) invalidate();
     }
 
     @Override

@@ -10,6 +10,7 @@ import android.database.ContentObserver;
 import android.os.Handler;
 import android.os.Parcelable;
 import android.provider.Settings;
+import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.util.Log;
@@ -38,6 +39,12 @@ public class WeatherSmartspaceView extends LinearLayout
     public float mDozeAmount;
     public final DoubleShadowIconDrawable mIconDrawable;
     public final int mIconSize;
+    private boolean mStackStyle;
+    private int mMinHeightNormal;
+    private int mTextHeightNormal = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+    private Drawable mStackIcon;
+    private CharSequence mStackCondition;
+    private CharSequence mStackBaseText;
     public boolean mIsAodEnabled;
     public BcSmartspaceCardLoggingInfo mLoggingInfo;
     public View.OnClickListener mOnClickListener;
@@ -137,6 +144,7 @@ public class WeatherSmartspaceView extends LinearLayout
         }
         if (smartspaceTargets.isEmpty()) {
             BcSmartspaceTemplateDataUtils.updateVisibility(mView, View.GONE);
+            if (getParent() instanceof DateSmartspaceView date) date.onStackWeatherChanged();
             return;
         }
         BcSmartspaceTemplateDataUtils.updateVisibility(mView, View.VISIBLE);
@@ -166,10 +174,12 @@ public class WeatherSmartspaceView extends LinearLayout
                 } else {
                     mView.setText(headerAction.getTitle().toString());
                     mView.setCompoundDrawablesRelative(null, null, null, null);
-                    mIconDrawable.setIcon(
+                    mStackIcon =
                             BcSmartSpaceUtil.getIconDrawableWithCustomSize(
-                                    headerAction.getIcon(), getContext(), mIconSize));
+                                    headerAction.getIcon(), getContext(), mIconSize);
+                    mIconDrawable.setIcon(mStackIcon);
                     mView.setCompoundDrawablesRelative(mIconDrawable, null, null, null);
+                    mStackCondition = headerAction.getContentDescription();
                     ContentDescriptionUtil.setFormattedContentDescription(
                             "WeatherSmartspaceView",
                             mView,
@@ -194,11 +204,15 @@ public class WeatherSmartspaceView extends LinearLayout
                 } else {
                     BcSmartspaceTemplateDataUtils.setText(mView, subItemInfo.getText());
                     mView.setCompoundDrawablesRelative(null, null, null, null);
+                    mStackIcon = null;
+                    mStackCondition = null;
                     if (subItemInfo.getIcon() != null) {
-                        mIconDrawable.setIcon(
+                        mStackIcon =
                                 BcSmartSpaceUtil.getIconDrawableWithCustomSize(
-                                        subItemInfo.getIcon().getIcon(), getContext(), mIconSize));
+                                        subItemInfo.getIcon().getIcon(), getContext(), mIconSize);
+                        mIconDrawable.setIcon(mStackIcon);
                         mView.setCompoundDrawablesRelative(mIconDrawable, null, null, null);
+                        mStackCondition = subItemInfo.getIcon().getContentDescription();
                     }
                     ContentDescriptionUtil.setFormattedContentDescription(
                             "WeatherSmartspaceView",
@@ -231,7 +245,65 @@ public class WeatherSmartspaceView extends LinearLayout
                         mTextDescentExtraPadding
                                 - ((int) Math.floor(mView.getPaint().getFontMetrics().descent)));
             }
+            mStackBaseText = mView.getText();
+            applyStackStyle();
         }
+    }
+
+    /**
+     * Stack clock style: the icon moves out of the line (the date row draws it in a circle) and
+     * the condition follows the temperature, "19°C · Partly cloudy".
+     */
+    public final void setStackStyle(boolean stackStyle) {
+        if (mStackStyle == stackStyle) return;
+        mStackStyle = stackStyle;
+        // The large-clock variant is a 48dp row with the text centred in it; as the second line
+        // under the date it wraps the text instead.
+        if (stackStyle) {
+            mMinHeightNormal = getMinimumHeight();
+            setMinimumHeight(0);
+        } else {
+            setMinimumHeight(mMinHeightNormal);
+        }
+        if (mView != null) {
+            android.view.ViewGroup.LayoutParams lp = mView.getLayoutParams();
+            if (stackStyle) {
+                mTextHeightNormal = lp.height;
+                lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+            } else {
+                lp.height = mTextHeightNormal;
+            }
+            mView.setLayoutParams(lp);
+        }
+        applyStackStyle();
+    }
+
+    /** The current weather icon for the stack style, or null when there is none. */
+    public final Drawable getStackIcon() {
+        return mView != null && mView.getVisibility() == View.VISIBLE ? mStackIcon : null;
+    }
+
+    private void applyStackStyle() {
+        if (mView == null || mStackBaseText == null) return;
+        if (mStackStyle) {
+            mView.setCompoundDrawablesRelative(null, null, null, null);
+            mView.setText(stackLine(mStackBaseText, mStackCondition));
+        } else {
+            mView.setText(mStackBaseText);
+            mView.setCompoundDrawablesRelative(
+                    mStackIcon != null ? mIconDrawable : null, null, null, null);
+        }
+        if (getParent() instanceof DateSmartspaceView date) date.onStackWeatherChanged();
+    }
+
+    private static CharSequence stackLine(CharSequence base, CharSequence condition) {
+        if (TextUtils.isEmpty(condition)) return base;
+        String c = condition.toString();
+        String b = base.toString();
+        // Some providers describe the whole line ("19°C, Partly cloudy"): keep only the rest.
+        if (c.contains(b)) c = c.replace(b, "").replaceAll("^[\\s,·.-]+|[\\s,·.-]+$", "");
+        if (c.isEmpty() || c.equalsIgnoreCase(b)) return base;
+        return b + " · " + c;
     }
 
     @Override
