@@ -15,6 +15,7 @@ import com.android.systemui.settings.DisplayTracker
 import com.android.systemui.shared.system.QuickStepContract
 import com.android.systemui.shared.system.TaskStackChangeListeners
 import com.android.systemui.statusbar.CommandQueue
+import com.android.systemui.statusbar.NotificationShadeDepthController
 import com.android.systemui.statusbar.phone.AutoHideController
 import com.android.systemui.statusbar.phone.LightBarController
 import com.android.systemui.statusbar.phone.LightBarTransitionsController
@@ -48,6 +49,7 @@ class TaskbarDelegateTest : SysuiTestCase() {
     private lateinit var mTaskStackChangeListeners: TaskStackChangeListeners
     private lateinit var mTaskbarDelegate: TaskbarDelegate
     @Mock lateinit var mEdgeBackGestureHandler: EdgeBackGestureHandler
+    @Mock lateinit var mNotificationShadeDepthController: NotificationShadeDepthController
     @Mock lateinit var mLightBarControllerFactory: LightBarTransitionsController.Factory
     @Mock lateinit var mLightBarTransitionController: LightBarTransitionsController
     @Mock lateinit var mCommandQueue: CommandQueue
@@ -87,6 +89,7 @@ class TaskbarDelegateTest : SysuiTestCase() {
                 mLightBarControllerFactory,
                 mStatusBarKeyguardViewManager,
                 mStatusBarStateController,
+                { mNotificationShadeDepthController },
                 mHandler,
             )
         mTaskbarDelegate.setDependencies(

@@ -82,6 +82,7 @@ import com.android.systemui.shared.system.TaskStackChangeListener;
 import com.android.systemui.shared.system.TaskStackChangeListeners;
 import com.android.systemui.statusbar.AutoHideUiElement;
 import com.android.systemui.statusbar.CommandQueue;
+import com.android.systemui.statusbar.NotificationShadeDepthController;
 import com.android.systemui.statusbar.StatusBarState;
 import com.android.systemui.statusbar.phone.AutoHideController;
 import com.android.systemui.statusbar.phone.LightBarController;
@@ -98,6 +99,8 @@ import java.util.function.Consumer;
 
 import javax.inject.Inject;
 
+import dagger.Lazy;
+
 /** */
 @SysUISingleton
 public class TaskbarDelegate implements CommandQueue.Callbacks,
@@ -108,6 +111,25 @@ public class TaskbarDelegate implements CommandQueue.Callbacks,
     private EdgeBackGestureHandler mEdgeBackGestureHandler;
     private final LightBarTransitionsController.Factory mLightBarTransitionsControllerFactory;
     private boolean mInitialized;
+    private final Lazy<NotificationShadeDepthController> mDepthController;
+    // P404: like NavigationBar, pause luma sampling while the shade blurs (sampling re-blurs).
+    private boolean mLumaSamplingRequested;
+    private boolean mShadeHasBlurs;
+    private final NotificationShadeDepthController.DepthListener mDepthListener =
+            new NotificationShadeDepthController.DepthListener() {
+                @Override
+                public void onBlurRadiusChanged(int radius) {
+                    boolean hasBlurs = radius != 0;
+                    if (hasBlurs == mShadeHasBlurs) {
+                        return;
+                    }
+                    mShadeHasBlurs = hasBlurs;
+                    if (mLumaSamplingRequested) {
+                        mLauncherProxyService.onNavigationBarLumaSamplingEnabled(
+                                mDefaultDisplayId, !hasBlurs);
+                    }
+                }
+            };
     private CommandQueue mCommandQueue;
     private LauncherProxyService mLauncherProxyService;
     private NavBarHelper mNavBarHelper;
@@ -244,7 +266,9 @@ public class TaskbarDelegate implements CommandQueue.Callbacks,
             LightBarTransitionsController.Factory lightBarTransitionsControllerFactory,
             StatusBarKeyguardViewManager statusBarKeyguardViewManager,
             StatusBarStateController statusBarStateController,
+            Lazy<NotificationShadeDepthController> depthController,
             @Background Handler bgHandler) {
+        mDepthController = depthController;
         mLightBarTransitionsControllerFactory = lightBarTransitionsControllerFactory;
 
         mContext = context;
@@ -351,6 +375,7 @@ public class TaskbarDelegate implements CommandQueue.Callbacks,
             mPipOptional.ifPresent(this::addPipExclusionBoundsChangeListener);
             mEdgeBackGestureHandler.setBackAnimation(mBackAnimation);
             mTaskStackChangeListeners.registerTaskStackListener(mTaskStackListener);
+            mDepthController.get().addListener(mDepthListener);
             mInitialized = true;
         } finally {
             Trace.endSection();
@@ -372,6 +397,8 @@ public class TaskbarDelegate implements CommandQueue.Callbacks,
         mLightBarController.setNavigationBar(null);
         mPipOptional.ifPresent(this::removePipExclusionBoundsChangeListener);
         mTaskStackChangeListeners.unregisterTaskStackListener(mTaskStackListener);
+        mDepthController.get().removeListener(mDepthListener);
+        mShadeHasBlurs = false;
         mInitialized = false;
     }
 
@@ -707,6 +734,10 @@ public class TaskbarDelegate implements CommandQueue.Callbacks,
 
     @Override
     public void setNavigationBarLumaSamplingEnabled(int displayId, boolean enable) {
+        if (displayId == mDefaultDisplayId) {
+            mLumaSamplingRequested = enable;
+            enable &= !mShadeHasBlurs;
+        }
         mLauncherProxyService.onNavigationBarLumaSamplingEnabled(displayId, enable);
     }
 
