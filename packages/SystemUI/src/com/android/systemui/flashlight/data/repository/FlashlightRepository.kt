@@ -119,6 +119,9 @@ constructor(
 
     private var canAttemptReconnect = AtomicBoolean(true)
 
+    /** A reconnect was asked for during the cooldown, so try again once it ends. */
+    private val reconnectPending = AtomicBoolean(false)
+
     private var _deviceSupportsFlashlight = false
 
     private val defaultEnabledLevelForUser = ConcurrentHashMap<Int, Int>()
@@ -168,10 +171,12 @@ constructor(
                         logger.w("Could not find a camera: ${exception.message}")
                     }
                     if (!foundCamera) {
+                        reconnectPending.set(true)
                         flashlightInfo.emit(FlashlightInfo.Supported.ErrorLoading)
                     }
                     foundCamera
                 } else {
+                    reconnectPending.set(true)
                     logger.d(
                         "Need to wait for ${RECONNECT_COOLDOWN.inWholeSeconds} seconds from" +
                             " last attempt before trying to reconnect."
@@ -193,6 +198,11 @@ constructor(
                 else -> RECONNECT_COOLDOWN
             }
             canAttemptReconnect.set(true)
+            // The camera may report in only once, during the cooldown (the torch callback
+            // fires on registration). Without a retry the tile stays unavailable for good.
+            if (reconnectPending.getAndSet(false)) {
+                connectToCameraLoadFlashlightInfo()
+            }
         }
     }
 
