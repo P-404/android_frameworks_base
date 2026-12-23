@@ -41,7 +41,7 @@
             android:tintMode="src_in" />
     </FrameLayout>
 
-    <com.google.android.material.slider.Slider
+    <com.android.settingslib.widget.FluidSlider
         android:id="@+id/slider"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
