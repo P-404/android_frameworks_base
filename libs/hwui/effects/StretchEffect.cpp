@@ -185,8 +185,7 @@ static const SkString stretchShader = SkString(R"(
         return uContentTexture.eval(coord);
     })");
 
-// P404: COUI-style bounce. Shift the content by the overscroll offset; the area uncovered
-// at the pulled edge stays transparent, like a list pulled past its end on ColorOS.
+// P404: bounce shifts the content, leaving the pulled edge clear (no viewport clip: blur offsets).
 static const SkString bounceShader = SkString(R"(
     uniform shader uContentTexture;
     uniform float uOffsetX;
@@ -195,11 +194,7 @@ static const SkString bounceShader = SkString(R"(
     uniform float viewportHeight;
 
     vec4 main(vec2 coord) {
-        vec2 src = vec2(coord.x - uOffsetX, coord.y - uOffsetY);
-        if (src.x < 0. || src.y < 0. || src.x > viewportWidth || src.y > viewportHeight) {
-            return vec4(0.);
-        }
-        return uContentTexture.eval(src);
+        return uContentTexture.eval(vec2(coord.x - uOffsetX, coord.y - uOffsetY));
     })");
 
 bool StretchEffect::isBounce() {
