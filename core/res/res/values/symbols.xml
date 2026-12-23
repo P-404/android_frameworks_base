@@ -4826,6 +4826,9 @@
   <java-symbol type="drawable" name="chooser_direct_share_label_placeholder" />
   <java-symbol type="dimen" name="chooser_direct_share_label_placeholder_max_width" />
   <java-symbol type="dimen" name="seekbar_thumb_exclusion_max_size" />
+  <!-- P404: Stock seek bar drawables, to tell a stock SeekBar from a styled one -->
+  <java-symbol type="drawable" name="seekbar_track_material" />
+  <java-symbol type="drawable" name="seekbar_thumb_material_anim" />
   <java-symbol type="layout" name="chooser_az_label_row" />
   <java-symbol type="string" name="chooser_all_apps_button_label" />
   <java-symbol type="anim" name="resolver_close_anim" />

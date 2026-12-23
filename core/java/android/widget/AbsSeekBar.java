@@ -98,6 +98,9 @@ public abstract class AbsSeekBar extends ProgressBar {
     private float mTouchDownX;
     @UnsupportedAppUsage
     private boolean mIsDragging;
+
+    /** P404: draws and drives the seek bar fluidly while it keeps the stock look. */
+    private FluidSeekBarHelper mFluid;
     private float mTouchThumbOffset = 0.0f;
 
     private List<Rect> mUserGestureExclusionRects = Collections.emptyList();
@@ -126,6 +129,7 @@ public abstract class AbsSeekBar extends ProgressBar {
 
         final Drawable thumb = a.getDrawable(R.styleable.SeekBar_thumb);
         setThumb(thumb);
+        final int thumbRes = a.getResourceId(R.styleable.SeekBar_thumb, 0);
 
         if (a.hasValue(R.styleable.SeekBar_thumbTintMode)) {
             mThumbBlendMode = Drawable.parseBlendMode(a.getInt(
@@ -172,6 +176,12 @@ public abstract class AbsSeekBar extends ProgressBar {
 
         applyThumbTint();
         applyTickMarkTint();
+
+        final TypedArray pa = context.obtainStyledAttributes(
+                attrs, R.styleable.ProgressBar, defStyleAttr, defStyleRes);
+        final int trackRes = pa.getResourceId(R.styleable.ProgressBar_progressDrawable, 0);
+        pa.recycle();
+        mFluid = FluidSeekBarHelper.maybeCreate(this, trackRes, thumbRes, tickMark != null);
 
         mScaledTouchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         mThumbExclusionMaxSize = getResources().getDimensionPixelSize(
@@ -825,6 +835,10 @@ public abstract class AbsSeekBar extends ProgressBar {
 
     @Override
     protected synchronized void onDraw(Canvas canvas) {
+        if (mFluid != null && mFluid.isActive()) {
+            mFluid.draw(canvas);
+            return;
+        }
         super.onDraw(canvas);
         drawThumb(canvas);
     }
@@ -906,6 +920,11 @@ public abstract class AbsSeekBar extends ProgressBar {
         dw += mPaddingLeft + mPaddingRight;
         dh += mPaddingTop + mPaddingBottom;
 
+        if (mFluid != null && mFluid.isActive()) {
+            setMeasuredDimension(resolveSizeAndState(dw, widthMeasureSpec, 0),
+                    mFluid.measureHeight(heightMeasureSpec));
+            return;
+        }
         setMeasuredDimension(resolveSizeAndState(dw, widthMeasureSpec, 0),
                 resolveSizeAndState(dh, heightMeasureSpec, 0));
     }
@@ -914,6 +933,9 @@ public abstract class AbsSeekBar extends ProgressBar {
     public boolean onTouchEvent(MotionEvent event) {
         if (!mIsUserSeekable || !isEnabled()) {
             return false;
+        }
+        if (mFluid != null && mFluid.isActive()) {
+            return mFluid.onTouchEvent(event);
         }
 
         switch (event.getAction()) {
