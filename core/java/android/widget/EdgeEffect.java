@@ -144,6 +144,11 @@ public class EdgeEffect {
     private static final double BOUNCE_TENSION =
             SpringOverScroller.tensionFromOrigami(0.83f * 16.0f);
     private static final double BOUNCE_FRICTION = SpringOverScroller.frictionFromOrigami(12.19f);
+    // Once touched or scrolled away from, a settling bounce goes home on a stiff, critically
+    // damped spring: its slow tail keeps the effect busy, and lists only absorb a fling into
+    // an idle edge, so a quick fling back would hit the edge without a bounce.
+    private static final double BOUNCE_SETTLE_TENSION = 1500.0;
+    private static final double BOUNCE_SETTLE_FRICTION = 2.0 * Math.sqrt(BOUNCE_SETTLE_TENSION);
     // Drag adds delta * 0.4 * (1 - offset / h); overfling shows c*p/sqrt(p^2+c^2), c = 0.3731 h.
     private static final float BOUNCE_DRAG_RATIO = 0.4f;
     private static final float BOUNCE_OVERFLING_RATIO = 0.3731f;
@@ -199,6 +204,7 @@ public class EdgeEffect {
     private float mBounce; // P404: visible offset as a fraction of mHeight
     private double mBounceRaw; // P404: spring position in px (pre-saturation when absorbing)
     private boolean mBounceAbsorb; // P404: overfling, apply the saturation curve
+    private boolean mBounceSettle; // P404: interrupted, settle home quickly
     private final double[] mBounceOut = new double[4];
 
     private float mGlowAlphaStart;
@@ -326,6 +332,7 @@ public class EdgeEffect {
         mBounce = 0;
         mBounceRaw = 0;
         mBounceAbsorb = false;
+        mBounceSettle = false;
     }
 
     /**
@@ -394,6 +401,7 @@ public class EdgeEffect {
         mBounce = rubber(mDistance, mHeight);
         mBounceRaw = (double) mBounce * mHeight;
         mBounceAbsorb = false;
+        mBounceSettle = false;
 
         if (mPullDistance == 0) {
             mGlowScaleY = mGlowScaleYStart = 0;
@@ -502,6 +510,9 @@ public class EdgeEffect {
     public void onRelease() {
         mPullDistance = 0;
 
+        if (BOUNCE && mState == STATE_RECEDE) {
+            mBounceSettle = true;
+        }
         if (mState != STATE_PULL && mState != STATE_PULL_DECAY) {
             return;
         }
@@ -538,6 +549,7 @@ public class EdgeEffect {
                 // Spring from the current offset with the fling's velocity.
                 mBounceRaw = mBounce == 0f ? 0.0 : unsaturate((double) mBounce * mHeight);
                 mBounceAbsorb = true;
+                mBounceSettle = false;
             }
             mStartTime = AnimationUtils.currentAnimationTimeMillis();
         } else if (edgeEffectBehavior == TYPE_GLOW) {
@@ -849,8 +861,9 @@ public class EdgeEffect {
         double v = mVelocity;
         // Spring-back fast-forward: keep stepping until the frame moves > 0.2px.
         for (int i = 0; i < 200; i++) {
-            SpringOverScroller.step(p, v, p, v, 0.0, BOUNCE_TENSION, BOUNCE_FRICTION, dt,
-                    mBounceOut);
+            SpringOverScroller.step(p, v, p, v, 0.0,
+                    mBounceSettle ? BOUNCE_SETTLE_TENSION : BOUNCE_TENSION,
+                    mBounceSettle ? BOUNCE_SETTLE_FRICTION : BOUNCE_FRICTION, dt, mBounceOut);
             p = mBounceOut[2];
             v = mBounceOut[3];
             if (Math.abs(pos - p) > 0.2 || p < 0.25) break;
@@ -862,6 +875,7 @@ public class EdgeEffect {
             mDistance = 0;
             mVelocity = 0;
             mBounceAbsorb = false;
+            mBounceSettle = false;
             return;
         }
         mBounceRaw = p;
