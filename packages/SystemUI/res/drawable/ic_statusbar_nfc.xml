@@ -13,18 +13,16 @@
      See the License for the specific language governing permissions and
      limitations under the License.
 -->
+<!-- P404: NFC card icon, status bar size -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24"
+    android:width="18dp"
+    android:height="16dp"
+    android:viewportWidth="18"
+    android:viewportHeight="16"
     android:tint="?android:attr/colorControlNormal">
 
     <path
-        android:pathData="M 4 20 L 20 20 L 20 4 L 4 4 L 4 20 Z" />
-    <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M 20 2 L 4 2 C 2.9 2 2 2.9 2 4 L 2 20 C 2 21.1 2.9 22 4 22 L 20 22 C 21.1 22 22 21.1 22 20 L 22 4 C 22 2.9 21.1 2 20 2 Z M 20 20 L 4 20 L 4 4 L 20 4 L 20 20 Z M 18 6 L 13 6 C 11.9 6 11 6.9 11 8 L 11 10.28 C 10.4 10.63 10 11.26 10 12 C 10 13.1 10.9 14 12 14 C 13.1 14 14 13.1 14 12 C 14 11.26 13.6 10.62 13 10.28 L 13 8 L 16 8 L 16 16 L 8 16 L 8 8 L 10 8 L 10 6 L 6 6 L 6 18 L 18 18 L 18 6 Z" />
-    <path
-        android:pathData="M 0 0 L 24 0 L 24 24 L 0 24 Z" />
+        android:fillType="evenOdd"
+        android:pathData="M5.37 2h5.9v0.1 8.77L8.84 9c-0.22-0.17-0.53-0.13-0.7 0.08C7.97 9.3 8 9.61 8.23 9.77l3.23 2.52c0.15 0.12 0.35 0.14 0.53 0.05 0.17-0.08 0.28-0.25 0.28-0.44V2.1 2h0.36c0.83 0 1.25 0 1.56 0.16 0.28 0.14 0.5 0.37 0.65 0.65C15 3.12 15 3.54 15 4.37v7.26c0 0.83 0 1.25-0.16 1.56-0.14 0.28-0.37 0.5-0.65 0.65C13.88 14 13.46 14 12.63 14h-5.9v-0.1-8.77L9.16 7c0.22 0.17 0.53 0.13 0.7-0.08 0.17-0.22 0.13-0.54-0.09-0.7L6.54 3.7C6.4 3.59 6.2 3.57 6.01 3.66 5.84 3.74 5.73 3.9 5.73 4.1v9.8 0.1H5.38c-0.83 0-1.25 0-1.56-0.16-0.28-0.14-0.5-0.37-0.65-0.65C3 12.88 3 12.46 3 11.63V4.37C3 3.54 3 3.12 3.16 2.8 3.3 2.53 3.53 2.3 3.81 2.16 4.12 2 4.54 2 5.37 2Z" />
 </vector>
