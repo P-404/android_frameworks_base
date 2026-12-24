@@ -233,7 +233,7 @@ final class SpringOverScroller {
             return true;
         }
 
-        /** P404: retarget a running fling (setFinalX/Y) onto the spring-back spring. */
+        /** P404: retarget a running fling (setFinalX/Y) onto a spring that settles quickly. */
         void retarget(int end) {
             mBounded = false;
             mStartValue = mCurrentState.mPosition;
@@ -242,8 +242,12 @@ final class SpringOverScroller {
             mTempState.mVelocity = mCurrentState.mVelocity;
             mTensionAdjusted = false;
             mIsSpringBack = true;
-            mSpringBackConfig.setFriction(mSpringBackFriction);
-            mSpringBackConfig.setTension(mSpringBackTensionMultiple * 16.0f);
+            // P404: critically damped; stiffer when a fast fling would run past the target.
+            final double dist = Math.max(1.0, Math.abs(end - mCurrentState.mPosition));
+            final double w = Math.max(14.0, Math.min(30.0,
+                    Math.abs(mCurrentState.mVelocity) / dist));
+            mSpringBackConfig.mFriction = 2.0 * w;
+            mSpringBackConfig.mTension = w * w;
             mConfig = mSpringBackConfig;
             resetComputeTime();
         }
