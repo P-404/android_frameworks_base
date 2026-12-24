@@ -26,6 +26,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.unit.Density
@@ -58,6 +60,7 @@ class TransitionDelegate(
         var overlay: ViewGroupOverlay?
         var currentComposeViewInOverlay: View?
         var boundsInComposeViewRoot: Rect
+        var layoutCoordinates: LayoutCoordinates?
         var activityControllerForDisposal: ActivityTransitionAnimator.Controller?
         var currentNodeInOverlay: DrawModifierNode?
     }
@@ -102,6 +105,7 @@ class TransitionDelegate(
     fun disposeController() {
         mutableTransitionState.activityControllerForDisposal?.onDispose()
         mutableTransitionState.activityControllerForDisposal = null
+        mutableTransitionState.layoutCoordinates = null
     }
 
     fun activityController(
@@ -225,7 +229,7 @@ class TransitionDelegate(
             }
 
             override fun createAnimatorState(): TransitionAnimator.State {
-                val boundsInRoot = mutableTransitionState.boundsInComposeViewRoot
+                val boundsInRoot = resolveBoundsInComposeViewRoot()
                 val outline =
                     shape.createOutline(
                         Size(boundsInRoot.width, boundsInRoot.height),
@@ -264,7 +268,7 @@ class TransitionDelegate(
                             )
                     }
 
-                val rootLocation = rootLocationOnScreen()
+                val rootLocation = rootLocationOnScreen(boundsInRoot)
                 return TransitionAnimator.State(
                     top = rootLocation.y.roundToInt(),
                     bottom = (rootLocation.y + boundsInRoot.height).roundToInt(),
@@ -275,9 +279,20 @@ class TransitionDelegate(
                 )
             }
 
-            private fun rootLocationOnScreen(): Offset {
+            private fun resolveBoundsInComposeViewRoot(): Rect {
+                val coords = mutableTransitionState.layoutCoordinates
+                if (coords != null && coords.isAttached) {
+                    val liveBounds = coords.boundsInRoot()
+                    if (mutableTransitionState.boundsInComposeViewRoot != liveBounds) {
+                        mutableTransitionState.boundsInComposeViewRoot = liveBounds
+                    }
+                    return liveBounds
+                }
+                return mutableTransitionState.boundsInComposeViewRoot
+            }
+
+            private fun rootLocationOnScreen(boundsInRoot: Rect): Offset {
                 composeViewRoot.getLocationOnScreen(rootLocationOnScreen)
-                val boundsInRoot = mutableTransitionState.boundsInComposeViewRoot
                 val x = rootLocationOnScreen[0] + boundsInRoot.left
                 val y = rootLocationOnScreen[1] + boundsInRoot.top
                 return Offset(x, y)

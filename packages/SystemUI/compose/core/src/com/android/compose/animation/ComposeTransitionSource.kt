@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -67,6 +68,8 @@ class ComposeTransitionSource(
 
     override var boundsInComposeViewRoot by mutableStateOf(Rect.Zero)
 
+    override var layoutCoordinates: LayoutCoordinates? = null
+
     private var activityControllerForDisposal: ActivityTransitionAnimator.Controller? = null
 
     override var currentNodeInOverlay: DrawModifierNode? = null
@@ -102,6 +105,12 @@ class ComposeTransitionSource(
                 get() = this@ComposeTransitionSource.boundsInComposeViewRoot
                 set(value) {
                     this@ComposeTransitionSource.boundsInComposeViewRoot = value
+                }
+
+            override var layoutCoordinates: LayoutCoordinates?
+                get() = this@ComposeTransitionSource.layoutCoordinates
+                set(value) {
+                    this@ComposeTransitionSource.layoutCoordinates = value
                 }
 
             override var activityControllerForDisposal: ActivityTransitionAnimator.Controller?

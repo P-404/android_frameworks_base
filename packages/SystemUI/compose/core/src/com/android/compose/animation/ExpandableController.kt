@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -69,6 +70,12 @@ interface ExpandableController {
 
     /** The bounds in [composeViewRoot] of the expandable controlled by this controller. */
     var boundsInComposeViewRoot: Rect
+
+    /**
+     * The latest [LayoutCoordinates] of the expandable, used to resolve live bounds on demand when
+     * an ancestor moves via draw-phase translation or scrolling without re-placing this node.
+     */
+    var layoutCoordinates: LayoutCoordinates?
     /**
      * The current [DrawModifierNode] in the overlay, drawing the expandable during a transition.
      */
@@ -205,6 +212,8 @@ internal class ExpandableControllerImpl(
 
     override var boundsInComposeViewRoot by mutableStateOf(Rect.Zero)
 
+    override var layoutCoordinates: LayoutCoordinates? = null
+
     private var activityControllerForDisposal: ActivityTransitionAnimator.Controller? = null
 
     /**
@@ -244,6 +253,12 @@ internal class ExpandableControllerImpl(
                 get() = this@ExpandableControllerImpl.boundsInComposeViewRoot
                 set(value) {
                     this@ExpandableControllerImpl.boundsInComposeViewRoot = value
+                }
+
+            override var layoutCoordinates: LayoutCoordinates?
+                get() = this@ExpandableControllerImpl.layoutCoordinates
+                set(value) {
+                    this@ExpandableControllerImpl.layoutCoordinates = value
                 }
 
             override var activityControllerForDisposal: ActivityTransitionAnimator.Controller?

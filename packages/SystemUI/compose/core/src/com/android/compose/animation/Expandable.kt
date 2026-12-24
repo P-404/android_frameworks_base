@@ -319,9 +319,10 @@ fun Expandable(
                     .registerSource(controller.transitionSource, expandable)
                     .then(minInteractiveSizeModifier)
                     .drawWithContent { /* Don't draw anything when the dialog is shown. */ }
-                    .onPlaced {
-                        if (it.isAttached) {
-                            controller.boundsInComposeViewRoot = it.boundsInRoot()
+                    .onPlaced { coords ->
+                        if (coords.isAttached) {
+                            controller.layoutCoordinates = coords
+                            controller.boundsInComposeViewRoot = coords.boundsInRoot()
                         }
                     }
             ) {
@@ -345,9 +346,10 @@ fun Expandable(
                     )
                     .animatedBackground(color, shape = shape)
                     .border(controller)
-                    .onPlaced {
-                        if (it.isAttached) {
-                            controller.boundsInComposeViewRoot = it.boundsInRoot()
+                    .onPlaced { coords ->
+                        if (coords.isAttached) {
+                            controller.layoutCoordinates = coords
+                            controller.boundsInComposeViewRoot = coords.boundsInRoot()
                         }
                     }
             ) {
@@ -424,6 +426,7 @@ private fun Modifier.expandable(
         .onPlaced { coords ->
             // TODO(b/415570057): Remove this check.
             if (coords.isAttached) {
+                controller.layoutCoordinates = coords
                 controller.boundsInComposeViewRoot = coords.boundsInRoot()
             }
         }
