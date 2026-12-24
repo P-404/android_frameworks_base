@@ -28,7 +28,9 @@ import com.android.internal.logging.UiEventLogger
 import com.android.systemui.util.time.SystemClock
 import com.android.systemui.volume.Events
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialog
+import com.android.systemui.volume.dialog.domain.interactor.VolumeDialogCallbacksInteractor
 import com.android.systemui.volume.dialog.domain.interactor.VolumeDialogVisibilityInteractor
+import com.android.systemui.volume.dialog.domain.model.VolumeDialogEventModel
 import com.android.systemui.volume.dialog.shared.VolumeDialogLogger
 import com.android.systemui.volume.dialog.shared.model.VolumeDialogStreamModel
 import com.android.systemui.volume.dialog.shared.model.streamLabel
@@ -44,12 +46,15 @@ import com.android.systemui.common.shared.model.ContentDescription
 import javax.inject.Inject
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
@@ -57,6 +62,8 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /*
  This prevents volume slider updates while user interacts with it. This is needed due to the
@@ -82,6 +89,7 @@ constructor(
     private val volumeDialogSliderIconProvider: VolumeDialogSliderIconProvider,
     private val inputEventsInteractor: VolumeDialogSliderInputEventsInteractor,
     private val systemClock: SystemClock,
+    private val callbacksInteractor: VolumeDialogCallbacksInteractor,
     private val logger: VolumeDialogLogger,
     private val uiEventLogger: UiEventLogger,
     private val appVolumeInteractor: AppVolumeInteractor,
@@ -217,7 +225,17 @@ constructor(
             streamState
         }
 
+    private var graceEnd: Job? = null
+
     init {
+        // P404: a volume key ends the grace, so its first press moves the slider.
+        callbacksInteractor.event
+            .filter {
+                it is VolumeDialogEventModel.ShowRequested &&
+                    it.reason == Events.SHOW_REASON_VOLUME_CHANGED
+            }
+            .onEach { endGrace() }
+            .launchIn(coroutineScope)
         userVolumeUpdates
             .mapNotNull { it?.level }
             .distinctUntilChanged()
@@ -239,8 +257,20 @@ constructor(
             } else {
                 userVolumeUpdates.value =
                     VolumeUpdate(volume = volume, timestampMillis = getTimestampMillis())
+                // P404: show the stream's level once the grace ends, not on its next change.
+                graceEnd?.cancel()
+                graceEnd =
+                    coroutineScope.launch {
+                        delay(VOLUME_UPDATE_GRACE_PERIOD.toLong())
+                        endGrace()
+                    }
             }
         }
+    }
+
+    private fun endGrace() {
+        graceEnd?.cancel()
+        userVolumeUpdates.update { it?.copy(timestampMillis = 0) }
     }
 
     fun onSliderDragStarted() {
