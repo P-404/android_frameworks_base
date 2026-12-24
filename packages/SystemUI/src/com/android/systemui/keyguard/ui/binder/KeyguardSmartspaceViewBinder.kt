@@ -275,5 +275,5 @@ object KeyguardSmartspaceViewBinder {
     }
 
     private const val TAG = "KeyguardSmartspaceViewBinder"
-    private const val STACK_CLOCK_ID = "DIGITAL_CLOCK_STACK"
+    const val STACK_CLOCK_ID = "DIGITAL_CLOCK_STACK"
 }

@@ -121,7 +121,11 @@ object KeyguardPreviewSmartspaceViewBinder {
                                 when (clockSize) {
                                     ClockSizeSetting.DYNAMIC -> {
                                         if (viewModel.shouldDateWeatherBeBelowLargeClock) {
-                                            largeDateView?.also { view ->
+                                            // P404: leave it to a clock that hangs itself below it.
+                                            largeDateView?.takeIf {
+                                                getConstraint(largeClockViewId).layout
+                                                    .topToBottom != it.id
+                                            }?.also { view ->
                                                 constrainWidth(
                                                     view.id,
                                                     ConstraintSet.WRAP_CONTENT,

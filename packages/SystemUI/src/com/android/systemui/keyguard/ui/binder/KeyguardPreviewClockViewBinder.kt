@@ -38,6 +38,7 @@ import com.android.systemui.plugins.keyguard.ui.clocks.ClockFaceController.Compa
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockPreviewConfig
 import com.android.systemui.shared.clocks.ClockRegistry
 import com.android.systemui.shared.quickaffordance.shared.model.KeyguardPreviewConstants.DIM_ALPHA
+import com.google.android.systemui.smartspace.DateSmartspaceView
 import kotlinx.coroutines.flow.combine
 
 /** Binder for the small clock view, large clock view. */
@@ -92,6 +93,18 @@ object KeyguardPreviewClockViewBinder {
                                 }
                                 lastClock = currentClock
                                 updateClockAppearance(currentClock, rootView.context.resources)
+                                // P404: style the date rows as the lock screen does for this clock.
+                                val stack =
+                                    currentClock.config.id ==
+                                        KeyguardSmartspaceViewBinder.STACK_CLOCK_ID
+                                listOf(
+                                        sharedR.id.date_smartspace_view_large,
+                                        sharedR.id.date_smartspace_view,
+                                    )
+                                    .forEach {
+                                        (rootView.findViewById<View>(it) as? DateSmartspaceView)
+                                            ?.setStackStyle(stack)
+                                    }
 
                                 if (viewModel.shouldHighlightSelectedAffordance) {
                                     (currentClock.largeClock.layout.views +
