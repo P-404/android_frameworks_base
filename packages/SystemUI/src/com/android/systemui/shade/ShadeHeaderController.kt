@@ -174,15 +174,11 @@ constructor(
         header.requireViewById(R.id.hover_system_icons_container)
 
     init {
-        // P404: the header arrives with the shade; clock and date fade last on scroll.
+        // P404: the header arrives with the shade; clock and date fade with QS on scroll.
         FreshShadeFollower.addListener(::applyHeaderReveal)
         FreshShadeMotion.addCoverListener {
             // transitionAlpha, as the header's constraint sets own alpha.
-            val cover =
-                FreshShadeMotion.coverAlpha(
-                    FreshShadeMotion.getCoverFraction(),
-                    FreshShadeMotion.COVER_CLOCK,
-                )
+            val cover = FreshShadeMotion.coverAlpha()
             clock.transitionAlpha = cover
             date.transitionAlpha = cover
         }

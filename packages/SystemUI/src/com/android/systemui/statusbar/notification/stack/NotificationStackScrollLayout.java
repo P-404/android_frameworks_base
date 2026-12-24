@@ -7114,8 +7114,13 @@ public class NotificationStackScrollLayout
         float density = getResources().getDisplayMetrics().density;
         float width = 36 * density;
         float height = 4 * density;
-        // 12dp above their top, centred, as the collapsed shade's own handle.
-        float bottom = panelTop - getTop() - getTranslationY() - 12 * density;
+        // P404: waits where it rests until they reach it, rides 12dp above, stops at the cutout.
+        float bottom = panelTop - 12 * density;
+        float rest = FreshShadeMotion.getHandleRestBottom();
+        if (!Float.isNaN(rest)) bottom = Math.min(bottom, rest);
+        int cutout = FreshShadeMotion.getCutoutBottom();
+        if (cutout > 0) bottom = Math.max(bottom, cutout + 6 * density + height);
+        bottom -= getTop() + getTranslationY();
         float left = (getWidth() - width) / 2f;
         mFreshHandleRect.set(left, bottom - height, left + width, bottom);
         int color = FreshShadeMotion.handleColor(mContext);

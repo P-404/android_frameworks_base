@@ -19,11 +19,13 @@ package com.android.systemui.qs.composefragment
 import com.android.systemui.qs.fresh.FreshShadeMotion
 import com.android.systemui.qs.fresh.FreshShadeFollower
 import com.android.systemui.qs.fresh.FreshVerticalScroll
+import com.android.systemui.qs.fresh.expandScale
+import com.android.systemui.qs.fresh.touchProgress
 import com.android.systemui.qs.fresh.freshFooter
 import com.android.systemui.qs.fresh.freshColors
+import com.android.systemui.qs.fresh.freshCovered
 import com.android.systemui.qs.fresh.freshEntry
 import com.android.systemui.qs.fresh.freshFocus
-import com.android.systemui.qs.fresh.touchProgress
 import com.android.systemui.qs.fresh.ShadeFractions
 import com.android.systemui.qs.fresh.LocalShadeFractions
 import androidx.compose.ui.semantics.contentDescription
@@ -84,8 +86,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.approachLayout
@@ -343,12 +348,10 @@ constructor(
                                 expansion = { FreshShadeFollower.getExpansion() },
                             )
                         }
-                    // P404: cut QS out under notifications only while the shade sits still.
+                    // P404: cut QS out under notifications unless the shade is opening or closing.
                     LaunchedEffect(viewModel) {
                         snapshotFlow {
-                                !viewModel.isFreshInPlace ||
-                                    (FreshShadeFollower.getReveal() == 1f &&
-                                        FreshShadeFollower.getExpansion() == 0f)
+                                !viewModel.isFreshInPlace || FreshShadeFollower.getReveal() == 1f
                             }
                             .collect { containerView?.drawClip = it }
                     }
@@ -639,12 +642,27 @@ constructor(
                 )
     }
 
-    // P404: expanded QS's tiles block, read live; the collapsed shade's handle rides its bottom.
+    // P404: expanded QS's tiles block, read live.
     private var freshQsBlock: LayoutCoordinates? = null
 
-    private fun freshQsBlockBottom(): Float {
-        val block = freshQsBlock?.takeIf { it.isAttached } ?: return Float.NaN
-        return block.positionInRoot().y + block.size.height
+    // P404: the media card as drawn, mid-transition too.
+    private var freshMedia: LayoutCoordinates? = null
+
+    // P404: how much of [slider] the media card, sliding down over it, has uncovered from above.
+    private fun freshUncovered(slider: LayoutCoordinates?, corner: Float): Float? {
+        if (!viewModel.qqsMediaVisible || !viewModel.qsMediaVisible) return null
+        if (viewModel.qqsMediaInRow || viewModel.qsMediaInRow) return null
+        val media = freshMedia?.takeIf { it.isAttached } ?: return null
+        if (slider == null || !slider.isAttached) return null
+        return slider.localPositionOf(media, Offset.Zero).y + corner
+    }
+
+    // P404: the tile grid's centre from [slider]'s top, the slider sitting [dots] below the grid.
+    private fun freshGridCentre(slider: LayoutCoordinates?, dots: Float): Float? {
+        val block = freshQsBlock?.takeIf { it.isAttached } ?: return null
+        if (slider == null || !slider.isAttached) return null
+        val top = block.localPositionOf(slider, Offset.Zero).y
+        return if (top > dots) (top - dots) / 2f - top else null
     }
 
     override fun isFullyCollapsed(): Boolean {
@@ -831,16 +849,7 @@ constructor(
                                 // We always allow the media here to be as tall as it wants.
                                 // (b/383085298)
                                 modifier =
-                                    Modifier.requiredHeightIn(max = Dp.Infinity)
-                                        .freshEntry(3)
-                                        // P404: media fades with the big tiles.
-                                        .graphicsLayer {
-                                            alpha =
-                                                FreshShadeMotion.coverAlpha(
-                                                    FreshShadeMotion.getCoverFraction(),
-                                                    FreshShadeMotion.COVER_TILES,
-                                                )
-                                        },
+                                    Modifier.requiredHeightIn(max = Dp.Infinity).freshEntry(3),
                                 mediaHost = viewModel.qqsMediaHost,
                                 mediaPresentationStyle =
                                     if (viewModel.qqsMediaInRow) {
@@ -854,6 +863,7 @@ constructor(
                                 visible = isListening,
                                 location = Media.Location.SHADE,
                                 expansion = { viewModel.expansionState.progress },
+                                onCardPlaced = { freshMedia = it },
                             )
                         }
                     }
@@ -861,15 +871,7 @@ constructor(
                 val BrightnessSlider: @Composable () -> Unit = {
                     Element(
                         Elements.BrightnessSlider,
-                        modifier =
-                            modifier.freshEntry(brightnessOrder).graphicsLayer {
-                                // P404: brightness fades first as notifications cover it.
-                                alpha =
-                                    FreshShadeMotion.coverAlpha(
-                                        FreshShadeMotion.getCoverFraction(),
-                                        FreshShadeMotion.COVER_BRIGHTNESS,
-                                    )
-                            },
+                        modifier = modifier.freshEntry(brightnessOrder),
                     ) {
                         BrightnessSlider(viewModel, layoutState)
                     }
@@ -882,6 +884,7 @@ constructor(
                                         id = R.string.accessibility_quick_settings_expand
                                     )
                                 )
+                                .freshCovered()
                                 .padding(horizontal = qsHorizontalMargin())
                     ) {
                         QuickQuickSettingsLayout(
@@ -898,7 +901,6 @@ constructor(
                                         )) / 2
                                 FreshHandle(
                                     fractions,
-                                    blockBottom = ::freshQsBlockBottom,
                                     // The handle riding above the notifications takes over
                                     // as soon as they cover the tiles.
                                     coverAlpha = {
@@ -976,15 +978,40 @@ constructor(
                             modifier = Modifier.height { qqsPadding + qsExtraPadding.roundToPx() }
                         )
                         val BrightnessSlider: @Composable () -> Unit = {
-                            // P404: shared with QQS's slider; else it fades in from 60%.
+                            // P404: shared with QQS's slider; else it fades and grows in.
                             Element(Elements.BrightnessSlider, modifier = modifier) {
+                                val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
                                 Box(
-                                    Modifier.graphicsLayer {
-                                        if (!sliderInQqs) {
-                                            alpha =
-                                                touchProgress(fractions.expansion(), .6f)
+                                    Modifier.onPlaced { placed[0] = it }
+                                        .drawWithContent {
+                                            // P404: else it shows below the media card early on.
+                                            val bottom =
+                                                if (sliderInQqs || fractions.expansion() >= 1f) {
+                                                    null
+                                                } else {
+                                                    freshUncovered(placed[0], 32.dp.toPx())
+                                                }
+                                            if (bottom == null) {
+                                                drawContent()
+                                            } else if (bottom > 0f) {
+                                                clipRect(bottom = bottom) {
+                                                    this@drawWithContent.drawContent()
+                                                }
+                                            }
                                         }
-                                    }
+                                        .graphicsLayer {
+                                            if (!sliderInQqs) {
+                                                val expansion =
+                                                    fractions.expansion().coerceIn(0f, 1f)
+                                                alpha = expansion
+                                                expandScale(
+                                                    expansion,
+                                                    size.width / 2f,
+                                                    freshGridCentre(placed[0], 32.dp.toPx())
+                                                        ?: (size.height / 2f),
+                                                )
+                                            }
+                                        }
                                 ) {
                                     BrightnessSlider(viewModel, layoutState)
                                 }
@@ -1021,12 +1048,15 @@ constructor(
                             @Composable {
                                 if (viewModel.qsMediaVisible) {
                                     MediaObject(
-                                        // P404: QS-only media fades in after the rows.
+                                        // P404: QS-only media slides down from 30%.
                                         modifier =
                                             Modifier.graphicsLayer {
                                                 if (!viewModel.qqsMediaVisible) {
-                                                    alpha =
-                                                        touchProgress(fractions.expansion(), .6f)
+                                                    val expansion = fractions.expansion()
+                                                    val left = 1f - expansion.coerceIn(0f, 1f)
+                                                    alpha = if (expansion > .3f) 1f else 0f
+                                                    translationY =
+                                                        -1.3f * size.height * left * left
                                                 }
                                             },
                                         mediaHost = viewModel.qsMediaHost,
@@ -1037,6 +1067,7 @@ constructor(
                                         visible = isListening,
                                         location = Media.Location.QS,
                                         expansion = { viewModel.expansionState.progress },
+                                        onCardPlaced = { freshMedia = it },
                                     )
                                 }
                             }
@@ -1446,27 +1477,6 @@ private class FrameLayoutTouchPassthrough(
 
     private val currentClippingPath = Path()
 
-    // P404: no clip while QS expands on the unlocked shade (notifications fade over the tiles).
-    private var freshQsExpanding = false
-    private val freshClipListener = Runnable {
-        val expanding = FreshShadeFollower.isActive() && FreshShadeFollower.getExpansion() > 0f
-        if (expanding != freshQsExpanding) {
-            freshQsExpanding = expanding
-            invalidate()
-        }
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        FreshShadeFollower.addListener(freshClipListener)
-    }
-
-    override fun onDetachedFromWindow() {
-        FreshShadeFollower.removeListener(freshClipListener)
-        freshQsExpanding = false
-        super.onDetachedFromWindow()
-    }
-
     private val _clipData = MutableStateFlow(false to NotificationScrimClipParams())
 
     // [first] is enabled and [second] is the clipping params
@@ -1530,7 +1540,7 @@ private class FrameLayoutTouchPassthrough(
             dirtyClipData = false
             updateClippingPath()
         }
-        if (drawClip && !freshQsExpanding && !currentClippingPath.isEmpty) {
+        if (drawClip && !currentClippingPath.isEmpty) {
             canvas.translate(0f, -translationY)
             canvas.clipOutPath(currentClippingPath)
             canvas.translate(0f, translationY)
@@ -1696,6 +1706,7 @@ private fun ContentScope.MediaObject(
     visible: () -> Boolean,
     location: Media.Location,
     expansion: () -> Float,
+    onCardPlaced: (LayoutCoordinates) -> Unit = {},
 ) {
     if (MediaControlsInComposeFlag.isEnabled) {
         Element(
@@ -1712,7 +1723,7 @@ private fun ContentScope.MediaObject(
                 presentationStyle = mediaPresentationStyle,
                 behavior = behavior,
                 onDismissed = onSwipeToDismiss,
-                modifier = Modifier,
+                modifier = Modifier.onPlaced(onCardPlaced),
                 visible = visible,
                 location = location,
                 expansion = expansion,
@@ -1832,48 +1843,38 @@ fun QuickSettingsLayout(
     }
 }
 
-/** P404: the collapsed shade's handle pill; it rides the tiles block down as QS expands. */
+/** P404: the collapsed shade's handle pill; it rides the notifications down as QS expands. */
 @Composable
 private fun FreshHandle(
     fractions: ShadeFractions,
-    blockBottom: () -> Float,
     coverAlpha: () -> Float,
     pillOffset: Dp,
 ) {
     val colors = freshColors()
-    // Where the handle rests, outside its own translation; read live, as [blockBottom].
-    val rest = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    // P404: the notifications' top while QS is collapsed, where the handle rests.
+    val restCardTop = remember { floatArrayOf(Float.NaN) }
     Box(
         modifier =
             Modifier.fillMaxWidth()
                 // Fixed height: the collapsed QS height is NPVC's minimum expansion, so it must not
                 // change mid-gesture. The whole QQS scene hands over to QS as it expands.
                 .height(28.dp)
-                .onPlaced { rest[0] = it }
+                .onPlaced { FreshShadeMotion.handleRow = it }
                 .graphicsLayer {
+                    FreshShadeMotion.handlePillBottom = (pillOffset + 2.dp).toPx()
                     val expansion = fractions.expansion().coerceIn(0f, 1f)
                     // The design's handle: third in the reveal's stagger. It fades without the
                     // entry's blur (freshEntry): 12dp of blur smears a 4dp pill into nothing, so it
                     // only showed once the reveal had all but ended, and went as it began.
                     alpha =
                         FreshShadeFollower.entryAlpha(2) *
-                            FreshShadeMotion.notificationQsAlpha(expansion) *
+                            // P404: off the bottom as the footer's buttons arrive.
+                            (1f - touchProgress(expansion, .9f)) *
                             coverAlpha()
-                    val bottom = if (expansion > 0f) blockBottom() else Float.NaN
-                    val top = rest[0]?.takeIf { it.isAttached }?.positionInRoot()?.y
-                    translationY =
-                        if (bottom.isNaN() || top == null) 0f
-                        else {
-                            val ride = expansion * (bottom - top).coerceAtLeast(0f)
-                            // P404: no closer than 12dp above the notifications.
-                            val cardTop = FreshShadeMotion.getHandleTop()
-                            if (cardTop.isNaN()) ride
-                            else {
-                                val pillTop = top + (28.dp - 4.dp).toPx() / 2f + pillOffset.toPx()
-                                val room = cardTop - 16.dp.toPx() - pillTop
-                                ride.coerceAtMost(room.coerceAtLeast(0f))
-                            }
-                        }
+                    val cardTop = FreshShadeMotion.getHandleTop()
+                    if (expansion == 0f) restCardTop[0] = cardTop
+                    val ride = cardTop - restCardTop[0]
+                    translationY = if (ride.isNaN()) 0f else ride.coerceAtLeast(0f)
                 },
         contentAlignment = Alignment.Center,
     ) {

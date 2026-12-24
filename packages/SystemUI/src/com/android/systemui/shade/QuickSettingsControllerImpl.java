@@ -1552,8 +1552,12 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     }
 
     private float getEdgePosition() {
+        // P404: below a camera cutout there is room for the handle, between it and the cards.
+        float cutout = FreshShadeMotion.getCutoutBottom();
+        float highest = cutout > 0f ? Math.max(mQuickQsHeaderHeight, cutout
+                + 16 * mResources.getDisplayMetrics().density) : mQuickQsHeaderHeight;
         // TODO: replace StackY with unified calculation
-        return Math.max(mQuickQsHeaderHeight * mAmbientState.getExpansionFraction(),
+        return Math.max(highest * mAmbientState.getExpansionFraction(),
                 mAmbientState.getStackY()
                         // need to adjust for extra margin introduced by large screen shade header
                         + mAmbientState.getStackTopMargin() * mAmbientState.getExpansionFraction()
@@ -2063,8 +2067,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         if (oppositeDirection) {
             animator.setDuration(350);
         }
-        // P404: QS settles with the design's spring, carrying the finger's velocity.
-        if (!isClick && type != FLING_HIDE && (mBarState == SHADE || mBarState == SHADE_LOCKED)
+        // P404: QS collapses with the design's spring; expanding, it eases out over up to 0.4s.
+        if (!isClick && type == FLING_COLLAPSE && (mBarState == SHADE || mBarState == SHADE_LOCKED)
                 && !mSplitShadeEnabled) {
             FreshShadeFollower.applySettleSpring(animator, mExpansionHeight, target, vel,
                     /* clampedAtTarget= */ true);

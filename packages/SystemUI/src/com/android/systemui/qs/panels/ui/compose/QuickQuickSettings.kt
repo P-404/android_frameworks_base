@@ -79,6 +79,7 @@ fun ContentScope.QuickQuickSettings(
             }
         val rows =
             remember(spans, columns, placement) { placement?.rows ?: spanRows(spans, columns) }
+        val rowCount = placement?.rowCount ?: ((rows.lastOrNull() ?: 0) + 1)
         val cellContent:
             @Composable
             BoxScope.(Int, Int, Boolean, Boolean) -> Unit =
@@ -88,6 +89,7 @@ fun ContentScope.QuickQuickSettings(
                     Modifier.freshTileMotion(
                         fractions,
                         row = rows[spanIndex],
+                        rowCount = rowCount,
                         column = column,
                         columns = columns,
                         cell = LocalTileHeight.current,

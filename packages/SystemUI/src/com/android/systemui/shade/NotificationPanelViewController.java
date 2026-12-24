@@ -17,6 +17,7 @@
 package com.android.systemui.shade;
 
 import com.android.systemui.qs.fresh.FreshShadeFollower;
+import com.android.systemui.qs.fresh.FreshShadeMotion;
 import static android.view.View.INVISIBLE;
 import static android.view.View.VISIBLE;
 
@@ -68,6 +69,7 @@ import android.util.IndentingPrintWriter;
 import android.util.Log;
 import android.util.MathUtils;
 import android.view.Display;
+import android.view.DisplayCutout;
 import android.view.HapticFeedbackConstants;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -3796,6 +3798,12 @@ public final class NotificationPanelViewController implements
         mDisplayRightInset = combinedInsets.right;
         mDisplayLeftInset = combinedInsets.left;
         mQsController.setDisplayInsets(mDisplayLeftInset, mDisplayRightInset);
+        // P404: the handle, centred, stays clear of a camera cutout there.
+        final DisplayCutout cutout = insets.getDisplayCutout();
+        final Rect top = cutout != null ? cutout.getBoundingRectTop() : new Rect();
+        final int centre = mResources.getDisplayMetrics().widthPixels / 2;
+        FreshShadeMotion.setCutoutBottom(
+                top.left <= centre && centre <= top.right ? top.bottom : 0);
 
         mNavigationBarBottomHeight = insets.getStableInsetBottom();
         updateMaxHeadsUpTranslation();

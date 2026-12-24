@@ -17,7 +17,6 @@
 package com.android.systemui.statusbar.notification.stack;
 
 import com.android.systemui.qs.fresh.FreshShadeFollower;
-import com.android.systemui.qs.fresh.FreshShadeMotion;
 import static android.service.notification.NotificationStats.DISMISSAL_SHADE;
 import static android.service.notification.NotificationStats.DISMISS_SENTIMENT_NEUTRAL;
 
@@ -318,8 +317,8 @@ public class NotificationStackScrollLayoutController implements Dumpable {
     };
 
     private float mMaxAlphaForKeyguard = 1.0f;
-    // P404: the stack's part of the shade's motion (see FreshShadeMotion).
-    private float mMaxAlphaForFresh = 1.0f;
+    private float mQsExpansionFraction;
+    // P404: the stack's part of the shade's motion (see FreshShadeFollower).
     private int mFreshLastBarState = StatusBarState.SHADE;
     private float mFreshPanel;
     private float mFreshLockscreenDrag;
@@ -365,6 +364,7 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                 public void onStateChanged(int newState) {
                     mBarState = newState;
                     mView.setStatusBarState(mBarState);
+                    updateAlpha();
                     if (newState == KEYGUARD) {
                         mGroupExpansionManager.collapseGroups();
                     }
@@ -1384,6 +1384,9 @@ public class NotificationStackScrollLayoutController implements Dumpable {
     public void setQsExpansionFraction(float expansionFraction) {
         SceneContainerFlag.assertInLegacyMode();
         mView.setQsExpansionFraction(expansionFraction);
+        // P404: 0/0 while QS's min and max heights match (relaid out).
+        mQsExpansionFraction = Float.isNaN(expansionFraction) ? 0f : expansionFraction;
+        updateAlpha();
     }
 
     /** P404: the shade's expansion fraction, for the motion the stack shares with QS. */
@@ -1446,10 +1449,6 @@ public class NotificationStackScrollLayoutController implements Dumpable {
         if (mView == null) {
             return;
         }
-        // P404: notifications fade out over the first half of the QS expansion (not split shade).
-        mMaxAlphaForFresh = mView.isSplitShade()
-                ? 1f : FreshShadeMotion.notificationQsAlpha(FreshShadeFollower.getExpansion());
-        updateAlpha();
         mView.applyFreshAppearance();
     }
 
@@ -1597,7 +1596,10 @@ public class NotificationStackScrollLayoutController implements Dumpable {
             newAlpha = Math.min(newAlpha, mMaxAlphaForRebind);
             newAlpha = Math.min(newAlpha, mMaxAlphaForGlanceableHub);
             newAlpha = Math.min(newAlpha, mMaxAlphaForKeyguard);
-            newAlpha = Math.min(newAlpha, mMaxAlphaForFresh);
+            if (mBarState == StatusBarState.KEYGUARD && !mView.isSplitShade()) {
+                // P404: on the lockscreen, media and rows fade with the clock as QS is pulled.
+                newAlpha = Math.min(newAlpha, 1f - Math.min(mQsExpansionFraction / .2f, 1f));
+            }
             mView.setAlpha(newAlpha);
         }
     }

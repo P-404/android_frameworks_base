@@ -41,7 +41,9 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
@@ -195,11 +197,32 @@ fun Modifier.freshFocus(setsPivot: Boolean): Modifier = composed {
         }
 }
 
-/** P404: a tile's part of the shade motion; rows below QQS fade in top-down, 15% apart. */
-@Suppress("UNUSED_PARAMETER")
+private val ExpandEasing = CubicBezierEasing(.2f, 0f, 0f, 1f)
+private const val ExpandStartScale = .95f
+
+/** P404: grows from 95% as QS expands, around [pivotX], [pivotY] (px, in this layer). */
+fun GraphicsLayerScope.expandScale(expansion: Float, pivotX: Float, pivotY: Float) {
+    if (size.width <= 0f || size.height <= 0f) return
+    val scale = ExpandStartScale + (1f - ExpandStartScale) * ExpandEasing.transform(expansion)
+    scaleX = scale
+    scaleY = scale
+    transformOrigin = TransformOrigin(pivotX / size.width, pivotY / size.height)
+}
+
+/** P404: collapsed QS fades and shrinks as one block under notifications scrolling over it. */
+fun Modifier.freshCovered(): Modifier = graphicsLayer {
+    val left = 1f - FreshShadeMotion.getCoverFraction()
+    alpha = ExpandEasing.transform(left)
+    if (size.width > 0f && size.height > 0f) {
+        expandScale(left, size.width / 2f, size.height / 2f)
+    }
+}
+
+/** P404: a tile's part of the shade motion; rows below QQS fade and grow in as one block. */
 fun Modifier.freshTileMotion(
     fractions: ShadeFractions,
     row: Int,
+    rowCount: Int,
     column: Int,
     columns: Int,
     cell: Dp,
@@ -208,39 +231,41 @@ fun Modifier.freshTileMotion(
     unfoldBelow: Boolean,
 ): Modifier {
     if (!unfoldBelow || row < FreshCollapsedRows) {
-        // As notifications scroll over, the nearest row fades first; with the reveal, top-down.
-        val coverDistance =
-            if (row == 0) FreshShadeMotion.COVER_TILES else FreshShadeMotion.COVER_LOWER_TILES
         return graphicsLayer {
-            alpha =
-                FreshShadeMotion.coverAlpha(FreshShadeMotion.getCoverFraction(), coverDistance) *
-                    FreshShadeFollower.entryAlpha(row)
+            alpha = FreshShadeFollower.entryAlpha(row)
             entryBlur(row)
         }
     }
-    val r = row - FreshCollapsedRows
     // With the reveal too: the shade can open straight into QS, and close straight from it.
     val order = row.coerceAtMost(4)
     return graphicsLayer {
-        val expansion = fractions.expansion()
-        val start = .1468f + .15f * r
-        alpha =
-            touchProgress(expansion, start, (1f - start - .4468f).coerceAtLeast(0f)) *
-                FreshShadeFollower.entryAlpha(order)
+        val expansion = fractions.expansion().coerceIn(0f, 1f)
+        alpha = ExpandEasing.transform(expansion) * FreshShadeFollower.entryAlpha(order)
+        // The grid's centre, from this tile's start and top.
+        val step = (cell + gap).toPx()
+        val x = (columns * step - gap.toPx()) / 2f - column * step
+        val y = (rowCount * step - gap.toPx()) / 2f - row * step
+        expandScale(expansion, if (rtl) size.width - x else x, y)
         entryBlur(order)
     }
 }
 
-/** The page dots under the tiles fade in from 90%. */
-@Suppress("UNUSED_PARAMETER")
-fun Modifier.freshBelowTiles(fractions: ShadeFractions, offsetFromTop: Dp = 0.dp): Modifier =
+/** P404: the page dots under the grid fade in with the expansion and grow with the tiles. */
+fun Modifier.freshBelowTiles(fractions: ShadeFractions): Modifier = composed {
+    val gridHeight = remember { floatArrayOf(0f) }
+    onPlaced { gridHeight[0] = it.positionInParent().y }
+        .graphicsLayer {
+            val expansion = fractions.expansion().coerceIn(0f, 1f)
+            alpha = expansion * FreshShadeFollower.entryAlpha(4)
+            expandScale(expansion, size.width / 2f, -gridHeight[0] / 2f)
+        }
+}
+
+/** P404: the footer's buttons fade in from 90%. */
+fun Modifier.freshFooter(fractions: ShadeFractions): Modifier =
     graphicsLayer {
         alpha = touchProgress(fractions.expansion(), .9f) * FreshShadeFollower.entryAlpha(4)
     }
-
-/** The footer's buttons fade in over the whole expansion. */
-fun Modifier.freshFooter(fractions: ShadeFractions): Modifier =
-    graphicsLayer { alpha = fractions.expansion() * FreshShadeFollower.entryAlpha(4) }
 
 /**
  * The design's motion for the View-based parts of the shade (the notification stack), which sit
@@ -249,14 +274,6 @@ fun Modifier.freshFooter(fractions: ShadeFractions): Modifier =
 object FreshShadeMotion {
     private val coverFraction = mutableFloatStateOf(0f)
     private val coverListeners = ArrayList<Runnable>()
-    // The covered fraction is eased and scaled to 833px; each element fades over its own share.
-    private val CoveredEasing = CubicBezierEasing(.1f, .2f, 1f, .1f)
-    private val CoverAlphaEasing = CubicBezierEasing(.42f, 0f, .58f, 1f)
-    private const val CoverDistance = 833f
-    const val COVER_BRIGHTNESS = 130f
-    const val COVER_LOWER_TILES = 200f
-    const val COVER_TILES = 300f
-    const val COVER_CLOCK = 500f
 
     /**
      * How much the notifications cover the collapsed shade as they scroll up over it: 0 at rest,
@@ -302,14 +319,20 @@ object FreshShadeMotion {
         coverListeners.add(listener)
     }
 
-    /** The alpha of an element that fades over [distance] of the cover (see COVER_*). */
-    @JvmStatic
-    fun coverAlpha(cover: Float, distance: Float): Float {
-        val d = CoveredEasing.transform(cover.coerceIn(0f, 1f)) * CoverDistance
-        return 1f - CoverAlphaEasing.transform(kotlin.math.min(d / distance, 1f))
-    }
+    /** P404: the alpha of what the notifications cover, on the QS expansion's curve. */
+    @JvmStatic fun coverAlpha(): Float = ExpandEasing.transform(1f - getCoverFraction())
 
-    /** Notifications leave over the first half of the QS expansion. */
+    /** P404: the bottom of a camera cutout in the handle's way, in the window; 0 without one. */
+    @JvmStatic var cutoutBottom = 0
+
+    /** P404: the collapsed shade's handle row, and its pill's bottom below the row's centre. */
+    var handleRow: LayoutCoordinates? = null
+    var handlePillBottom = 0f
+
+    /** P404: the resting pill's bottom in the window, where the riding one starts from. */
     @JvmStatic
-    fun notificationQsAlpha(qsExpansion: Float): Float = 1f - shadeProgress(qsExpansion, 0f, .5f)
+    fun getHandleRestBottom(): Float {
+        val row = handleRow?.takeIf { it.isAttached } ?: return Float.NaN
+        return row.positionInWindow().y + row.size.height / 2f + handlePillBottom
+    }
 }
