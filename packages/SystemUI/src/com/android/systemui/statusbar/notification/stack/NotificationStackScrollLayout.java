@@ -255,6 +255,8 @@ public class NotificationStackScrollLayout
     // mImeInset=0 when IME is hidden
     int mImeInset = 0;
     private float mQsExpansionFraction;
+    // P404: the scroll QS started expanding from; -1 while it is collapsed.
+    private int mQsExpansionScrollY = -1;
     private final int mSplitShadeMinContentHeight;
     private Supplier<String> mLastUpdateSidePaddingDumpStringSupplier = () -> "(Not yet measured)";
 
@@ -4925,6 +4927,10 @@ public class NotificationStackScrollLayout
 
             case ACTION_DOWN: {
                 final int y = (int) ev.getY();
+                // P404: caught past the top mid-fling, make it overscroll so QS follows it back.
+                if (getOwnScrollY() < 0 && !mScroller.isFinished()) {
+                    springBack();
+                }
                 mScrolledToTopOnFirstDown = mScrollAdapter.isScrolledToTop();
                 final ExpandableView childAtTouchPos = getChildAtPosition(
                         ev.getX(), y, false /* requireMinHeight */,
@@ -5203,6 +5209,7 @@ public class NotificationStackScrollLayout
 
     void resetScrollPosition() {
         mScroller.abortAnimation();
+        if (mQsExpansionScrollY > 0) mQsExpansionScrollY = 0;
         setOwnScrollY(0);
     }
 
@@ -5990,8 +5997,20 @@ public class NotificationStackScrollLayout
 
         // If notifications are scrolled,
         // clear out scrollY by the time we push notifications offscreen
-        if (getOwnScrollY() > 0) {
-            setOwnScrollY((int) MathUtils.lerp(getOwnScrollY(), 0, getQsExpansionFraction()));
+        // P404: from where the expansion found it, or each step compounds and they shoot down.
+        if (qsExpansionFraction > 0f && qsExpansionFraction < 1f) {
+            if (mQsExpansionScrollY < 0) mQsExpansionScrollY = getOwnScrollY();
+            if (mQsExpansionScrollY > 0) {
+                setOwnScrollY((int) MathUtils.lerp(mQsExpansionScrollY, 0, qsExpansionFraction));
+            }
+        } else if (qsExpansionFraction >= 1f) {
+            mQsExpansionScrollY = 0;
+            if (getOwnScrollY() > 0) setOwnScrollY(0);
+        } else {
+            if (mQsExpansionScrollY > 0) {
+                setOwnScrollY(Math.min(mQsExpansionScrollY, getScrollRange()));
+            }
+            mQsExpansionScrollY = -1;
         }
     }
 

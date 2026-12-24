@@ -710,6 +710,11 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                 || mSplitShadeEnabled) {
             return false;
         }
+        // P404: where notifications are scrolled over QS, the touch is theirs.
+        if (!keyguardShowing && !getExpanded() && mAmbientState.getScrollY() > 0
+                && y >= getEdgePosition()) {
+            return false;
+        }
         int headerTop, headerBottom;
         if (keyguardShowing || mQs == null) {
             headerTop = mKeyguardStatusBar.getTop();
@@ -1903,7 +1908,10 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                 trackMovement(event);
                 float qsExpansionFraction = computeExpansionFraction();
                 // Intercept the touch if QS is between fully collapsed and fully expanded state
-                if (!mSplitShadeEnabled
+                // P404: except while the list's own overscroll holds it open; the list takes that.
+                boolean listSettling = mExpansionFromOverscroll && mExpansionAnimator == null
+                        && mBarState != KEYGUARD && !shouldQuickSettingsIntercept(x, y, 0, event);
+                if (!mSplitShadeEnabled && !listSettling
                         && qsExpansionFraction > 0.0 && qsExpansionFraction < 1.0) {
                     mShadeLog.logMotionEvent(event,
                             "onQsIntercept: down action, QS partially expanded/collapsed");
