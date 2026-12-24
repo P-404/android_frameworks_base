@@ -692,6 +692,12 @@ public final class NotificationPanelViewController implements
         mActiveNotificationsInteractor = activeNotificationsInteractor;
         mNotifPipeline = notifPipeline;
         mKeyguardNotificationVisibilityProvider = keyguardNotificationVisibilityProvider;
+        // P404: size the clock on every list change; a heads up doesn't relayout the stack.
+        mNotifPipeline.addOnAfterRenderListListener(entries -> {
+            if (mView != null && isKeyguardShowing()) {
+                updateClockAppearance();
+            }
+        });
         mKeyguardInteractor = keyguardInteractor;
         mPowerInteractor = powerInteractor;
         mClockPositionAlgorithm = keyguardClockPositionAlgorithm;
