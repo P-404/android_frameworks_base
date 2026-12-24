@@ -62,6 +62,7 @@ public class DateSmartspaceView extends LinearLayout
     private boolean mStackHasIcon;
     private Drawable mStackIconSource;
     private Drawable mStackIconCopy;
+    private Drawable mStackIconTinted;
     private final Paint mStackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private float mDateTextSizePx;
     private Typeface mDateTypeface;
@@ -112,6 +113,7 @@ public class DateSmartspaceView extends LinearLayout
                     getPaddingBottom());
             mStackHasIcon = false;
             mStackIconCopy = null;
+            mStackIconTinted = null;
             mStackIconSource = null;
         }
         setWillNotDraw(!stackStyle);
@@ -175,11 +177,19 @@ public class DateSmartspaceView extends LinearLayout
             mStackIconSource = icon;
             Drawable.ConstantState state = icon.getConstantState();
             mStackIconCopy = state != null ? state.newDrawable(getResources()).mutate() : null;
+            mStackIconTinted = state != null ? state.newDrawable(getResources()).mutate() : null;
         }
-        Drawable d = mStackIconCopy;
-        if (d == null) return;
+        if (mStackIconCopy == null) return;
+        // P404: the icon keeps its own colours, turning to the text colour on AOD.
+        drawStackIcon(canvas, mStackIconCopy, cx, cy, 1f - mDozeAmount);
+        mStackIconTinted.setTint(mCurrentTextColor);
+        drawStackIcon(canvas, mStackIconTinted, cx, cy, mDozeAmount);
+    }
+
+    private void drawStackIcon(Canvas canvas, Drawable d, float cx, float cy, float alpha) {
+        if (alpha <= 0f) return;
         int half = dp(STACK_ICON_DP) / 2;
-        d.setTint(mCurrentTextColor);
+        d.setAlpha(Math.round(255 * alpha));
         d.setBounds(Math.round(cx) - half, Math.round(cy) - half, Math.round(cx) + half,
                 Math.round(cy) + half);
         d.draw(canvas);
