@@ -20,7 +20,6 @@
 #include <SkRuntimeEffect.h>
 #include <SkString.h>
 #include <SkSurface.h>
-#include <android-base/properties.h>
 #include <include/effects/SkImageFilters.h>
 
 #include <memory>
@@ -197,11 +196,6 @@ static const SkString bounceShader = SkString(R"(
         return uContentTexture.eval(vec2(coord.x - uOffsetX, coord.y - uOffsetY));
     })");
 
-bool StretchEffect::isBounce() {
-    static const bool bounce = base::GetBoolProperty("persist.sys.p404.edge_bounce", true);
-    return bounce;
-}
-
 sk_sp<SkRuntimeEffect> StretchEffect::getBounceEffect() {
     const static SkRuntimeEffect::Result instance = SkRuntimeEffect::MakeForShader(bounceShader);
     return instance.effect;
@@ -222,8 +216,9 @@ sk_sp<SkShader> StretchEffect::getShader(float width, float height,
     float normOverScrollDistY = mStretchDirection.y();
 
     if (isBounce()) {
-        if (mBuilder == nullptr) {
+        if (mBuilder == nullptr || !mBuilderIsBounce) {
             mBuilder = std::make_unique<SkRuntimeShaderBuilder>(getBounceEffect());
+            mBuilderIsBounce = true;
         }
         const float offsetX = normOverScrollDistX * width;
         const float offsetY = normOverScrollDistY * height;
@@ -246,8 +241,9 @@ sk_sp<SkShader> StretchEffect::getShader(float width, float height,
     float diffX = distanceStretchedX - width;
     float diffY = distanceStretchedY - height;
 
-    if (mBuilder == nullptr) {
+    if (mBuilder == nullptr || mBuilderIsBounce) {
         mBuilder = std::make_unique<SkRuntimeShaderBuilder>(getStretchEffect());
+        mBuilderIsBounce = false;
     }
 
     mBuilder->child(CONTENT_TEXTURE) =
@@ -324,8 +320,8 @@ float reverseMapEnd(float overscroll, float input) {
   * @param normalizedInput the
   * @return
   */
-float computeReverseOverscroll(float overscroll, float normalizedInput) {
-    if (StretchEffect::isBounce()) {
+float computeReverseOverscroll(float overscroll, float normalizedInput, bool bounce) {
+    if (bounce) {
         return normalizedInput + overscroll; // P404: plain offset
     }
     float distanceStretched = 1.f / (1.f + abs(overscroll));
@@ -348,11 +344,11 @@ float computeReverseOverscroll(float overscroll, float normalizedInput) {
 }
 
 float StretchEffect::computeStretchedPositionX(float normalizedX) const {
-  return computeReverseOverscroll(mStretchDirection.x(), normalizedX);
+  return computeReverseOverscroll(mStretchDirection.x(), normalizedX, mBounce);
 }
 
 float StretchEffect::computeStretchedPositionY(float normalizedY) const {
-  return computeReverseOverscroll(mStretchDirection.y(), normalizedY);
+  return computeReverseOverscroll(mStretchDirection.y(), normalizedY, mBounce);
 }
 
 } // namespace android::uirenderer

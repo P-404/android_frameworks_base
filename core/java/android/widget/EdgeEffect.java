@@ -26,6 +26,7 @@ import android.compat.annotation.ChangeId;
 import android.compat.annotation.EnabledSince;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
 import android.graphics.BlendMode;
@@ -202,6 +203,11 @@ public class EdgeEffect {
     private float mDistance;
     private float mVelocity; // only for stretch animations
     private float mBounce; // P404: visible offset as a fraction of mHeight
+    // P404: only platform-signed apps bounce, and only edges drawn into a view; others stretch.
+    private final boolean mPlatformApp;
+    private boolean mBounceMode;
+    // P404: set once the host reads getBounceOffset(), as it then moves the content itself.
+    private boolean mHostBounce;
     private double mBounceRaw; // P404: spring position in px (pre-saturation when absorbing)
     private boolean mBounceAbsorb; // P404: overfling, apply the saturation curve
     private boolean mBounceSettle; // P404: interrupted, settle home quickly
@@ -264,6 +270,9 @@ public class EdgeEffect {
      * @param attrs The attributes of the XML tag that is inflating the view
      */
     public EdgeEffect(@NonNull Context context, @Nullable AttributeSet attrs) {
+        final ApplicationInfo appInfo = context.getApplicationInfo();
+        mPlatformApp = appInfo != null && appInfo.isSignedWithPlatformKey();
+        mBounceMode = BOUNCE && mPlatformApp;
         final TypedArray a = context.obtainStyledAttributes(
                 attrs, com.android.internal.R.styleable.EdgeEffect);
         final int themeColor = a.getColor(
@@ -486,7 +495,8 @@ public class EdgeEffect {
     // P404: how far the bounce has moved the content (fraction of height); 0 if it stretches.
     /** @hide */
     public float getBounceOffset() {
-        return BOUNCE ? mBounce : 0f;
+        mHostBounce = true;
+        return BOUNCE && mPlatformApp ? mBounce : 0f;
     }
 
     // P404: whether edges bounce (move the content) instead of stretching.
@@ -497,7 +507,7 @@ public class EdgeEffect {
 
         public float getDistance() {
         // P404: a settling bounce must not swallow the next tap (views catch on distance != 0).
-        if (BOUNCE && mState == STATE_RECEDE) return 0;
+        if (mBounceMode && mState == STATE_RECEDE) return 0;
         return mDistance;
     }
 
@@ -510,7 +520,7 @@ public class EdgeEffect {
     public void onRelease() {
         mPullDistance = 0;
 
-        if (BOUNCE && mState == STATE_RECEDE) {
+        if (mBounceMode && mState == STATE_RECEDE) {
             mBounceSettle = true;
         }
         if (mState != STATE_PULL && mState != STATE_PULL_DECAY) {
@@ -544,8 +554,8 @@ public class EdgeEffect {
         if (edgeEffectBehavior == TYPE_STRETCH) {
             mState = STATE_RECEDE;
             // P404: bounce keeps the fling's real velocity (px/s).
-            mVelocity = BOUNCE ? velocity : velocity * ON_ABSORB_VELOCITY_ADJUSTMENT;
-            if (BOUNCE) {
+            mVelocity = mBounceMode ? velocity : velocity * ON_ABSORB_VELOCITY_ADJUSTMENT;
+            if (mBounceMode) {
                 // Spring from the current offset with the fling's velocity.
                 mBounceRaw = mBounce == 0f ? 0.0 : unsaturate((double) mBounce * mHeight);
                 mBounceAbsorb = true;
@@ -659,14 +669,24 @@ public class EdgeEffect {
             canvas.drawCircle(centerX, centerY, mRadius, mPaint);
             canvas.restoreToCount(count);
         } else if (edgeEffectBehavior == TYPE_STRETCH && canvas instanceof RecordingCanvas) {
+            final boolean bounce = BOUNCE && mPlatformApp
+                    && (mHostBounce || ((RecordingCanvas) canvas).mNode.isViewNode());
+            if (bounce != mBounceMode) {
+                mBounceMode = bounce;
+                if (mState == STATE_RECEDE) {
+                    // A bounce velocity is in px/s; the stretch spring wants an absorbed one.
+                    mVelocity = bounce ? mVelocity / ON_ABSORB_VELOCITY_ADJUSTMENT
+                            : mVelocity * ON_ABSORB_VELOCITY_ADJUSTMENT;
+                }
+            }
             if (mState == STATE_RECEDE) {
-                if (BOUNCE) {
+                if (mBounceMode) {
                     updateBounce();
                 } else {
                     updateSpring();
                 }
             }
-            final float shown = BOUNCE ? mBounce : mDistance;
+            final float shown = mBounceMode ? mBounce : mDistance;
             if (shown != 0f) {
                 RecordingCanvas recordingCanvas = (RecordingCanvas) canvas;
                 if (mTmpMatrix == null) {
@@ -704,12 +724,12 @@ public class EdgeEffect {
                 float x = mTmpPoints[10] - mTmpPoints[8];
                 float width = right - left;
                 float vecX = Math.max(-1f, Math.min(1f, x / width));
-                if (!BOUNCE) vecX = dampStretchVector(vecX);
+                if (!mBounceMode) vecX = dampStretchVector(vecX);
 
                 float y = mTmpPoints[11] - mTmpPoints[9];
                 float height = bottom - top;
                 float vecY = Math.max(-1f, Math.min(1f, y / height));
-                if (!BOUNCE) vecY = dampStretchVector(vecY);
+                if (!mBounceMode) vecY = dampStretchVector(vecY);
 
                 boolean hasValidVectors = Float.isFinite(vecX) && Float.isFinite(vecY);
                 if (right > left && bottom > top && mWidth > 0 && mHeight > 0 && hasValidVectors) {
@@ -717,7 +737,8 @@ public class EdgeEffect {
                         vecX, // horizontal stretch intensity
                         vecY, // vertical stretch intensity
                         mWidth, // max horizontal stretch in pixels
-                        mHeight // max vertical stretch in pixels
+                        mHeight, // max vertical stretch in pixels
+                        mBounceMode
                     );
                 }
             }

@@ -810,6 +810,12 @@ public final class RenderNode {
         throw new IllegalArgumentException("Unrecognized outline?");
     }
 
+    // P404: whether this node belongs to a View (its display list is a View's own drawing).
+    /** @hide */
+    public boolean isViewNode() {
+        return mAnimationHost != null;
+    }
+
     /** @hide */
     public boolean clearStretch() {
         return nClearStretch(mNativeRenderNode);
@@ -818,6 +824,13 @@ public final class RenderNode {
     /** @hide */
     public boolean stretch(float vecX, float vecY,
         float maxStretchAmountX, float maxStretchAmountY) {
+        return stretch(vecX, vecY, maxStretchAmountX, maxStretchAmountY, false);
+    }
+
+    // P404: like stretch(), but with bounce the content moves by the vector instead.
+    /** @hide */
+    public boolean stretch(float vecX, float vecY,
+        float maxStretchAmountX, float maxStretchAmountY, boolean bounce) {
         if (Float.isInfinite(vecX) || Float.isNaN(vecX)) {
             throw new IllegalArgumentException("vecX must be a finite, non-NaN value " + vecX);
         }
@@ -833,12 +846,13 @@ public final class RenderNode {
             throw new IllegalArgumentException(
                     "The max vertical stretch amount must be >0, got " + maxStretchAmountY);
         }
+        // The native side reads negative max amounts as a bounce.
         return nStretch(
                 mNativeRenderNode,
                 vecX,
                 vecY,
-                maxStretchAmountX,
-                maxStretchAmountY
+                bounce ? -maxStretchAmountX : maxStretchAmountX,
+                bounce ? -maxStretchAmountY : maxStretchAmountY
         );
     }
 

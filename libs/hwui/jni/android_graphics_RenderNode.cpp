@@ -191,7 +191,10 @@ static jboolean android_view_RenderNode_stretch(CRITICAL_JNI_PARAMS_COMMA jlong 
                                                 jfloat vX, jfloat vY, jfloat maxX,
                                                 jfloat maxY) {
     auto* renderNode = reinterpret_cast<RenderNode*>(renderNodePtr);
-    uirenderer::StretchEffect effect = uirenderer::StretchEffect({.fX = vX, .fY = vY}, maxX, maxY);
+    // P404: negative max amounts ask for an edge bounce (RenderNode#stretch(..., true)).
+    const bool bounce = maxX < 0 || maxY < 0;
+    uirenderer::StretchEffect effect = uirenderer::StretchEffect(
+            {.fX = vX, .fY = vY}, fabsf(maxX), fabsf(maxY), bounce);
     renderNode->mutateStagingProperties().mutateLayerProperties().mutableStretchEffect().mergeWith(
             effect);
     renderNode->setPropertyFieldsDirty(RenderNode::GENERIC);
@@ -748,7 +751,7 @@ static void android_view_RenderNode_requestPositionUpdates(JNIEnv* env, jobject,
 
             // P404: in bounce mode the mapped bounds already carry the offset.
             if (Properties::getStretchEffectBehavior() ==
-                StretchEffectBehavior::Shader && !uirenderer::StretchEffect::isBounce()) {
+                StretchEffectBehavior::Shader && !effect->isBounce()) {
                 JNIEnv* env = jnienv();
 
                 SkVector stretchDirection = effect->getStretchDirection();

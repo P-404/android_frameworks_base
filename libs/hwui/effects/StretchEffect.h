@@ -33,10 +33,12 @@ public:
 
     StretchEffect(const SkVector& direction,
                   float maxStretchAmountX,
-                  float maxStretchAmountY)
+                  float maxStretchAmountY,
+                  bool bounce = false)
             : maxStretchAmountX(maxStretchAmountX)
             , maxStretchAmountY(maxStretchAmountY)
-            , mStretchDirection(direction) { }
+            , mStretchDirection(direction)
+            , mBounce(bounce) { }
 
     StretchEffect() {}
 
@@ -50,13 +52,14 @@ public:
         this->mStretchDirection = other.mStretchDirection;
         this->maxStretchAmountX = other.maxStretchAmountX;
         this->maxStretchAmountY = other.maxStretchAmountY;
+        this->mBounce = other.mBounce;
         return *this;
     }
 
     bool operator==(const StretchEffect& other) const {
         return mStretchDirection == other.mStretchDirection &&
                 maxStretchAmountX == other.maxStretchAmountX &&
-                maxStretchAmountY == other.maxStretchAmountY;
+                maxStretchAmountY == other.maxStretchAmountY && mBounce == other.mBounce;
     }
 
     void mergeWith(const StretchEffect& other) {
@@ -68,6 +71,7 @@ public:
             return;
         }
         mStretchDirection += other.mStretchDirection;
+        mBounce = other.mBounce;
         if (isEmpty()) {
             return setEmpty();
         }
@@ -121,7 +125,7 @@ public:
     }
 
     /** P404: the stretch direction is a translation (fraction of size) in bounce mode. */
-    static bool isBounce();
+    bool isBounce() const { return mBounce; }
 
 private:
     // The epsilon for StretchEffect is less than in MathUtils because
@@ -139,7 +143,9 @@ private:
     static sk_sp<SkRuntimeEffect> getStretchEffect();
     static sk_sp<SkRuntimeEffect> getBounceEffect();
     mutable SkVector mStretchDirection{0, 0};
+    bool mBounce = false;
     mutable std::unique_ptr<SkRuntimeShaderBuilder> mBuilder;
+    mutable bool mBuilderIsBounce = false;
 };
 
 } // namespace android::uirenderer
