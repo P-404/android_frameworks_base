@@ -305,26 +305,18 @@ constructor(
                     controller?.let { setupControllerLocked(mediaModel.instanceId, it) }
                 }
 
-                var isNewToCurrentMedia = true
-                val currentList = mutableListOf<MediaDataModel>().apply { addAll(currentMedia) }
-                currentList.forEachIndexed { index, mediaDataModel ->
-                    if (mediaDataModel.instanceId == data.instanceId) {
-                        // When loading an update for an existing media control.
-                        isNewToCurrentMedia = false
-                        if (mediaDataModel != mediaModel) {
-                            // Update media model if changed.
-                            currentList[index] = mediaModel
-                        }
+                val index = currentMedia.indexOfFirst { it.instanceId == data.instanceId }
+                if (index >= 0) {
+                    // P404: update an existing media control in place, and only if it changed.
+                    if (currentMedia[index] != mediaModel) {
+                        currentMedia[index] = mediaModel
                     }
-                }
-                currentMedia.clear()
-                if (isNewToCurrentMedia && active) {
+                } else if (active) {
                     // New media added is at the top of the current media given its priority.
                     // Media carousel should show the first card in the current media list.
                     shouldScrollToFirst = true
+                    currentMedia.clear()
                     currentMedia.addAll(sortedMap.values.toList())
-                } else {
-                    currentMedia.addAll(currentList)
                 }
 
                 sortedMedia = sortedMap
@@ -366,12 +358,13 @@ constructor(
                         Icon.Loaded(drawable, contentDescription = ContentDescription.Loaded(app))
                     } ?: getAltIcon(packageName, userId)
                 }
+            val sameArtwork =
+                sameApp?.takeIf {
+                    areIconsEqual(applicationContext, artwork, it.sourceArtwork)
+                }
             val background =
-                if (
-                    sameApp != null &&
-                        areIconsEqual(applicationContext, artwork, sameApp.sourceArtwork)
-                ) {
-                    sameApp.background
+                if (sameArtwork != null) {
+                    sameArtwork.background
                 } else {
                     artwork?.loadDrawable(applicationContext)?.let { drawable ->
                         Icon.Loaded(drawable, contentDescription = null)
@@ -394,7 +387,8 @@ constructor(
                 background = background,
                 title = song.toString(),
                 subtitle = artist.toString(),
-                colorScheme = getScheme(artwork, packageName, userId),
+                colorScheme =
+                    sameArtwork?.colorScheme ?: getScheme(artwork, packageName, userId),
                 notificationActions = actions,
                 notificationActionsCompressed = actionsToShowInCompact,
                 playbackStateActions = semanticActions,
@@ -408,7 +402,10 @@ constructor(
                         else -> MediaSessionState.Paused
                     },
                 durationMs = duration,
-                playbackPositionMs = mutableLongStateOf(position),
+                // P404: keep the state, so an update that changes nothing else is equal.
+                playbackPositionMs =
+                    previous?.playbackPositionMs?.also { it.longValue = position }
+                        ?: mutableLongStateOf(position),
                 canShowSeekbar = canShowSeekbar(currentPlaybackState, metadata),
                 canBeScrubbed = isSeekAvailable(currentPlaybackState),
                 canBeDismissed = isClearable,

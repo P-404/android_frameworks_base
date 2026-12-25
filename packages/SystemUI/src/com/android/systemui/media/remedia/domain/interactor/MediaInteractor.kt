@@ -137,16 +137,25 @@ constructor(
     private val keyguardTransitionInteractor: KeyguardTransitionInteractor,
 ) : MediaInteractor {
 
+    // P404: the last sessions, reused while their data is the same.
+    @Volatile
+    private var latestSessions = emptyList<Pair<MediaDataModel, MediaSessionModel>>()
+
     override val sessions: List<MediaSessionModel>
-        get() =
-            repository.currentMedia.mapNotNull {
-                if (it.needsImmediateRemoval) {
-                    hide(it.instanceId, 0, repository.isSwipedAway)
-                    null
-                } else {
-                    toMediaSessionModel(it)
+        get() {
+            val previous = latestSessions
+            val current =
+                repository.currentMedia.mapNotNull { data ->
+                    if (data.needsImmediateRemoval) {
+                        hide(data.instanceId, 0, repository.isSwipedAway)
+                        null
+                    } else {
+                        previous.find { it.first === data } ?: (data to toMediaSessionModel(data))
+                    }
                 }
-            }
+            latestSessions = current
+            return current.map { it.second }
+        }
 
     override val currentCarouselIndex: Int
         get() = repository.currentCarouselIndex

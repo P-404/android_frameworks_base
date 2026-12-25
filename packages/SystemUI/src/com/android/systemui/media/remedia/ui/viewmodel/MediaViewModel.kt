@@ -100,301 +100,19 @@ constructor(
     private val isOnLockscreen: Boolean by
         interactor.isOnLockscreen.hydratedStateOf(initialValue = true)
 
+    // P404: the last cards by index, reused while their session is the same.
+    private var latestCards = emptyList<Pair<MediaSessionModel, MediaCardViewModel>>()
+
     /** The current list of cards to show in the UI. */
     val cards: List<MediaCardViewModel> by derivedStateOf {
+        val previous = latestCards
         interactor.sessions
             .mapIndexed { sessionIndex, session ->
-                val isCurrentSession = sessionIndex == selectedCardIndex
-                val isCurrentSessionAndScrubbing = isScrubbing && isCurrentSession
-                object : MediaCardViewModel {
-                    override val key = session.key
-                    override val icon = session.appIcon
-                    override val background: Icon?
-                        get() = session.background
-
-                    override val colorScheme: MediaColorScheme?
-                        get() = session.colorScheme
-
-                    override val title = session.title
-                    override val subtitle = session.subtitle
-                    override val isExplicit = session.isExplicit
-                    override val actionButtonLayout = session.actionButtonLayout
-                    override val playPauseAction =
-                        session.playPauseAction.toPlayPauseActionViewModel(session)
-                    override val additionalActions: List<MediaSecondaryActionViewModel>
-                        get() {
-                            return session.additionalActions.map { action ->
-                                action.toSecondaryActionViewModel(session)
-                            }
-                        }
-
-                    override val navigation: MediaNavigationViewModel
-                        get() {
-                            // The position ticks every 500ms while playing. A hidden card (the
-                            // shade's, closed) reads it without observing it: it doesn't recompose
-                            // on each tick. It still observes its visibility, so it reads the
-                            // current position as soon as it shows.
-                            val positionMs =
-                                if (isVisible()) {
-                                    session.positionMs
-                                } else {
-                                    Snapshot.withoutReadObservation { session.positionMs }
-                                }
-                            val onScrubChange = { progress: Float ->
-                                check(selectedCardIndex == sessionIndex) {
-                                    "Can't seek on a card that's not the selected card!"
-                                }
-                                isScrubbing = true
-                                seekProgress = progress
-                            }
-
-                            val onScrubFinished = { dragDelta: Offset, isValidVelocity: Boolean ->
-                                if (
-                                    isValidVelocity &&
-                                        dragDelta.isHorizontal() &&
-                                        !falsingSystem.isFalseTouch(Classifier.MEDIA_SEEKBAR)
-                                ) {
-                                    mediaUiEventLogger.logSeek(
-                                        session.uid,
-                                        session.packageName,
-                                        session.key,
-                                    )
-                                    interactor.seek(
-                                        sessionKey = session.key,
-                                        to = (seekProgress * session.durationMs).roundToLong(),
-                                    )
-                                }
-                                isScrubbing = false
-                            }
-
-                            return if (session.canShowSeekbar) {
-                                MediaNavigationViewModel.Showing(
-                                    progress =
-                                        if (!isCurrentSessionAndScrubbing) {
-                                            positionMs.toFloat() / session.durationMs
-                                        } else {
-                                            seekProgress
-                                        },
-                                    left = session.leftAction.toSecondaryActionViewModel(session),
-                                    right = session.rightAction.toSecondaryActionViewModel(session),
-                                    isSquiggly =
-                                        session.state != MediaSessionState.Paused &&
-                                            !isCurrentSessionAndScrubbing,
-                                    isScrubbing = isCurrentSessionAndScrubbing,
-                                    onScrubChange =
-                                        if (session.canBeScrubbed) onScrubChange else null,
-                                    onScrubFinished =
-                                        if (session.canBeScrubbed) onScrubFinished else null,
-                                    contentDescription =
-                                        context.getString(
-                                            R.string.controls_media_seekbar_description,
-                                            formatTimeContentDescription(positionMs),
-                                            formatTimeContentDescription(session.durationMs),
-                                        ),
-                                    progressText =
-                                        if (isCurrentSessionAndScrubbing) {
-                                            formatTimeLabel(
-                                                (seekProgress * session.durationMs).toLong()
-                                            )
-                                        } else {
-                                            formatTimeLabel(positionMs)
-                                        },
-                                    durationText = formatTimeLabel(session.durationMs),
-                                )
-                            } else {
-                                MediaNavigationViewModel.Hidden(
-                                    left = session.leftAction.toSecondaryActionViewModel(session),
-                                    right = session.rightAction.toSecondaryActionViewModel(session),
-                                )
-                            }
-                        }
-
-                    override val isGutsVisible: Boolean
-                        get() = interactor.isGutsVisible && isCurrentSession
-
-                    override val guts: MediaCardGutsViewModel
-                        get() {
-                            return MediaCardGutsViewModel(
-                                text =
-                                    if (session.canBeHidden) {
-                                        context.getString(
-                                            R.string.controls_media_close_session,
-                                            session.appName,
-                                        )
-                                    } else {
-                                        context.getString(R.string.controls_media_active_session)
-                                    },
-                                primaryAction =
-                                    if (session.canBeHidden) {
-                                        MediaGutsButtonViewModel(
-                                            text =
-                                                context.getString(
-                                                    R.string.controls_media_dismiss_button
-                                                ),
-                                            onClick = {
-                                                falsingSystem.runIfNotFalseTap(
-                                                    FalsingManager.LOW_PENALTY
-                                                ) {
-                                                    mediaUiEventLogger.logLongPressDismiss(
-                                                        session.uid,
-                                                        session.packageName,
-                                                        session.key,
-                                                    )
-                                                    interactor.hide(
-                                                        session.key,
-                                                        MEDIA_PLAYER_ANIMATION_DELAY_MS,
-                                                        userInitiated = true,
-                                                    )
-                                                    interactor.setIsGutsVisible(false)
-                                                }
-                                            },
-                                        )
-                                    } else {
-                                        MediaGutsButtonViewModel(
-                                            text = context.getString(R.string.cancel),
-                                            onClick = {
-                                                falsingSystem.runIfNotFalseTap(
-                                                    FalsingManager.LOW_PENALTY
-                                                ) {
-                                                    interactor.setIsGutsVisible(false)
-                                                }
-                                            },
-                                        )
-                                    },
-                                secondaryAction =
-                                    MediaGutsButtonViewModel(
-                                            text = context.getString(R.string.cancel),
-                                            onClick = {
-                                                falsingSystem.runIfNotFalseTap(
-                                                    FalsingManager.LOW_PENALTY
-                                                ) {
-                                                    interactor.setIsGutsVisible(false)
-                                                }
-                                            },
-                                        )
-                                        .takeIf { session.canBeHidden },
-                                settingsButton =
-                                    MediaGutsSettingsButtonViewModel(
-                                        icon =
-                                            Icon.Resource(
-                                                resId = R.drawable.ic_settings,
-                                                contentDescription =
-                                                    ContentDescription.Resource(
-                                                        res =
-                                                            R.string.controls_media_settings_button
-                                                    ),
-                                            ),
-                                        onClick = {
-                                            falsingSystem.runIfNotFalseTap(
-                                                FalsingManager.LOW_PENALTY
-                                            ) {
-                                                mediaUiEventLogger.logLongPressSettings(
-                                                    session.uid,
-                                                    session.packageName,
-                                                    session.key,
-                                                )
-                                                interactor.openMediaSettings()
-                                            }
-                                        },
-                                    ),
-                                onLongClick = { interactor.setIsGutsVisible(false) },
-                            )
-                        }
-
-                    override val deviceSuggestionChip: MediaDeviceChipViewModel?
-                        get() {
-                            return session.suggestedOutputDevice?.let {
-                                MediaDeviceChipViewModel(
-                                    icon = it.icon,
-                                    text =
-                                        context.getString(
-                                            R.string.media_suggestion_disconnected_text,
-                                            it.name,
-                                        ),
-                                    isConnecting = it.isInProgress,
-                                    onClick = { expandable ->
-                                        falsingSystem.runIfNotFalseTap(
-                                            FalsingManager.MODERATE_PENALTY
-                                        ) {
-                                            it.onClick(expandable)
-                                        }
-                                    },
-                                    defaultDescription =
-                                        context.getString(R.string.controls_media_output_chip),
-                                )
-                            }
-                        }
-
-                    override val outputSwitcherChip: MediaDeviceChipViewModel
-                        get() {
-                            return MediaDeviceChipViewModel(
-                                icon = session.outputDevice.icon,
-                                text =
-                                    if (session.suggestedOutputDevice == null)
-                                        session.outputDevice.name
-                                    else null,
-                                onClick = { expandable ->
-                                    falsingSystem.runIfNotFalseTap(
-                                        FalsingManager.MODERATE_PENALTY
-                                    ) {
-                                        mediaUiEventLogger.logOpenOutputSwitcher(
-                                            session.uid,
-                                            session.packageName,
-                                            session.key,
-                                        )
-                                        session.outputDevice.onClick(expandable)
-                                    }
-                                },
-                                defaultDescription =
-                                    context.getString(R.string.controls_media_output_chip),
-                            )
-                        }
-
-                    override val outputSwitcherChipButton: MediaSecondaryActionViewModel.Action
-                        get() {
-                            return MediaSecondaryActionViewModel.Action(
-                                icon = session.outputDevice.icon,
-                                onClick = {
-                                    falsingSystem.runIfNotFalseTap(
-                                        FalsingManager.MODERATE_PENALTY
-                                    ) {
-                                        session.outputDevice.onClick(null)
-                                    }
-                                },
-                            )
-                        }
-
-                    override val onClick = { expandable: Expandable ->
-                        falsingSystem.runIfNotFalseTap(FalsingManager.LOW_PENALTY) {
-                            if (isCurrentSession) {
-                                mediaUiEventLogger.logTapContentView(
-                                    session.uid,
-                                    session.packageName,
-                                    session.key,
-                                )
-                                session.onClick(expandable)
-                            } else {
-                                onCardSelected(sessionIndex)
-                            }
-                        }
-                    }
-                    override val contentDescription =
-                        context.getString(
-                            R.string.controls_media_playing_item_description,
-                            session.title,
-                            session.subtitle,
-                            session.appName,
-                        )
-                    override val onLongClick = {
-                        mediaUiEventLogger.logLongPressOpen(
-                            session.uid,
-                            session.packageName,
-                            session.key,
-                        )
-                        interactor.setIsGutsVisible(true)
-                    }
-                }
+                previous.getOrNull(sessionIndex)?.takeIf { it.first === session }
+                    ?: (session to createCard(sessionIndex, session))
             }
+            .also { latestCards = it }
+            .map { it.second }
             .let {
                 if (MediaControlsInComposeFlag.isEnabled) {
                     // The Compose carousel controls its own visibility and doesn't need the
@@ -414,6 +132,301 @@ constructor(
                 }
             }
     }
+
+    private fun createCard(sessionIndex: Int, session: MediaSessionModel): MediaCardViewModel =
+        object : MediaCardViewModel {
+            // P404: read on use, so that a change doesn't recreate the cards.
+            private val isCurrentSession: Boolean
+                get() = sessionIndex == selectedCardIndex
+
+            override val key = session.key
+            override val icon = session.appIcon
+            override val background: Icon?
+                get() = session.background
+
+            override val colorScheme: MediaColorScheme?
+                get() = session.colorScheme
+
+            override val title = session.title
+            override val subtitle = session.subtitle
+            override val isExplicit = session.isExplicit
+            override val actionButtonLayout = session.actionButtonLayout
+            override val playPauseAction =
+                session.playPauseAction.toPlayPauseActionViewModel(session)
+            override val additionalActions: List<MediaSecondaryActionViewModel>
+                get() {
+                    return session.additionalActions.map { action ->
+                        action.toSecondaryActionViewModel(session)
+                    }
+                }
+
+            override val navigation: MediaNavigationViewModel
+                get() {
+                    // The position ticks every 500ms while playing. A hidden card (the
+                    // shade's, closed) reads it without observing it: it doesn't recompose
+                    // on each tick. It still observes its visibility, so it reads the
+                    // current position as soon as it shows.
+                    val positionMs =
+                        if (isVisible()) {
+                            session.positionMs
+                        } else {
+                            Snapshot.withoutReadObservation { session.positionMs }
+                        }
+                    val isCurrentSessionAndScrubbing = isScrubbing && isCurrentSession
+                    val onScrubChange = { progress: Float ->
+                        check(selectedCardIndex == sessionIndex) {
+                            "Can't seek on a card that's not the selected card!"
+                        }
+                        isScrubbing = true
+                        seekProgress = progress
+                    }
+
+                    val onScrubFinished = { dragDelta: Offset, isValidVelocity: Boolean ->
+                        if (
+                            isValidVelocity &&
+                                dragDelta.isHorizontal() &&
+                                !falsingSystem.isFalseTouch(Classifier.MEDIA_SEEKBAR)
+                        ) {
+                            mediaUiEventLogger.logSeek(
+                                session.uid,
+                                session.packageName,
+                                session.key,
+                            )
+                            interactor.seek(
+                                sessionKey = session.key,
+                                to = (seekProgress * session.durationMs).roundToLong(),
+                            )
+                        }
+                        isScrubbing = false
+                    }
+
+                    return if (session.canShowSeekbar) {
+                        MediaNavigationViewModel.Showing(
+                            progress =
+                                if (!isCurrentSessionAndScrubbing) {
+                                    positionMs.toFloat() / session.durationMs
+                                } else {
+                                    seekProgress
+                                },
+                            left = session.leftAction.toSecondaryActionViewModel(session),
+                            right = session.rightAction.toSecondaryActionViewModel(session),
+                            isSquiggly =
+                                session.state != MediaSessionState.Paused &&
+                                    !isCurrentSessionAndScrubbing,
+                            isScrubbing = isCurrentSessionAndScrubbing,
+                            onScrubChange =
+                                if (session.canBeScrubbed) onScrubChange else null,
+                            onScrubFinished =
+                                if (session.canBeScrubbed) onScrubFinished else null,
+                            contentDescription =
+                                context.getString(
+                                    R.string.controls_media_seekbar_description,
+                                    formatTimeContentDescription(positionMs),
+                                    formatTimeContentDescription(session.durationMs),
+                                ),
+                            progressText =
+                                if (isCurrentSessionAndScrubbing) {
+                                    formatTimeLabel(
+                                        (seekProgress * session.durationMs).toLong()
+                                    )
+                                } else {
+                                    formatTimeLabel(positionMs)
+                                },
+                            durationText = formatTimeLabel(session.durationMs),
+                        )
+                    } else {
+                        MediaNavigationViewModel.Hidden(
+                            left = session.leftAction.toSecondaryActionViewModel(session),
+                            right = session.rightAction.toSecondaryActionViewModel(session),
+                        )
+                    }
+                }
+
+            override val isGutsVisible: Boolean
+                get() = interactor.isGutsVisible && isCurrentSession
+
+            override val guts: MediaCardGutsViewModel
+                get() {
+                    return MediaCardGutsViewModel(
+                        text =
+                            if (session.canBeHidden) {
+                                context.getString(
+                                    R.string.controls_media_close_session,
+                                    session.appName,
+                                )
+                            } else {
+                                context.getString(R.string.controls_media_active_session)
+                            },
+                        primaryAction =
+                            if (session.canBeHidden) {
+                                MediaGutsButtonViewModel(
+                                    text =
+                                        context.getString(
+                                            R.string.controls_media_dismiss_button
+                                        ),
+                                    onClick = {
+                                        falsingSystem.runIfNotFalseTap(
+                                            FalsingManager.LOW_PENALTY
+                                        ) {
+                                            mediaUiEventLogger.logLongPressDismiss(
+                                                session.uid,
+                                                session.packageName,
+                                                session.key,
+                                            )
+                                            interactor.hide(
+                                                session.key,
+                                                MEDIA_PLAYER_ANIMATION_DELAY_MS,
+                                                userInitiated = true,
+                                            )
+                                            interactor.setIsGutsVisible(false)
+                                        }
+                                    },
+                                )
+                            } else {
+                                MediaGutsButtonViewModel(
+                                    text = context.getString(R.string.cancel),
+                                    onClick = {
+                                        falsingSystem.runIfNotFalseTap(
+                                            FalsingManager.LOW_PENALTY
+                                        ) {
+                                            interactor.setIsGutsVisible(false)
+                                        }
+                                    },
+                                )
+                            },
+                        secondaryAction =
+                            MediaGutsButtonViewModel(
+                                    text = context.getString(R.string.cancel),
+                                    onClick = {
+                                        falsingSystem.runIfNotFalseTap(
+                                            FalsingManager.LOW_PENALTY
+                                        ) {
+                                            interactor.setIsGutsVisible(false)
+                                        }
+                                    },
+                                )
+                                .takeIf { session.canBeHidden },
+                        settingsButton =
+                            MediaGutsSettingsButtonViewModel(
+                                icon =
+                                    Icon.Resource(
+                                        resId = R.drawable.ic_settings,
+                                        contentDescription =
+                                            ContentDescription.Resource(
+                                                res =
+                                                    R.string.controls_media_settings_button
+                                            ),
+                                    ),
+                                onClick = {
+                                    falsingSystem.runIfNotFalseTap(
+                                        FalsingManager.LOW_PENALTY
+                                    ) {
+                                        mediaUiEventLogger.logLongPressSettings(
+                                            session.uid,
+                                            session.packageName,
+                                            session.key,
+                                        )
+                                        interactor.openMediaSettings()
+                                    }
+                                },
+                            ),
+                        onLongClick = { interactor.setIsGutsVisible(false) },
+                    )
+                }
+
+            override val deviceSuggestionChip: MediaDeviceChipViewModel?
+                get() {
+                    return session.suggestedOutputDevice?.let {
+                        MediaDeviceChipViewModel(
+                            icon = it.icon,
+                            text =
+                                context.getString(
+                                    R.string.media_suggestion_disconnected_text,
+                                    it.name,
+                                ),
+                            isConnecting = it.isInProgress,
+                            onClick = { expandable ->
+                                falsingSystem.runIfNotFalseTap(
+                                    FalsingManager.MODERATE_PENALTY
+                                ) {
+                                    it.onClick(expandable)
+                                }
+                            },
+                            defaultDescription =
+                                context.getString(R.string.controls_media_output_chip),
+                        )
+                    }
+                }
+
+            override val outputSwitcherChip: MediaDeviceChipViewModel
+                get() {
+                    return MediaDeviceChipViewModel(
+                        icon = session.outputDevice.icon,
+                        text =
+                            if (session.suggestedOutputDevice == null)
+                                session.outputDevice.name
+                            else null,
+                        onClick = { expandable ->
+                            falsingSystem.runIfNotFalseTap(
+                                FalsingManager.MODERATE_PENALTY
+                            ) {
+                                mediaUiEventLogger.logOpenOutputSwitcher(
+                                    session.uid,
+                                    session.packageName,
+                                    session.key,
+                                )
+                                session.outputDevice.onClick(expandable)
+                            }
+                        },
+                        defaultDescription =
+                            context.getString(R.string.controls_media_output_chip),
+                    )
+                }
+
+            override val outputSwitcherChipButton: MediaSecondaryActionViewModel.Action
+                get() {
+                    return MediaSecondaryActionViewModel.Action(
+                        icon = session.outputDevice.icon,
+                        onClick = {
+                            falsingSystem.runIfNotFalseTap(
+                                FalsingManager.MODERATE_PENALTY
+                            ) {
+                                session.outputDevice.onClick(null)
+                            }
+                        },
+                    )
+                }
+
+            override val onClick = { expandable: Expandable ->
+                falsingSystem.runIfNotFalseTap(FalsingManager.LOW_PENALTY) {
+                    if (isCurrentSession) {
+                        mediaUiEventLogger.logTapContentView(
+                            session.uid,
+                            session.packageName,
+                            session.key,
+                        )
+                        session.onClick(expandable)
+                    } else {
+                        onCardSelected(sessionIndex)
+                    }
+                }
+            }
+            override val contentDescription =
+                context.getString(
+                    R.string.controls_media_playing_item_description,
+                    session.title,
+                    session.subtitle,
+                    session.appName,
+                )
+            override val onLongClick = {
+                mediaUiEventLogger.logLongPressOpen(
+                    session.uid,
+                    session.packageName,
+                    session.key,
+                )
+                interactor.setIsGutsVisible(true)
+            }
+        }
 
     val settingsButtonViewModel =
         MediaSettingsButtonViewModel(
