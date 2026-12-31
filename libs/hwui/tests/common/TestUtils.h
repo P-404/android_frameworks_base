@@ -123,12 +123,13 @@ private:
 };
 
 /**
- * Monitors a file for write events, allowing tests to detect whether a file has been written to or
- * not within an expected timeframe.
+ * Monitors a file for being replaced, allowing tests to detect whether a new version of the file has
+ * been written or not within an expected timeframe.
  */
 class FileEventMonitor {
 private:
-    static constexpr std::array kExpectedEvents{IN_MODIFY, IN_CLOSE_WRITE};
+    // The cache is replaced with rename(), which unlinks the monitored file.
+    static constexpr std::array<uint32_t, 1> kExpectedEvents{IN_ATTRIB};
 
     int mFd;
 

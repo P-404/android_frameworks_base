@@ -155,6 +155,7 @@ cc_defaults {
                 "libui",
                 "server_configurable_flags",
                 "libgraphicsenv",
+                "libz",
             ],
             static_libs: [
                 "libEGL_blobCache",

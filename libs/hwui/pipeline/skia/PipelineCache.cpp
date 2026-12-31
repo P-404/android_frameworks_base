@@ -23,11 +23,15 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <log/log.h>
+#include <stdio.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/uio.h>
+#include <unistd.h>
 #include <utils/Trace.h>
+#include <zlib.h>
 
 #include <atomic>
 #include <cstddef>
@@ -43,12 +47,36 @@ namespace {
 
 using key_size_t = uint32_t;
 
-void releaseProc(const void* ptr, void* context) {
-    const auto size = reinterpret_cast<size_t>(context);
-    release(Memory{.data = const_cast<void*>(ptr), .size = size});
+// File layout: FileHeader, key size, key, data. The checksum covers everything after the header.
+struct FileHeader {
+    uint32_t magic;
+    uint32_t checksum;
+};
+
+constexpr uint32_t kFileMagic = 0x31435050;  // "PPC1"
+
+uint32_t computeChecksum(const SkData& key, const SkData& data) {
+    const auto keySize = static_cast<key_size_t>(key.size());
+    uLong crc = crc32(0L, Z_NULL, 0);
+    crc = crc32(crc, reinterpret_cast<const Bytef*>(&keySize), sizeof(keySize));
+    // crc32() resets to the initial value when it is passed a null buffer.
+    if (key.size() > 0) {
+        crc = crc32(crc, static_cast<const Bytef*>(key.data()), static_cast<uInt>(key.size()));
+    }
+    if (data.size() > 0) {
+        crc = crc32(crc, static_cast<const Bytef*>(data.data()), static_cast<uInt>(data.size()));
+    }
+    return static_cast<uint32_t>(crc);
+}
+
+void releaseProc(const void* /* ptr */, void* context) {
+    auto* memory = static_cast<Memory*>(context);
+    release(*memory);
+    delete memory;
 }
 
 struct PipelineCacheData {
+    uint32_t checksum;
     key_size_t keySize;
     sk_sp<SkData> key;
     sk_sp<SkData> data;
@@ -58,6 +86,7 @@ struct PipelineCacheData {
             Success,
             CouldNotAcquire,
             ZeroSize,
+            BadHeader,
             NoKeySize,
             NoKey,
         };
@@ -77,23 +106,37 @@ struct PipelineCacheData {
             return LoadResult{.outcome = LoadResult::ZeroSize};
         }
 
-        if (memory.size < sizeof(key_size_t)) {
+        FileHeader header;
+        if (memory.size < sizeof(header)) {
+            release(memory);
+            return LoadResult{.outcome = LoadResult::BadHeader};
+        }
+        memcpy(&header, memory.data, sizeof(header));
+        if (header.magic != kFileMagic) {
+            release(memory);
+            return LoadResult{.outcome = LoadResult::BadHeader};
+        }
+        cache.checksum = header.checksum;
+
+        const auto* payload = static_cast<const uint8_t*>(memory.data) + sizeof(header);
+        const size_t payloadSize = memory.size - sizeof(header);
+
+        if (payloadSize < sizeof(key_size_t)) {
             release(memory);
             return LoadResult{.outcome = LoadResult::NoKeySize};
         }
-        memcpy(&cache.keySize, memory.data, sizeof(key_size_t));
+        memcpy(&cache.keySize, payload, sizeof(key_size_t));
 
-        if (memory.size < (sizeof(key_size_t) + cache.keySize)) {
+        if (payloadSize - sizeof(key_size_t) < cache.keySize) {
             release(memory);
             return LoadResult{.outcome = LoadResult::NoKey};
         }
-        cache.key = SkData::MakeWithCopy(static_cast<uint8_t*>(memory.data) + sizeof(key_size_t),
-                                         cache.keySize);
+        cache.key = SkData::MakeWithCopy(payload + sizeof(key_size_t), cache.keySize);
 
-        auto dataSize = memory.size - sizeof(key_size_t) - cache.keySize;
-        cache.data = SkData::MakeWithProc(
-                static_cast<uint8_t*>(memory.data) + sizeof(key_size_t) + cache.keySize, dataSize,
-                releaseProc, reinterpret_cast<void*>(memory.size));
+        // The data is not at the start of the mapping, so it needs the base address to unmap it.
+        const size_t dataSize = payloadSize - sizeof(key_size_t) - cache.keySize;
+        cache.data = SkData::MakeWithProc(payload + sizeof(key_size_t) + cache.keySize, dataSize,
+                                          releaseProc, new Memory(memory));
 
         return LoadResult{.outcome = LoadResult::Success};
     }
@@ -113,6 +156,19 @@ void logLoadWarning(PipelineCacheData::LoadResult result, const char* message) {
     }
 
     ALOGW("%s; outcome=%d", message, result.outcome);
+}
+
+// Takes an exclusive lock on the temporary file. Fails if another process holds it, or renamed the
+// file between open() and flock().
+bool lockTempFile(int fd, const std::string& path) {
+    if (flock(fd, LOCK_EX | LOCK_NB) == -1) {
+        return false;
+    }
+
+    struct stat openedFile;
+    struct stat currentFile;
+    return fstat(fd, &openedFile) == 0 && stat(path.c_str(), &currentFile) == 0 &&
+           openedFile.st_dev == currentFile.st_dev && openedFile.st_ino == currentFile.st_ino;
 }
 
 }  // namespace
@@ -210,8 +266,16 @@ void PipelineCacheStore::runThread() {
         {
             ATRACE_NAME("PipelineCacheStore::runThread (write to file cache)");
 
-            android::base::unique_fd fd(creat(storeRequest.path.c_str(), S_IRUSR | S_IWUSR));
-            if (fd.get() == -1) {
+            // Write to a temporary file and rename it over the cache. Other processes of the app
+            // may have the current file mapped, and truncating it would crash them.
+            const std::string tempPath = storeRequest.path + ".tmp";
+            android::base::unique_fd fd(open(tempPath.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC,
+                                             S_IRUSR | S_IWUSR));
+            if (fd.get() != -1 && !lockTempFile(fd.get(), tempPath)) {
+                ALOGW("PipelineCacheStore::runThread: another process is writing the cache");
+                continue;
+            }
+            if (fd.get() == -1 || ftruncate(fd.get(), 0) == -1) {
                 mFileOpenAndTruncateFailedCount.fetch_add(1, std::memory_order_relaxed);
                 ALOGE("PipelineCacheStore::runThread: could not open pipeline cache file (errno = "
                       "%d)",
@@ -222,13 +286,15 @@ void PipelineCacheStore::runThread() {
             const SkData& key = *storeRequest.key;
             const SkData& data = *storeRequest.data;
             auto keySize = static_cast<key_size_t>(key.size());
+            FileHeader header{.magic = kFileMagic, .checksum = computeChecksum(key, data)};
 
             iovec ioVector[] = {
+                    {.iov_base = &header, .iov_len = sizeof(header)},
                     {.iov_base = &keySize, .iov_len = sizeof(keySize)},
                     {.iov_base = const_cast<void*>(key.data()), .iov_len = key.size()},
                     {.iov_base = const_cast<void*>(data.data()), .iov_len = data.size()},
             };
-            auto expectedBytes = sizeof(keySize) + key.size() + data.size();
+            auto expectedBytes = sizeof(header) + sizeof(keySize) + key.size() + data.size();
 
             auto writtenBytes = writev(fd.get(), ioVector, sizeof(ioVector) / sizeof(iovec));
             if (writtenBytes == -1) {
@@ -236,6 +302,7 @@ void PipelineCacheStore::runThread() {
                 ALOGE("PipelineCacheStore::runThread: could not write to pipeline cache file "
                       "(errno = %d)",
                       errno);
+                unlink(tempPath.c_str());
                 continue;
             } else if (writtenBytes < expectedBytes) {
                 if (writtenBytes == 0) {
@@ -245,6 +312,17 @@ void PipelineCacheStore::runThread() {
                 }
                 ALOGE("PipelineCacheStore::runThread: wrote %zu / %zu bytes to pipeline cache file",
                       writtenBytes, expectedBytes);
+                unlink(tempPath.c_str());
+                continue;
+            }
+
+            if (rename(tempPath.c_str(), storeRequest.path.c_str()) == -1) {
+                mFileWriteFailedCount.fetch_add(1, std::memory_order_relaxed);
+                ALOGE("PipelineCacheStore::runThread: could not replace pipeline cache file "
+                      "(errno = %d)",
+                      errno);
+                unlink(tempPath.c_str());
+                continue;
             }
 
             mLastSizeBytes.store(static_cast<size_t>(writtenBytes), std::memory_order_relaxed);
@@ -294,6 +372,7 @@ PipelineCache::PipelineCache(std::string storePath, useconds_t writeThrottleInte
 
     mKey = cache.key;
     mData = cache.data;
+    mUnverifiedChecksum = cache.checksum;
 }
 
 sk_sp<SkData> PipelineCache::tryLoad(const SkData& key) {
@@ -301,6 +380,15 @@ sk_sp<SkData> PipelineCache::tryLoad(const SkData& key) {
 
     if (!key.equals(mKey.get())) {
         return nullptr;
+    }
+
+    // Verify on first use rather than in the constructor, which runs on the UI thread at startup.
+    if (mUnverifiedChecksum.has_value()) {
+        if (mData != nullptr && computeChecksum(*mKey, *mData) != *mUnverifiedChecksum) {
+            ALOGW("PipelineCache::tryLoad: checksum mismatch (cache will be dropped)");
+            mData = nullptr;
+        }
+        mUnverifiedChecksum.reset();
     }
 
     return mData;
@@ -315,6 +403,7 @@ void PipelineCache::store(const SkData& key, const SkData& data) {
 
     mKey = SkData::MakeWithCopy(key.data(), key.size());
     mData = SkData::MakeWithCopy(data.data(), data.size());
+    mUnverifiedChecksum.reset();
 
     mPipelineCacheStore.store(mStorePath, mKey, mData);
 }

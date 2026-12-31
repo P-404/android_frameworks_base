@@ -121,4 +121,6 @@ private:
 
     sk_sp<SkData> mKey;
     sk_sp<SkData> mData;
+    // Checksum of the data loaded from the file, until it has been verified.
+    std::optional<uint32_t> mUnverifiedChecksum;
 };

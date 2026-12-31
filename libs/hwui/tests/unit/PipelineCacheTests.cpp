@@ -101,8 +101,24 @@ TEST(PipelineCacheTest, existingFile_backgroundWrite_overwritesData) {
     auto result = acquire(file->path(), mem);
     auto _ = android::base::make_scope_guard([=]() { release(mem); });
     ASSERT_EQ(AcquireResult::Success, result.outcome);
-    // Data is prefixed with the size of the key as uint32_t
+    // Data is prefixed with a magic number, a CRC-32 and the size of the key, each as uint32_t
     // Strings are null-terminated
     ASSERT_THAT(std::span(static_cast<const uint8_t*>(mem.data), mem.size),
-                ElementsAre(2, 0, 0, 0, 'a', '\0', 'b', '\0'));
+                ElementsAre('P', 'P', 'C', '1', 0x57, 0x41, 0x56, 0xf3, 2, 0, 0, 0, 'a', '\0', 'b',
+                            '\0'));
+}
+
+TEST(PipelineCacheTest, corruptedFile_tryLoad_fails) {
+    // Arrange
+    auto file = TestFile::ensureExistsEmpty(kFilename);
+    ASSERT_TRUE(file.has_value());
+    const char contents[] = {'P', 'P', 'C', '1', 0, 0, 0, 0, 2, 0, 0, 0, 'a', '\0', 'b', '\0'};
+    file->write(std::string(contents, sizeof(contents)));
+    PipelineCache cache(file->path(), 0);
+
+    // Act
+    auto data = cache.tryLoad(*SkData::MakeWithCString("a"));
+
+    // Assert
+    ASSERT_EQ(nullptr, data);
 }

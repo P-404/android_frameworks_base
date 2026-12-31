@@ -279,6 +279,10 @@ RENDERTHREAD_TEST(PersistentGraphicsCacheTest,
     ASSERT_EQ(FileEventMonitor::AwaitResult::Success,
               monitorCreateResult.monitor->awaitWriteOrTimeout());
 
+    // The first store replaced the file, so monitor the new one
+    monitorCreateResult = FileEventMonitor::create(file->path());
+    ASSERT_SUCCESS(monitorCreateResult);
+
     // Act
     // Cache size has not changed, so cache is old by size
     PersistentGraphicsCacheTestUtils::onVkFrameFlushed(cache,
