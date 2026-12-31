@@ -122,6 +122,7 @@ public class BoostFramework {
     private static Method sAcqAndReleaseFunc = null;
     private static Method sperfHintAcqRelFunc = null;
     private static Method sperfHintRenewFunc = null;
+    private static Method sPerfHintAsyncFunc = null;
     private static Method sPerfEventFunc = null;
     private static Method sPerfGetPerfHalVerFunc = null;
     private static Method sPerfSyncRequest = null;
@@ -423,6 +424,15 @@ public class BoostFramework {
                     argClasses = new Class[] {int.class, int.class, String.class, int.class,
                                               int.class, int.class, int[].class};
                     sperfHintRenewFunc = sPerfClass.getMethod("perfHintRenew", argClasses);
+
+                    try {
+                        argClasses = new Class[] {int.class, int.class, String.class, int.class,
+                                                  int.class, int.class, int[].class};
+                        sPerfHintAsyncFunc = sPerfClass.getMethod("perfHintAsync", argClasses);
+                    } catch (Exception e) {
+                        Log.i(TAG, "BoostFramework() : perfHintAsync not supported");
+                        sPerfHintAsyncFunc = null;
+                    }
 
                     try {
                         argClasses = new Class[] {};
@@ -795,6 +805,32 @@ public class BoostFramework {
             Log.e(TAG,"Exception " + e);
         }
         return ret;
+    }
+
+    /**
+     * Sends a hint without waiting for the perf HAL. There is no handle to release, so this is only
+     * for hints that end by their own timeout. Falls back to a blocking hint if the perf client
+     * doesn't support async hints; the client itself does the same if
+     * persist.sys.perfboost_async.enable is off.
+     *
+     * @hide
+     */
+    public void perfHintAsync(int hint, String pkgName, int duration, int hintType) {
+        perfHintAsync(hint, pkgName, duration, hintType, 0);
+    }
+
+    /** @hide */
+    public void perfHintAsync(int hint, String pkgName, int duration, int hintType, int numArgs,
+                              int... list) {
+        if (sPerfHintAsyncFunc == null) {
+            perfHintAcqRel(-1, hint, pkgName, duration, hintType, numArgs, list);
+            return;
+        }
+        try {
+            sPerfHintAsyncFunc.invoke(mPerf, -1, hint, pkgName, duration, hintType, numArgs, list);
+        } catch (Exception e) {
+            Log.e(TAG, "Exception " + e);
+        }
     }
 
 /** @hide */
