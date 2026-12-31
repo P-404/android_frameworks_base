@@ -2495,25 +2495,22 @@ public class RootWindowContainer extends WindowContainer<DisplayContent>
                   mPerfBoost.board_api_lvl <= BoostFramework.VENDOR_V_API_LEVEL) {
 
                if (mPerfBoost.getPerfHalVersion() >= BoostFramework.PERF_HAL_V23) {
-                   mPerfBoost.perfHintAcqRel(-1, BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
+                   mPerfBoost.perfHintAsync(BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
                        r.packageName, -1, BoostFramework.Launch.BOOST_V1, 2, pkgType, wpcPid);
-                   mPerfBoost.perfHintAcqRel(-1, BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
+                   mPerfBoost.perfHintAsync(BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
                        r.packageName, -1, BoostFramework.Launch.BOOST_V2, 2, pkgType, wpcPid);
                    if (wpcPid != -1) {
-                       mPerfBoost.perfHintAcqRel(-1,
-                           BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
+                       mPerfBoost.perfHintAsync(BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
                                r.packageName, wpcPid,
                                BoostFramework.Launch.TYPE_ATTACH_APPLICATION, 2, pkgType, wpcPid);
                    }
 
                    if (pkgType  == BoostFramework.WorkloadType.GAME)
                    {
-                       mPerfHandle = mPerfBoost.perfHintAcqRel(-1,
-                           BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
+                       mPerfBoost.perfHintAsync(BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
                               r.packageName, -1, BoostFramework.Launch.BOOST_GAME, 2, pkgType, wpcPid);
                    } else {
-                       mPerfHandle = mPerfBoost.perfHintAcqRel(-1,
-                           BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
+                       mPerfBoost.perfHintAsync(BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
                                r.packageName, -1, BoostFramework.Launch.BOOST_V3, 2, pkgType, wpcPid);
                    }
                } else {
@@ -2543,7 +2540,7 @@ public class RootWindowContainer extends WindowContainer<DisplayContent>
                }
             } else {
                if (mPerfBoost.getPerfHalVersion() >= BoostFramework.PERF_HAL_V23) {
-                  mPerfBoost.perfHintAcqRel(-1, BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
+                  mPerfBoost.perfHintAsync(BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
                     r.packageName, wpcPid, BoostFramework.Launch.BOOST_V1, 2, pkgType, wpcPid);
                 }else {
                    mPerfBoost.perfHint(BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST, r.packageName,

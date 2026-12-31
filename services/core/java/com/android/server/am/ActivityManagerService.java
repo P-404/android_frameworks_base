@@ -5423,7 +5423,7 @@ public class ActivityManagerService extends IActivityManager.Stub
             if (mUxPerf.getPerfHalVersion() >= BoostFramework.PERF_HAL_V23) {
                 int pkgType = mUxPerf.perfGetFeedback(
                                     BoostFramework.VENDOR_FEEDBACK_WORKLOAD_TYPE, app.processName);
-                mUxPerf.perfHintAcqRel(-1,
+                mUxPerf.perfHintAsync(
                     BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST, app.processName,
                     pid, BoostFramework.Launch.TYPE_ATTACH_APPLICATION, 1, pkgType);
             } else {

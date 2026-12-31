@@ -1249,7 +1249,7 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
                     Slog.i(TAG, "The Process " + r.processName + " Already Exists in BG. So sending its PID: " + wpc.getPid());
 // QTI_END: 2019-08-16: Core: BoostFramework: Q Upgrade - Add Kill, Update Hints.
 // QTI_BEGIN: 2019-10-17: Core: BoostFramework: New hintType for App Starting from BG.
-                    mPerfBoost.perfHint(BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST, r.processName, wpc.getPid(), BoostFramework.Launch.TYPE_START_APP_FROM_BG);
+                    mPerfBoost.perfHintAsync(BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST, r.processName, wpc.getPid(), BoostFramework.Launch.TYPE_START_APP_FROM_BG);
 // QTI_END: 2019-10-17: Core: BoostFramework: New hintType for App Starting from BG.
 // QTI_BEGIN: 2019-08-16: Core: BoostFramework: Q Upgrade - Add Kill, Update Hints.
                 }
@@ -2321,24 +2321,22 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
                              mPerfBoost.board_api_lvl <= BoostFramework.VENDOR_V_API_LEVEL) {
                if (mPerfBoost.getPerfHalVersion() >= BoostFramework.PERF_HAL_V23) {
 // QTI_BEGIN: 2022-01-18: Core: Perf: Added support for app type in launch hint
-                   mPerfBoost.perfHintAcqRel(-1, BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
+                   mPerfBoost.perfHintAsync(BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
 // QTI_END: 2022-01-18: Core: Perf: Added support for app type in launch hint
                            r.packageName, -1, BoostFramework.Launch.BOOST_V1, 2, pkgType, wpcPid);
-                   mPerfBoost.perfHintAcqRel(-1, BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
+                   mPerfBoost.perfHintAsync(BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
                            r.packageName, -1, BoostFramework.Launch.BOOST_V2, 2, pkgType, wpcPid);
                    if (wpcPid != -1) {
-                      mPerfBoost.perfHintAcqRel(-1, BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
+                      mPerfBoost.perfHintAsync(BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
                            r.packageName, wpcPid, BoostFramework.Launch.TYPE_ATTACH_APPLICATION,
                            2, pkgType, wpcPid);
                    }
                    if (pkgType == BoostFramework.WorkloadType.GAME)
                    {
-                       mPerfHandle =
-                           mPerfBoost.perfHintAcqRel(-1, BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
+                       mPerfBoost.perfHintAsync(BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
                               r.packageName, -1, BoostFramework.Launch.BOOST_GAME, 2, pkgType, wpcPid);
                    } else {
-                       mPerfHandle =
-                           mPerfBoost.perfHintAcqRel(-1, BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
+                       mPerfBoost.perfHintAsync(BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
                                r.packageName, -1, BoostFramework.Launch.BOOST_V3, 2, pkgType, wpcPid);
                    }
 
@@ -2364,7 +2362,7 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
        }
        else{
             if (mPerfBoost.getPerfHalVersion() >= BoostFramework.PERF_HAL_V23) {
-                mPerfBoost.perfHintAcqRel(-1, BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
+                mPerfBoost.perfHintAsync(BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST,
                   r.packageName, wpcPid, BoostFramework.Launch.BOOST_V1, 2, pkgType, wpcPid);
             }else {
                 mPerfBoost.perfHint(BoostFramework.VENDOR_HINT_FIRST_LAUNCH_BOOST, r.packageName,
