@@ -227,6 +227,13 @@ enum DebugLevel {
 
 #define PROPERTY_MEMORY_POLICY "debug.hwui.app_memory_policy"
 
+/**
+ * Multiplies the foreground GPU resource cache limit, so that image-heavy screens do not evict and
+ * upload the same textures again. Has no effect on low RAM devices, or on how much is kept in the
+ * background. Defaults to 1.
+ */
+#define PROPERTY_RESOURCE_CACHE_MULTIPLIER "debug.hwui.resource_cache_multiplier"
+
 #define PROPERTY_8BIT_HDR_HEADROOM "debug.hwui.8bit_hdr_headroom"
 
 /**

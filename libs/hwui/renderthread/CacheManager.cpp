@@ -18,11 +18,13 @@
 
 #include <SkExecutor.h>
 #include <SkGraphics.h>
+#include <android-base/properties.h>
 #include <include/gpu/ganesh/GrContextOptions.h>
 #include <include/gpu/ganesh/GrTypes.h>
 #include <math.h>
 #include <utils/Trace.h>
 
+#include <algorithm>
 #include <set>
 
 #include "CanvasContext.h"
@@ -42,8 +44,17 @@ namespace android {
 namespace uirenderer {
 namespace renderthread {
 
+static int loadResourceCacheMultiplier() {
+    if (Properties::isLowRam) {
+        return 1;
+    }
+    return std::clamp(base::GetIntProperty(PROPERTY_RESOURCE_CACHE_MULTIPLIER, 1), 1, 8);
+}
+
 CacheManager::CacheManager(RenderThread& thread)
-        : mRenderThread(thread), mMemoryPolicy(loadMemoryPolicy()) {
+        : mRenderThread(thread)
+        , mMemoryPolicy(loadMemoryPolicy())
+        , mResourceCacheMultiplier(loadResourceCacheMultiplier()) {
     mMaxSurfaceArea = static_cast<size_t>((DeviceInfo::getWidth() * DeviceInfo::getHeight()) *
                                           mMemoryPolicy.initialMaxSurfaceAreaScale);
     setupCacheLimits();
@@ -62,6 +73,7 @@ static inline uint32_t nextPowerOfTwo(uint32_t n) {
 void CacheManager::setupCacheLimits() {
     mMaxResourceBytes = mMaxSurfaceArea * mMemoryPolicy.surfaceSizeMultiplier;
     mBackgroundResourceBytes = mMaxResourceBytes * mMemoryPolicy.backgroundRetentionPercent;
+    mMaxResourceBytes *= mResourceCacheMultiplier;
     // This sets the maximum size for a single texture atlas in the GPU font cache. If
     // necessary, the cache can allocate additional textures that are counted against the
     // total cache limits provided to Skia.
@@ -190,11 +202,11 @@ void CacheManager::getMemoryUsage(size_t* cpuUsage, size_t* gpuUsage) {
 void CacheManager::dumpMemoryUsage(String8& log, const RenderState* renderState) {
     log.appendFormat(R"(Memory policy:
   Max surface area: %zu
-  Max resource usage: %.2fMB (x%.0f)
+  Max resource usage: %.2fMB (x%.0f, multiplier %d)
   Background retention: %.0f%% (altUiHidden = %s)
 )",
                      mMaxSurfaceArea, mMaxResourceBytes / 1000000.f,
-                     mMemoryPolicy.surfaceSizeMultiplier,
+                     mMemoryPolicy.surfaceSizeMultiplier, mResourceCacheMultiplier,
                      mMemoryPolicy.backgroundRetentionPercent * 100.0f,
                      mMemoryPolicy.useAlternativeUiHidden ? "true" : "false");
     if (Properties::isSystemOrPersistent) {

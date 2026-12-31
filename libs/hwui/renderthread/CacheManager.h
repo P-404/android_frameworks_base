@@ -82,6 +82,7 @@ private:
 
     RenderThread& mRenderThread;
     const MemoryPolicy& mMemoryPolicy;
+    const int mResourceCacheMultiplier;
 #ifdef __ANDROID__ // Layoutlib does not support hardware acceleration
     sk_sp<GrDirectContext> mGrContext;
 #endif
