@@ -25,6 +25,7 @@
 #include <utils/Trace.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <set>
 
 #include "CanvasContext.h"
@@ -98,6 +99,18 @@ void CacheManager::reset(sk_sp<GrDirectContext> context) {
         mGrContext = std::move(context);
         mGrContext->setResourceCacheLimit(mMaxResourceBytes);
         mLastDeferredCleanup = systemTime(CLOCK_MONOTONIC);
+    }
+}
+
+void CacheManager::pauseEviction() {
+    if (mGrContext) {
+        mGrContext->setResourceCacheLimit(SIZE_MAX);
+    }
+}
+
+void CacheManager::resumeEviction() {
+    if (mGrContext) {
+        mGrContext->setResourceCacheLimit(mMaxResourceBytes);
     }
 }
 

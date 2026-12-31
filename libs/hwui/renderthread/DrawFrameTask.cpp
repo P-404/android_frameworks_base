@@ -176,6 +176,11 @@ bool DrawFrameTask::syncFrameState(TreeInfo& info) {
     mRenderThread->timeLord().vsyncReceived(vsync, intendedVsync, vsyncId, frameDeadline,
             frameInterval);
     bool canDraw = mContext->makeCurrent();
+#ifdef __ANDROID__
+    // Unpinning makes the textures of the last frame evictable until prepareTree() pins them again.
+    // Keep them, or the ones that are still in use may have to be uploaded again.
+    mRenderThread->cacheManager().pauseEviction();
+#endif
     mContext->unpinImages();
 
 #ifdef __ANDROID__
@@ -189,6 +194,9 @@ bool DrawFrameTask::syncFrameState(TreeInfo& info) {
     mLayers.clear();
     mContext->setContentDrawBounds(mContentDrawBounds);
     mContext->prepareTree(info, mFrameInfo, mSyncQueued, mTargetNode);
+#ifdef __ANDROID__
+    mRenderThread->cacheManager().resumeEviction();
+#endif
 
     // This is after the prepareTree so that any pending operations
     // (RenderNode tree state, prefetched layers, etc...) will be flushed.

@@ -46,6 +46,10 @@ class CacheManager {
 public:
 #ifdef __ANDROID__ // Layoutlib does not support hardware acceleration
     void configureContext(GrContextOptions* context, const void* identity, ssize_t size);
+
+    // Between these calls, unused GPU resources are kept even if the cache is over its limit.
+    void pauseEviction();
+    void resumeEviction();
 #endif
     void trimMemory(TrimLevel mode);
     void trimCaches(CacheTrimLevel mode);
