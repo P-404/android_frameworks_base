@@ -35,7 +35,9 @@ namespace hwui_flags = com::android::graphics::hwui::flags;
 
 namespace {
 
-constexpr size_t kMaxPipelineSizeBytes = 2 * 1024 * 1024;
+// The driver truncates the cache to this size, and the dropped pipelines are compiled again on every
+// app start. The cache has its own file, so it is not bound by the shader cache limits.
+constexpr size_t kMaxPipelineSizeBytes = 16 * 1024 * 1024;
 
 }  // namespace
 
